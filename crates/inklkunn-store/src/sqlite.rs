@@ -1343,6 +1343,21 @@ pub const MIGRATIONS: &[(i64, &str)] = &[
     (19, V19),
 ];
 
+/// The two indexes the proposal windows read through (W-9: `proposals_sent`, `proposal_events`), made **when the store is
+/// opened** and not by a migration: [`SCHEMA_VERSION`] is unchanged, so the build before this one still opens a store that
+/// has them (it checks the version, never the indexes), and an index is never data (dropping one changes no answer, only
+/// the time). `IF NOT EXISTS` makes it the same statement on a fresh store, an older one and one that has them.
+/// `(wiki_id, submitted_at, id)` is the order of `proposals_sent`, and of the opening events of `proposal_events`;
+/// `(wiki_id, closed_at, id)` is that of its decision events. The unit tests of the windows name them.
+const WINDOW_INDEX_SQL: &str = "
+CREATE INDEX IF NOT EXISTS proposals_sent_at ON proposals(wiki_id, submitted_at, id);
+CREATE INDEX IF NOT EXISTS proposals_closed_at ON proposals(wiki_id, closed_at, id);
+";
+
+/// The names of the indexes [`WINDOW_INDEX_SQL`] makes.
+#[cfg(test)]
+pub(crate) const WINDOW_INDEXES: [&str; 2] = ["proposals_sent_at", "proposals_closed_at"];
+
 /// The SQLite-backed store.
 #[derive(Debug)]
 pub struct SqliteStore {
@@ -1558,6 +1573,9 @@ impl SqliteStore {
                 });
             }
         }
+        // 3. The windows' indexes, whatever the version was: a store this build opened has them, and the build before this one
+        // (which reads the version and nothing else) opens it as it did.
+        conn.execute_batch(WINDOW_INDEX_SQL).map_err(backend)?;
         Ok(SqliteStore {
             conn: Mutex::new(conn),
         })

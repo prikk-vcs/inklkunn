@@ -60,6 +60,42 @@ pub(super) fn count(n: i64) -> u64 {
     u64::try_from(n).unwrap_or(0)
 }
 
+/// The statement of `proposals_sent`: every condition, the order and the limit are the statement's, so that only the window's
+/// rows are read. The wiki's rows are found through `proposals_sent_at`, whose order is the statement's
+/// (`wiki_id`, `submitted_at`, `id`), so that no sort is needed and the limit stops the read at the page's end.
+fn sent_statement() -> String {
+    format!(
+        "SELECT {PROPOSAL_COLUMNS} FROM proposals \
+         WHERE wiki_id = ?1 AND submitted_at IS NOT NULL AND state <> 'draft' \
+           AND (?2 IS NULL OR state = ?2) \
+           AND (?3 IS NULL OR (submitted_at, id) < (?3, ?4)) \
+         ORDER BY submitted_at DESC, id DESC LIMIT ?5"
+    )
+}
+
+/// The statement of `proposal_events`. The two kinds of event are one statement, ordered and cut together: `kind` is 1 for an
+/// opening and 0 for a decision, so that of one proposal's two events at one moment the opening comes first. Each of the two
+/// selects is read in its index's order (`proposals_sent_at` for the openings, `proposals_closed_at` for the decisions).
+fn events_statement() -> String {
+    // The states in which a sent proposal has ended, by their stored names (constants, not input).
+    let ended = ProposalState::ALL
+        .into_iter()
+        .filter(|s| !s.is_open())
+        .map(|s| format!("'{}'", s.as_str()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "SELECT {PROPOSAL_COLUMNS}, kind, at FROM ( \
+           SELECT {PROPOSAL_COLUMNS}, 1 AS kind, submitted_at AS at FROM proposals \
+             WHERE wiki_id = ?1 AND submitted_at IS NOT NULL AND state <> 'draft' \
+           UNION ALL \
+           SELECT {PROPOSAL_COLUMNS}, 0 AS kind, closed_at AS at FROM proposals \
+             WHERE wiki_id = ?1 AND submitted_at IS NOT NULL AND closed_at IS NOT NULL \
+               AND state IN ({ended}) \
+         ) ORDER BY at DESC, id DESC, kind DESC LIMIT ?2"
+    )
+}
+
 const PROPOSAL_COLUMNS: &str = "id, wiki_id, view, state, author, summary, sources, superseded_by, \
                                 created_at, updated_at, submitted_at, closed_at";
 
@@ -656,17 +692,9 @@ impl ProposalStore for SqliteStore {
         limit: usize,
     ) -> Result<Vec<ProposalRecord>> {
         self.with(|conn| {
-            // Every condition, the order and the limit are the statement's: only the window's rows are read. The wiki's
-            // rows are found through `proposals_wiki`, as for every read of the wiki's proposals.
-            let mut stmt = conn
-                .prepare(&format!(
-                    "SELECT {PROPOSAL_COLUMNS} FROM proposals \
-                     WHERE wiki_id = ?1 AND submitted_at IS NOT NULL AND state <> 'draft' \
-                       AND (?2 IS NULL OR state = ?2) \
-                       AND (?3 IS NULL OR (submitted_at, id) < (?3, ?4)) \
-                     ORDER BY submitted_at DESC, id DESC LIMIT ?5"
-                ))
-                .map_err(backend)?;
+            // Every condition, the order and the limit are the statement's: only the window's rows are read, through the
+            // index `proposals_sent_at` that the store makes when it is opened.
+            let mut stmt = conn.prepare(&sent_statement()).map_err(backend)?;
             let rows = stmt
                 .query_map(
                     params![
@@ -685,28 +713,8 @@ impl ProposalStore for SqliteStore {
     }
 
     fn proposal_events(&self, wiki: &WikiId, limit: usize) -> Result<Vec<ProposalEvent>> {
-        // The states in which a sent proposal has ended, by their stored names (constants, not input).
-        let ended = ProposalState::ALL
-            .into_iter()
-            .filter(|s| !s.is_open())
-            .map(|s| format!("'{}'", s.as_str()))
-            .collect::<Vec<_>>()
-            .join(", ");
         self.with(|conn| {
-            // The two kinds of event are one statement, ordered and cut together: `kind` is 1 for an opening and 0 for a
-            // decision, so that of one proposal's two events at one moment the opening comes first.
-            let mut stmt = conn
-                .prepare(&format!(
-                    "SELECT {PROPOSAL_COLUMNS}, kind, at FROM ( \
-                       SELECT {PROPOSAL_COLUMNS}, 1 AS kind, submitted_at AS at FROM proposals \
-                         WHERE wiki_id = ?1 AND submitted_at IS NOT NULL AND state <> 'draft' \
-                       UNION ALL \
-                       SELECT {PROPOSAL_COLUMNS}, 0 AS kind, closed_at AS at FROM proposals \
-                         WHERE wiki_id = ?1 AND submitted_at IS NOT NULL AND closed_at IS NOT NULL \
-                           AND state IN ({ended}) \
-                     ) ORDER BY at DESC, id DESC, kind DESC LIMIT ?2"
-                ))
-                .map_err(backend)?;
+            let mut stmt = conn.prepare(&events_statement()).map_err(backend)?;
             let rows = stmt
                 .query_map(params![wiki.as_str(), limit_of(limit)], |row| {
                     let proposal = row_to_proposal(row)?;
@@ -1104,3 +1112,6 @@ impl ProposalStore for SqliteStore {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;
