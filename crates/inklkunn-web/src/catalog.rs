@@ -2287,6 +2287,13 @@ keys! {
     PolicyEditRefusalTitle => "policy_edit.refusal_title",
     OutcomeSummaryHidden => "outcome.summary_hidden",
     OutcomeNoteSummaryHidden => "outcome_note.summary_hidden",
+    FileHidden => "file.hidden",
+    FileEmbedHidden => "file.embed_hidden",
+    FileEmbedPending => "file.embed_pending",
+    FileEmbedChanged => "file.embed_changed",
+    FileEmbedRemoved => "file.embed_removed",
+    FileTooLarge => "file.too_large",
+    FileBusy => "file.busy",
 }
 
 /// A typed value for a placeholder. Text is HTML-escaped; a link is an escaped label plus an `href` the

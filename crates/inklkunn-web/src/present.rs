@@ -2,10 +2,15 @@
 //! (RFC 003 D-1, D-6). One value per request; its [`Presentation::key`] is part of the cache key, so two
 //! requests that would write different links never share a cached page.
 
-use inklkunn_core::read::Presentation;
 use inklkunn_core::read::TransclusionRefusal;
+use inklkunn_core::read::{EmbedNote, Presentation};
+use inklkunn_core::tombstone::Mark;
 
 use crate::catalog::{Key, T};
+use crate::discover::Origins;
+use crate::protections::rung_word;
+use crate::time::utc_minutes;
+use crate::tombstone::category_word;
 use crate::url::encode_title;
 
 /// The links and the words of one wiki's pages in one view and one language.
@@ -15,6 +20,9 @@ pub(crate) struct WikiLinks {
     slug: String,
     /// The view the address names (`draft` for `heads/draft`), or `None` for the default view.
     view: Option<String>,
+    /// The content origin (`https://files.example`), when the pages this writes show the wiki's images from it (RFC 011 D-3): the
+    /// page of a surface that has no such origin to name keeps an image embed as the span it was.
+    files: Option<String>,
 }
 
 impl WikiLinks {
@@ -23,7 +31,16 @@ impl WikiLinks {
             t,
             slug: slug.to_owned(),
             view: view.map(str::to_owned),
+            files: None,
         }
+    }
+
+    /// These links write the images of the wiki's pages as addresses on the content origin, and say what stands in their place when one
+    /// is not shown (RFC 011 D-3).
+    #[must_use]
+    pub(crate) fn with_files(mut self, origins: &Origins) -> Self {
+        self.files = Some(origins.content_origin().to_string());
+        self
     }
 
     /// `/<slug>` or `/<slug>/~<view>`: where this wiki's pages are, in this view.
@@ -41,7 +58,41 @@ impl Presentation for WikiLinks {
     }
 
     fn key(&self) -> String {
-        self.base()
+        match &self.files {
+            // The address is written into the page, so another origin is another page.
+            Some(origin) => format!("{}|files:{origin}", self.base()),
+            None => self.base(),
+        }
+    }
+
+    fn shows_attachments(&self) -> bool {
+        self.files.is_some()
+    }
+
+    fn attachment_src(&self, rel: &str) -> Option<String> {
+        let origin = self.files.as_deref()?;
+        Some(format!(
+            "{origin}/{}/-/file/{}",
+            self.slug,
+            inklkunn_markup::percent_encode(rel)
+        ))
+    }
+
+    fn embed_note(&self, note: EmbedNote) -> String {
+        self.t.get(match note {
+            EmbedNote::NotChecked => Key::FileEmbedPending,
+            EmbedNote::Changed => Key::FileEmbedChanged,
+            EmbedNote::Removed => Key::FileEmbedRemoved,
+        })
+    }
+
+    fn hidden_embed(&self, mark: &Mark) -> String {
+        self.t
+            .msg(Key::FileEmbedHidden)
+            .with("category", category_word(self.t, mark.category))
+            .with("role", rung_word(self.t, mark.rung))
+            .with("date", utc_minutes(mark.at))
+            .text()
     }
 
     fn page_href(&self, title: &str) -> String {

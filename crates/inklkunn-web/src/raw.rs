@@ -30,7 +30,7 @@ use crate::url::encode_title;
 use crate::wiki::{blocking, generic_not_found, open, with_retry_after};
 
 /// The same sentence for every reason there is nothing to serve.
-fn nothing(headers: &HeaderMap) -> Response {
+pub(crate) fn nothing(headers: &HeaderMap) -> Response {
     let language = negotiate_from_headers(headers);
     pages::plain(
         StatusCode::NOT_FOUND,
@@ -40,7 +40,7 @@ fn nothing(headers: &HeaderMap) -> Response {
 }
 
 /// Does an `If-None-Match` header list `etag` (or `*`)? Weak comparison, as RFC 9110 prescribes here.
-fn none_match(header_value: &str, etag: &str) -> bool {
+pub(crate) fn none_match(header_value: &str, etag: &str) -> bool {
     header_value.split(',').map(str::trim).any(|candidate| {
         candidate == "*" || candidate.strip_prefix("W/").unwrap_or(candidate) == etag
     })

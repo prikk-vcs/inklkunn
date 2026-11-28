@@ -1115,9 +1115,12 @@ pub(crate) async fn at(
     };
     let params = params.map(|Query(p)| p).unwrap_or_default();
     let t = page.t();
+    let origins = state.origins.clone();
     let done = blocking(move || {
         let start = start(&services, &headers, &slug, &params)?;
-        let links = WikiLinks::new(t, start.wiki.slug.as_str(), start.view.as_deref());
+        // An older version's images are the wiki's files only as that version had them (RFC 011 D-1, D-3).
+        let links =
+            WikiLinks::new(t, start.wiki.slug.as_str(), start.view.as_deref()).with_files(&origins);
         match services
             .read
             .page_at(&start.wiki, start.full.as_deref(), &block, &title, &links)

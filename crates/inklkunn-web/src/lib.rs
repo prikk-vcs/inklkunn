@@ -30,6 +30,7 @@ pub mod config;
 mod csrf;
 mod discover;
 mod feed;
+mod file;
 pub mod headers;
 mod health;
 mod history;

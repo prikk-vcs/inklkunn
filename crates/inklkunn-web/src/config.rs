@@ -167,6 +167,51 @@ impl fmt::Display for Origin {
     }
 }
 
+/// What `Cross-Origin-Resource-Policy` the content origin sends on an **image** (RFC 011 D-2), decided once, at configuration, by
+/// [`image_corp`]: an image is the one thing of the content origin that a page of the application embeds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageCorp {
+    /// `same-site`: the content origin and the application are one site, so the browser lets the application's pages embed the image
+    /// and a page of any other site cannot. What every other answer of the content origin says.
+    SameSite,
+    /// `cross-origin`: the two are not known to be one site, and the application's pages could not show the image otherwise.
+    CrossOrigin,
+}
+
+/// **Are the application and the content origin one site?** Decided without the public-suffix list (which this crate does not carry
+/// and a rule of "the same suffix after the first label" does not replace: `a.co.uk` and `b.co.uk` share a suffix and are two sites).
+/// The answer is `SameSite` only when it cannot be otherwise, **and when it is not certain the answer is `CrossOrigin`**, which costs a
+/// third party's page the ability to embed an image of a wiki's and nothing else:
+///
+/// - the same scheme (a browser's *same-site* is of the scheme and a registrable name), and
+/// - either the **same host** (the ports may differ), or **one host a subdomain of the other** with the parent having at least two
+///   labels (`files.wiki.example` under `wiki.example`: whatever the registrable name is, it is the parent's or an ancestor's, and no
+///   operator serves an application at a public suffix such as `co.uk`). An address that is an IP is only ever its own.
+///
+/// Siblings (`wiki.example.org` and `files.example.org`) are one site to a browser and are not found one here, since only the list
+/// could tell `example.org` from `co.uk`: they get `CrossOrigin`. The deployment guide's advice (the content origin a subdomain of the
+/// application's host) gets `SameSite`.
+#[must_use]
+pub fn image_corp(app: &Origin, content: &Origin) -> ImageCorp {
+    if app.scheme() != content.scheme() {
+        return ImageCorp::CrossOrigin;
+    }
+    let (a, c) = (app.host(), content.host());
+    let is_name = |h: &str| !h.starts_with('[') && h.parse::<std::net::Ipv4Addr>().is_err();
+    let under = |child: &str, parent: &str| {
+        parent.contains('.')
+            && child
+                .strip_suffix(parent)
+                .is_some_and(|rest| rest.ends_with('.') && rest.len() > 1)
+    };
+    let one_site = a == c || (is_name(a) && is_name(c) && (under(c, a) || under(a, c)));
+    if one_site {
+        ImageCorp::SameSite
+    } else {
+        ImageCorp::CrossOrigin
+    }
+}
+
 /// The validated settings of the web surface.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WebConfig {
@@ -176,6 +221,8 @@ pub struct WebConfig {
     pub app_origin: Origin,
     /// Where wiki-authored bytes are served as inert attachments.
     pub content_origin: Origin,
+    /// What the content origin's images say of who may embed them ([`image_corp`]).
+    pub image_corp: ImageCorp,
 }
 
 /// Why the settings were refused. The text names the setting and what is wanted.
@@ -221,6 +268,7 @@ impl WebConfig {
         }
         Ok(WebConfig {
             bind,
+            image_corp: image_corp(&app_origin, &content_origin),
             app_origin,
             content_origin,
         })

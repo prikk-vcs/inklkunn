@@ -460,3 +460,95 @@ async fn surface_rules_history() {
         );
     }
 }
+
+// ------------------------------------------------------------------------------------ the attachment's bytes (RFC 011)
+
+/// The wiki with an attachment written as change 4, whose bytes say `ZEBRA` so that a leak is found in every byte of an answer.
+pub(crate) async fn with_attachment() -> Env {
+    let e = env().await;
+    e.w.fake
+        .set_bytes("attachments/tray.png", b"\x89PNG\r\n\x1a\nZEBRA-picture");
+    e.w.fake.show(
+        4,
+        common::shown(vec![common::op("create-file", &["attachments/tray.png"])]),
+    );
+    e
+}
+
+/// The moderator hid the content of change `n`, as the store holds it: the tip rule is the form's, and the content of a view's tip is
+/// not what the form lets be hidden, so a hide of a file the tip holds is written as the record.
+pub(crate) fn hide_recorded(e: &Env, n: u64) {
+    use inklkunn_store::{
+        Actor, GovernanceStore, HiddenItem, HiddenItemKind, HiddenParts, ReasonCategory, Role,
+        TombstoneAct, TombstoneActId, TombstoneEvent, TombstoneEventId,
+    };
+    e.w.store
+        .record_tombstone_event(&TombstoneEvent {
+            id: TombstoneEventId::new(),
+            act_id: TombstoneActId::new(),
+            wiki: e.w.wiki.id.clone(),
+            at: common::NOW,
+            act: TombstoneAct::Hide,
+            item: HiddenItem {
+                kind: HiddenItemKind::PageRevision,
+                id: common::block_id(n),
+                reference: None,
+            },
+            parts: HiddenParts {
+                content: true,
+                summary: false,
+                author: false,
+            },
+            category: Some(ReasonCategory::PersonalData),
+            note: None,
+            affected: None,
+            by: Actor {
+                account: e.maintainer.clone(),
+                rung: Role::Maintainer,
+            },
+            policy_block: None,
+            of_event: None,
+            appeal: None,
+            declined_transition: None,
+        })
+        .expect("a hide");
+}
+
+/// Ask the file on the content origin as `who`.
+pub(crate) async fn file_as(e: &Env, who: Option<&AccountId>) -> common::Answer {
+    let id = who.map(ToString::to_string);
+    let mut extra = Vec::new();
+    if let Some(id) = &id {
+        extra.push(("x-test-account", id.as_str()));
+    }
+    common::request(
+        &e.w,
+        common::CONTENT,
+        "GET",
+        "/handbook/-/file/tray.png",
+        &extra,
+    )
+    .await
+}
+
+/// **The surface `attachment-file`**: a hidden file is `410` with its sentence and none of its bytes, for every viewer including the
+/// `moderate` rung, in every byte of the answer and its headers.
+#[tokio::test]
+async fn surface_attachment_file() {
+    let e = with_attachment().await;
+    for who in viewers(&e) {
+        let a = file_as(&e, who.as_ref()).await;
+        assert_eq!(a.status, StatusCode::OK, "{who:?}");
+        assert!(
+            a.bytes.ends_with(b"ZEBRA-picture"),
+            "the file is served before it is hidden"
+        );
+    }
+    hide_recorded(&e, 4);
+    for who in viewers(&e) {
+        let a = file_as(&e, who.as_ref()).await;
+        assert_eq!(a.status, StatusCode::GONE, "{who:?}: {}", a.body());
+        nothing_hidden_in(&a, "the file");
+        assert_eq!(a.body(), "This file is hidden by moderation.");
+    }
+}

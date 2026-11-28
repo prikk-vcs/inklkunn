@@ -176,7 +176,11 @@ fn prepare_probing(
         // operator's two limits (D-3).
         .with_governance_snapshots(store.clone())
         .with_platform_limits(web.governance)
-        .with_writes_background(index_warmer.clone()),
+        .with_writes_background(index_warmer.clone())
+        // The one origin a page's image may be loaded from (RFC 011 D-3), and what the file route may hold of the admission budget at
+        // once: a quarter of it (D-2), so that images can never make a page read answer busy.
+        .with_content_origin(&config.content_origin.to_string())
+        .with_file_share((web.admission_budget_mib << 20) / 4),
     );
     let weak_read = Arc::downgrade(&read);
     let builder: std::sync::Weak<dyn index_warm::Build> = weak_read;

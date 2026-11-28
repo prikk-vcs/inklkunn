@@ -695,3 +695,5 @@ exact :: history.rs :: role :: a placeholder name of a catalog message
 exact :: history.rs :: authority :: a placeholder name of a catalog message
 exact :: words.rs :: role :: a placeholder name of a catalog message
 exact :: words.rs :: authority :: a placeholder name of a catalog message
+# --- 0.6.0, RFC 011 A-T1: the content origin's file route
+scope :: file.rs :: * :: the file route's media types, file extensions, signature bytes and the shape of one header value (`Content-Disposition`): machine-readable data, no sentence a reader sees; every sentence the route says is a catalog message (`file.*`)

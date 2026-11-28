@@ -174,6 +174,7 @@ fn the_read_settings_have_the_defaults_the_design_names_and_named_refusals() {
             index_max_mib: 4096,
             index_max_files: 200_000,
             page_max_kib: 1024,
+            file_max_bytes: ReadConfig::default().file_max_bytes,
             knowledge_review_after_days: 1096
         }
     );
@@ -188,6 +189,7 @@ fn the_read_settings_have_the_defaults_the_design_names_and_named_refusals() {
         ("INKLKUNN_INDEX_MAX_MIB", "512"),
         ("INKLKUNN_INDEX_MAX_FILES", "1000"),
         ("INKLKUNN_PAGE_MAX_KIB", "256"),
+        ("INKLKUNN_FILE_MAX_BYTES", "1048576"),
         ("INKLKUNN_KNOWLEDGE_REVIEW_AFTER_DAYS", "365"),
         ("INKLKUNN_TRUSTED_PROXIES", "10.0.0.0/8, 192.0.2.1 ,"),
     ])
@@ -199,6 +201,7 @@ fn the_read_settings_have_the_defaults_the_design_names_and_named_refusals() {
             index_max_mib: 512,
             index_max_files: 1000,
             page_max_kib: 256,
+            file_max_bytes: 1_048_576,
             knowledge_review_after_days: 365
         }
     );
@@ -209,6 +212,9 @@ fn the_read_settings_have_the_defaults_the_design_names_and_named_refusals() {
         ("INKLKUNN_INDEX_MAX_MIB", "0"),
         ("INKLKUNN_INDEX_MAX_FILES", "many"),
         ("INKLKUNN_PAGE_MAX_KIB", "0"),
+        ("INKLKUNN_FILE_MAX_BYTES", "0"),
+        ("INKLKUNN_FILE_MAX_BYTES", "536870913"),
+        ("INKLKUNN_FILE_MAX_BYTES", "huge"),
         ("INKLKUNN_KNOWLEDGE_REVIEW_AFTER_DAYS", "0"),
         ("INKLKUNN_KNOWLEDGE_REVIEW_AFTER_DAYS", "36501"),
         ("INKLKUNN_KNOWLEDGE_REVIEW_AFTER_DAYS", "three years"),
@@ -221,6 +227,7 @@ fn the_read_settings_have_the_defaults_the_design_names_and_named_refusals() {
         "INKLKUNN_INDEX_MAX_MIB",
         "INKLKUNN_INDEX_MAX_FILES",
         "INKLKUNN_PAGE_MAX_KIB",
+        "INKLKUNN_FILE_MAX_BYTES",
         "INKLKUNN_KNOWLEDGE_REVIEW_AFTER_DAYS",
         "INKLKUNN_TRUSTED_PROXIES",
     ] {

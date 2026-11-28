@@ -30,7 +30,7 @@ use inklkunn_core::{Action, CheckOutcome, Declined, NotChecked, PageView, Resour
 use inklkunn_store::{Slug, VerificationState, WikiId, WikiRecord};
 
 use crate::catalog::{Key, Rich, T};
-use crate::discover::Subject;
+use crate::discover::{Origins, Subject};
 use crate::knowledge::marks::{self, BodyPart, ParagraphClaim};
 use crate::knowledge::paths as knowledge_paths;
 use crate::pages::{self, Page, PageState, answer, render_form_refused};
@@ -456,7 +456,14 @@ pub(crate) enum Shown {
     },
 }
 
-fn read_page(services: &Services, headers: &HeaderMap, t: T, slug: &str, raw_rest: &str) -> Shown {
+fn read_page(
+    services: &Services,
+    origins: &Origins,
+    headers: &HeaderMap,
+    t: T,
+    slug: &str,
+    raw_rest: &str,
+) -> Shown {
     let Some(wiki) = open(services, headers, slug) else {
         return Shown::NotFound;
     };
@@ -476,7 +483,8 @@ fn read_page(services: &Services, headers: &HeaderMap, t: T, slug: &str, raw_res
             }
         },
     };
-    let links = WikiLinks::new(t, wiki.slug.as_str(), view_name.as_deref());
+    // The page's images are the wiki's files, on the content origin (RFC 011 D-3).
+    let links = WikiLinks::new(t, wiki.slug.as_str(), view_name.as_deref()).with_files(origins);
     match services
         .read
         .page(&wiki, view_full.as_deref(), &address.title, &links)
@@ -588,8 +596,10 @@ pub(crate) async fn view_page(
     };
     let t = page.t();
     let slug_for_work = slug.clone();
+    let origins = state.origins.clone();
     let shown =
-        blocking(move || read_page(&services, &headers, t, &slug_for_work, &raw_rest)).await;
+        blocking(move || read_page(&services, &origins, &headers, t, &slug_for_work, &raw_rest))
+            .await;
     let Some(shown) = shown else {
         return render_failed(&page);
     };

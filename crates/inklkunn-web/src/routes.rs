@@ -20,9 +20,9 @@ use crate::origin::Dispatch;
 use crate::pages::{self, LANGUAGE_PATH, PageState};
 use crate::services::Services;
 use crate::{
-    account, api, appeals, changes, csrf, discover, health, history, inbox, knowledge, people,
-    policy, probe, proposals, protections, raw, restore, search, signin, style, tombstone, views,
-    watch, web_only, wiki,
+    account, api, appeals, changes, csrf, discover, file, health, history, inbox, knowledge,
+    people, policy, probe, proposals, protections, raw, restore, search, signin, style, tombstone,
+    views, watch, web_only, wiki,
 };
 
 /// One declared entry point and the handler that serves it.
@@ -838,6 +838,15 @@ fn wiki_specs() -> Vec<Spec> {
             handler: || get(raw::raw_refused),
         },
         Spec {
+            path: "/{slug}/-/file/{*path}",
+            methods: &["GET", "HEAD"],
+            web_only: false,
+            guard: Guard::Public {
+                reason: "refuses: an attachment's bytes are served only on the content origin, so this origin answers every request for them with the generic not-found page and reads nothing",
+            },
+            handler: || get(file::file_refused),
+        },
+        Spec {
             path: "/{slug}/{*title}",
             methods: &["GET", "HEAD"],
             web_only: false,
@@ -847,15 +856,24 @@ fn wiki_specs() -> Vec<Spec> {
     ]
 }
 
-/// The content origin's entry points: a page's source, byte for byte, and nothing else.
+/// The content origin's entry points: a page's source, byte for byte, and an attachment's bytes (RFC 011 D-1), and nothing else.
 fn content_specs() -> Vec<Spec> {
-    vec![Spec {
-        path: "/{slug}/-/raw/{*title}",
-        methods: &["GET", "HEAD"],
-        web_only: false,
-        guard: Guard::Action(Action::Read),
-        handler: || get(raw::raw_content),
-    }]
+    vec![
+        Spec {
+            path: "/{slug}/-/raw/{*title}",
+            methods: &["GET", "HEAD"],
+            web_only: false,
+            guard: Guard::Action(Action::Read),
+            handler: || get(raw::raw_content),
+        },
+        Spec {
+            path: "/{slug}/-/file/{*path}",
+            methods: &["GET", "HEAD"],
+            web_only: false,
+            guard: Guard::Action(Action::Read),
+            handler: || get(file::file_content),
+        },
+    ]
 }
 
 /// The content origin's declared entry points.
@@ -889,6 +907,10 @@ pub(crate) fn application_with(
 ) -> Result<Router, RouteError> {
     application_table()?;
     let https = origins.app_origin().scheme() == Scheme::Https;
+    let surface = Surface::Application {
+        https,
+        content_origin: origins.content_origin().to_string(),
+    };
     let state = PageState {
         https,
         services,
@@ -914,7 +936,7 @@ pub(crate) fn application_with(
         // token is checked before any wiki is looked up (handoff 004 P6).
         .layer(from_fn_with_state(state, csrf::layer))
         .layer(from_fn(move |req, next| {
-            headers::layer(Surface::Application { https }, req, next)
+            headers::layer(surface.clone(), req, next)
         })))
 }
 
@@ -927,6 +949,10 @@ pub(crate) fn content_with(
 ) -> Result<Router, RouteError> {
     content_table()?;
     let https = origins.content_origin().scheme() == Scheme::Https;
+    let surface = Surface::Content {
+        https,
+        image_corp: origins.image_corp(),
+    };
     let mut router = Router::new();
     for spec in content_specs() {
         router = router.route(spec.path, (spec.handler)());
@@ -939,7 +965,7 @@ pub(crate) fn content_with(
             origins: Arc::new(origins),
         })
         .layer(from_fn(move |req, next| {
-            headers::layer(Surface::Content { https }, req, next)
+            headers::layer(surface.clone(), req, next)
         })))
 }
 
@@ -953,7 +979,11 @@ pub fn site_with(
     config: &WebConfig,
     services: Option<Arc<Services>>,
 ) -> Result<Router, RouteError> {
-    let origins = Origins::new(config.app_origin.clone(), config.content_origin.clone());
+    let origins = Origins::new(
+        config.app_origin.clone(),
+        config.content_origin.clone(),
+        config.image_corp,
+    );
     let dispatch = Dispatch::new(
         application_with(origins.clone(), services.clone())?,
         content_with(origins, services)?,

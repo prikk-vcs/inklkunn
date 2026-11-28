@@ -71,6 +71,8 @@ struct State {
     fail_show: bool,
     /// What `stat` answers instead of a file's size or its absence, when set.
     fail_stat: Option<StorageError>,
+    /// How long a `read` takes (a file that is being read while another request comes).
+    read_delay: std::time::Duration,
 }
 
 /// How many of the calls that cost a process for each page were asked ([`Fake::asked`]).
@@ -287,6 +289,11 @@ impl Fake {
     pub fn fail_stat(&self, refusal: Option<StorageError>) {
         self.state().fail_stat = refusal;
     }
+
+    /// Make every `read` take this long, **without holding the double** (other calls go on meanwhile).
+    pub fn slow_reads(&self, delay: std::time::Duration) {
+        self.state().read_delay = delay;
+    }
 }
 
 pub fn clean() -> Verification {
@@ -458,7 +465,7 @@ impl Storage for Fake {
             Point::View(_) => Some(&s.files),
         };
         // As the real read is bounded: a file over the bound is refused, not cut.
-        files
+        let answer = files
             .and_then(|f| f.get(path))
             .filter(|bytes| bytes.len() as u64 <= max_bytes)
             .cloned()
@@ -467,7 +474,13 @@ impl Storage for Fake {
                 message: format!("no {path}, or it is over {max_bytes} bytes"),
                 kind: None,
                 reason: None,
-            })
+            });
+        let delay = s.read_delay;
+        drop(s);
+        if !delay.is_zero() {
+            std::thread::sleep(delay);
+        }
+        answer
     }
 
     fn history(&self, _: &Path, view: &Point, limit: Option<u64>) -> Result<History> {
@@ -821,6 +834,29 @@ pub fn assemble(
     assemble_under(storage, store, layout, None)
 }
 
+/// The same world, served by a read service whose file route may hold at most `bytes` of the admission budget at once.
+pub fn with_file_share(w: &World, bytes: u64) -> World {
+    with_file_limits(w, Some(bytes), None)
+}
+
+/// The same world, served by a read service whose file route holds at most `share` of the admission budget at once and serves files of
+/// at most `max` bytes (`None`: as the server defaults).
+pub fn with_file_limits(w: &World, share: Option<u64>, max: Option<u64>) -> World {
+    let dir = TempDir::new("share");
+    let layout = RootLayout::new(dir.0.join("root"));
+    let storage: Arc<dyn Storage> = w.fake.clone();
+    let (services, audit, log) = assemble_shared(storage, &w.store, layout, None, share, max);
+    World {
+        fake: w.fake.clone(),
+        store: w.store.clone(),
+        wiki: w.wiki.clone(),
+        services,
+        audit,
+        log,
+        _dir: dir,
+    }
+}
+
 /// The rules a test fixes for every wiki of the world: what the read service would have read from the default view's tip.
 struct FixedRules(Arc<inklkunn_core::governance::Rules>);
 
@@ -875,26 +911,42 @@ pub fn assemble_under(
     layout: RootLayout,
     rules: Option<Arc<dyn inklkunn_core::RulesSource>>,
 ) -> (Arc<Services>, Arc<MemoryAudit>, Arc<Mutex<Vec<String>>>) {
+    assemble_shared(storage, store, layout, rules, None, None)
+}
+
+/// [`assemble_under`], with the file route's share of the admission budget set when `file_share` is given.
+fn assemble_shared(
+    storage: Arc<dyn Storage>,
+    store: &Arc<MemoryStore>,
+    layout: RootLayout,
+    rules: Option<Arc<dyn inklkunn_core::RulesSource>>,
+    file_share: Option<u64>,
+    file_max: Option<u64>,
+) -> (Arc<Services>, Arc<MemoryAudit>, Arc<Mutex<Vec<String>>>) {
     let tombstones = Arc::new(inklkunn_core::tombstone::Tombstones::new(
         store.clone(),
         store.clone(),
     ));
-    let read = Arc::new(
-        ReadService::new(
-            storage.clone(),
-            store.clone(),
-            store.clone(),
-            layout.clone(),
-            ReadConfig {
-                tip_ttl: std::time::Duration::ZERO,
-                ..ReadConfig::default()
-            },
-            None,
-        )
-        .with_revision_flags(store.clone())
-        .with_tombstones(tombstones.clone())
-        .with_clock(|| NOW),
-    );
+    let mut read = ReadService::new(
+        storage.clone(),
+        store.clone(),
+        store.clone(),
+        layout.clone(),
+        ReadConfig {
+            tip_ttl: std::time::Duration::ZERO,
+            file_max_bytes: file_max.unwrap_or(ReadConfig::default().file_max_bytes),
+            ..ReadConfig::default()
+        },
+        None,
+    )
+    .with_revision_flags(store.clone())
+    .with_tombstones(tombstones.clone())
+    .with_content_origin("http://localhost:8081")
+    .with_clock(|| NOW);
+    if let Some(bytes) = file_share {
+        read = read.with_file_share(bytes);
+    }
+    let read = Arc::new(read);
     let verifier = Arc::new(Verifier::new(storage, store.clone(), layout).with_clock(|| NOW));
     let audit = Arc::new(MemoryAudit::new());
     let mut authz = StoreAuthz::new(store.clone(), store.clone()).with_restrictions(store.clone());

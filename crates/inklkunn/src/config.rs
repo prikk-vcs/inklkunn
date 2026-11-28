@@ -19,6 +19,7 @@
 //! | `INKLKUNN_PAGE_MAX_KIB` | (`serve`, and `wiki import-folder`: from the environment, or from `--config FILE`) the largest page source read, in KiB | `1024` |
 //! | `INKLKUNN_IMPORT_MAX_REVISIONS` | (`wiki import-bundle`: from the environment, or from `--config FILE`) the most revisions of a bundle that are replayed, one block each (RFC 007 D-2). A bundle with more is refused at the plan, with its count and the cap; `--no-history` imports its pages as they are, in one change. **The default is set from the measured cost of replaying a history (500 blocks: 270 s; about nine minutes for 1,000), and moves only on a measurement** | `1000` |
 //! | `INKLKUNN_IMPORT_MAX_HISTORY_MIB` | (`wiki import-bundle`: from the environment, or from `--config FILE`) the most MiB of `history/` a bundle may hold (RFC 007 D-5; threat model C-5e). A bundle with more is refused, and `--no-history` is the way on | `256` |
+//! | `INKLKUNN_FILE_MAX_BYTES` | (`serve`) the largest attachment the content origin serves, in bytes (RFC 011 D-2); a larger file answers *too large to serve* and none of it is read. **The server holds a file's bytes in memory while it answers, and the file route may hold at most a quarter of `INKLKUNN_ADMISSION_BUDGET_MIB` at once** (beyond it a request is told the server is busy, and no page read is) | `536870912` (512 MiB, the most one change can carry) |
 //! | `INKLKUNN_KNOWLEDGE_REVIEW_AFTER_DAYS` | (`serve`) `knowledge.review_after` (RFC 005 part 2 D-10): how many days after a person last reviewed a source it is listed on the health list *Sources to review*; a source marked unavailable, or never reviewed, is listed whatever this says. The wiki fetches nothing: a person looks at a source and says so in a proposal | `1096` (three years) |
 //! | `INKLKUNN_GOVERNANCE_ENTRY_MAX` | (`serve`) the platform constitution's first limit (RFC 006 D-3): the highest `entry` rung a wiki's policy may give every signed-in account without a grant: `none`, `observer`, `questioner` or `contributor`. A policy above it is refused when it is accepted; if the operator lowers it later, a wiki above it is read as if it were at the limit, and its policy page says so | `contributor` |
 //! | `INKLKUNN_GOVERNANCE_LIMIT_DAYS` | (`serve`) the platform constitution's second limit (RFC 006 D-3): the longest a temporary protection or restriction may last, in days (1 to 3650) | `90` |
@@ -335,6 +336,8 @@ pub struct ReadSettings {
     pub index_max_files: u64,
     /// `INKLKUNN_PAGE_MAX_KIB`, default 1024.
     pub page_max_kib: u64,
+    /// `INKLKUNN_FILE_MAX_BYTES`, default the most one change can carry (512 MiB).
+    pub file_max_bytes: u64,
     /// `INKLKUNN_KNOWLEDGE_REVIEW_AFTER_DAYS`, default 1096 (`knowledge.review_after`, three years).
     pub knowledge_review_after_days: u64,
 }
@@ -346,6 +349,7 @@ impl Default for ReadSettings {
             index_max_mib: 4096,
             index_max_files: 200_000,
             page_max_kib: 1024,
+            file_max_bytes: ReadConfig::default().file_max_bytes,
             knowledge_review_after_days: 1096,
         }
     }
@@ -398,6 +402,12 @@ impl ReadSettings {
             index_max_mib: number("INKLKUNN_INDEX_MAX_MIB", 4096, 1, 1_048_576)?,
             index_max_files: number("INKLKUNN_INDEX_MAX_FILES", 200_000, 1, 100_000_000)?,
             page_max_kib: number("INKLKUNN_PAGE_MAX_KIB", 1024, 1, 1_048_576)?,
+            file_max_bytes: number(
+                "INKLKUNN_FILE_MAX_BYTES",
+                ReadConfig::default().file_max_bytes,
+                1,
+                ReadConfig::default().file_max_bytes,
+            )?,
             knowledge_review_after_days: number(
                 "INKLKUNN_KNOWLEDGE_REVIEW_AFTER_DAYS",
                 1096,
@@ -414,6 +424,7 @@ impl ReadSettings {
             page_max_bytes: self.page_max_kib << 10,
             index_max_bytes: self.index_max_mib << 20,
             index_max_files: self.index_max_files,
+            file_max_bytes: self.file_max_bytes,
         }
     }
 }
@@ -566,6 +577,7 @@ pub const KNOWN: &[&str] = &[
     "INKLKUNN_INDEX_MAX_MIB",
     "INKLKUNN_INDEX_MAX_FILES",
     "INKLKUNN_PAGE_MAX_KIB",
+    "INKLKUNN_FILE_MAX_BYTES",
     "INKLKUNN_KNOWLEDGE_REVIEW_AFTER_DAYS",
     "INKLKUNN_IMPORT_MAX_REVISIONS",
     "INKLKUNN_IMPORT_MAX_HISTORY_MIB",

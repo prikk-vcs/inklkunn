@@ -234,6 +234,18 @@ pub const SURFACES: &[Surface] = &[
         ),
     },
     Surface {
+        // An attachment's bytes on the content origin (RFC 011 D-1, D-2): the file `attachments/{path}` as the default view's tip
+        // holds it, read **through the one reader** (`ReadService::attachment`, which reads through `file_at`). A hidden file is
+        // `410` and never read; one nobody is recorded as having written is `503` and not given. The same file as an image in a
+        // page is decided by the same reader (without its bytes) and says its tombstone in the page, which is that page's own row.
+        id: "attachment-file",
+        shows: Shows::new(true, false, false),
+        routes: &["/{slug}/-/file/{*path}"],
+        api: &[],
+        test: "surface_attachment_file",
+        unchecked: Unchecked::TryAgain("unchecked_attachment_file"),
+    },
+    Surface {
         // The offer to restore a removed page: a rollback of the removing change or a draft with the page's last text. It copies
         // the text that would come back (never from a revision whose content is hidden) and the removal's summary (the rollback
         // draft's own, which is the masked one).

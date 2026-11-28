@@ -66,6 +66,72 @@ impl Proof {
             &plain(main_of(&seed)),
         );
 
+        // RFC 011 (0.6.0), acceptance criterion 1: the page shows its image, served from the content origin, inline, as the PNG it is,
+        // and the application's policy allows exactly that. The image is the converter's `![tray](../../../attachments/tray.png)`.
+        let content = format!("localhost:{}", self.running.content_port);
+        let src = format!("http://{content}/allotment/-/file/tray.png");
+        self.t.saw(
+            seed.body.contains(&format!("<img class=\"wikilink-embed\" src=\"{src}\" alt=\"tray\">")),
+            "the page's image is an <img> whose address is the file on the content origin (a Markdown image whose path climbs out of the book's folders to `attachments/`)",
+            &plain(main_of(&seed)),
+        );
+        self.t.saw(
+            seed.head.to_ascii_lowercase().contains(&format!(
+                "img-src 'self' http://{content}; form-action 'self'"
+            )),
+            "the page's policy is the old one with the content origin added to `img-src`",
+            &seed.head,
+        );
+        let tray = std::fs::read(bundle.join("attachments/tray.png")).unwrap();
+        let on_content = |path: &str| {
+            wire(
+                self.running.port,
+                "GET",
+                path,
+                &[("Host".to_owned(), content.clone())],
+                b"",
+            )
+        };
+        let image = on_content("/allotment/-/file/tray.png");
+        let head = image.head.to_ascii_lowercase();
+        self.t.saw(
+            image.status == 200
+                && head.contains("content-type: image/png")
+                && head.contains(&format!("content-length: {}", tray.len()))
+                && head.contains("x-content-type-options: nosniff")
+                && head.contains("cache-control: private, no-cache")
+                && head.contains("sandbox")
+                && !head.contains("content-disposition"),
+            "the image is served from the content origin, inline, as the converter's PNG (its length), sandboxed and not to be sniffed, and a browser asks again each time",
+            &image.head,
+        );
+        let notes = on_content("/allotment/-/file/notes.txt");
+        self.t.saw(
+            notes.status == 200
+                && notes
+                    .head
+                    .to_ascii_lowercase()
+                    .contains("content-type: application/octet-stream")
+                && notes
+                    .head
+                    .to_ascii_lowercase()
+                    .contains("content-disposition: attachment"),
+            "the text attachment is a download, never shown",
+            &notes.head,
+        );
+        let on_app = self.anonymous.get("/allotment/-/file/tray.png");
+        self.t.saw(
+            on_app.status == 404 && !on_app.head.to_ascii_lowercase().contains("image/png"),
+            "the application origin serves none of the wiki's file bytes",
+            &on_app.head,
+        );
+        let missing = on_content("/allotment/-/file/nothing.png");
+        self.t.saw(
+            missing.status == 404,
+            "a file that is not there is the plain not-found",
+            &missing.head,
+        );
+
         // The attachments and their sidecars, kept as they are.
         let export = self.export("allotment", "export-allotment");
         self.t
@@ -133,20 +199,14 @@ impl Proof {
             &said,
         );
 
-        // What a reader can do with an attachment in this build.
-        let img = seed
-            .body
-            .contains("<img src=\"../../../attachments/tray.png\"");
+        // What a reader can do with an attachment in this build (0.6.0, RFC 011 A-T1, A-T2): fetch it from the content origin (above); the
+        // page about it and its licence come with A-T4, and the application origin's own paths still serve none of its bytes.
         let tray = self.anonymous.get("/allotment/attachments/tray.png");
         let raw = self.anonymous.get("/allotment/-/raw/attachments/tray.png");
         self.t.saw(
-            img,
-            "the page's picture is the book's own relative path to the attachment, written as the bundle wrote it",
-            &seed.body,
+            tray.status == 404 && raw.status == 404,
+            "the application origin's own paths for an attachment (`/allotment/attachments/tray.png`, `/allotment/-/raw/attachments/tray.png`) are not found: the bytes are on the content origin only",
+            &format!("{} {}", tray.status, raw.status),
         );
-        self.t.note(&format!(
-            "FINDING: no route of this build serves an attachment or shows its licence: `/allotment/attachments/tray.png` answers {}, `/allotment/-/raw/attachments/tray.png` answers {} (the raw route is for pages by title; RFC 007 adds none: requirements WEB-10 plans attachments on the content origin). The attachments are in the repository and in every export, with their sidecars; a reader cannot fetch one yet",
-            tray.status, raw.status
-        ));
     }
 }

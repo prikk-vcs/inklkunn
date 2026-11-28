@@ -4842,4 +4842,20 @@ pub const CATALOG: &[Entry] = &[
         "outcome_note.summary_hidden",
         "The summary of this proposal is hidden; the proposer revises it first. Nothing was changed, and the proposal is still held for review.",
     ),
+    msg("file.hidden", "This file is hidden by moderation."),
+    msg(
+        "file.embed_hidden",
+        "A file is hidden by moderation. Reason: {category}. Role: {role}. Date: {date}.",
+    ),
+    msg("file.embed_pending", "This file is not checked yet."),
+    msg(
+        "file.embed_changed",
+        "This file has changed since; see the current one.",
+    ),
+    msg("file.embed_removed", "This file has since been removed."),
+    msg("file.too_large", "This file is too large to be served."),
+    msg(
+        "file.busy",
+        "Files are being served to many readers just now. Try again in a little while.",
+    ),
 ];

@@ -131,3 +131,64 @@ fn the_three_settings_are_checked_together() {
         );
     }
 }
+
+fn corp(app: &str, content: &str) -> ImageCorp {
+    image_corp(
+        &Origin::parse(app).unwrap(),
+        &Origin::parse(content).unwrap(),
+    )
+}
+
+#[test]
+fn two_origins_are_one_site_only_when_it_cannot_be_otherwise() {
+    // The same host (ports are no part of a site), and a subdomain of the application's host (or the reverse).
+    for (app, content) in [
+        ("http://localhost:8080", "http://localhost:8081"),
+        ("https://wiki.example", "https://files.wiki.example"),
+        ("https://wiki.example", "https://a.b.wiki.example:8443"),
+        ("https://files.wiki.example", "https://wiki.example"),
+        ("https://wiki.example.org", "https://files.wiki.example.org"),
+        ("http://127.0.0.1:8080", "http://127.0.0.1:8081"),
+    ] {
+        assert_eq!(corp(app, content), ImageCorp::SameSite, "{app} {content}");
+    }
+    // Not found one, which costs a third party's page nothing it had and an image of the application's nothing: siblings, because only the
+    // public-suffix list tells `example.org` from `co.uk`; another name; another scheme; an IP and a name; a parent that is a single label.
+    for (app, content) in [
+        ("https://wiki.example.org", "https://files.example.org"),
+        ("https://a.co.uk", "https://b.co.uk"),
+        ("https://wiki.example", "https://files.example"),
+        ("https://wiki.example", "https://notwiki.example"),
+        ("https://wiki.example", "https://wiki.example.evil.example"),
+        ("https://wiki.example", "http://localhost:8081"),
+        ("http://localhost:8080", "http://127.0.0.1:8081"),
+        ("http://127.0.0.1:8080", "http://127.0.0.2:8081"),
+        ("http://127.0.0.1:8080", "http://[::1]:8081"),
+        ("https://localhost", "https://files.localhost"),
+        ("https://example", "https://files.example"),
+    ] {
+        assert_eq!(
+            corp(app, content),
+            ImageCorp::CrossOrigin,
+            "{app} {content}"
+        );
+    }
+}
+
+#[test]
+fn the_decision_is_made_once_with_the_origins_and_kept_in_the_config() {
+    let same = WebConfig::new(
+        "127.0.0.1:8080",
+        "http://localhost:8080",
+        "http://localhost:8081",
+    )
+    .unwrap();
+    assert_eq!(same.image_corp, ImageCorp::SameSite);
+    let apart = WebConfig::new(
+        "127.0.0.1:8080",
+        "http://localhost:8080",
+        "http://127.0.0.1:8081",
+    )
+    .unwrap();
+    assert_eq!(apart.image_corp, ImageCorp::CrossOrigin);
+}

@@ -44,8 +44,9 @@ impl Dispatch {
         let mut res = pages::misdirected(headers);
         apply(
             &mut res,
-            Surface::Application {
+            &Surface::Application {
                 https: self.app_origin.scheme() == crate::config::Scheme::Https,
+                content_origin: self.content_origin.to_string(),
             },
         );
         res

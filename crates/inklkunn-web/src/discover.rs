@@ -41,11 +41,21 @@ use crate::wiki::{blocking, open};
 pub(crate) struct Origins {
     app: Origin,
     content: Origin,
+    image_corp: crate::config::ImageCorp,
 }
 
 impl Origins {
-    pub(crate) fn new(app: Origin, content: Origin) -> Self {
-        Origins { app, content }
+    pub(crate) fn new(app: Origin, content: Origin, image_corp: crate::config::ImageCorp) -> Self {
+        Origins {
+            app,
+            content,
+            image_corp,
+        }
+    }
+
+    /// What the content origin's images say of who may embed them (decided at configuration).
+    pub(crate) fn image_corp(&self) -> crate::config::ImageCorp {
+        self.image_corp
     }
 
     /// An address on the application origin; `path` starts with `/`.
