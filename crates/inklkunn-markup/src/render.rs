@@ -58,6 +58,92 @@ pub enum LinkHref {
     External(String),
     /// An attachment (an image embed resolves here).
     Attachment(String),
+    /// An image the caller has **decided** from what it knows of the file (RFC 011 D-3): shown, or said not to
+    /// be, and why. Never decided from the file's bytes.
+    Embed(Embed),
+}
+
+/// What an image the page names becomes (see [`LinkHref::Embed`] and [`RenderLinks::image`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Embed {
+    /// Shown: an `<img>` whose `src` is `src`, inside a link to `page` (the attachment page) when there is one.
+    Image {
+        /// The address the image is loaded from.
+        src: String,
+        /// The address of the page about the file, so that an image always leads to its licence.
+        page: Option<String>,
+    },
+    /// Not shown, and said why: `text` (plain, escaped here) stands in the image's place, as a link to `page`
+    /// when there is one.
+    Note {
+        /// Which reason it is, for the page's styling and nothing else.
+        kind: NoteKind,
+        /// The sentence, in the reader's language.
+        text: String,
+        /// Where a reader may read more, when there is such a page.
+        page: Option<String>,
+    },
+}
+
+/// Why an image is not shown. Each is a class of the note, so a style can tell them apart; the words are the
+/// caller's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteKind {
+    /// Moderation hid the file (the tombstone).
+    Hidden,
+    /// Whose file it is has not been settled yet: nothing is hidden, and nothing is shown.
+    NotChecked,
+    /// An older version of the page: the file has changed since.
+    Changed,
+    /// An older version of the page: the file has been removed since.
+    Removed,
+}
+
+impl NoteKind {
+    fn class(self) -> &'static str {
+        match self {
+            NoteKind::Hidden => "embed-note-hidden",
+            NoteKind::NotChecked => "embed-note-pending",
+            NoteKind::Changed => "embed-note-changed",
+            NoteKind::Removed => "embed-note-removed",
+        }
+    }
+}
+
+impl Embed {
+    /// The HTML that stands for the image. `alt` is the image's alternative text and `width` its attribute, ready
+    /// to write (empty or ` width="…"`).
+    fn html(&self, alt: &str, width: &str, target_attr: &str) -> String {
+        match self {
+            Embed::Image { src, page } => {
+                let image = format!(
+                    "<img class=\"wikilink-embed\" src=\"{}\" alt=\"{}\"{width}>",
+                    escape_href(src),
+                    escape_html(alt)
+                );
+                match page {
+                    Some(page) if href_is_allowed(page) => format!(
+                        "<span class=\"embed\"><a class=\"embed-link\" href=\"{}\">{image}</a></span>",
+                        escape_href(page)
+                    ),
+                    _ => format!("<span class=\"embed\">{image}</span>"),
+                }
+            }
+            Embed::Note { kind, text, page } => match page {
+                Some(page) if href_is_allowed(page) => format!(
+                    "<a class=\"embed embed-note {}\" href=\"{}\"{target_attr}>{}</a>",
+                    kind.class(),
+                    escape_href(page),
+                    escape_html(text)
+                ),
+                _ => format!(
+                    "<span class=\"embed embed-note {}\"{target_attr}>{}</span>",
+                    kind.class(),
+                    escape_html(text)
+                ),
+            },
+        }
+    }
 }
 
 /// The caller's knowledge of where links and tags lead.
@@ -65,6 +151,13 @@ pub trait RenderLinks {
     /// Decide a free link's destination. `link.start`/`link.end` are offsets into the text the renderer
     /// scanned (the body after the container pre-pass), not into the caller's body.
     fn link(&self, link: &Link) -> LinkHref;
+    /// What a Markdown image `![alt](src)` becomes, when `src` names a file of the wiki (a relative path): the
+    /// caller decides it as it decides an embed's (RFC 011 D-3). `None` (the default, and the answer for a
+    /// `src` that is not a file of the wiki) leaves the image as the parser wrote it. Asked only for the
+    /// page's own images, not for those of a page it includes.
+    fn image(&self, _src: &str) -> Option<Embed> {
+        None
+    }
     /// The href of a tag page, if tags have one.
     fn tag(&self, _tag: &str) -> Option<String> {
         None
@@ -353,7 +446,8 @@ fn render_body(body: &str, ctx: &mut Ctx<'_>, level: &Level) -> Body {
     let with_ranges = transclude::splice(with_ranges, &fragments, ctx, level);
     let (events, toc) = rewrite_headings(with_ranges, &lines, &scan_anchors, level);
     let events = rewrite_callouts(events);
-    let events = rewrite_links(events);
+    // The page's own images are decided by the caller; an included page's are not (its paths are not this page's).
+    let events = rewrite_links(events, ctx.links, level.depth == 0);
     let events = blocks::attach(events);
     let mut out = String::with_capacity(source.len() * 2);
     html::push_html(&mut out, events.into_iter());
@@ -738,25 +832,30 @@ fn render_link(l: &Link, links: &dyn RenderLinks, id_prefix: &str, root_prefix: 
             escape_html(label)
         )
     };
+    let embed_alt = || {
+        l.label
+            .clone()
+            .filter(|s| !s.chars().all(|c| c.is_ascii_digit() || c == 'x'))
+            .unwrap_or_else(|| last.clone())
+    };
+    let embed_width = || {
+        l.label
+            .as_deref()
+            .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+            .map(|w| format!(" width=\"{w}\""))
+            .unwrap_or_default()
+    };
     match links.link(l) {
+        LinkHref::Embed(Embed::Image { src, .. }) if !href_is_allowed(&src) => blocked(&last),
+        LinkHref::Embed(embed) => embed.html(&embed_alt(), &embed_width(), &target_attr),
         LinkHref::Attachment(href) if !href_is_allowed(&href) => blocked(&last),
         LinkHref::Attachment(href) if is_image => {
-            let alt = l
-                .label
-                .clone()
-                .filter(|s| !s.chars().all(|c| c.is_ascii_digit() || c == 'x'))
-                .unwrap_or(last);
-            let width = l
-                .label
-                .as_deref()
-                .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
-                .map(|w| format!(" width=\"{w}\""))
-                .unwrap_or_default();
             // Wrapped so that an embed alone on a line is not an HTML block that swallows the lines after it.
             format!(
-                "<span class=\"embed\"><img class=\"wikilink-embed\" src=\"{}\" alt=\"{}\"{width}></span>",
+                "<span class=\"embed\"><img class=\"wikilink-embed\" src=\"{}\" alt=\"{}\"{}></span>",
                 escape_href(&href),
-                escape_html(&alt)
+                escape_html(&embed_alt()),
+                embed_width()
             )
         }
         LinkHref::Attachment(href) => format!(
@@ -1035,10 +1134,15 @@ enum Opened {
 /// External Markdown links get `rel="nofollow ugc"` (MKUP-12) by emitting the anchor directly; a link or
 /// image whose destination has a scheme outside [`crate::text::ALLOWED_SCHEMES`] is emitted as a plain
 /// span, its text kept.
-fn rewrite_links<'a>(events: Vec<Event<'a>>) -> Vec<Event<'a>> {
+fn rewrite_links<'a>(
+    events: Vec<Event<'a>>,
+    links: &dyn RenderLinks,
+    decide_images: bool,
+) -> Vec<Event<'a>> {
     let mut out: Vec<Event<'a>> = Vec::with_capacity(events.len());
     let mut opened: Vec<Opened> = Vec::new();
-    for e in events {
+    let mut rest = events.into_iter();
+    while let Some(e) = rest.next() {
         match e {
             Event::Start(Tag::Link {
                 link_type,
@@ -1088,6 +1192,33 @@ fn rewrite_links<'a>(events: Vec<Event<'a>>) -> Vec<Event<'a>> {
                 if !href_is_allowed(&dest_url) {
                     opened.push(Opened::Span);
                     out.push(Event::Html(CowStr::from("<span class=\"image-blocked\">")));
+                } else if let Some(embed) = decide_images.then(|| links.image(&dest_url)).flatten()
+                {
+                    // The image's alternative text is the plain text between its start and its end.
+                    let mut alt = String::new();
+                    let mut depth = 1_usize;
+                    for inner in rest.by_ref() {
+                        match inner {
+                            Event::Start(Tag::Image { .. }) => depth += 1,
+                            Event::End(TagEnd::Image) => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    break;
+                                }
+                            }
+                            Event::Text(t) | Event::Code(t) => alt.push_str(&t),
+                            Event::SoftBreak | Event::HardBreak => alt.push(' '),
+                            _ => {}
+                        }
+                    }
+                    let blocked =
+                        matches!(&embed, Embed::Image { src, .. } if !href_is_allowed(src));
+                    let html = if blocked {
+                        "<span class=\"image-blocked\"></span>".to_owned()
+                    } else {
+                        embed.html(&alt, "", "")
+                    };
+                    out.push(Event::Html(CowStr::from(html)));
                 } else {
                     opened.push(Opened::Kept);
                     out.push(Event::Start(Tag::Image {
