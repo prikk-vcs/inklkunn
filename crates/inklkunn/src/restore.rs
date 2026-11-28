@@ -125,8 +125,8 @@ pub(crate) fn parse(rest: &[&str]) -> Result<Args, Usage> {
 /// The steps of a restore, told to an observer; it may stop the restore at any of them, which is how the tests stand in a process
 /// that is killed there (nothing after the step runs, and nothing is cleaned up).
 #[derive(Debug, Clone, Copy)]
-// The names a step carries are for an observer, and the product has none.
-#[cfg_attr(not(test), allow(dead_code))]
+// The names a step carries are for an observer (a test's), and the product has none.
+#[allow(dead_code)]
 pub(crate) enum Step<'a> {
     /// The destination is judged and cleared; nothing is written.
     Begun,

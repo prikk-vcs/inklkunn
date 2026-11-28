@@ -126,8 +126,8 @@ pub(crate) fn parse(rest: &[&str]) -> Result<Args, Usage> {
 /// The steps of a backup, told to an observer (the tests', which stand in a server's write, a corrupting disk or a slow reader at
 /// each).
 #[derive(Debug, Clone, Copy)]
-// The paths and names a step carries are for an observer, and the product has none.
-#[cfg_attr(not(test), allow(dead_code))]
+// The paths and names a step carries are for an observer (a test's), and the product has none.
+#[allow(dead_code)]
 pub(crate) enum Step<'a> {
     /// The destination and the secret were checked, the stale staging directories removed; nothing is held.
     Begun,
@@ -578,13 +578,13 @@ fn backup(
     // 0. What is judged before anything is done: the destination, the secret, a restore that did not finish, prikk.
     judge_destination(&args.to, settings, run)?;
     let auth = BackupAuthenticator::open(&settings.secret_file).map_err(|e| e.to_string())?;
+    crate::restore::refuse_unfinished(&settings.data_dir)?;
     if !settings.store_path().is_file() {
         return Err(format!(
             "there is no store at {}: this is not a server's data directory, and there is nothing to back up",
             settings.store_path().display()
         ));
     }
-    crate::restore::refuse_unfinished(&settings.data_dir)?;
     let (storage, _sandbox) = open_prikk(settings)?;
     for name in stage::sweep_stale(&settings.data_dir, now) {
         let _ = writeln!(
@@ -946,5 +946,7 @@ fn write_archive(
     Ok(())
 }
 
+#[cfg(test)]
+pub(crate) mod testing;
 #[cfg(test)]
 mod tests;
