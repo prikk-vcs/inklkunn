@@ -262,6 +262,8 @@ fn a_backup_taken_while_the_server_runs_and_a_write_waits_is_restored_into_a_ser
             observe: &observe,
             lease_bound: backup::LEASE_BOUND,
             free_space: None,
+            max_entries: backup::archive::MAX_ENTRIES,
+            stdout_file: None,
         };
         let args = backup::Args {
             to: Destination::File(archive.clone()),

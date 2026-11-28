@@ -111,6 +111,34 @@ fn a_restore_killed_at_each_step_leaves_the_directories_as_found_or_its_staging_
             n.sort();
             n
         };
+        if name == "AllMoved" {
+            // Stopped after the last rename, before the staging directory was removed: **nothing is lost**. The marker says everything
+            // is in place, so `serve` and `backup` only finish the cleaning and go on, and what was moved is what a restore makes.
+            let marker: Marker = serde_json::from_slice(
+                &std::fs::read(fresh.data_dir.join(DIR).join(MARKER)).unwrap(),
+            )
+            .unwrap();
+            assert!(marker.complete, "{marker:?}");
+            assert_eq!(refuse_unfinished(&fresh.data_dir), Ok(()));
+            assert!(!fresh.data_dir.join(DIR).exists());
+            assert_eq!(
+                tree(&fresh.wikis_root()),
+                tree(&reference.wikis_root()),
+                "{name}"
+            );
+            assert_eq!(tree(&fresh.key_dir), tree(&reference.key_dir), "{name}");
+            serve_ok(&fresh);
+            // A second restore into what is there is refused as any is, and takes nothing away.
+            let (status, _, err) = restore_file(&fresh, &archive);
+            assert_eq!(status, 1, "{err}");
+            assert!(err.contains("is not empty"), "{err}");
+            assert_eq!(
+                tree(&fresh.wikis_root()),
+                tree(&reference.wikis_root()),
+                "{name}"
+            );
+            continue;
+        }
         if name == "Begun" {
             // Killed before anything is written: the directories are as found, and `serve` has nothing to refuse over.
             assert!(top.is_empty(), "{name}: {top:?}");
@@ -189,37 +217,74 @@ fn serve_ok(settings: &Settings) {
 }
 
 #[test]
-fn a_restore_that_is_refused_undoes_what_it_did_and_a_killed_move_is_undone_by_the_marker() {
+fn a_restore_that_is_refused_leaves_an_unfinished_one_as_it_was_and_the_next_good_one_replaces_it()
+{
     let Some(world) = World::new("kill-moves", &["alpha"]) else {
         return;
     };
     let archive = world.backup_file("moves.tar");
-    // Killed after the store was moved and before the wikis: the data directory holds the store and `.restoring/`. Another archive
-    // restored over it first clears what the marker names, so nothing of the first mixes with the second.
-    let fresh = world.fresh("partial");
-    let count = AtomicUsize::new(0);
-    let observe = |step: Step<'_>| match step {
-        Step::Moved(name) if name == archive::STORE => ControlFlow::Break(()),
-        _ => {
-            count.fetch_add(1, Ordering::SeqCst);
-            ControlFlow::Continue(())
-        }
-    };
-    let (status, _, _) = restore_observed(&fresh, &archive, &observe);
-    assert_eq!(status, 1);
-    assert!(fresh.store_path().is_file(), "the store was moved");
-    assert!(!fresh.wikis_root().exists(), "and the wikis were not");
-    assert!(fresh.data_dir.join(DIR).join(MARKER).is_file());
-    // A restore of a refusing archive over it: the marker clears the moved store and the staging, then the destination is judged
-    // empty, and the refusal leaves it empty.
+    let reference = world.fresh("reference-moves");
+    assert_eq!(restore_file(&reference, &archive).0, 0);
     let garbage = world.tmp.0.join("garbage.tar");
     std::fs::write(&garbage, vec![0x41_u8; 3000]).unwrap();
+    let same_as_reference = |settings: &Settings, what: &str| {
+        assert_eq!(
+            tree(&settings.wikis_root()),
+            tree(&reference.wikis_root()),
+            "{what}"
+        );
+        assert_eq!(tree(&settings.key_dir), tree(&reference.key_dir), "{what}");
+        assert!(!settings.data_dir.join(DIR).exists(), "{what}");
+    };
+    // Killed after the keys and the store were moved and before the wikis: the data directory holds them and `.restoring/`.
+    let stop_at_store = |step: Step<'_>| match step {
+        Step::Moved(name) if name == archive::STORE => ControlFlow::Break(()),
+        _ => ControlFlow::Continue(()),
+    };
+    let fresh = world.fresh("partial");
+    assert_eq!(restore_observed(&fresh, &archive, &stop_at_store).0, 1);
+    assert!(fresh.store_path().is_file(), "the store was moved");
+    assert!(!fresh.wikis_root().exists(), "and the wikis were not");
+    // A restore of an archive that is refused: **nothing the unfinished one moved is touched**, and it is still unfinished.
+    let before = std::fs::read(fresh.store_path()).unwrap();
     let (status, _, err) = restore_file(&fresh, &garbage);
     assert_eq!(status, 1);
     assert!(err.contains("cut short or cannot be read"), "{err}");
-    as_found(&fresh);
-    assert!(!fresh.data_dir.join(DIR).exists());
-    // Killed while the keys were being moved into a key directory that was there: its marker names the files.
+    assert_eq!(
+        std::fs::read(fresh.store_path()).unwrap(),
+        before,
+        "the moved store is as it was"
+    );
+    assert!(fresh.key_dir.is_dir(), "the moved keys are as they were");
+    let marker: Marker =
+        serde_json::from_slice(&std::fs::read(fresh.data_dir.join(DIR).join(MARKER)).unwrap())
+            .unwrap();
+    assert!(
+        !marker.complete && marker.key_dir_whole && marker.data == [archive::STORE, archive::WIKIS],
+        "{marker:?}"
+    );
+    assert!(!fresh.data_dir.join(DIR).join(PREVIOUS).exists());
+    assert!(refuse_unfinished(&fresh.data_dir).is_err());
+    // The next good archive replaces what was moved, and the result is a restore's.
+    let (status, _, err) = restore_file(&fresh, &archive);
+    assert_eq!(status, 0, "{err}");
+    same_as_reference(&fresh, "after a refusal");
+    // Killed again, after what the first one moved was removed and before the next move: nothing is left half of either.
+    let again = world.fresh("partial-again");
+    assert_eq!(restore_observed(&again, &archive, &stop_at_store).0, 1);
+    let stop_cleared = |step: Step<'_>| match step {
+        Step::LeftoverCleared => ControlFlow::Break(()),
+        _ => ControlFlow::Continue(()),
+    };
+    assert_eq!(restore_observed(&again, &archive, &stop_cleared).0, 1);
+    assert!(
+        !again.store_path().exists(),
+        "what the first one moved is gone"
+    );
+    assert!(refuse_unfinished(&again.data_dir).is_err());
+    assert_eq!(restore_file(&again, &archive).0, 0);
+    same_as_reference(&again, "after a second kill");
+    // Killed while the keys were being moved into a key directory that was there: its marker names the files, and a refusal leaves them.
     let mut present = world.fresh("partial-keys");
     present.key_dir = world.tmp.0.join("keys-partial");
     std::fs::create_dir_all(&present.key_dir).unwrap();
@@ -227,20 +292,20 @@ fn a_restore_that_is_refused_undoes_what_it_did_and_a_killed_move_is_undone_by_t
         Step::Moved(name) if name.ends_with(".key.json") => ControlFlow::Break(()),
         _ => ControlFlow::Continue(()),
     };
-    let (status, _, _) = restore_observed(&present, &archive, &observe);
-    assert_eq!(status, 1);
+    assert_eq!(restore_observed(&present, &archive, &observe).0, 1);
     assert_eq!(
         std::fs::read_dir(&present.key_dir).unwrap().count(),
         1,
         "one record was moved"
     );
-    let (status, _, err) = restore_file(&present, &garbage);
-    assert_eq!(status, 1, "{err}");
+    assert_eq!(restore_file(&present, &garbage).0, 1);
     assert_eq!(
         std::fs::read_dir(&present.key_dir).unwrap().count(),
-        0,
-        "the marker named it, and it is gone"
+        1,
+        "a refusal leaves it"
     );
+    assert_eq!(restore_file(&present, &archive).0, 0);
+    assert_eq!(tree(&present.key_dir), tree(&reference.key_dir));
     // A data directory that was not there is not left behind by a refusal.
     let absent = world.fresh("absent");
     assert!(!absent.data_dir.exists());

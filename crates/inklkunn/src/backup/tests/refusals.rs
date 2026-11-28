@@ -102,6 +102,8 @@ fn standard_output_that_is_a_terminal_is_refused_before_anything_is_done() {
         observe: &|step| panic!("something was done: {step:?}"),
         lease_bound: LEASE_BOUND,
         free_space: None,
+        max_entries: archive::MAX_ENTRIES,
+        stdout_file: None,
     };
     let args = Args {
         to: Destination::Stdout,
@@ -128,6 +130,7 @@ fn standard_output_that_is_a_terminal_is_refused_before_anything_is_done() {
         &mut cli::Attached {
             out_is_terminal: true,
             input: &mut std::io::empty(),
+            stdout_file: None,
         },
     );
     assert_eq!(status, 1);
@@ -227,6 +230,8 @@ fn too_little_room_refuses_naming_what_is_needed_and_what_is_free_before_anythin
         observe: &observe,
         lease_bound: LEASE_BOUND,
         free_space: Some(1000),
+        max_entries: archive::MAX_ENTRIES,
+        stdout_file: None,
     };
     let args = Args {
         to: Destination::File(world.tmp.0.join("space.tar")),

@@ -45,6 +45,8 @@ pub(crate) struct Attached<'a> {
     pub(crate) out_is_terminal: bool,
     /// Standard input.
     pub(crate) input: &'a mut dyn std::io::Read,
+    /// Standard output, when it is a regular file (`inklkunn backup --to - > backup.tar`).
+    pub(crate) stdout_file: Option<crate::backup::StdoutFile>,
 }
 
 /// Run the command line and return the exit status: 0, 1 for a refusal or failure, 2 for a command line
@@ -67,6 +69,7 @@ pub(crate) fn run(
         &mut Attached {
             out_is_terminal: false,
             input: &mut std::io::empty(),
+            stdout_file: None,
         },
     )
 }
@@ -98,7 +101,8 @@ pub(crate) fn run_attached(
             get_env,
             dev_unconfined,
             now,
-            &backup::Run::production(attached.out_is_terminal),
+            &backup::Run::production(attached.out_is_terminal)
+                .with_stdout_file(attached.stdout_file.take()),
             out,
             err,
         ),
@@ -130,6 +134,11 @@ pub(crate) fn run_attached(
                     return 1;
                 }
             };
+            // Not over a restore that did not finish (as `serve` and `backup` are not): the directory is not yet a server's.
+            if let Err(why) = crate::restore::refuse_unfinished(&settings.data_dir) {
+                let _ = writeln!(err, "inklkunn: {why}");
+                return 1;
+            }
             keys::execute(&command, &settings, now, out, err)
         }
         [
@@ -166,6 +175,10 @@ pub(crate) fn run_attached(
                     return 1;
                 }
             };
+            if let Err(why) = crate::restore::refuse_unfinished(&settings.data_dir) {
+                let _ = writeln!(err, "inklkunn: {why}");
+                return 1;
+            }
             admin::execute(&command, &settings, &get, now, out, err)
         }
         other => {

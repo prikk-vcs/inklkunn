@@ -50,10 +50,15 @@ use crate::config::{self, Settings, UNCONFINED_BANNER};
 pub(crate) const USAGE: &str =
     "usage: inklkunn [--dev-unconfined] restore --from FILE | --from - [--config FILE]";
 
+/// What a restore leaves of the room: at least this much, or a tenth of it, whichever is more.
+const HEADROOM: u64 = 64 << 20;
+
 /// The staging directory, in the data directory.
 pub(crate) const DIR: &str = ".restoring";
 /// The marker, the first file written in the staging directory.
 const MARKER: &str = "RESTORING";
+/// The marker of an earlier restore that did not finish, put aside while the next one is read (see [`take_leftover`]).
+const PREVIOUS: &str = "RESTORING.previous";
 
 /// D-3's refusal for an archive that is not this server's, word for word.
 pub(crate) const NOT_AUTHENTIC: &str =
@@ -146,6 +151,8 @@ pub(crate) enum Step<'a> {
     AccessCleared,
     /// Every staged repository was checked.
     RepositoriesVerified,
+    /// What an unfinished restore had moved was removed (only when there was one).
+    LeftoverCleared,
     /// The marker says what is moving, and nothing has moved.
     MoveBegins,
     /// One entry was moved into place (its name).
@@ -202,6 +209,10 @@ struct Marker {
     key_dir_whole: bool,
     /// Files moved into a key directory that was there (empty).
     key_files: Vec<String>,
+    /// **Everything is in place**: written after the last rename. A restore that is stopped after this has lost nothing: what is left is
+    /// the staging directory, which the next start (`serve`, `backup`, `restore`) only removes; what was moved is never taken back.
+    #[serde(default)]
+    complete: bool,
 }
 
 /// `restore` as the command line runs it.
@@ -314,6 +325,8 @@ impl Done {
 
 /// Is a restore that did not finish still in this data directory? `serve` and `backup` refuse to start over one.
 pub(crate) fn refuse_unfinished(data_dir: &Path) -> Result<(), String> {
+    // A restore that was stopped after its last rename is done: only its staging directory is left, and it is removed here.
+    settle_if_complete(data_dir)?;
     if fs::symlink_metadata(data_dir.join(DIR)).is_ok() {
         return Err(format!(
             "a restore did not finish: run `inklkunn restore` again ({} is what it left)",
@@ -350,28 +363,56 @@ fn key_name_ok(name: &str) -> bool {
             .is_some_and(|id| WikiId::parse(id).is_some())
 }
 
-/// Clear what a restore that did not finish left: the entries its marker says it had moved, then `.restoring/`. A marker that
-/// cannot be read names nothing (only `.restoring/` is cleared, and the destination is judged as it is).
+/// The marker in `staging`, or none when it is absent or cannot be read (it then names nothing).
+fn read_marker(staging: &Path, name: &str) -> Option<Marker> {
+    fs::read(staging.join(name))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+}
+
+/// If a restore left `.restoring/` **with a marker that says everything was moved**, remove it: the restore was complete, and the
+/// staging directory is all there is to clean. `true` when it was.
+pub(crate) fn settle_if_complete(data_dir: &Path) -> Result<bool, String> {
+    let staging = data_dir.join(DIR);
+    if !read_marker(&staging, MARKER).is_some_and(|m| m.complete) {
+        return Ok(false);
+    }
+    remove_any(&staging).map_err(|e| {
+        io_text(
+            "the staging directory of a restore that is complete could not be removed",
+            &e,
+        )
+    })?;
+    Ok(true)
+}
+
+/// Remove what the marker says was moved into place (the data directory's entries, the key directory it made, the records it moved).
+fn wipe_moved(data_dir: &Path, key_dir: &Path, marker: &Marker) -> Result<(), String> {
+    let failed =
+        |e: std::io::Error| io_text("what an unfinished restore moved could not be removed", &e);
+    for name in marker.data.iter().filter(|n| data_name_ok(n)) {
+        remove_any(&data_dir.join(name)).map_err(failed)?;
+    }
+    if marker.key_dir_whole && key_dir != data_dir && !data_dir.starts_with(key_dir) {
+        remove_any(key_dir).map_err(failed)?;
+    }
+    for name in marker.key_files.iter().filter(|n| key_name_ok(n)) {
+        remove_any(&key_dir.join(name)).map_err(failed)?;
+    }
+    Ok(())
+}
+
+/// Undo what **this** restore did: what its marker says it moved, then `.restoring/`. (A complete one is not undone: see
+/// [`settle_if_complete`].)
 fn clear_unfinished(data_dir: &Path, key_dir: &Path) -> Result<(), String> {
     let staging = data_dir.join(DIR);
     if fs::symlink_metadata(&staging).is_err() {
         return Ok(());
     }
-    let marker: Marker = fs::read(staging.join(MARKER))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default();
-    for name in marker.data.iter().filter(|n| data_name_ok(n)) {
-        remove_any(&data_dir.join(name))
-            .map_err(|e| io_text("what an unfinished restore moved could not be removed", &e))?;
-    }
-    if marker.key_dir_whole && key_dir != data_dir && !data_dir.starts_with(key_dir) {
-        remove_any(key_dir)
-            .map_err(|e| io_text("what an unfinished restore moved could not be removed", &e))?;
-    }
-    for name in marker.key_files.iter().filter(|n| key_name_ok(n)) {
-        remove_any(&key_dir.join(name))
-            .map_err(|e| io_text("what an unfinished restore moved could not be removed", &e))?;
+    match read_marker(&staging, MARKER) {
+        Some(marker) if marker.complete => {}
+        Some(marker) => wipe_moved(data_dir, key_dir, &marker)?,
+        None => {}
     }
     remove_any(&staging).map_err(|e| {
         io_text(
@@ -381,9 +422,100 @@ fn clear_unfinished(data_dir: &Path, key_dir: &Path) -> Result<(), String> {
     })
 }
 
+/// What an earlier restore left that **did not finish**, taken into account without being touched: the staging directory's contents are
+/// removed (they are of no use), its marker is put aside as `RESTORING.previous`, and the entries it says it moved stay where they are
+/// **until the archive being restored now has been read, authenticated and checked** (a restore that is refused leaves them, and the
+/// unfinished restore's state, as they were). Returns that marker.
+fn take_leftover(data_dir: &Path) -> Result<Option<Marker>, String> {
+    let staging = data_dir.join(DIR);
+    if fs::symlink_metadata(&staging).is_err() {
+        return Ok(None);
+    }
+    if settle_if_complete(data_dir)? {
+        return Ok(None);
+    }
+    if !fs::symlink_metadata(&staging).is_ok_and(|m| m.is_dir()) {
+        // Not a directory of ours: removed (a link is removed, never followed).
+        remove_any(&staging).map_err(|e| {
+            io_text(
+                "the leftover of an unfinished restore could not be removed",
+                &e,
+            )
+        })?;
+        return Ok(None);
+    }
+    // A `.previous` is an earlier attempt's list that was not wiped yet: this attempt moved nothing before wiping it, so it is the list.
+    let marker = read_marker(&staging, PREVIOUS)
+        .or_else(|| read_marker(&staging, MARKER))
+        .unwrap_or_default();
+    let keep = [PREVIOUS, MARKER];
+    for entry in fs::read_dir(&staging)
+        .map_err(|e| {
+            io_text(
+                "the leftover of an unfinished restore could not be read",
+                &e,
+            )
+        })?
+        .flatten()
+    {
+        if entry
+            .file_name()
+            .to_str()
+            .is_some_and(|n| keep.contains(&n))
+        {
+            continue;
+        }
+        remove_any(&entry.path()).map_err(|e| {
+            io_text(
+                "the leftover of an unfinished restore could not be removed",
+                &e,
+            )
+        })?;
+    }
+    if !staging.join(PREVIOUS).exists() && staging.join(MARKER).exists() {
+        fs::rename(staging.join(MARKER), staging.join(PREVIOUS)).map_err(|e| {
+            io_text(
+                "the leftover of an unfinished restore could not be set aside",
+                &e,
+            )
+        })?;
+    } else if staging.join(PREVIOUS).exists() {
+        let _ = fs::remove_file(staging.join(MARKER));
+    } else {
+        write_marker_as(&staging, PREVIOUS, &marker)?;
+    }
+    Ok(Some(marker))
+}
+
+/// Put an unfinished restore's marker back where it was, after a refusal that left what it moved alone.
+fn put_leftover_back(data_dir: &Path) -> Result<(), String> {
+    let staging = data_dir.join(DIR);
+    let _ = remove_any(&staging.join(MARKER));
+    fs::rename(staging.join(PREVIOUS), staging.join(MARKER)).map_err(|e| {
+        io_text(
+            "the leftover of an unfinished restore could not be put back",
+            &e,
+        )
+    })?;
+    for entry in fs::read_dir(&staging).into_iter().flatten().flatten() {
+        if entry.file_name().to_str() != Some(MARKER) {
+            let _ = remove_any(&entry.path());
+        }
+    }
+    Ok(())
+}
+
 /// A directory that is empty or absent. `except` names what may be in it besides: what the restore itself is about to put there
 /// (the key directory, when it lies inside, and is itself empty).
-fn judge_empty(dir: &Path, what: &str, key_dir: Option<&Path>) -> Result<(), String> {
+///
+/// `ignore` names what an unfinished restore moved (see [`take_leftover`]): it is there and will be removed once the archive being
+/// restored has been checked, so it does not make the directory not empty now. `.restoring/` is the restore's own.
+fn judge_empty(
+    dir: &Path,
+    what: &str,
+    key_dir: Option<&Path>,
+    ignore: &[PathBuf],
+) -> Result<(), String> {
     let entries = match fs::read_dir(dir) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -396,7 +528,10 @@ fn judge_empty(dir: &Path, what: &str, key_dir: Option<&Path>) -> Result<(), Str
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if key_dir == Some(path.as_path()) && is_empty_dir(&path) {
+        if entry.file_name().to_str() == Some(DIR) || ignore.contains(&path) {
+            continue;
+        }
+        if key_dir == Some(path.as_path()) && (is_empty_dir(&path) || only_ignored(&path, ignore)) {
             continue;
         }
         return Err(format!(
@@ -406,6 +541,32 @@ fn judge_empty(dir: &Path, what: &str, key_dir: Option<&Path>) -> Result<(), Str
         ));
     }
     Ok(())
+}
+
+/// Is everything in the directory `dir` named in `ignore`?
+fn only_ignored(dir: &Path, ignore: &[PathBuf]) -> bool {
+    fs::read_dir(dir).is_ok_and(|d| d.flatten().all(|e| ignore.contains(&e.path())))
+}
+
+/// Where an unfinished restore's marker says it moved things.
+fn moved_paths(data_dir: &Path, key_dir: &Path, marker: &Marker) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = marker
+        .data
+        .iter()
+        .filter(|n| data_name_ok(n))
+        .map(|n| data_dir.join(n))
+        .collect();
+    if marker.key_dir_whole {
+        out.push(key_dir.to_path_buf());
+    }
+    out.extend(
+        marker
+            .key_files
+            .iter()
+            .filter(|n| key_name_ok(n))
+            .map(|n| key_dir.join(n)),
+    );
+    out
 }
 
 fn is_empty_dir(path: &Path) -> bool {
@@ -454,11 +615,7 @@ fn restore(
     let keys = &settings.key_dir;
     // 0. What is judged before anything is written: the secret, the two directories.
     let auth = BackupAuthenticator::open(&settings.secret_file).map_err(|e| e.to_string())?;
-    if keys == data {
-        return Err(Failure::Refused(
-            "INKLKUNN_KEY_DIR is the data directory itself; the key records belong in a directory of their own".to_owned(),
-        ));
-    }
+    crate::backup::check_key_dir(settings)?;
     if data.exists() && !data.is_dir() {
         return Err(Failure::Refused(format!(
             "{} is not a directory",
@@ -467,15 +624,21 @@ fn restore(
     }
     let key_inside = keys.starts_with(data);
     let made_data = !data.exists();
-    // An unfinished restore's leftover goes first, with what it had moved.
-    clear_unfinished(data, keys)?;
+    // An unfinished restore's leftover is set aside: what it moved stays until this archive has been checked (a refused restore leaves
+    // it, and the state it was in, as it was).
+    let leftover = take_leftover(data)?;
+    let ignore = leftover
+        .as_ref()
+        .map(|m| moved_paths(data, keys, m))
+        .unwrap_or_default();
     judge_empty(
         data,
         "the data directory",
         key_inside.then_some(keys.as_path()),
+        &ignore,
     )?;
     if !key_inside {
-        judge_empty(keys, "the key directory", None)?;
+        judge_empty(keys, "the key directory", None, &ignore)?;
         // The keys are moved by a rename: they must be on the file system the staging directory is.
         if made_data {
             fs::create_dir_all(data)
@@ -498,6 +661,9 @@ fn restore(
         Some(room) => room,
         None => room(data)?,
     };
+    // Room is left over what the archive may fill: the file system keeps some for what else is written meanwhile (the store, the
+    // marker, the repositories' own files), and a restore never takes the last of it.
+    let room = room.saturating_sub((room / 10).max(HEADROOM));
     stop(Step::Begun)?;
 
     // 1. The staging directory, with its marker first.
@@ -507,18 +673,35 @@ fn restore(
         .create(data);
     created.map_err(|e| io_text("the data directory could not be made", &e))?;
     let staging = data.join(DIR);
-    fs::DirBuilder::new()
-        .mode(0o700)
-        .create(&staging)
-        .map_err(|e| io_text("the staging directory could not be made", &e))?;
-    let outcome = restore_into(args, settings, now, run, input, &auth, &staging, room);
+    if leftover.is_none() {
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&staging)
+            .map_err(|e| io_text("the staging directory could not be made", &e))?;
+    }
+    let outcome = restore_into(
+        args,
+        settings,
+        now,
+        run,
+        input,
+        &auth,
+        &staging,
+        room,
+        leftover.as_ref(),
+    );
     match outcome {
         Ok(done) => Ok(done),
         Err(Failure::Killed) => Err(Failure::Killed),
         Err(Failure::Refused(why)) => {
-            // Everything this restore did is undone: what it moved, the staging directory, a data directory it made.
-            let cleared = clear_unfinished(data, keys);
-            if made_data && cleared.is_ok() && is_empty_dir(data) {
+            // Everything this restore did is undone: what it moved, the staging directory, a data directory it made. An earlier,
+            // unfinished restore that has not been wiped yet is put back as it was.
+            let cleared = if staging.join(PREVIOUS).exists() {
+                put_leftover_back(data)
+            } else {
+                clear_unfinished(data, keys)
+            };
+            if made_data && cleared.is_ok() && leftover.is_none() && is_empty_dir(data) {
                 let _ = fs::remove_dir(data);
             }
             match cleared {
@@ -541,6 +724,7 @@ fn restore_into(
     auth: &BackupAuthenticator,
     staging: &Path,
     room: u64,
+    leftover: Option<&Marker>,
 ) -> Result<Done, Failure> {
     let stop = |step: Step<'_>| -> Result<(), Failure> {
         match (run.observe)(step) {
@@ -567,15 +751,20 @@ fn restore_into(
         Source::Stdin => input,
     };
     let mut halted = false;
-    let contents = read::read_archive(reader, staging, room, &mut |name| match (run.observe)(
-        Step::EntryStaged(name),
-    ) {
-        ControlFlow::Continue(()) => true,
-        ControlFlow::Break(()) => {
-            halted = true;
-            false
-        }
-    });
+    let contents =
+        read::read_archive(
+            reader,
+            staging,
+            room,
+            archive::MAX_ENTRIES,
+            &mut |name| match (run.observe)(Step::EntryStaged(name)) {
+                ControlFlow::Continue(()) => true,
+                ControlFlow::Break(()) => {
+                    halted = true;
+                    false
+                }
+            },
+        );
     let contents = match contents {
         Ok(c) => c,
         Err(read::Fault::Stopped) if halted => return Err(Failure::Killed),
@@ -616,9 +805,15 @@ fn restore_into(
     check_store(&manifest, &facts)?;
     stop(Step::StoreChecked)?;
 
-    // 6. The access taken away after the backup does not come back.
+    // 6. The access taken away after the backup does not come back. First the file is checked as the untrusted input it still is: SQLite's
+    // own check, and that it holds no object (a trigger, a view, a table) that the schema of its version does not.
+    inklkunn_store::backup::check_untrusted(&store)
+        .map_err(|e| format!("the backup's store is not sound: {e}; nothing was restored"))?;
     clear_access(&store, now)
         .map_err(|e| format!("the restored store could not be cleaned of sessions: {e}"))?;
+    fs::File::open(&store)
+        .and_then(|f| f.sync_all())
+        .map_err(|e| io_text("the restored store could not be made durable", &e))?;
     stop(Step::AccessCleared)?;
 
     // 7. prikk, on each repository.
@@ -663,6 +858,24 @@ fn restore_into(
     }
     stop(Step::RepositoriesVerified)?;
 
+    // What an unfinished restore had moved goes now, and only now: this archive is the one that is restored. Then the destination must be
+    // empty as a restore wants it, with nothing else among what was there.
+    if let Some(left) = leftover {
+        wipe_moved(&settings.data_dir, &settings.key_dir, left)?;
+        let _ = fs::remove_file(staging.join(PREVIOUS));
+        let key_inside = settings.key_dir.starts_with(&settings.data_dir);
+        judge_empty(
+            &settings.data_dir,
+            "the data directory",
+            key_inside.then_some(settings.key_dir.as_path()),
+            &[],
+        )?;
+        if !key_inside {
+            judge_empty(&settings.key_dir, "the key directory", None, &[])?;
+        }
+        stop(Step::LeftoverCleared)?;
+    }
+
     // 8. The modes of the directories, then the move into place.
     set_directory_modes(staging, &manifest);
     move_into_place(settings, staging, &manifest, run)?;
@@ -677,9 +890,13 @@ fn restore_into(
 
 /// Write the marker (to a temporary name, then in place), durably.
 fn write_marker(staging: &Path, marker: &Marker) -> Result<(), String> {
+    write_marker_as(staging, MARKER, marker)
+}
+
+fn write_marker_as(staging: &Path, name: &str, marker: &Marker) -> Result<(), String> {
     let bytes =
         serde_json::to_vec(marker).map_err(|_| "the marker could not be written".to_owned())?;
-    let temporary = staging.join(format!("{MARKER}.new"));
+    let temporary = staging.join(format!("{name}.new"));
     let mut file = OpenOptions::new()
         .write(true)
         .create(true)
@@ -690,7 +907,7 @@ fn write_marker(staging: &Path, marker: &Marker) -> Result<(), String> {
     file.write_all(&bytes)
         .and_then(|()| file.sync_all())
         .map_err(|e| io_text("the marker could not be written", &e))?;
-    fs::rename(&temporary, staging.join(MARKER))
+    fs::rename(&temporary, staging.join(name))
         .map_err(|e| io_text("the marker could not be written", &e))?;
     if let Ok(dir) = fs::File::open(staging) {
         let _ = dir.sync_all();
@@ -709,6 +926,15 @@ fn check_against_manifest(
             archive::shown(name.as_bytes())
         ))
     };
+    // What the manifest alone says, judged by the one function the writer judges its own by (a backup this program makes passes it).
+    archive::validate_manifest(manifest)
+        .map_err(|u| Failure::Refused(format!("{} {}; nothing was restored", u.of, u.why)))?;
+    if crate::backup::keys_without_header(manifest) {
+        return Err(Failure::Refused(format!(
+            "the backup holds key records and no key store header ({}): the records could not be opened with this server's secret, and a server restored so would not be able to write; nothing was restored",
+            archive::KEY_HEADER
+        )));
+    }
     let mut listed = std::collections::BTreeSet::new();
     for entry in &manifest.entries {
         if archive::entry_path(entry.path.as_bytes()).is_err()
@@ -877,6 +1103,7 @@ fn move_into_place(
         } else {
             Vec::new()
         },
+        complete: false,
     };
     write_marker(staging, &marker)?;
     stop(Step::MoveBegins)?;
@@ -916,10 +1143,32 @@ fn move_into_place(
             .map_err(|e| moved("the store or the repositories", &e))?;
         stop(Step::Moved(name))?;
     }
-    stop(Step::AllMoved)?;
-    if let Ok(dir) = fs::File::open(data) {
-        let _ = dir.sync_all();
+    // Everything is in place: said in the marker **before** the directories are made durable and before anything is removed, so that a
+    // restore that is stopped from here on has lost nothing and the next start only finishes the cleaning (`settle_if_complete`).
+    write_marker(
+        staging,
+        &Marker {
+            complete: true,
+            ..marker
+        },
+    )?;
+    // The renames are in the directories they went into, and those are on disk: the data directory, and a key directory's parent.
+    let sync = |dir: &Path| {
+        fs::File::open(dir)
+            .and_then(|d| d.sync_all())
+            .map_err(|e| io_text("a directory could not be made durable", &e))
+    };
+    sync(data)?;
+    if has_keys {
+        if key_dir_there {
+            sync(keys)?;
+        } else if let Some(parent) = keys.parent()
+            && parent != data.as_path()
+        {
+            sync(parent)?;
+        }
     }
+    stop(Step::AllMoved)?;
     // The marker, then the staging directory: the marker is what says an unfinished restore is unfinished.
     fs::remove_file(staging.join(MARKER))
         .map_err(|e| io_text("the marker could not be removed", &e))?;

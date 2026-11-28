@@ -1349,7 +1349,7 @@ pub const MIGRATIONS: &[(i64, &str)] = &[
 /// the time). `IF NOT EXISTS` makes it the same statement on a fresh store, an older one and one that has them.
 /// `(wiki_id, submitted_at, id)` is the order of `proposals_sent`, and of the opening events of `proposal_events`;
 /// `(wiki_id, closed_at, id)` is that of its decision events. The unit tests of the windows name them.
-const WINDOW_INDEX_SQL: &str = "
+pub(crate) const WINDOW_INDEX_SQL: &str = "
 CREATE INDEX IF NOT EXISTS proposals_sent_at ON proposals(wiki_id, submitted_at, id);
 CREATE INDEX IF NOT EXISTS proposals_closed_at ON proposals(wiki_id, closed_at, id);
 ";

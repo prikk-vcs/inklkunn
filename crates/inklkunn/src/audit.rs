@@ -33,6 +33,7 @@ fn run(get_env: &dyn Fn(&str) -> Option<OsString>, out: &mut dyn Write) -> Resul
     let data_dir = get_env(name)
         .ok_or_else(|| ConfigError(format!("{name} is not set; it is required")).to_string())
         .and_then(|v| absolute_setting(name, &v).map_err(|e| e.to_string()))?;
+    crate::restore::refuse_unfinished(&data_dir)?;
     let path = data_dir.join("store.sqlite");
     if !path.is_file() {
         return Err(format!(

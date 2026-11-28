@@ -37,7 +37,7 @@ pub(crate) mod stage;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::fs::OpenOptions;
+use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -159,6 +159,18 @@ pub(crate) struct Run<'a> {
     pub(crate) lease_bound: Duration,
     /// The free space, when a test says what it is.
     pub(crate) free_space: Option<u64>,
+    /// The most entries the manifest may list ([`archive::MAX_ENTRIES`]; a test lowers it).
+    pub(crate) max_entries: usize,
+    /// Standard output, when it is a regular file (`inklkunn backup --to - > backup.tar`): see [`secure_stdout_file`].
+    pub(crate) stdout_file: Option<StdoutFile>,
+}
+
+/// Standard output when it is a regular file: the file, and where it is when the system can say.
+pub(crate) struct StdoutFile {
+    /// Where the file is (`/proc/self/fd/1`), when that could be read.
+    pub(crate) path: Option<PathBuf>,
+    /// A handle on the same open file (a duplicate of descriptor 1): its mode is the output's.
+    pub(crate) file: std::fs::File,
 }
 
 fn ignore(_: Step<'_>) {}
@@ -171,8 +183,164 @@ impl Run<'_> {
             observe: &ignore,
             lease_bound: LEASE_BOUND,
             free_space: None,
+            max_entries: archive::MAX_ENTRIES,
+            stdout_file: None,
         }
     }
+
+    /// This run, with what standard output is when it is a regular file.
+    #[must_use]
+    pub(crate) fn with_stdout_file(mut self, stdout_file: Option<StdoutFile>) -> Self {
+        self.stdout_file = stdout_file;
+        self
+    }
+}
+
+/// **A redirect to a file is a destination too** (`--to - > backup.tar`): the shell made the file with the user's umask, which is
+/// seldom owner-only, and may have made it anywhere. So a standard output that is a regular file inside the data directory or the
+/// key directory is refused like `--to FILE` is (the archive would be lost with what it protects), and one whose mode lets anyone
+/// but its owner read it is made `0600` before a byte is written, with a line on standard error saying so: a backup holds people's
+/// names and password hashes, and the file is the backup's own. (Refusing instead would refuse every plain redirect; the file is
+/// the one the person asked the archive to go to, and making it owner-only changes nothing they can need.)
+fn secure_stdout_file(
+    to: &Destination,
+    settings: &Settings,
+    run: &Run<'_>,
+    err: &mut dyn Write,
+) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let (Destination::Stdout, Some(out)) = (to, &run.stdout_file) else {
+        return Ok(());
+    };
+    if let Some(path) = &out.path {
+        let at = resolve(path);
+        for (outer, what) in [
+            (&settings.data_dir, "the data directory"),
+            (&settings.key_dir, "the key directory"),
+        ] {
+            if at.starts_with(resolve(outer)) {
+                return Err(format!(
+                    "standard output is a file inside {what} ({}): the archive would be lost with what it protects; redirect it elsewhere",
+                    path.display()
+                ));
+            }
+        }
+    }
+    let mode = out
+        .file
+        .metadata()
+        .map_err(|e| format!("standard output could not be examined ({})", e.kind()))?
+        .permissions()
+        .mode();
+    if mode & 0o077 != 0 {
+        out.file
+            .set_permissions(std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| {
+                format!(
+                    "standard output is a file that others may read ({:o}) and could not be made owner-only ({})",
+                    mode & 0o777,
+                    e.kind()
+                )
+            })?;
+        let _ = writeln!(
+            err,
+            "inklkunn: standard output is a file that others could read (mode {:o}); it was made owner-only (0600), as a backup is",
+            mode & 0o777
+        );
+    }
+    Ok(())
+}
+
+/// `path` as the file system has it: made absolute, `.` and `..` taken out, and every link followed as far as the path exists (the
+/// part that does not exist yet is kept as written).
+pub(crate) fn resolve(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut clean = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            Component::ParentDir => {
+                clean.pop();
+            }
+            Component::CurDir => {}
+            other => clean.push(other.as_os_str()),
+        }
+    }
+    let mut missing = Vec::new();
+    let mut existing = clean.clone();
+    loop {
+        if let Ok(real) = existing.canonicalize() {
+            let mut out = real;
+            out.extend(missing.iter().rev());
+            return out;
+        }
+        match (
+            existing.file_name().map(ToOwned::to_owned),
+            existing.parent(),
+        ) {
+            (Some(name), Some(parent)) => {
+                missing.push(name);
+                existing = parent.to_path_buf();
+            }
+            _ => return clean,
+        }
+    }
+}
+
+/// **Where the key directory may not be**: not the data directory, not above it, and not the data directory's own entries (`.restoring`,
+/// `wikis`, the store, a staging directory of a backup), nor above or below them. A key directory there would be moved over, copied
+/// into itself, or wiped with the leftover of a restore. Judged by `backup` and `restore` before anything is done.
+pub(crate) fn check_key_dir(settings: &Settings) -> Result<(), String> {
+    let data = resolve(&settings.data_dir);
+    let keys = resolve(&settings.key_dir);
+    let refuse = |what: &str| {
+        Err(format!(
+            "INKLKUNN_KEY_DIR ({}) {what}; keep the key records in a directory of their own, beside or inside the data directory",
+            settings.key_dir.display()
+        ))
+    };
+    if keys == data {
+        return refuse("is the data directory itself");
+    }
+    if data.starts_with(&keys) {
+        return refuse("holds the data directory");
+    }
+    let mut places = vec![
+        (
+            data.join(crate::restore::DIR),
+            "the staging directory of a restore",
+        ),
+        (data.join(archive::WIKIS), "the wikis' directory"),
+        (settings.store_path(), "the store"),
+    ];
+    for suffix in ["-wal", "-shm"] {
+        places.push((
+            PathBuf::from(format!("{}{suffix}", settings.store_path().display())),
+            "the store's journal",
+        ));
+    }
+    for (place, what) in places {
+        let place = resolve(&place);
+        if keys.starts_with(&place) || place.starts_with(&keys) {
+            return refuse(&format!("is, holds or lies in {what}"));
+        }
+    }
+    if let Ok(under) = keys.strip_prefix(&data)
+        && under
+            .components()
+            .next()
+            .is_some_and(|c| c.as_os_str().to_string_lossy().starts_with(stage::PREFIX))
+    {
+        return refuse("lies in the staging directory of a backup");
+    }
+    Ok(())
+}
+
+/// Does the manifest hold key records and no key store header? Then the records could not be opened, and a restore refuses.
+pub(crate) fn keys_without_header(manifest: &Manifest) -> bool {
+    let has = |wanted: &dyn Fn(&str) -> bool| manifest.entries.iter().any(|e| wanted(&e.path));
+    has(&|p| p.starts_with("keys/") && p.ends_with(archive::KEY_SUFFIX))
+        && !has(&|p| p == format!("{}/{}", archive::KEYS, archive::KEY_HEADER))
 }
 
 /// `backup` as the command line runs it: parse, read the settings (the file, then the environment over it), do it.
@@ -576,7 +744,9 @@ fn backup(
 ) -> Result<Done, String> {
     let observe = run.observe;
     // 0. What is judged before anything is done: the destination, the secret, a restore that did not finish, prikk.
+    check_key_dir(settings)?;
     judge_destination(&args.to, settings, run)?;
+    secure_stdout_file(&args.to, settings, run, err)?;
     let auth = BackupAuthenticator::open(&settings.secret_file).map_err(|e| e.to_string())?;
     crate::restore::refuse_unfinished(&settings.data_dir)?;
     if !settings.store_path().is_file() {
@@ -614,7 +784,7 @@ fn backup(
 
     // 2. The creations are paused, for the whole command. The 30 seconds of the leases begin here.
     let deadline = Instant::now() + run.lease_bound;
-    let _paused = CreationsPaused::begin(&layout, run.lease_bound).map_err(|e| e.to_string())?;
+    let paused = CreationsPaused::begin(&layout, run.lease_bound).map_err(|e| e.to_string())?;
     observe(Step::CreationsPaused);
 
     // 3. Every wiki's lease, in the wiki id's byte order (the store lists them by id), each within what is left of the bound.
@@ -675,6 +845,8 @@ fn backup(
     }
     // Anything still held (a wiki the snapshot does not have) is let go: nothing is copied for it.
     drop(held);
+    // Nothing after the copies needs the creations paused: the snapshot is fixed and every repository is copied.
+    drop(paused);
     observe(Step::Staged(stage.root()));
 
     // 6. With no lease held: prikk verifies each staged copy.
@@ -700,6 +872,13 @@ fn backup(
         entries: manifest_entries(&stage),
         wikis,
     };
+    // A backup that could not be restored is never made: the restore's own judge of a manifest is asked before a byte is written.
+    archive::validate_manifest_within(&manifest, run.max_entries).map_err(|u| {
+        format!(
+            "the backup's own manifest would be refused by a restore ({} {}); nothing was backed up",
+            u.of, u.why
+        )
+    })?;
     let manifest_bytes = archive::seal(manifest.clone(), &auth)?;
     let mut made: Option<Made> = match &args.to {
         Destination::File(path) => Some(create_file(path)?),
@@ -764,6 +943,23 @@ fn stage_keys(
             &header,
             &format!("{}/{}", archive::KEYS, archive::KEY_HEADER),
         )?;
+    } else if fs::read_dir(dir).is_ok_and(|mut d| {
+        d.any(|e| {
+            e.is_ok_and(|e| {
+                e.file_name()
+                    .to_str()
+                    .is_some_and(|n| n.ends_with(archive::KEY_SUFFIX))
+            })
+        })
+    }) {
+        // Records with no header cannot be opened (the header holds what the secret opens them with): said now, and the restore
+        // refuses it until the header is back. The repositories are still what the backup keeps.
+        let _ = writeln!(
+            err,
+            "inklkunn: the key store's header ({}) is missing from {}: the backup holds the key records without it, and a restore of it will be refused until the header is put back (KEYS.md)",
+            archive::KEY_HEADER,
+            dir.display()
+        );
     }
     for wiki in &snapshot.wikis {
         let name = format!("{}{}", wiki.id, archive::KEY_SUFFIX);

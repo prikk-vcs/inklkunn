@@ -53,7 +53,7 @@ pub(crate) struct Staged {
 pub(crate) enum CopyFault {
     /// Not a directory or a regular file: the entry (relative to the data directory) and what it is.
     NotPlain {
-        /// Where.
+        /// Where, **already shown safely** ([`archive::shown`]): a hostile name cannot shape the line it is in.
         path: String,
         /// What it is.
         what: &'static str,
@@ -72,11 +72,42 @@ impl std::fmt::Display for CopyFault {
         match self {
             CopyFault::NotPlain { path, what } => write!(
                 f,
-                "`{path}` is {what}: a wiki's repository holds only files and directories, so nothing was backed up"
+                "{path} is {what}: a wiki's repository holds only files and directories, so nothing was backed up"
             ),
             CopyFault::Io { what, kind } => write!(f, "{what} ({kind})"),
         }
     }
+}
+
+impl CopyFault {
+    /// `rel` is not a plain entry: named safely.
+    pub(crate) fn not_plain(rel: impl AsRef<str>, what: &'static str) -> CopyFault {
+        CopyFault::NotPlain {
+            path: archive::shown(rel.as_ref().as_bytes()),
+            what,
+        }
+    }
+}
+
+/// The name of the child `name` of the entry `rel`, **as it is and no other**: a name that is not UTF-8 is refused (it would be
+/// renamed by a lossy conversion and the archive could not name it), and so is any name the restore's own judge ([`archive::entry_path`])
+/// would refuse, for directories as for files.
+fn child_of(rel: &str, name: &std::ffi::OsStr) -> Result<String, CopyFault> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut bytes = rel.as_bytes().to_vec();
+    bytes.push(b'/');
+    bytes.extend_from_slice(name.as_bytes());
+    let Some(text) = name.to_str() else {
+        return Err(CopyFault::NotPlain {
+            path: archive::shown(&bytes),
+            what: "a name that is not plain text",
+        });
+    };
+    let joined = format!("{rel}/{text}");
+    if archive::entry_path(joined.as_bytes()).is_err() {
+        return Err(CopyFault::not_plain(&joined, "a name a backup cannot keep"));
+    }
+    Ok(joined)
 }
 
 fn io_fault(what: &'static str) -> impl Fn(std::io::Error) -> CopyFault {
@@ -202,10 +233,10 @@ impl Stage {
         }
         let meta = fs::symlink_metadata(from).map_err(io_fault("a directory could not be read"))?;
         if !meta.is_dir() {
-            return Err(CopyFault::NotPlain {
-                path: rel.to_owned(),
-                what: what_is(meta.file_type()),
-            });
+            return Err(CopyFault::not_plain(
+                rel.to_owned(),
+                what_is(meta.file_type()),
+            ));
         }
         self.make_dir(rel, meta.mode(), meta.mtime())
     }
@@ -237,10 +268,10 @@ impl Stage {
     pub(crate) fn copy_file(&mut self, from: &Path, rel: &str) -> Result<(), CopyFault> {
         let linked = fs::symlink_metadata(from).map_err(io_fault("a file could not be read"))?;
         if !linked.is_file() {
-            return Err(CopyFault::NotPlain {
-                path: rel.to_owned(),
-                what: what_is(linked.file_type()),
-            });
+            return Err(CopyFault::not_plain(
+                rel.to_owned(),
+                what_is(linked.file_type()),
+            ));
         }
         // Opened without following a link: a file swapped for one between the check and here is refused too.
         let mut source = open_nofollow(from).map_err(io_fault("a file could not be read"))?;
@@ -248,10 +279,10 @@ impl Stage {
             .metadata()
             .map_err(io_fault("a file could not be read"))?;
         if !meta.is_file() {
-            return Err(CopyFault::NotPlain {
-                path: rel.to_owned(),
-                what: what_is(meta.file_type()),
-            });
+            return Err(CopyFault::not_plain(
+                rel.to_owned(),
+                what_is(meta.file_type()),
+            ));
         }
         let mut target = OpenOptions::new()
             .write(true)
@@ -285,38 +316,27 @@ impl Stage {
 
     fn copy_tree_at(&mut self, from: &Path, rel: &str, depth: usize) -> Result<(), CopyFault> {
         if depth > archive::MAX_DEPTH {
-            return Err(CopyFault::NotPlain {
-                path: rel.to_owned(),
-                what: "nested deeper than a backup keeps",
-            });
+            return Err(CopyFault::not_plain(
+                rel.to_owned(),
+                "nested deeper than a backup keeps",
+            ));
         }
         self.make_dir_like(rel, from)?;
         let mut children: Vec<(String, PathBuf)> = Vec::new();
         for child in fs::read_dir(from).map_err(io_fault("a directory could not be listed"))? {
             let child = child.map_err(io_fault("a directory could not be listed"))?;
-            let name = child.file_name().to_string_lossy().into_owned();
-            children.push((name, child.path()));
+            children.push((child_of(rel, &child.file_name())?, child.path()));
         }
         children.sort();
-        for (name, path) in children {
-            let child_rel = format!("{rel}/{name}");
+        for (child_rel, path) in children {
             let meta =
                 fs::symlink_metadata(&path).map_err(io_fault("an entry could not be read"))?;
             if meta.is_dir() {
                 self.copy_tree_at(&path, &child_rel, depth + 1)?;
             } else if meta.is_file() {
-                if archive::entry_path(child_rel.as_bytes()).is_err() {
-                    return Err(CopyFault::NotPlain {
-                        path: child_rel,
-                        what: "a name a backup cannot keep",
-                    });
-                }
                 self.copy_file(&path, &child_rel)?;
             } else {
-                return Err(CopyFault::NotPlain {
-                    path: child_rel,
-                    what: what_is(meta.file_type()),
-                });
+                return Err(CopyFault::not_plain(child_rel, what_is(meta.file_type())));
             }
         }
         Ok(())
@@ -337,14 +357,14 @@ pub(crate) fn tree_size(from: &Path, rel: &str) -> Result<u64, CopyFault> {
     let mut pending = vec![(from.to_path_buf(), rel.to_owned(), 1_usize)];
     while let Some((dir, dir_rel, depth)) = pending.pop() {
         if depth > archive::MAX_DEPTH {
-            return Err(CopyFault::NotPlain {
-                path: dir_rel,
-                what: "nested deeper than a backup keeps",
-            });
+            return Err(CopyFault::not_plain(
+                dir_rel,
+                "nested deeper than a backup keeps",
+            ));
         }
         for child in fs::read_dir(&dir).map_err(io_fault("a directory could not be listed"))? {
             let child = child.map_err(io_fault("a directory could not be listed"))?;
-            let child_rel = format!("{dir_rel}/{}", child.file_name().to_string_lossy());
+            let child_rel = child_of(&dir_rel, &child.file_name())?;
             let meta = fs::symlink_metadata(child.path())
                 .map_err(io_fault("an entry could not be read"))?;
             if meta.is_dir() {
@@ -352,10 +372,7 @@ pub(crate) fn tree_size(from: &Path, rel: &str) -> Result<u64, CopyFault> {
             } else if meta.is_file() {
                 total = total.saturating_add(meta.len());
             } else {
-                return Err(CopyFault::NotPlain {
-                    path: child_rel,
-                    what: what_is(meta.file_type()),
-                });
+                return Err(CopyFault::not_plain(child_rel, what_is(meta.file_type())));
             }
         }
     }

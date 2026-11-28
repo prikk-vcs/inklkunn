@@ -32,7 +32,13 @@ fn a_name_beyond_the_bound_is_refused_whichever_way_the_archive_says_it() {
         b"",
     );
     let bytes = builder.into_inner().unwrap();
-    match read_archive(&mut &bytes[..], &dir, 1 << 20, &mut |_| true) {
+    match read_archive(
+        &mut &bytes[..],
+        &dir,
+        1 << 20,
+        archive::MAX_ENTRIES,
+        &mut |_| true,
+    ) {
         Err(Fault::Entry { why, .. }) => assert!(why.contains("longer than a path"), "{why}"),
         other => panic!("{other:?}"),
     }
@@ -61,7 +67,14 @@ fn a_long_name_within_the_bound_and_the_layout_is_read_as_it_is_said() {
     assert!(deep.len() > 300);
     entry(&mut builder, tar::EntryType::Regular, &deep, b"ok");
     let bytes = builder.into_inner().unwrap();
-    let read = read_archive(&mut &bytes[..], &dir, 1 << 20, &mut |_| true).unwrap();
+    let read = read_archive(
+        &mut &bytes[..],
+        &dir,
+        1 << 20,
+        archive::MAX_ENTRIES,
+        &mut |_| true,
+    )
+    .unwrap();
     assert!(read.entries.contains_key(&deep));
     assert_eq!(std::fs::read(dir.join(&deep)).unwrap(), b"ok");
     let _ = std::fs::remove_dir_all(&dir);

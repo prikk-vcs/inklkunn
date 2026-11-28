@@ -84,7 +84,13 @@ fn tar_of(entries: &[Raw<'_>]) -> Vec<u8> {
 }
 
 fn read_it(d: &Dir, bytes: &[u8], allowance: u64) -> Result<Contents, Fault> {
-    read_archive(&mut &bytes[..], &staging(d), allowance, &mut |_| true)
+    read_archive(
+        &mut &bytes[..],
+        &staging(d),
+        allowance,
+        archive::MAX_ENTRIES,
+        &mut |_| true,
+    )
 }
 
 fn good() -> Vec<u8> {
@@ -383,10 +389,16 @@ fn the_observer_hears_each_entry_and_can_stop_the_read_as_a_kill_would() {
     let d = dir("observe");
     let mut heard = Vec::new();
     let archive = good();
-    let stopped = read_archive(&mut &archive[..], &staging(&d), 1 << 20, &mut |name| {
-        heard.push(name.to_owned());
-        heard.len() < 3
-    });
+    let stopped = read_archive(
+        &mut &archive[..],
+        &staging(&d),
+        1 << 20,
+        archive::MAX_ENTRIES,
+        &mut |name: &str| {
+            heard.push(name.to_owned());
+            heard.len() < 3
+        },
+    );
     assert_eq!(stopped.unwrap_err(), Fault::Stopped);
     assert_eq!(heard, ["store.sqlite", "keys", "keys/store.json"]);
     // What was staged stays (a kill clears nothing); what was not read is not there.

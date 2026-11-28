@@ -262,3 +262,159 @@ fn hex_is_read_back_and_nothing_else_is() {
     assert_eq!(unhex("zz"), None);
     assert_eq!(unhex("é"), None);
 }
+
+const WIKI: &str = "01939d33-1111-7222-8333-444444444444";
+
+fn file_entry(path: &str) -> Entry {
+    Entry {
+        path: path.to_owned(),
+        kind: Kind::File,
+        mode: 0o600,
+        size: 1,
+        sha256: Some("ab".repeat(32)),
+    }
+}
+
+fn dir_entry(path: &str) -> Entry {
+    Entry {
+        path: path.to_owned(),
+        kind: Kind::Dir,
+        mode: 0o700,
+        size: 0,
+        sha256: None,
+    }
+}
+
+/// A manifest a backup of one wiki makes: the store, the keys with their header, the repository.
+fn sound() -> Manifest {
+    let shard = WIKI.get(..2).unwrap();
+    let mut m = manifest();
+    m.entries = vec![
+        file_entry("store.sqlite"),
+        dir_entry("keys"),
+        file_entry("keys/store.json"),
+        file_entry(&format!("keys/{WIKI}.key.json")),
+        dir_entry("wikis"),
+        dir_entry(&format!("wikis/{shard}")),
+        dir_entry(&format!("wikis/{shard}/{WIKI}")),
+        file_entry(&format!("wikis/{shard}/{WIKI}/page.md")),
+    ];
+    m.wikis.first_mut().unwrap().id = WIKI.to_owned();
+    m
+}
+
+#[test]
+fn the_one_judge_of_a_manifest_passes_what_a_backup_makes_and_refuses_what_a_restore_would() {
+    assert_eq!(validate_manifest(&sound()), Ok(()));
+    let shard = WIKI.get(..2).unwrap();
+    let refused = |change: &dyn Fn(&mut Manifest), words: &str| {
+        let mut m = sound();
+        change(&mut m);
+        let u = validate_manifest(&m).unwrap_err();
+        assert!(u.why.contains(words), "{u:?} for {words}");
+        assert!(!u.of.contains('\n') && u.of.starts_with('`'), "{u:?}");
+    };
+    // Names: the restore's own judge, for files and for directories.
+    refused(
+        &|m| m.entries.push(file_entry("../escape")),
+        "not a name a backup keeps",
+    );
+    refused(
+        &|m| m.entries.push(file_entry("/etc/passwd")),
+        "not a name a backup keeps",
+    );
+    refused(
+        &|m| m.entries.push(dir_entry("keys/with\nnewline")),
+        "not a name a backup keeps",
+    );
+    refused(
+        &|m| m.entries.push(file_entry("keys/")),
+        "not a name a backup keeps",
+    );
+    refused(
+        &|m| m.entries.push(file_entry("status.json")),
+        "not part of what a backup holds",
+    );
+    refused(
+        &|m| m.entries.push(file_entry("manifest.json")),
+        "does not list itself",
+    );
+    refused(
+        &|m| m.entries.push(file_entry("store.sqlite")),
+        "named twice",
+    );
+    let deep = format!("wikis/{shard}/{WIKI}/{}", vec!["d"; MAX_DEPTH].join("/"));
+    refused(
+        &|m| m.entries.push(file_entry(&deep)),
+        "not a name a backup keeps",
+    );
+    let long = format!(
+        "wikis/{shard}/{WIKI}/{}",
+        "n".repeat(MAX_COMPONENT_BYTES + 1)
+    );
+    refused(
+        &|m| m.entries.push(file_entry(&long)),
+        "not a name a backup keeps",
+    );
+    // Shapes.
+    refused(
+        &|m| m.entries.first_mut().unwrap().sha256 = None,
+        "an entry of its kind",
+    );
+    refused(
+        &|m| m.entries.first_mut().unwrap().sha256 = Some("AB".repeat(32)),
+        "an entry of its kind",
+    );
+    refused(
+        &|m| m.entries.get_mut(1).unwrap().size = 5,
+        "an entry of its kind",
+    );
+    refused(
+        &|m| m.entries.first_mut().unwrap().mode = 0o4755,
+        "permission bits",
+    );
+    // Directories: every entry has its own in the manifest.
+    refused(
+        &|m| m.entries.retain(|e| e.path != "keys"),
+        "no directory in the manifest",
+    );
+    refused(
+        &|m| m.entries.push(file_entry("keys/deep/er.json")),
+        "not part of what a backup holds",
+    );
+    // Wikis and repositories.
+    refused(
+        &|m| m.wikis.first_mut().unwrap().id = "not-an-id".to_owned(),
+        "not a wiki id",
+    );
+    refused(
+        &|m| {
+            let twin = m.wikis.first().cloned().unwrap();
+            m.wikis.push(twin)
+        },
+        "twice among the wikis",
+    );
+    refused(
+        &|m| m.wikis.first_mut().unwrap().id = inklkunn_store::WikiId::new().to_string(),
+        "has no repository for",
+    );
+    refused(&|m| m.wikis.clear(), "names no wiki for");
+    // No store. (Key records without their header are the restore's refusal, not the manifest's: see `keys_without_header`.)
+    refused(
+        &|m| m.entries.retain(|e| e.path != "store.sqlite"),
+        "holds no store",
+    );
+    // The bounds: the number of entries, and the manifest's own size.
+    refused(
+        &|m| {
+            m.entries = (0..=MAX_ENTRIES)
+                .map(|_| file_entry("store.sqlite"))
+                .collect();
+        },
+        "more entries",
+    );
+    refused(
+        &|m| m.wikis.first_mut().unwrap().findings = vec!["x".repeat(MAX_MANIFEST_BYTES as usize)],
+        "larger than a manifest",
+    );
+}

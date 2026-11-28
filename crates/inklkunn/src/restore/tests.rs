@@ -477,7 +477,7 @@ fn only_an_empty_or_absent_destination_is_restored_into_and_whatever_is_there_is
     let (status, _, err) = restore_file(&same, &archive);
     assert_eq!(status, 1);
     assert!(
-        err.contains("INKLKUNN_KEY_DIR is the data directory itself"),
+        err.contains("is the data directory itself"),
         "{err}"
     );
 }

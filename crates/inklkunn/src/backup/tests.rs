@@ -31,6 +31,8 @@ fn run_with(
         observe,
         lease_bound: bound,
         free_space: None,
+        max_entries: archive::MAX_ENTRIES,
+        stdout_file: None,
     };
     let args = Args { to, config: None };
     let (mut out, mut err) = (Vec::new(), Vec::new());

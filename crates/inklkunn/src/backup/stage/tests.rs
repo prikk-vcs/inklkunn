@@ -175,7 +175,7 @@ fn a_link_a_fifo_or_a_socket_is_refused_naming_it_and_a_link_is_never_followed()
         assert_eq!(
             refused,
             CopyFault::NotPlain {
-                path: "wikis/r/pages/odd".to_owned(),
+                path: "`wikis/r/pages/odd`".to_owned(),
                 what
             },
             "{what}"
@@ -188,7 +188,7 @@ fn a_link_a_fifo_or_a_socket_is_refused_naming_it_and_a_link_is_never_followed()
         assert_eq!(
             tree_size(&repo, "wikis").unwrap_err(),
             CopyFault::NotPlain {
-                path: "wikis/pages/odd".to_owned(),
+                path: "`wikis/pages/odd`".to_owned(),
                 what
             }
         );
@@ -295,4 +295,52 @@ fn copying_counts_and_hashes_what_it_reads() {
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
     assert_eq!(hash_reader(&mut &b""[..]).unwrap().0, 0);
+}
+
+#[test]
+fn a_name_that_is_not_plain_text_is_refused_for_a_directory_as_for_a_file_and_is_shown_safely() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let d = dir("hostile");
+    // Not UTF-8: a lossy conversion would rename it, and the archive could not name what the repository holds.
+    // A newline in a name: a control character, which the restore refuses, so the backup must not make it.
+    let cases: [(&[u8], bool); 4] = [
+        (b"caf\xe9", true),
+        (b"caf\xe9", false),
+        (b"line\nbreak\x1b[31m", true),
+        (b"line\nbreak\x1b[31m", false),
+    ];
+    for (n, (name, as_directory)) in cases.into_iter().enumerate() {
+        let repo = d.0.join(format!("repo{n}"));
+        fs::create_dir_all(repo.join("pages")).unwrap();
+        let odd = repo.join("pages").join(OsStr::from_bytes(name));
+        if as_directory {
+            fs::create_dir(&odd).unwrap();
+            fs::write(odd.join("inside.md"), "x").unwrap();
+        } else {
+            fs::write(&odd, "x").unwrap();
+        }
+        let mut stage = Stage::create(&d.0).unwrap();
+        stage.make_dir("wikis", 0o755, 0).unwrap();
+        for refused in [
+            stage.copy_tree(&repo, "wikis/r").unwrap_err(),
+            tree_size(&repo, "wikis").unwrap_err(),
+        ] {
+            let said = refused.to_string();
+            assert!(
+                matches!(
+                    refused,
+                    CopyFault::NotPlain {
+                        what: "a name that is not plain text" | "a name a backup cannot keep",
+                        ..
+                    }
+                ),
+                "{said}"
+            );
+            assert!(
+                !said.contains('\n') && !said.contains('\x1b') && !said.contains('\u{fffd}'),
+                "{said:?}"
+            );
+        }
+    }
 }

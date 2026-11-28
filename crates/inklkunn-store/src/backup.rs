@@ -17,7 +17,7 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
 use crate::record::WikiId;
-use crate::sqlite::{SCHEMA_VERSION, backend, read_version};
+use crate::sqlite::{MIGRATIONS, SCHEMA_VERSION, WINDOW_INDEX_SQL, backend, read_version};
 use crate::{Result, StoreError};
 
 /// One wiki as a store records it, for a backup's manifest and a restore's checks.
@@ -192,6 +192,64 @@ pub fn snapshot(source: &Path, destination: &Path) -> Result<i64> {
     Ok(schema_version)
 }
 
+/// The objects a store of schema `version` has, by kind and name, as the migrations make them in a fresh database (what SQLite makes
+/// for itself, `sqlite_*`, is left out). A store's tables, indexes and **triggers** are all in the migrations (the audit trail's
+/// append-only triggers among them); a view is in none.
+fn fresh_objects(version: i64) -> Result<std::collections::BTreeSet<(String, String)>> {
+    let mut conn = Connection::open_in_memory().map_err(backend)?;
+    let tx = conn.transaction().map_err(backend)?;
+    for (v, sql) in MIGRATIONS {
+        if *v <= version {
+            tx.execute_batch(sql).map_err(backend)?;
+        }
+    }
+    // The two indexes the windows read through are made when a store is opened, not by a migration.
+    if has_table(&tx, "proposals")? {
+        tx.execute_batch(WINDOW_INDEX_SQL).map_err(backend)?;
+    }
+    objects(&tx)
+}
+
+fn objects(conn: &Connection) -> Result<std::collections::BTreeSet<(String, String)>> {
+    let mut statement = conn
+        .prepare(
+            "SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
+        )
+        .map_err(backend)?;
+    let rows = statement
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .map_err(backend)?;
+    rows.collect::<rusqlite::Result<_>>().map_err(backend)
+}
+
+/// **A store that came out of an archive is untrusted until it has been looked at** (RFC 012 D-3): SQLite's own `quick_check` must
+/// pass, and it must hold no object (table, index, trigger or view) that a fresh store of its schema version does not, so that nothing
+/// in the file runs, or shadows a table, that this build did not write. Refused, naming the object, before anything is changed.
+pub fn check_untrusted(path: &Path) -> Result<()> {
+    let conn = open(path)?;
+    let version = checked_version(&conn)?;
+    let verdict: String = conn
+        .query_row("PRAGMA quick_check", [], |r| r.get(0))
+        .map_err(backend)?;
+    if verdict != "ok" {
+        return Err(StoreError::Backend(
+            "SQLite's own check of the file found it damaged".to_owned(),
+        ));
+    }
+    let fresh = fresh_objects(version)?;
+    if let Some((kind, name)) = objects(&conn)?.into_iter().find(|o| !fresh.contains(o)) {
+        let name: String = name
+            .chars()
+            .filter(|c| c.is_ascii_graphic())
+            .take(60)
+            .collect();
+        return Err(StoreError::Backend(format!(
+            "it holds a {kind} (`{name}`) that a store of schema {version} does not have"
+        )));
+    }
+    Ok(())
+}
+
 /// **Take the access out of a restored store** (RFC 012 D-3, C-19e), in one transaction: every session is removed, every API token
 /// that is not revoked is revoked at `now`, and the write-lease records are cleared (a backup's own leases are in its snapshot, and
 /// no wiki may look interrupted). A store of a newer schema than this build is refused, naming both, before anything is changed.
@@ -205,13 +263,21 @@ pub fn clear_access(path: &Path, now: i64) -> Result<AccessCleared> {
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(backend)?;
-    let sessions = tx.execute("DELETE FROM sessions", []).map_err(backend)?;
-    let tokens = tx
-        .execute(
+    // (A store of a schema before accounts, sessions and tokens existed has none of them to clear.)
+    let sessions = if has_table(&tx, "sessions")? {
+        tx.execute("DELETE FROM sessions", []).map_err(backend)?
+    } else {
+        0
+    };
+    let tokens = if has_table(&tx, "api_tokens")? {
+        tx.execute(
             "UPDATE api_tokens SET revoked_at = ?1 WHERE revoked_at IS NULL",
             params![now],
         )
-        .map_err(backend)?;
+        .map_err(backend)?
+    } else {
+        0
+    };
     let leases = if has_table(&tx, "lease_holders")? {
         tx.execute("DELETE FROM lease_holders", [])
             .map_err(backend)?

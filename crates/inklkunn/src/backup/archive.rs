@@ -319,5 +319,140 @@ fn key_file_name_ok(name: &str) -> bool {
             .is_some_and(|id| WikiId::parse(id).is_some())
 }
 
+/// The most entries a backup holds (directories and empty files count): a manifest that lists more is refused by the writer and by the
+/// restore alike. With the manifest's own bound ([`MAX_MANIFEST_BYTES`], which an entry takes a hundred bytes or more of) this is the
+/// number of inodes a restore may be made to create.
+pub(crate) const MAX_ENTRIES: usize = 1_000_000;
+
+/// What is wrong with a manifest, said of the entry or wiki it is about (already shown safely) and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Unsound {
+    /// What it is about: a name, shown with [`shown`].
+    pub(crate) of: String,
+    /// What is wrong.
+    pub(crate) why: &'static str,
+}
+
+fn unsound(of: &str, why: &'static str) -> Unsound {
+    Unsound {
+        of: shown(of.as_bytes()),
+        why,
+    }
+}
+
+/// **Is this manifest one the restore will accept, as far as the manifest alone says?** One function, used by the writer before
+/// it writes a byte (a backup that could not be restored is never made) and by the restore after the tag has verified: the names
+/// ([`entry_path`], [`in_layout`], the depth and length bounds), each entry's shape, no duplicate, every entry's directory in the
+/// manifest, every wiki a directory of its own and every repository a wiki, the key records with the key store's header, the
+/// count ([`MAX_ENTRIES`]) and the size of the manifest as written ([`MAX_MANIFEST_BYTES`]). (Key records without the key store's header are
+/// not judged here: a backup of that state is made, and warned of, since the repositories are what it keeps; the restore refuses it.)
+pub(crate) fn validate_manifest(manifest: &Manifest) -> Result<(), Unsound> {
+    validate_manifest_within(manifest, MAX_ENTRIES)
+}
+
+/// [`validate_manifest`] with a lower count than [`MAX_ENTRIES`] (a test's).
+pub(crate) fn validate_manifest_within(
+    manifest: &Manifest,
+    max_entries: usize,
+) -> Result<(), Unsound> {
+    if manifest.entries.len() > max_entries {
+        return Err(unsound(
+            "the manifest",
+            "lists more entries than a backup may hold",
+        ));
+    }
+    match canonical(manifest) {
+        Ok(bytes) if (bytes.len() as u64) < MAX_MANIFEST_BYTES => {}
+        _ => return Err(unsound("the manifest", "is larger than a manifest may be")),
+    }
+    let mut listed: std::collections::BTreeMap<&str, Kind> = std::collections::BTreeMap::new();
+    for entry in &manifest.entries {
+        match entry_path(entry.path.as_bytes()) {
+            Ok(clean) if clean == entry.path => {}
+            _ => {
+                return Err(unsound(
+                    &entry.path,
+                    "is named by the manifest but is not a name a backup keeps",
+                ));
+            }
+        }
+        if !in_layout(&entry.path, entry.kind) {
+            return Err(unsound(
+                &entry.path,
+                "is named by the manifest but is not part of what a backup holds",
+            ));
+        }
+        if entry.path == MANIFEST {
+            return Err(unsound(
+                &entry.path,
+                "is the manifest, which does not list itself",
+            ));
+        }
+        if listed.insert(entry.path.as_str(), entry.kind).is_some() {
+            return Err(unsound(&entry.path, "is named twice by the manifest"));
+        }
+        if entry.mode > 0o777 {
+            return Err(unsound(
+                &entry.path,
+                "has more than permission bits for a mode",
+            ));
+        }
+        let shape_ok = match entry.kind {
+            Kind::Dir => entry.size == 0 && entry.sha256.is_none(),
+            Kind::File => entry.sha256.as_deref().is_some_and(|h| {
+                h.len() == 64
+                    && h.bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            }),
+        };
+        if !shape_ok {
+            return Err(unsound(
+                &entry.path,
+                "is not described as an entry of its kind is",
+            ));
+        }
+    }
+    for entry in &manifest.entries {
+        if let Some((parent, _)) = entry.path.rsplit_once('/')
+            && listed.get(parent) != Some(&Kind::Dir)
+        {
+            return Err(unsound(&entry.path, "has no directory in the manifest"));
+        }
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for wiki in &manifest.wikis {
+        let Some(id) = WikiId::parse(&wiki.id) else {
+            return Err(unsound(&wiki.id, "is not a wiki id"));
+        };
+        if !ids.insert(id.clone()) {
+            return Err(unsound(&wiki.id, "is named twice among the wikis"));
+        }
+        let dir = format!("{WIKIS}/{}/{id}", id.shard());
+        if listed.get(dir.as_str()) != Some(&Kind::Dir) {
+            return Err(unsound(
+                &wiki.id,
+                "is a wiki the manifest names and the archive has no repository for",
+            ));
+        }
+    }
+    for (path, kind) in &listed {
+        let parts: Vec<&str> = path.split('/').collect();
+        if let [dir, _shard, id] = parts.as_slice()
+            && *dir == WIKIS
+            && *kind == Kind::Dir
+            && WikiId::parse(id).is_some_and(|id| !ids.contains(&id))
+        {
+            return Err(unsound(
+                path,
+                "is a repository the manifest names no wiki for",
+            ));
+        }
+    }
+    if !listed.contains_key(STORE) {
+        return Err(unsound(STORE, "is missing: the backup holds no store"));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;

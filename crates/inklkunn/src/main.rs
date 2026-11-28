@@ -33,7 +33,19 @@ fn main() {
         &mut cli::Attached {
             out_is_terminal: std::io::IsTerminal::is_terminal(&std::io::stdout()),
             input: &mut input,
+            stdout_file: stdout_file(),
         },
     );
     std::process::exit(status);
+}
+
+/// Standard output, when it is a regular file: a handle on the open file (a duplicate of descriptor 1) and where `/proc` says it is.
+fn stdout_file() -> Option<backup::StdoutFile> {
+    use std::os::fd::AsFd;
+    let owned = std::io::stdout().as_fd().try_clone_to_owned().ok()?;
+    let file = std::fs::File::from(owned);
+    file.metadata().ok()?.is_file().then(|| backup::StdoutFile {
+        path: std::fs::read_link("/proc/self/fd/1").ok(),
+        file,
+    })
 }
