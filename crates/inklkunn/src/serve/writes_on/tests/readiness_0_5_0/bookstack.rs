@@ -289,10 +289,7 @@ impl Proof {
             "/allotment/Calendar",
             "/allotment/Index",
         ];
-        let texts_before: Vec<String> = pages
-            .iter()
-            .map(|path| plain(main_of(&self.anonymous.get(path))))
-            .collect();
+        let texts_before: [String; 3] = pages.map(|path| plain(main_of(&self.anonymous.get(path))));
         let form_page = allie.browser.get("/allotment/-/attachment-hide/tray.png");
         let mut form = form_to(&form_page, "/allotment/-/attachment-hide/tray.png");
         let category = form
@@ -317,10 +314,7 @@ impl Proof {
             "the file is `410 Gone` on the content origin with its sentence, and none of its bytes",
             &format!("{}\n{}", gone.head, gone.body),
         );
-        let still: Vec<String> = pages
-            .iter()
-            .map(|path| plain(main_of(&self.anonymous.get(path))))
-            .collect();
+        let still: [String; 3] = pages.map(|path| plain(main_of(&self.anonymous.get(path))));
         self.t.saw(
             still[0].contains("Fill the tray, press the seed in")
                 && still[0].contains("A file is hidden by moderation.")

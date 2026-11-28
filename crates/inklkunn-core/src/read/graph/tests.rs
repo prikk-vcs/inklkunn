@@ -266,9 +266,9 @@ fn a_page_that_embeds_or_links_to_a_file_the_tip_holds_is_a_backlink_of_the_file
     assert_eq!(wanted, ["gone.pdf"]);
     // The context is the line of the page's source.
     assert!(
-        g.attachment_backlinks("attachments/plan.pdf")[0]
-            .context
-            .contains("[[plan.pdf]]")
+        g.attachment_backlinks("attachments/plan.pdf")
+            .first()
+            .is_some_and(|b| b.context.contains("[[plan.pdf]]"))
     );
 }
 
