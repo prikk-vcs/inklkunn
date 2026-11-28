@@ -31,6 +31,8 @@ use super::render::{
 use super::{Ctx, fields, parse_id, paths, refused, serve, words};
 use crate::catalog::{Key, Rich, T};
 use crate::discover::Subject;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer};
 use crate::time::utc_minutes;
 use crate::wiki::{Shell, generic_not_found, services_of};
@@ -195,9 +197,7 @@ fn files_removed_of(ctx: &Ctx, t: T, files: &[inklkunn_store::FileChange]) -> Ve
                 )
             }
             Err(e) => {
-                ctx.log(&format!(
-                    "the pages that show a file a proposal removes could not be listed: {e}"
-                ));
+                ctx.log(Line::warn(event::PROPOSAL_FILE_PAGES_NOT_LISTED).kind(e.log_kind()));
                 (t.get(Key::AttachmentPagesUnknown), Vec::new())
             }
         };

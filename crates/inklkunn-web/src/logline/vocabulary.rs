@@ -51,6 +51,10 @@ pub mod event {
     pub const API_UNREADABLE: &str = "api.unreadable";
     /// `api.wiki_unreadable`.
     pub const API_WIKI_UNREADABLE: &str = "api.wiki_unreadable";
+    /// `attachment.page_not_made`.
+    pub const ATTACHMENT_PAGE_NOT_MADE: &str = "attachment.page_not_made";
+    /// `attachment.pages_not_listed`.
+    pub const ATTACHMENT_PAGES_NOT_LISTED: &str = "attachment.pages_not_listed";
     /// `appeal.unavailable`.
     pub const APPEAL_UNAVAILABLE: &str = "appeal.unavailable";
     /// `keys.missing`.
@@ -97,6 +101,8 @@ pub mod event {
     pub const PROPOSAL_FEED_UNREADABLE: &str = "proposal.feed_unreadable";
     /// `proposal.governance_base_unreadable`.
     pub const PROPOSAL_GOVERNANCE_BASE_UNREADABLE: &str = "proposal.governance_base_unreadable";
+    /// `proposal.file_pages_not_listed`.
+    pub const PROPOSAL_FILE_PAGES_NOT_LISTED: &str = "proposal.file_pages_not_listed";
     /// `proposal.overlaps_unreadable`.
     pub const PROPOSAL_OVERLAPS_UNREADABLE: &str = "proposal.overlaps_unreadable";
     /// `proposal.page_unreadable`.

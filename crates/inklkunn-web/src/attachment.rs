@@ -37,6 +37,8 @@ use crate::csrf::Decided;
 use crate::discover::Subject;
 use crate::file::media_type_of_name;
 use crate::history::LinkView;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer};
 use crate::present::WikiLinks;
 use crate::proposals::words::size_label;
@@ -188,8 +190,8 @@ fn unchecked(page: &Page, ctx: &Ctx) -> Response {
     ))
 }
 
-fn unavailable(page: &Page, ctx: &Ctx, cause: &str) -> Response {
-    ctx.log(&format!("an attachment's page could not be made: {cause}"));
+fn unavailable(page: &Page, ctx: &Ctx, kind: &'static str) -> Response {
+    ctx.log(Line::warn(event::ATTACHMENT_PAGE_NOT_MADE).kind(kind));
     with_retry_after(notice(
         page,
         &ctx.wiki,
@@ -373,7 +375,7 @@ pub(crate) async fn attachment_page(
             Ok(AttachmentPage::Hidden(mark)) => draw(page, &ctx, &rel, &origins, Err(&mark)),
             Ok(AttachmentPage::Held(held)) => draw(page, &ctx, &rel, &origins, Ok(&held)),
             Err(ReadError::NotCheckedYet) => unchecked(page, &ctx),
-            Err(ReadError::CouldNotBeReadNow(cause)) => unavailable(page, &ctx, &cause.to_string()),
+            Err(ReadError::CouldNotBeReadNow(cause)) => unavailable(page, &ctx, cause.log_kind()),
             // A name, a view or a page the read refuses is no file.
             Err(_) => generic_not_found(page),
         }
@@ -492,7 +494,7 @@ pub(crate) async fn hide_get(
             Ok(Some(_)) => hide_form(page, &ctx, &rel, (None, ""), Vec::new(), StatusCode::OK),
             Ok(None) => generic_not_found(page),
             Err(ReadError::NotCheckedYet) => unchecked(page, &ctx),
-            Err(ReadError::CouldNotBeReadNow(cause)) => unavailable(page, &ctx, &cause.to_string()),
+            Err(ReadError::CouldNotBeReadNow(cause)) => unavailable(page, &ctx, cause.log_kind()),
             Err(_) => generic_not_found(page),
         }
     })
@@ -616,9 +618,7 @@ fn embedding_pages(ctx: &Ctx, t: T, path: &str) -> (String, Vec<LinkView>) {
             }
         }
         Err(e) => {
-            ctx.log(&format!(
-                "the pages that show an attachment could not be listed: {e}"
-            ));
+            ctx.log(Line::warn(event::ATTACHMENT_PAGES_NOT_LISTED).kind(e.log_kind()));
             (t.get(Key::AttachmentPagesUnknown), Vec::new())
         }
     }
@@ -745,7 +745,7 @@ pub(crate) async fn remove_get(
             ),
             Ok(None) => generic_not_found(page),
             Err(ReadError::NotCheckedYet) => unchecked(page, &ctx),
-            Err(ReadError::CouldNotBeReadNow(cause)) => unavailable(page, &ctx, &cause.to_string()),
+            Err(ReadError::CouldNotBeReadNow(cause)) => unavailable(page, &ctx, cause.log_kind()),
             Err(_) => generic_not_found(page),
         }
     })
@@ -795,7 +795,7 @@ pub(crate) async fn remove_post(
             }
             Err(ReadError::NotCheckedYet) => return unchecked(page, &ctx),
             Err(ReadError::CouldNotBeReadNow(cause)) => {
-                return unavailable(page, &ctx, &cause.to_string());
+                return unavailable(page, &ctx, cause.log_kind());
             }
             Err(_) => return generic_not_found(page),
         };
