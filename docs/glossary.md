@@ -2088,12 +2088,12 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `attachment.hide_link` | on that page and on the form it leads to, for the people who moderate: hide the one file (and its note) | "Hide this file" | "このファイルを非表示にする" |
 | `attachment.remove_link` | on that page and on the form it leads to, for the people who moderate: propose removing the file with its note | "Propose removing this file" | "このファイルの削除を提案する" |
 | `attachment.hide_intro` | on the form that hides one file: what hiding does (`{name}` is the file) | "Hiding {name} takes the file and its license note out of the wiki's pages, its addresses and its exports, at once and for everyone. It can be restored from the moderation log." | "{name} を非表示にすると、このファイルとそのライセンスのメモが、Wiki のページ、アドレス、エクスポートから、すぐに、全員に対して除かれます。モデレーションログから元に戻せます。" |
-| `attachment.remove_intro` | on the form that proposes removing one file: what it opens (a draft; nothing changes until it is accepted) | "This opens a draft proposal that removes {name} and its license note. Nothing changes until the proposal is sent for review and accepted." | "{name} とそのライセンスのメモを削除する提案の下書きを作ります。提案をレビューに送り、承認されるまで、何も変わりません。" |
+| `attachment.remove_intro` | on the form that proposes removing one file: what it sends (a proposal held for review; nothing changes until it is accepted) | "This sends a proposal that removes {name} and its license note for review. Nothing changes until it is reviewed and accepted." | "{name} とそのライセンスのメモを削除する提案を、レビューに送ります。レビューされて承認されるまで、何も変わりません。" |
 | `attachment.pages_intro` | over the list of pages that show or link to a file, on that form and on the proposal that removes it | "Pages at the tip that show or link to this file:" | "最新の版でこのファイルを表示している、またはリンクしているページ:" |
 | `attachment.pages_none` | where that list is empty | "No page at the tip shows or links to this file." | "最新の版でこのファイルを表示している、またはリンクしているページはありません。" |
 | `attachment.pages_unknown` | where that list could not be made just now | "The pages that show this file could not be listed just now." | "このファイルを表示しているページを、いまは一覧にできませんでした。" |
 | `attachment.remove_summary` | the summary a removal's draft starts with, which the person may change | "Remove the file {name}" | "ファイル {name} を削除" |
-| `attachment.remove_button` | the button of the form that proposes removing a file | "Open the draft" | "下書きを作る" |
+| `attachment.remove_button` | the button of the form that proposes removing a file | "Send the proposal" | "提案を送る" |
 | `attachment.remove_gone` | where the file was no longer there when the form was sent: nothing was proposed | "The file is no longer there. Nothing was proposed." | "ファイルはもうありません。何も提案していません。" |
 | `proposal.files_heading` | on a proposal's page: the heading of the files it removes | "Files removed" | "削除するファイル" |
 | `proposal.removes_file` | on a proposal's page: a file it removes, with no note (`{name}`) | "Removes the file {name}." | "ファイル {name} を削除します。" |

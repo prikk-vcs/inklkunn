@@ -8,9 +8,10 @@
 //!   ([`inklkunn_core::read::ReadService::attachment_page`]).
 //! - **`/{slug}/-/attachment-hide/{path}`**: the form of the `moderate` rung that hides this one file, and the act
 //!   ([`inklkunn_core::tombstone::ModerationService::hide_file`]). The screen says *hide this file*, never the kind of the record.
-//! - **`/{slug}/-/attachment-remove/{path}`**: the form that opens a draft proposal removing the file and its sidecar, which names the
-//!   pages at the tip that embed it or link to it (the link graph's backlinks), so that what the removal leaves without its image is seen
-//!   before the proposal is made. It is an ordinary draft, reviewed and accepted under the rules in force, with every check of a proposal.
+//! - **`/{slug}/-/attachment-remove/{path}`**: the form that sends a proposal removing the file and its sidecar for review, which names
+//!   the pages at the tip that embed it or link to it (the link graph's backlinks), so that what the removal leaves without its image is
+//!   seen before the proposal is made. It is an ordinary proposal, held for review, reviewed and accepted under the rules in force, with
+//!   every check of a proposal (a person's own words are only its summary, so there is no draft to edit).
 //!
 //! **The type is the name's** (what the extension says, and a few more known ones): no byte is read for it, so a file whose bytes are not
 //! what its name says is a preview that does not show, and the content origin serves it as the download it then is.
@@ -677,7 +678,7 @@ pub(crate) fn path_of(rel: &str) -> Option<String> {
     inklkunn_core::read::attachment_path(rel)
 }
 
-/// The default summary of the removal's draft: the catalog's sentence in the person's language.
+/// The default summary of the removal's proposal: the catalog's sentence in the person's language.
 fn default_summary(t: T, rel: &str) -> String {
     t.msg(Key::AttachmentRemoveSummary)
         .with("name", name_of(rel))
@@ -735,7 +736,7 @@ pub(crate) async fn remove_get(
     .await
 }
 
-/// `POST /{slug}/-/attachment-remove/{*path}`: the draft that removes the file and its sidecar.
+/// `POST /{slug}/-/attachment-remove/{*path}`: the proposal, held for review, that removes the file and its sidecar.
 pub(crate) async fn remove_post(
     State(state): State<PageState>,
     page: Page,
@@ -800,7 +801,7 @@ pub(crate) async fn remove_post(
         };
         match services
             .proposals
-            .create(&ctx.principal, &ctx.wiki, None, edit)
+            .create_and_submit(&ctx.principal, &ctx.wiki, None, edit)
         {
             Ok(record) => see(&crate::proposals::paths::proposal(
                 ctx.slug(),

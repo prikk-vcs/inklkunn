@@ -4964,7 +4964,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "attachment.remove_intro",
-        "{name} とそのライセンスのメモを削除する提案の下書きを作ります。提案をレビューに送り、承認されるまで、何も変わりません。",
+        "{name} とそのライセンスのメモを削除する提案を、レビューに送ります。レビューされて承認されるまで、何も変わりません。",
     ),
     msg(
         "attachment.pages_intro",
@@ -4979,7 +4979,7 @@ pub const CATALOG: &[Entry] = &[
         "このファイルを表示しているページを、いまは一覧にできませんでした。",
     ),
     msg("attachment.remove_summary", "ファイル {name} を削除"),
-    msg("attachment.remove_button", "下書きを作る"),
+    msg("attachment.remove_button", "提案を送る"),
     msg(
         "attachment.remove_gone",
         "ファイルはもうありません。何も提案していません。",

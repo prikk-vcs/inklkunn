@@ -4907,7 +4907,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "attachment.remove_intro",
-        "This opens a draft proposal that removes {name} and its license note. Nothing changes until the proposal is sent for review and accepted.",
+        "This sends a proposal that removes {name} and its license note for review. Nothing changes until it is reviewed and accepted.",
     ),
     msg(
         "attachment.pages_intro",
@@ -4922,7 +4922,7 @@ pub const CATALOG: &[Entry] = &[
         "The pages that show this file could not be listed just now.",
     ),
     msg("attachment.remove_summary", "Remove the file {name}"),
-    msg("attachment.remove_button", "Open the draft"),
+    msg("attachment.remove_button", "Send the proposal"),
     msg(
         "attachment.remove_gone",
         "The file is no longer there. Nothing was proposed.",

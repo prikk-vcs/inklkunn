@@ -1,7 +1,7 @@
 //! **One file, taken down** (RFC 011 D-5, D-6; handoff A-T4; acceptance criteria 5, 6 for the surfaces; threat model C-15i, C-17d): the
 //! page about a file (its name, size and type, the licence and the attribution its sidecar states **as escaped text**, an image's preview
 //! from the content origin, the two actions for the people who moderate); the form that hides one file and its sidecar in one act,
-//! **allowed at the tip** for a file and still refused for a page; the unhide that takes both back; the form that opens a draft proposal
+//! **allowed at the tip** for a file and still refused for a page; the unhide that takes both back; the form that sends a proposal
 //! removing the file, naming the pages that show it; and that the screens say *the file*, never the record's kind. The records are the
 //! in-memory store's and the repository is a double.
 
@@ -364,7 +364,7 @@ async fn the_hide_form_is_for_the_people_who_may_and_a_missing_file_is_not_found
 }
 
 #[tokio::test]
-async fn the_removal_form_names_the_pages_that_show_the_file_and_opens_a_draft_that_removes_it_with_its_sidecar()
+async fn the_removal_form_names_the_pages_that_show_the_file_and_sends_a_proposal_that_removes_it_with_its_sidecar()
  {
     let e = with_attachment().await;
     // A page that embeds the file and a page that links to it as the BookStack converter writes a link.
@@ -387,14 +387,14 @@ async fn the_removal_form_names_the_pages_that_show_the_file_and_opens_a_draft_t
     assert_eq!(form.status, StatusCode::OK, "{}", form.body());
     let body = form.body();
     assert!(
-        body.contains("This opens a draft proposal that removes tray.png and its license note.")
+        body.contains("This sends a proposal that removes tray.png and its license note for review.")
             && body.contains("Pages at the tip that show or link to this file:")
             && body.contains("<a href=\"/handbook/Notes\">Notes</a>")
             && body.contains("<a href=\"/handbook/Tray\">Tray</a>")
             && body.contains("value=\"Remove the file tray.png\""),
         "{body}"
     );
-    // Sent: a draft is made, which removes the file and its sidecar against the tip.
+    // Sent: a proposal is held for review, which removes the file and its sidecar against the tip.
     let made = post_form(
         &e.w,
         "/handbook/-/attachment-remove/tray.png",
@@ -408,13 +408,16 @@ async fn the_removal_form_names_the_pages_that_show_the_file_and_opens_a_draft_t
     use inklkunn_store::ProposalStore;
     let proposal = inklkunn_store::ProposalId::parse(id.split(['/', '?']).next().unwrap())
         .expect("a proposal id");
-    let draft = e
+    let revision = e
         .w
         .store
-        .draft(&proposal, Some(&e.author))
+        .revisions(&proposal, Some(&e.author))
         .unwrap()
-        .expect("a draft");
-    let files: Vec<(String, bool)> = draft
+        .into_iter()
+        .next()
+        .expect("a revision");
+    let files: Vec<(String, bool)> = revision
+        .content
         .files
         .iter()
         .map(|f| (f.path.clone(), f.text.is_none()))
