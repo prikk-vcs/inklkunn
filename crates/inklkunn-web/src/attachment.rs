@@ -61,6 +61,10 @@ pub(crate) const FORM_LIMIT: usize = SMALL_FORM_LIMIT;
 /// The name of the summary field of the removal's form.
 const SUMMARY: &str = "summary";
 
+/// The name of the removal form's hidden field: the block of the tip the form was shown at (L-9). A request that carries another is not
+/// the one the person read, and proposes nothing.
+const TIP: &str = "tip";
+
 /// The most characters of a sidecar's value the page says: a line, as a licence and an attribution are.
 const MAX_VALUE_CHARS: usize = 300;
 
@@ -618,6 +622,8 @@ struct RemoveTpl<'a> {
     pages_intro: String,
     pages: Vec<LinkView>,
     action: String,
+    tip_field: &'static str,
+    tip: String,
     summary_field: &'static str,
     summary_label: String,
     summary_hint: String,
@@ -672,6 +678,7 @@ fn remove_form(
     page: &Page,
     ctx: &Ctx,
     rel: &str,
+    tip: &str,
     summary: &str,
     problems: Vec<String>,
     status: StatusCode,
@@ -697,6 +704,8 @@ fn remove_form(
         pages_intro,
         pages,
         action: remove_path(slug, rel),
+        tip_field: TIP,
+        tip: tip.to_owned(),
         summary_field: SUMMARY,
         summary_label: t
             .msg(Key::ProposeLabelSummary)
@@ -761,10 +770,11 @@ pub(crate) async fn remove_get(
             return response;
         }
         match services.read.attachment_files(&ctx.wiki, &rel) {
-            Ok(Some(_)) => remove_form(
+            Ok(Some(files)) => remove_form(
                 page,
                 &ctx,
                 &rel,
+                &files.block_id,
                 &default_summary(page.t(), &rel),
                 Vec::new(),
                 StatusCode::OK,
@@ -825,6 +835,18 @@ pub(crate) async fn remove_post(
             }
             Err(_) => return generic_not_found(page),
         };
+        // The tip the person read the form at (L-9): another is a file that may no longer be the one they saw, and nothing is proposed.
+        if given.get(TIP).map(String::as_str) != Some(files.block_id.as_str()) {
+            return notice(
+                page,
+                &ctx.wiki,
+                StatusCode::CONFLICT,
+                Key::AttachmentRemoveLink,
+                vec![t.get(Key::AttachmentRemoveGone)],
+                Vec::new(),
+                None,
+            );
+        }
         let summary = given.get(SUMMARY).map_or("", |s| s.trim());
         let summary = if summary.is_empty() {
             default_summary(t, &rel)
@@ -836,6 +858,7 @@ pub(crate) async fn remove_post(
                 page,
                 &ctx,
                 &rel,
+                &files.block_id,
                 &summary,
                 vec![t.get(Key::InvalidIncomplete)],
                 StatusCode::CONFLICT,

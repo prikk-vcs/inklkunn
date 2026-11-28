@@ -21,6 +21,15 @@ fn log_of(e: &Env) -> Vec<inklkunn_store::TombstoneEvent> {
 
 const PAGE: &str = "/handbook/-/attachment/tray.png";
 
+/// The tip the removal form says it was shown at (its hidden field).
+fn tip_of(body: &str) -> String {
+    let at = body.find("name=\"tip\" value=\"").expect("the tip field");
+    body.get(at + "name=\"tip\" value=\"".len()..)
+        .and_then(|rest| rest.split('"').next())
+        .expect("a value")
+        .to_owned()
+}
+
 #[tokio::test]
 async fn the_page_about_a_file_says_what_the_sidecar_says_as_text_and_nothing_else() {
     let e = with_attachment().await;
@@ -498,12 +507,37 @@ async fn the_removal_form_names_the_pages_that_show_the_file_and_sends_a_proposa
             && body.contains("value=\"Remove the file tray.png\""),
         "{body}"
     );
+    // L-9: the form carries the tip it was shown at. A request that carries another (the tip moved since) is told so and proposes nothing.
+    let tip = tip_of(&body);
+    let stale = post_form(
+        &e.w,
+        "/handbook/-/attachment-remove/tray.png",
+        Some(&e.author),
+        &[("summary", ""), ("tip", &common::block_id(1))],
+    )
+    .await;
+    assert_eq!(stale.status, StatusCode::CONFLICT, "{}", stale.body());
+    assert!(
+        stale
+            .body()
+            .contains("The file is no longer there. Nothing was proposed."),
+        "{}",
+        stale.body()
+    );
+    let none = post_form(
+        &e.w,
+        "/handbook/-/attachment-remove/tray.png",
+        Some(&e.author),
+        &[("summary", "")],
+    )
+    .await;
+    assert_eq!(none.status, StatusCode::CONFLICT, "no tip, no proposal");
     // Sent: a proposal is held for review, which removes the file and its sidecar against the tip.
     let made = post_form(
         &e.w,
         "/handbook/-/attachment-remove/tray.png",
         Some(&e.author),
-        &[("summary", "")],
+        &[("summary", ""), ("tip", &tip)],
     )
     .await;
     assert_eq!(made.status, StatusCode::SEE_OTHER, "{}", made.body());

@@ -383,7 +383,10 @@ async fn prepare(route: &str, s: &Stand) -> Vec<(String, String)> {
         "/{slug}/-/attachment-hide/{*path}" => {
             pairs(&[("category", "personal-data"), ("note", "")])
         }
-        "/{slug}/-/attachment-remove/{*path}" => pairs(&[("summary", "Remove the file")]),
+        "/{slug}/-/attachment-remove/{*path}" => pairs(&[
+            ("summary", "Remove the file"),
+            ("tip", &common::block_id(2)),
+        ]),
         "/{slug}/-/people/grant" => pairs(&[
             ("who", s.contributor.as_str()),
             ("role", "reviewer"),

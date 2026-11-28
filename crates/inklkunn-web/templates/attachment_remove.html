@@ -17,7 +17,8 @@
 {% endfor %}</ul>
 {% endif %}</section>
 <form method="post" action="{{ action }}" class="proposal-form">
-{% include "csrf.html" %}<div class="field">
+{% include "csrf.html" %}<input type="hidden" name="{{ tip_field }}" value="{{ tip }}">
+<div class="field">
 <label for="remove-file-summary">{{ summary_label }}</label>
 <input id="remove-file-summary" name="{{ summary_field }}" type="text" maxlength="{{ summary_max }}" value="{{ summary }}" aria-describedby="remove-file-summary-hint">
 <p id="remove-file-summary-hint" class="note">{{ summary_hint }}</p>
