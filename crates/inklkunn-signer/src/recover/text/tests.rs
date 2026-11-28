@@ -643,6 +643,68 @@ fn an_interrupted_publication_is_read_and_only_exactly_that_one_error_of_one_ref
     );
 }
 
+/// The same state as [`DOCTOR_LEAD`] on prikk 0.59.0 (measured; ledger PK-49): `seal` is named first, and `ref complete`
+/// beside it as the way that finishes the publication alone.
+const DOCTOR_LEAD_059: &str = "\
+doctor repository: /srv/r/.prikk
+verified repository: /srv/r/.prikk
+ref publication issues: 1
+trailing partial ref log bytes: 0
+error [PRIKK-VERIFY-REF-POINTER-LEADS-LOG]: authoritative pointer leads committed ref log by one transition; run `prikk seal --allow-no-audit`: it finishes the publication and the queue, and needs a maintainer key adopted here; `prikk ref complete heads/draft` would finish the publication alone, needs the same key, and leaves the `seal` still due
+  recommendation: run `prikk seal --allow-no-audit`: it finishes the publication and the queue, and needs a maintainer key adopted here; `prikk ref complete heads/draft` would finish the publication alone, needs the same key, and leaves the `seal` still due; doctor does not sign or append
+error: doctor found repository health errors
+issue summary: errors=1, warnings=0, info=0
+";
+
+#[test]
+fn prikk_0_59_0s_words_for_an_interrupted_publication_name_the_same_ref_and_only_when_exact() {
+    let r = parse_doctor_output(DOCTOR_LEAD_059).unwrap();
+    assert_eq!(nth(&r.diagnostics, 0).lead_ref(), Some("heads/draft"));
+    assert_eq!(r.only_ref_lead(), Some("heads/draft"));
+    assert!(r.diagnostics.iter().all(|d| d.is_publication_lead()));
+    assert!(!r.is_only_cleanup_pending());
+    // The message and the recommendation must name the same ref.
+    let elsewhere = DOCTOR_LEAD_059.replacen("heads/draft", "heads/other", 1);
+    assert_eq!(
+        parse_doctor_output(&elsewhere).unwrap().only_ref_lead(),
+        None
+    );
+    // The recommendation alone, or the message alone, is not enough.
+    let message_only = DOCTOR_LEAD_059.replace(
+        "still due; doctor does not sign or append",
+        "still due; something else",
+    );
+    assert_eq!(
+        parse_doctor_output(&message_only).unwrap().only_ref_lead(),
+        None
+    );
+    // Any word of the sentence changed, and it is not the one prikk said.
+    for (from, to) in [
+        ("needs the same key", "needs no key"),
+        ("leaves the `seal` still due", "leaves nothing due"),
+        ("finishes the publication and the queue", "finishes the queue"),
+        ("prikk seal --allow-no-audit", "prikk seal"),
+        ("`prikk ref complete heads/draft` would", "`prikk ref complete heads/draft --force` would"),
+        ("`prikk ref complete heads/draft` would", "`prikk ref complete heads/x y` would"),
+        ("`prikk ref complete heads/draft` would", "`prikk ref complete ` would"),
+    ] {
+        let changed = DOCTOR_LEAD_059.replace(from, to);
+        assert_eq!(
+            parse_doctor_output(&changed).unwrap().only_ref_lead(),
+            None,
+            "{from} -> {to}"
+        );
+    }
+    // A warning of that code is not the error.
+    let weak = DOCTOR_LEAD_059
+        .replace("error [PRIKK-VERIFY", "warning [PRIKK-VERIFY")
+        .replace("errors=1, warnings=0", "errors=0, warnings=1");
+    assert_eq!(
+        parse_doctor_output(&weak).unwrap().only_ref_lead(),
+        None
+    );
+}
+
 /// What `prikk ref complete heads/draft --plan-only` printed on prikk 0.55.0 for the state above.
 const COMPLETION_PLAN: &str = "\
 ref: heads/draft

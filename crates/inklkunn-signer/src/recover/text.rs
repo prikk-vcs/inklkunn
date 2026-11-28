@@ -32,6 +32,13 @@ pub const ACTIVE_CLEANUP_PENDING_CODE: &str = "PRIKK-VERIFY-REF-ACTIVE-CLEANUP-P
 /// 0.55.0 for an interrupted `branch create`; handoff 005 K4). While it stands, every other publication refuses.
 pub const POINTER_LEADS_LOG_CODE: &str = "PRIKK-VERIFY-REF-POINTER-LEADS-LOG";
 
+/// What prikk 0.59.0 says for a pointer that leads its log, before the ref's name: the `seal` first, then `ref
+/// complete` (ledger PK-49).
+const SEAL_FIRST_HEAD: &str = "run `prikk seal --allow-no-audit`: it finishes the publication and the queue, and needs a maintainer key adopted here; `prikk ref complete ";
+/// The rest of that sentence, after the ref's name.
+const SEAL_FIRST_TAIL: &str =
+    "` would finish the publication alone, needs the same key, and leaves the `seal` still due";
+
 /// The kinds of lock an acceptance leaves behind: `commit` takes the active session's lock and the object store's,
 /// and `seal` a ref's lock and the ref pointer index's and ref log's. A lock of any other kind (the trust policy's,
 /// the received index's, one this build has not seen) is not an acceptance's, and is evidence we do not have.
@@ -119,23 +126,40 @@ impl Diagnostic {
         self.severity == Severity::Error && self.code == POINTER_LEADS_LOG_CODE
     }
 
-    /// The ref of an error of exactly [`POINTER_LEADS_LOG_CODE`] whose recommendation is, word for word, prikk's own
-    /// ``run `prikk ref complete <ref>`; doctor does not sign or append`` (0.55.0): the interrupted publication of
-    /// that one ref. `None` for any other code, any other severity and any other wording.
+    /// The ref of an error of exactly [`POINTER_LEADS_LOG_CODE`] whose recommendation is, word for word, one of the two
+    /// forms prikk has used: the interrupted publication of that one ref. `None` for any other code, any other
+    /// severity and any other wording. The two forms name the same state and nothing else:
+    ///
+    /// * prikk 0.55.0 to 0.58.0: ``run `prikk ref complete <ref>`; doctor does not sign or append``, the message
+    ///   ending ``; run `prikk ref complete <ref>` ``;
+    /// * prikk 0.59.0 (ledger PK-49): ``run `prikk seal --allow-no-audit`: it finishes the publication and the queue,
+    ///   and needs a maintainer key adopted here; `prikk ref complete <ref>` would finish the publication alone, needs
+    ///   the same key, and leaves the `seal` still due; doctor does not sign or append``, the message ending with the
+    ///   same sentence without the last clause.
+    ///
+    /// Reading the new words changes nothing recovery does: its plan stays `ref complete`, checked against prikk's own
+    /// plan and the history, and then the cleanup (maintenance M61, M69).
     pub fn lead_ref(&self) -> Option<&str> {
         if self.severity != Severity::Error || self.code != POINTER_LEADS_LOG_CODE {
             return None;
         }
-        let ref_name = self
-            .recommendation
-            .as_deref()?
-            .strip_prefix("run `prikk ref complete ")?
-            .strip_suffix("`; doctor does not sign or append")?;
-        let named_in_message = self
-            .message
-            .ends_with(&format!("; run `prikk ref complete {ref_name}`"));
-        (named_in_message
-            && !ref_name.is_empty()
+        let recommendation = self.recommendation.as_deref()?;
+        let ref_name = if let Some(rest) = recommendation.strip_prefix("run `prikk ref complete ")
+        {
+            let ref_name = rest.strip_suffix("`; doctor does not sign or append")?;
+            self.message
+                .ends_with(&format!("; run `prikk ref complete {ref_name}`"))
+                .then_some(ref_name)?
+        } else {
+            let sentence = recommendation.strip_suffix("; doctor does not sign or append")?;
+            let ref_name = sentence
+                .strip_prefix(SEAL_FIRST_HEAD)?
+                .strip_suffix(SEAL_FIRST_TAIL)?;
+            self.message
+                .ends_with(&format!("; {sentence}"))
+                .then_some(ref_name)?
+        };
+        (!ref_name.is_empty()
             && ref_name
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-' | b'.')))
