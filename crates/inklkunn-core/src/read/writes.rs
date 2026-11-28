@@ -629,7 +629,7 @@ impl ReadService {
     /// the writes index: what the per-file hide is recorded against (RFC 011 D-6). [`FileWriter::NotThere`] when the tip does not hold
     /// the file. A file nobody is recorded as having written is [`ReadError::NotCheckedYet`], never *not there*: a hide cannot be
     /// recorded against a change nobody can name. Where the index names writers that may have written the file as well, the answer is the
-    /// one it settles, and a reader asks all of them ([`ReadService::authorship`]).
+    /// one it settles, and a reader of the file asks all of them.
     pub fn file_writer(&self, wiki: &WikiRecord, path: &str) -> Result<FileWriter, ReadError> {
         let tip = self.tip(wiki, None)?;
         if !self.attachments_at(wiki, &tip)?.contains_key(path) {

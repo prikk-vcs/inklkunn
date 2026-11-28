@@ -1,6 +1,6 @@
 //! The destinations of a body's **Markdown** links and images (`[text](dest)`, `![alt](dest)`), as the renderer's own parser finds them
 //! (so code, and what is not a link, never count): what a reader of the files a page names (RFC 011 D-6; the link graph's backlinks to an
-//! attachment) asks. The wiki's own links (`[[Page]]`, `![[file.png]]`) are [`crate::scan`]'s.
+//! attachment) asks. The wiki's own links (`[[Page]]`, `![[file.png]]`) are [`mod@crate::scan`]'s.
 
 use pulldown_cmark::{Event, Parser, Tag};
 

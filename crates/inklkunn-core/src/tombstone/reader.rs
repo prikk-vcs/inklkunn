@@ -172,7 +172,7 @@ impl Tombstones {
     }
 
     /// **Is the content of the file at `path` of the change `block` hidden now, and by which hiding?** What the one reader of a file asks
-    /// ([`crate::read::ReadService::file_at_checked`]'s authorship): [`Tombstones::content_hidden`] for a path that is not under
+    /// (`ReadService::file_at_checked`'s authorship): [`Tombstones::content_hidden`] for a path that is not under
     /// `attachments/` (for which the hides of single files are no hide); for a path under it, that **and** the hides whose reference is
     /// this very path. So a hide of one file hides that file and nothing else the change wrote, and a hide of the change, or of a page of
     /// it, hides every file it wrote, as it always did.

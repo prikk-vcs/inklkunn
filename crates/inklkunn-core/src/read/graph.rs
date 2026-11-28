@@ -522,7 +522,7 @@ impl ReadService {
 
     /// **The pages at the view's tip that embed or link to the file `path`** (`attachments/…`): what a removal's review names, so that a
     /// reviewer sees what the removal leaves without its image (RFC 011 D-6). The link graph of the tip, built once per tip and held
-    /// (INV-5); the answer is bounded as every backlink list is ([`MAX_BACKLINKS`]).
+    /// (INV-5); the answer is bounded as every backlink list is (at most 500 pages).
     pub fn attachment_backlinks(
         &self,
         wiki: &WikiRecord,
