@@ -1094,6 +1094,8 @@ enum Then {
         view: Box<inklkunn_core::read::PageView>,
         change: Box<ChangeInfo>,
         asked: String,
+        /// What signed the page's content-origin addresses (RFC 011 D-4).
+        signing: Option<crate::signed::Signing>,
     },
     Missing {
         start: Start,
@@ -1119,8 +1121,10 @@ pub(crate) async fn at(
     let done = blocking(move || {
         let start = start(&services, &headers, &slug, &params)?;
         // An older version's images are the wiki's files only as that version had them (RFC 011 D-1, D-3).
-        let links =
-            WikiLinks::new(t, start.wiki.slug.as_str(), start.view.as_deref()).with_files(&origins);
+        // Signed where the wiki is one that anonymous may not read (D-4).
+        let signing = services.signing_for(&start.wiki);
+        let links = WikiLinks::new(t, start.wiki.slug.as_str(), start.view.as_deref())
+            .with_files(&origins, signing.clone());
         match services
             .read
             .page_at(&start.wiki, start.full.as_deref(), &block, &title, &links)
@@ -1130,6 +1134,7 @@ pub(crate) async fn at(
                 view,
                 change,
                 asked: title,
+                signing,
             }),
             Ok(AtOutcome::PageMissing { title, change }) => Ok(Then::Missing {
                 start,
@@ -1171,7 +1176,8 @@ pub(crate) async fn at(
             view,
             change,
             asked,
-        } => render_at(&page, &start, &view, &change, &asked),
+            signing,
+        } => render_at(&page, &start, &view, &change, &asked, signing),
         Then::Missing {
             start,
             title,
@@ -1217,6 +1223,7 @@ fn render_at(
     view: &inklkunn_core::read::PageView,
     change: &ChangeInfo,
     asked: &str,
+    signing: Option<crate::signed::Signing>,
 ) -> Response {
     let t = page.t();
     let wiki = &start.wiki;
@@ -1251,6 +1258,7 @@ fn render_at(
                     .text(),
             ),
             banner: Some(banner),
+            signing,
         },
     )
 }

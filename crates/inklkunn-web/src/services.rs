@@ -219,6 +219,10 @@ pub struct Services {
     /// Sign-in, sessions and tokens (the sign-in handoff's U1, U2). `None`: no sign-in is served, and no page
     /// offers it.
     pub auth: Option<Arc<inklkunn_auth::Authenticator>>,
+    /// What signs and checks the content-origin addresses of a wiki that anonymous may not read (RFC 011 D-4), under a key derived
+    /// from the operator's secret. `None`: this server has no secret to derive it from, no such address is written, and the content
+    /// origin serves no such wiki.
+    pub content_addresses: Option<Arc<inklkunn_core::ContentAddressKey>>,
 }
 
 impl std::fmt::Debug for Services {

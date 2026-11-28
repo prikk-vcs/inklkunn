@@ -2,6 +2,7 @@
 //! (RFC 003 D-1, D-6). One value per request; its [`Presentation::key`] is part of the cache key, so two
 //! requests that would write different links never share a cached page.
 
+use inklkunn_core::ContentRoute;
 use inklkunn_core::read::TransclusionRefusal;
 use inklkunn_core::read::{EmbedNote, Presentation};
 use inklkunn_core::tombstone::Mark;
@@ -9,6 +10,7 @@ use inklkunn_core::tombstone::Mark;
 use crate::catalog::{Key, T};
 use crate::discover::Origins;
 use crate::protections::rung_word;
+use crate::signed::Signing;
 use crate::time::utc_minutes;
 use crate::tombstone::category_word;
 use crate::url::encode_title;
@@ -23,6 +25,9 @@ pub(crate) struct WikiLinks {
     /// The content origin (`https://files.example`), when the pages this writes show the wiki's images from it (RFC 011 D-3): the
     /// page of a surface that has no such origin to name keeps an image embed as the span it was.
     files: Option<String>,
+    /// What signs those addresses, for a wiki that anonymous may not read (RFC 011 D-4): each address of a file then carries `?sig` and
+    /// `?exp`, and the page it is written into is **never kept** (an address is good only for ten to fifteen minutes).
+    signing: Option<Signing>,
 }
 
 impl WikiLinks {
@@ -32,14 +37,16 @@ impl WikiLinks {
             slug: slug.to_owned(),
             view: view.map(str::to_owned),
             files: None,
+            signing: None,
         }
     }
 
     /// These links write the images of the wiki's pages as addresses on the content origin, and say what stands in their place when one
-    /// is not shown (RFC 011 D-3).
+    /// is not shown (RFC 011 D-3). `signing` is the wiki's, when anonymous may not read it: its addresses are then signed (D-4).
     #[must_use]
-    pub(crate) fn with_files(mut self, origins: &Origins) -> Self {
+    pub(crate) fn with_files(mut self, origins: &Origins, signing: Option<Signing>) -> Self {
         self.files = Some(origins.content_origin().to_string());
+        self.signing = signing;
         self
     }
 
@@ -59,7 +66,10 @@ impl Presentation for WikiLinks {
 
     fn key(&self) -> String {
         match &self.files {
-            // The address is written into the page, so another origin is another page.
+            // The address is written into the page, so another origin is another page, and a signed one (never kept) is another again.
+            Some(origin) if self.signing.is_some() => {
+                format!("{}|files:{origin}|signed", self.base())
+            }
             Some(origin) => format!("{}|files:{origin}", self.base()),
             None => self.base(),
         }
@@ -69,10 +79,20 @@ impl Presentation for WikiLinks {
         self.files.is_some()
     }
 
+    fn keeps_pages(&self) -> bool {
+        self.signing.is_none()
+    }
+
     fn attachment_src(&self, rel: &str) -> Option<String> {
         let origin = self.files.as_deref()?;
+        // The signature is of the decoded path, which is what the file route decodes the address to.
+        let query = self
+            .signing
+            .as_ref()
+            .and_then(|signing| signing.query(ContentRoute::File, rel))
+            .unwrap_or_default();
         Some(format!(
-            "{origin}/{}/-/file/{}",
+            "{origin}/{}/-/file/{}{query}",
             self.slug,
             inklkunn_markup::percent_encode(rel)
         ))

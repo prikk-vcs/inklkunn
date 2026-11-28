@@ -4934,4 +4934,8 @@ pub const CATALOG: &[Entry] = &[
         "Removes the file {name} and its license note.",
     ),
     msg("moderate.item_file", "The file {name}"),
+    msg(
+        "file.link_expired",
+        "This link has expired; reload the page.",
+    ),
 ];

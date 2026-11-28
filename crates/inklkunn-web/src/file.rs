@@ -6,8 +6,11 @@
 //! file is `410` and never read, a file nobody is recorded as having written is `503` with `Retry-After` (*not checked yet*), and the
 //! decision of which of them it is is the reader's, not this module's.
 //!
-//! **Access is the page's.** The same read check as a page's, existence-neutral: a wiki that is not there, one the principal may not read,
-//! a path no file has, a path no file can have, and a sidecar all answer the same plain not-found, byte for byte.
+//! **Access** is the content origin's ([`crate::signed`]): a wiki anyone may read is served as it is (any `sig` and `exp` are ignored); a
+//! wiki that anonymous may not read is served only for an address signed for the route `file`, this wiki and this decoded path, and not
+//! expired (RFC 011 D-4; the sign-in cookie never decides anything here). Existence-neutral: a wiki that is not there, one with no good
+//! signature, a path no file has, a path no file can have, and a sidecar all answer the same plain not-found, byte for byte. A signature
+//! that verifies and is over says so (`403`).
 //!
 //! **What a file is served as** (D-2), decided by [`classify`] from the name and the leading bytes and nothing else:
 //!
@@ -22,19 +25,23 @@
 //! keeps a copy), carries the validators of [`inklkunn_core::read::AttachmentFile`] and answers `304` to a request that matches them
 //! without a byte read; `nosniff`, the content policy and `Referrer-Policy: no-referrer` are the headers layer's.
 
-use axum::extract::rejection::PathRejection;
-use axum::extract::{Path, State};
+use std::collections::HashMap;
+
+use axum::extract::rejection::{PathRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use inklkunn_core::ContentRoute;
 use inklkunn_core::read::{AttachmentOutcome, ReadError, Validators};
 
 use crate::catalog::{Key, T};
 use crate::headers::SharedImage;
 use crate::lang::negotiate_from_headers;
 use crate::pages::{self, Page, PageState};
-use crate::raw::{none_match, nothing};
+use crate::raw::{expired, none_match, nothing};
+use crate::signed::{Opened, open_on_content_origin};
 use crate::time::http_date;
-use crate::wiki::{blocking, generic_not_found, open, with_retry_after};
+use crate::wiki::{blocking, generic_not_found, with_retry_after};
 
 /// A raster image type this route believes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,6 +232,7 @@ pub(crate) async fn file_content(
     State(state): State<PageState>,
     headers: HeaderMap,
     path: Result<Path<(String, String)>, PathRejection>,
+    query: Result<Query<HashMap<String, String>>, QueryRejection>,
 ) -> Response {
     let Ok(Path((slug, rel))) = path else {
         return nothing(&headers);
@@ -232,11 +240,18 @@ pub(crate) async fn file_content(
     let Some(services) = state.services.clone() else {
         return nothing(&headers);
     };
+    // A query that cannot be read is a request with no signature (a public wiki ignores it, a restricted one's is then refused).
+    let query = query.map(|Query(q)| q).unwrap_or_default();
     let language = negotiate_from_headers(&headers);
     let request_headers = headers.clone();
     let name = name_of(&rel).to_owned();
     let read = blocking(move || {
-        let wiki = open(&services, &request_headers, &slug)?;
+        let wiki = match open_on_content_origin(&services, &slug, ContentRoute::File, &rel, &query)
+        {
+            Opened::Wiki(wiki) => *wiki,
+            Opened::Expired => return Some(Err(())),
+            Opened::Nothing => return None,
+        };
         // Whether the caller already has this file (RFC 9110: `If-None-Match` is the stronger and decides alone when it is there).
         let unchanged = |v: &Validators| match request_headers
             .get(header::IF_NONE_MATCH)
@@ -248,10 +263,15 @@ pub(crate) async fn file_content(
                 .and_then(|h| h.to_str().ok())
                 .is_some_and(|since| since.trim() == http_date(v.last_modified)),
         };
-        Some(services.read.attachment(&wiki, None, &rel, &unchanged))
+        Some(Ok(services.read.attachment(&wiki, None, &rel, &unchanged)))
     })
     .await
     .flatten();
+    let read = match read {
+        Some(Err(())) => return expired(&headers),
+        Some(Ok(read)) => Some(read),
+        None => None,
+    };
     let t = T::new(language);
     let plain = |status: StatusCode, key: Key| pages::plain(status, language, t.get(key));
     match read {

@@ -4991,4 +4991,8 @@ pub const CATALOG: &[Entry] = &[
         "ファイル {name} とそのライセンスのメモを削除します。",
     ),
     msg("moderate.item_file", "ファイル {name}"),
+    msg(
+        "file.link_expired",
+        "このリンクの有効期限が切れました。ページを再読み込みしてください。",
+    ),
 ];

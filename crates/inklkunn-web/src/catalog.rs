@@ -2325,6 +2325,7 @@ keys! {
     ProposalRemovesFile => "proposal.removes_file",
     ProposalRemovesFileNote => "proposal.removes_file_note",
     ModerateItemFile => "moderate.item_file",
+    FileLinkExpired => "file.link_expired",
 }
 
 /// A typed value for a placeholder. Text is HTML-escaped; a link is an escaped label plus an `href` the

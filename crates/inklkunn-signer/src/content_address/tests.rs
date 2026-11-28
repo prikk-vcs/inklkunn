@@ -257,3 +257,18 @@ fn the_key_is_not_the_backups_nor_the_secret() {
         ours.key.as_slice()
     );
 }
+
+#[test]
+fn a_signature_is_compared_by_the_macs_own_constant_time_check_and_never_by_hand() {
+    // A comparison by hand (`==` on the bytes of a tag) answers the same and is not constant time, so no test of behaviour can tell it from
+    // the real check: the source is read instead. `check` holds `verify_slice` and neither a second finalize nor an equality.
+    let source = include_str!("../content_address.rs");
+    let start = source.find("pub fn check(").expect("the check");
+    let end = source.get(start..).unwrap().find("\n}\n").expect("its end") + start;
+    let body = source.get(start..end).unwrap();
+    assert!(body.contains(".verify_slice("), "{body}");
+    assert!(!body.contains("finalize"), "{body}");
+    assert!(!body.contains("=="), "{body}");
+    assert!(!body.contains("!="), "{body}");
+    assert_eq!(source.matches(".verify_slice(").count(), 1);
+}

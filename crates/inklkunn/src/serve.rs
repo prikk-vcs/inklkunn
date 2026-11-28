@@ -310,6 +310,17 @@ fn prepare_probing(
     });
     let mut notes = notes;
     notes.extend(signing.notes);
+    // The key of the content origin's signed addresses (RFC 011 D-4): derived from the same secret, with a label of its own, once, here.
+    // Without it a restricted wiki's images and page sources are not served on the content origin (the pages still read).
+    let content_addresses = match inklkunn_core::ContentAddressKey::open(&settings.secret_file) {
+        Ok(key) => Some(Arc::new(key)),
+        Err(e) => {
+            notes.push(format!(
+                "the content origin serves no wiki that anonymous may not read: the key of its signed addresses could not be made ({e})"
+            ));
+            None
+        }
+    };
     // A restart goes on where the last run stopped: a wiki in which a content hide is in force has its index built on in the
     // background (the index is derived and kept; a wiki in which nothing is hidden builds nothing).
     // A store that cannot be looked at is said in a line, and the start goes on.
@@ -341,6 +352,7 @@ fn prepare_probing(
             log.clone(),
         )),
         auth: Some(auth),
+        content_addresses,
         log,
         clock: inklkunn_store::record::now_secs,
     });

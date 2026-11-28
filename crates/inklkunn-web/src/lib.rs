@@ -54,6 +54,7 @@ pub mod routes;
 mod search;
 pub mod serve;
 pub mod services;
+mod signed;
 mod signin;
 pub mod style;
 mod time;

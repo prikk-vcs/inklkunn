@@ -36,6 +36,7 @@ use crate::knowledge::paths as knowledge_paths;
 use crate::pages::{self, Page, PageState, answer, render_form_refused};
 use crate::present::WikiLinks;
 use crate::services::Services;
+use crate::signed::Signing;
 use crate::time::utc_minutes;
 use crate::url::{page_address, view_ref};
 
@@ -215,6 +216,9 @@ pub(crate) struct Banner {
 pub(crate) struct Variant {
     pub(crate) title: Option<String>,
     pub(crate) banner: Option<Banner>,
+    /// What signed the addresses the page's body writes on the content origin, when the wiki is one anonymous may not read (RFC 011
+    /// D-4): the page's own link to its source is signed with it, and the page is told never to be stored.
+    pub(crate) signing: Option<Signing>,
 }
 
 #[derive(Template)]
@@ -417,6 +421,8 @@ pub(crate) enum Shown {
         claims: Vec<ParagraphClaim>,
         /// The protections in force on the page, for whoever may read it (RFC 006 D-7): one display for both kinds.
         protections: Vec<Notice>,
+        /// What signed the page's content-origin addresses, for a wiki that anonymous may not read (RFC 011 D-4).
+        signing: Option<Signing>,
         /// May the reader put a temporary protection in place? Only a hint for a link: the form and the act ask again.
         may_protect: bool,
     },
@@ -483,8 +489,11 @@ fn read_page(
             }
         },
     };
-    // The page's images are the wiki's files, on the content origin (RFC 011 D-3).
-    let links = WikiLinks::new(t, wiki.slug.as_str(), view_name.as_deref()).with_files(origins);
+    // The page's images are the wiki's files, on the content origin (RFC 011 D-3), and signed where the wiki is one that anonymous may
+    // not read (D-4).
+    let signing = services.signing_for(&wiki);
+    let links = WikiLinks::new(t, wiki.slug.as_str(), view_name.as_deref())
+        .with_files(origins, signing.clone());
     match services
         .read
         .page(&wiki, view_full.as_deref(), &address.title, &links)
@@ -501,6 +510,7 @@ fn read_page(
                 claims: marks::for_page(services, &wiki, view_full.as_deref(), &view),
                 protections,
                 may_protect: services.authorizer.may_moderate(&principal, &wiki.id),
+                signing,
                 wiki,
                 view,
                 asked: address.title,
@@ -560,6 +570,7 @@ fn read_page(
                     view_name,
                     claims: Vec::new(),
                     protections: Vec::new(),
+                    signing: None,
                     may_protect: false,
                 },
                 None => Shown::Unavailable { wiki },
@@ -617,6 +628,7 @@ pub(crate) fn present(page: &Page, shown: Shown) -> Response {
             view_name,
             claims,
             protections,
+            signing,
             may_protect,
         } => found_marked(
             page,
@@ -627,6 +639,7 @@ pub(crate) fn present(page: &Page, shown: Shown) -> Response {
             Variant {
                 title: None,
                 banner: None,
+                signing,
             },
             &claims,
             Protected {
@@ -821,12 +834,14 @@ fn found_marked(
         .into_iter()
         .next()
         .unwrap_or_default();
+    let signed = variant.signing.is_some();
     let page = &page.wiki_head(
         wiki,
         Subject::Page {
             title: &heading,
             view: view_name,
             block: (!view.stale).then_some(view.at.block_id()),
+            signing: variant.signing.as_ref(),
         },
     );
     let on_permalink = variant.banner.is_some();
@@ -888,7 +903,11 @@ fn found_marked(
         badge: badge(t, wiki, view.stale),
     }
     .render();
-    answer(StatusCode::OK, page, rendered)
+    let mut res = answer(StatusCode::OK, page, rendered);
+    if signed {
+        crate::headers::no_store(&mut res);
+    }
+    res
 }
 
 // ------------------------------------------------------------------------------------ about

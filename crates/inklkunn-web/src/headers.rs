@@ -66,6 +66,12 @@ fn fill(res: &mut Response, name: HeaderName, value: &'static str) {
     }
 }
 
+/// A response that carries signed addresses is **never stored** (RFC 011 D-4): a copy brought back from a browser's cache would show
+/// addresses that are over, and a shared cache would hand one reader's capability to another.
+pub(crate) fn no_store(res: &mut Response) {
+    set(res, header::CACHE_CONTROL, "no-store");
+}
+
 /// Put the headers on a finished response.
 pub fn apply(res: &mut Response, surface: &Surface) {
     let (csp, https) = match surface {

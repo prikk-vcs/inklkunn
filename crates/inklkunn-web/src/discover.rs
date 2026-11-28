@@ -97,6 +97,8 @@ pub(crate) enum Subject<'a> {
         title: &'a str,
         view: Option<&'a str>,
         block: Option<&'a str>,
+        /// What signs the address of the page's source on the content origin, for a wiki that anonymous may not read (RFC 011 D-4).
+        signing: Option<&'a crate::signed::Signing>,
     },
 }
 
@@ -176,11 +178,22 @@ impl Page {
             Some(crate::api::OPENAPI_MEDIA_TYPE),
             None,
         );
-        if let Subject::Page { title, block, .. } = &subject {
+        if let Subject::Page {
+            title,
+            block,
+            signing,
+            ..
+        } = &subject
+        {
             let enc = encode_title(title);
+            // The source is on the content origin, which serves a restricted wiki's only for a signed address (D-4): signed for the
+            // title as the address spells it, decoded.
+            let signature = signing
+                .and_then(|signing| signing.query(inklkunn_core::ContentRoute::Raw, title))
+                .unwrap_or_default();
             link(
                 "alternate",
-                origins.content(&format!("{base}/-/raw/{enc}")),
+                origins.content(&format!("{base}/-/raw/{enc}{signature}")),
                 Some("text/markdown"),
                 Some(t.msg(Key::HeadMarkdown).with("page", *title).text()),
             );

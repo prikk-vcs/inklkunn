@@ -1048,6 +1048,7 @@ fn assemble_shared(
         acceptances: store.clone(),
         acts: store.clone(),
         auth: None,
+        content_addresses: None,
         log: Arc::new(move |line| {
             sink.lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -1209,6 +1210,22 @@ pub fn with_accounts(mut w: World) -> World {
         ..(*w.services).clone()
     });
     w
+}
+
+/// The operator's secret the tests' content-origin key is derived from.
+pub const CONTENT_SECRET: &[u8] = b"content-test-secret-0123456789\n";
+
+/// The world with a key for the content origin's signed addresses (RFC 011 D-4), derived from [`CONTENT_SECRET`] as the binary derives it
+/// from the operator's secret file; the same key is returned so that a test can write an address as a page would.
+pub fn with_content_addresses(mut w: World) -> (World, Arc<inklkunn_core::ContentAddressKey>) {
+    let file = w._dir.0.join("content-secret");
+    std::fs::write(&file, CONTENT_SECRET).expect("secret");
+    let key = Arc::new(inklkunn_core::ContentAddressKey::open(&file).expect("a key"));
+    w.services = Arc::new(Services {
+        content_addresses: Some(key.clone()),
+        ..(*w.services).clone()
+    });
+    (w, key)
 }
 
 /// Let `account` read the wiki (an observer).
