@@ -354,6 +354,35 @@ async fn an_unhide_from_either_row_of_the_act_takes_the_whole_act_back() {
     assert_eq!(file_as(&e, None).await.status, StatusCode::GONE);
 }
 
+/// L-3: a hide of the content of a change that wrote only files, made by the form for a change (the files are no longer at the tip, so the
+/// tip rule lets it), counts as the change's: it cannot be made again and again, and it hides the files the change wrote.
+#[tokio::test]
+async fn a_change_of_files_alone_is_hidden_once_by_the_form_for_a_change() {
+    let e = with_attachment().await;
+    e.w.fake.remove("attachments/tray.png");
+    e.w.fake.remove("attachments/tray.png.meta.yaml");
+    e.w.fake.show(
+        5,
+        common::shown(vec![
+            common::op("delete-node", &["attachments/tray.png"]),
+            common::op("delete-node", &["attachments/tray.png.meta.yaml"]),
+        ]),
+    );
+    let item = page_item(4);
+    let borrowed: Vec<(&str, &str)> = item.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let first = super::hide(&e, &borrowed, &["part_content"], "").await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body());
+    let records = log_of(&e).len();
+    let again = super::hide(&e, &borrowed, &["part_content"], "").await;
+    assert_eq!(
+        again.status,
+        StatusCode::CONFLICT,
+        "the content of the change is hidden already: {}",
+        again.body()
+    );
+    assert_eq!(log_of(&e).len(), records, "and nothing more is recorded");
+}
+
 #[tokio::test]
 async fn a_hide_of_a_page_at_the_tip_is_still_refused_with_the_sentence_and_a_file_is_not_a_page() {
     let e = with_attachment().await;

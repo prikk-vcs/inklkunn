@@ -980,6 +980,10 @@ impl ModerationService {
             summary: false,
             author: false,
         };
+        // A change that wrote **files alone** has only records that name a file, which the change's own surfaces do not count as its content
+        // (a hide of one file is not the change's, RFC 011 D-6): this hide, which is the change's, also says it once for the change as a
+        // whole, so that it is seen to be made and cannot be made again.
+        let files_alone = !paths.is_empty() && paths.iter().all(|p| is_file_path(p));
         let mut out: Vec<(HiddenItem, HiddenParts)> = if paths.is_empty() {
             vec![(canonical.clone(), content)]
         } else {
@@ -996,6 +1000,9 @@ impl ModerationService {
                 })
                 .collect()
         };
+        if files_alone {
+            out.push((canonical.clone(), content));
+        }
         let rest = HiddenParts {
             content: false,
             ..parts
