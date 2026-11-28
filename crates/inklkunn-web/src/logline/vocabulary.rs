@@ -55,6 +55,18 @@ pub mod event {
     pub const APPEAL_UNAVAILABLE: &str = "appeal.unavailable";
     /// `keys.missing`.
     pub const KEYS_MISSING: &str = "keys.missing";
+    /// `backup.staging_removed`.
+    pub const BACKUP_STAGING_REMOVED: &str = "backup.staging_removed";
+    /// `followup.title_index_not_warmed`.
+    pub const FOLLOWUP_TITLE_INDEX_NOT_WARMED: &str = "followup.title_index_not_warmed";
+    /// `followup.verification_not_completed`.
+    pub const FOLLOWUP_VERIFICATION_NOT_COMPLETED: &str = "followup.verification_not_completed";
+    /// `followup.worker_stopped`.
+    pub const FOLLOWUP_WORKER_STOPPED: &str = "followup.worker_stopped";
+    /// `index.build_failed`.
+    pub const INDEX_BUILD_FAILED: &str = "index.build_failed";
+    /// `index.worker_not_started`.
+    pub const INDEX_WORKER_NOT_STARTED: &str = "index.worker_not_started";
     /// `health.degraded`.
     pub const HEALTH_DEGRADED: &str = "health.degraded";
     /// `health.ok`.
@@ -177,6 +189,17 @@ pub mod sentence {
         "restore the key directory from a backup (KEYS.md); re-keying is not available yet";
     /// The same, as a log line says it: the wiki is the line's `wiki`.
     pub const KEYS_MISSING: &str = "the key records of this wiki are missing: restore the key directory from a backup (KEYS.md); re-keying is not available yet";
+    /// A backup that was killed left a staging directory, and the start removed it.
+    pub const STAGING_REMOVED: &str =
+        "removed a staging directory a backup that was killed left behind";
+    /// The follow-up worker is gone.
+    pub const FOLLOWUP_WORKER_STOPPED: &str = "the follow-up worker has stopped, so after a change the title index is not warmed and the wiki is not verified again until the server is restarted (pages build what they need; the badge is the last check's)";
+    /// The background build of the writes indexes could not be started.
+    pub const INDEX_WORKER_NOT_STARTED: &str =
+        "the writes index cannot be built in the background: requests build what they need";
+    /// A background build of a wiki's writes index failed.
+    pub const INDEX_BUILD_RETRY: &str =
+        "it is tried again at the next hide, the next start, or when a reader needs it";
     /// A seal was made and the directory of decrypted seeds could not be removed.
     pub const SEEDS_LEFT: &str =
         "a temporary directory of decrypted seeds was left behind; remove it";

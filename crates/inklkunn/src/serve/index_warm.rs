@@ -38,6 +38,7 @@ use std::time::{Duration, Instant};
 use inklkunn_core::read::{AskedFor, BackgroundStep, ReadService, WritesBackground};
 use inklkunn_store::{WikiId, WikiRecord};
 use inklkunn_web::logline::Line;
+use inklkunn_web::logline::vocabulary::{event, sentence};
 
 /// What the worker builds with: the core's step and the count of the readers' own builds.
 pub(crate) trait Build: Send + Sync {
@@ -139,8 +140,8 @@ impl IndexWarmer {
         let queue = match started {
             Ok(_) => Some(queue),
             Err(_) => {
-                Line::warn("index.worker_not_started")
-                    .says("the writes index cannot be built in the background: requests build what they need")
+                Line::warn(event::INDEX_WORKER_NOT_STARTED)
+                    .says(sentence::INDEX_WORKER_NOT_STARTED)
                     .emit(&*log);
                 None
             }
@@ -366,12 +367,10 @@ impl Worker {
                 .insert(wiki.id.clone(), Instant::now() + self.pacing.retry_after);
         }
         if failing.insert(wiki.id.clone()) {
-            Line::warn("index.build_failed")
+            Line::warn(event::INDEX_BUILD_FAILED)
                 .wiki(&wiki.id)
                 .kind(why)
-                .says(
-                    "it is tried again at the next hide, the next start, or when a reader needs it",
-                )
+                .says(sentence::INDEX_BUILD_RETRY)
                 .emit(&*self.log);
         }
     }

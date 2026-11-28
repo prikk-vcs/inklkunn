@@ -8,7 +8,7 @@
 //! **What it reads, and how.** The store with a read-only connection, which writes nothing and migrates nothing. The repositories
 //! **without a lease**: the one file it opens in each is prikk's format marker (`.prikk/FORMAT`), bounded; no prikk process is
 //! started and no lock is taken, so it can run beside a server that is writing, and beside a backup. The key records by looking at
-//! whether their files are there. The server's counters from `<data>/status.json` with their age (see [`file`]): a file older than a
+//! whether their files are there. The server's counters from `<data>/status.json` with their age (see [`mod@file`]): a file older than a
 //! minute says that the server may not be running, and **no count is shown as current**.
 //!
 //! The words are English, the operator's, like the neighbouring commands'. Nothing here is a log line: it is what the operator asks to

@@ -16,6 +16,7 @@ use inklkunn_prikk::sandbox::{Sandbox, probe_bwrap};
 use inklkunn_prikk::{Admission, PrikkCli, SizeHints, Storage};
 use inklkunn_store::{AuditSink, RootLayout, SqliteStore, WikiStore};
 use inklkunn_web::logline::Line;
+use inklkunn_web::logline::vocabulary::{event, sentence};
 use inklkunn_web::serve::{Shutdown, run_blocking};
 use inklkunn_web::{AuthIdentity, Services, Site, WebConfig, routes};
 
@@ -152,8 +153,8 @@ fn prepare_probing(
     for _removed in
         crate::backup::stage::sweep_stale(&settings.data_dir, inklkunn_store::record::now_secs())
     {
-        Line::warn("backup.staging_removed")
-            .says("removed a staging directory a backup that was killed left behind")
+        Line::warn(event::BACKUP_STAGING_REMOVED)
+            .says(sentence::STAGING_REMOVED)
             .emit(&*log);
     }
     let store_is_new = !settings.store_path().is_file();

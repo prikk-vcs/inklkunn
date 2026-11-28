@@ -161,7 +161,7 @@ impl Line {
         self
     }
 
-    /// What kind of failure it was: a word of the program's own, from [`kinds`] or a literal. Never an error's text.
+    /// What kind of failure it was: a word of the program's own, from an error's own `log_kind()` or the [`vocabulary`]. Never an error's text.
     pub fn kind(mut self, kind: &'static str) -> Self {
         self.kind = Some(kind);
         self

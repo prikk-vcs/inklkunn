@@ -74,6 +74,9 @@ pub trait Checks: Send + Sync + 'static {
     fn run(&self) -> Report;
 }
 
+/// The operator's log, as the gate says what changed to it.
+pub type Log = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// A reading of the monotonic clock: how long since some fixed moment of the process. What the gate spaces its checks by (a test
 /// gives it its own).
 pub type Clock = Arc<dyn Fn() -> Duration + Send + Sync>;
@@ -89,7 +92,7 @@ pub struct Gate {
     checks: Arc<dyn Checks>,
     clock: Clock,
     bound: Duration,
-    log: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    log: Option<Log>,
     /// When the kept answer was made and what it is. Held across a check, so that requests that arrive during one wait for it.
     kept: tokio::sync::Mutex<Option<(Duration, Report)>>,
 }
@@ -102,11 +105,7 @@ impl std::fmt::Debug for Gate {
 
 impl Gate {
     /// A gate over `checks`, spaced by `clock`. `log` hears when the answer changes.
-    pub fn new(
-        checks: Arc<dyn Checks>,
-        clock: Clock,
-        log: Option<Arc<dyn Fn(&str) + Send + Sync>>,
-    ) -> Self {
+    pub fn new(checks: Arc<dyn Checks>, clock: Clock, log: Option<Log>) -> Self {
         Gate {
             checks,
             clock,

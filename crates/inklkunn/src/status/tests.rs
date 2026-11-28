@@ -62,6 +62,11 @@ impl Deployment {
         }
     }
 
+    /// The `n`th wiki made.
+    fn wiki(&self, n: usize) -> &WikiRecord {
+        self.wikis.get(n).unwrap()
+    }
+
     fn store(&self) -> SqliteStore {
         SqliteStore::open(&self.settings.store_path()).unwrap()
     }
@@ -124,7 +129,7 @@ fn section<'a>(report: &'a str, slug: &str) -> Vec<&'a str> {
 #[test]
 fn each_wiki_is_listed_with_its_format_state_flag_index_and_keys() {
     let d = Deployment::new("wikis", &["handbook", "notes", "lost"]);
-    let [handbook, notes, lost] = [&d.wikis[0], &d.wikis[1], &d.wikis[2]];
+    let [handbook, notes, lost] = [d.wiki(0), d.wiki(1), d.wiki(2)];
     for w in [handbook, notes] {
         d.give_keys(w);
         d.give_marker(w, "8\n");
@@ -289,18 +294,18 @@ fn no_status_file_and_a_file_that_is_not_one_are_each_said() {
 #[test]
 fn the_report_changes_nothing_and_takes_no_lease() {
     let d = Deployment::new("readonly", &["handbook"]);
-    d.give_keys(&d.wikis[0]);
-    d.give_marker(&d.wikis[0], "8\n");
+    d.give_keys(d.wiki(0));
+    d.give_marker(d.wiki(0), "8\n");
     let before: Vec<(PathBuf, Vec<u8>)> = walk(&d.tmp.0);
     let layout = RootLayout::new(d.settings.wikis_root());
-    assert!(!layout.lock_file(&d.wikis[0].id).exists());
+    assert!(!layout.lock_file(&d.wiki(0).id).exists());
     let _ = d.report(1_000);
     let _ = d.report(2_000);
     // Not a file made, not a byte changed: not even the `-wal` and `-shm` side files a read-only connection to a store in WAL mode
     // would make (owned by whoever ran the command, and so not the server's to open afterwards).
     assert_eq!(walk(&d.tmp.0), before, "no file made, none changed");
     assert!(
-        !layout.lock_file(&d.wikis[0].id).exists(),
+        !layout.lock_file(&d.wiki(0).id).exists(),
         "no lease is taken: not even the lock file is opened"
     );
 }

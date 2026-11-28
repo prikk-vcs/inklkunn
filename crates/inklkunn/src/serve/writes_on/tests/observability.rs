@@ -348,8 +348,13 @@ fn a_wiki_whose_keys_are_gone_is_degraded_with_200_named_to_the_operator_and_ref
         .collect();
     assert_eq!(said.len(), 1, "once: {said:?}");
     assert!(
-        said[0].contains(&format!("wiki={}", world.wiki.id))
-            && said[0].contains("re-keying is not available yet"),
+        said.first()
+            .unwrap()
+            .contains(&format!("wiki={}", world.wiki.id))
+            && said
+                .first()
+                .unwrap()
+                .contains("re-keying is not available yet"),
         "{said:?}"
     );
     // The person who asks for a change is told in the contributor's words, on the page, on the page that makes a view, and in the API;
