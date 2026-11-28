@@ -8,7 +8,7 @@ use inklkunn_prikk::sandbox::Sandbox;
 use inklkunn_prikk::{Admission, MIN_PRIKK_VERSION, PrikkCli};
 
 use crate::config::{self, Settings, WebSettings};
-use crate::{account, admin, audit, keys, serve};
+use crate::{account, admin, audit, backup, keys, restore, serve};
 
 /// The commit the release workflow built from (`INKLKUNN_COMMIT` at build time), or `unknown`.
 const COMMIT: &str = match option_env!("INKLKUNN_COMMIT") {
@@ -38,14 +38,47 @@ pub(crate) fn version_text(get_env: &dyn Fn(&str) -> Option<OsString>) -> String
     )
 }
 
+/// What the process is attached to besides the two streams a command writes: whether standard output is a terminal (`backup --to -`
+/// is refused then) and what standard input is (`restore --from -` reads it).
+pub(crate) struct Attached<'a> {
+    /// Is standard output a terminal?
+    pub(crate) out_is_terminal: bool,
+    /// Standard input.
+    pub(crate) input: &'a mut dyn std::io::Read,
+}
+
 /// Run the command line and return the exit status: 0, 1 for a refusal or failure, 2 for a command line
-/// that was not understood.
+/// that was not understood. Attached to nothing: standard output is no terminal and standard input is empty (the tests', and
+/// every command that reads neither).
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn run(
     args: &[String],
     get_env: &dyn Fn(&str) -> Option<OsString>,
     now: i64,
     out: &mut dyn Write,
     err: &mut dyn Write,
+) -> i32 {
+    run_attached(
+        args,
+        get_env,
+        now,
+        out,
+        err,
+        &mut Attached {
+            out_is_terminal: false,
+            input: &mut std::io::empty(),
+        },
+    )
+}
+
+/// [`run`], with what the process is attached to.
+pub(crate) fn run_attached(
+    args: &[String],
+    get_env: &dyn Fn(&str) -> Option<OsString>,
+    now: i64,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    attached: &mut Attached<'_>,
 ) -> i32 {
     // Before anything is read or opened: no core dump and no ptrace attach can hold what the process will hold.
     crate::hardening::no_core_dumps(err);
@@ -60,6 +93,25 @@ pub(crate) fn run(
             0
         }
         ["serve", rest @ ..] => serve_command(rest, get_env, dev_unconfined, err),
+        ["backup", rest @ ..] => backup::command(
+            rest,
+            get_env,
+            dev_unconfined,
+            now,
+            &backup::Run::production(attached.out_is_terminal),
+            out,
+            err,
+        ),
+        ["restore", rest @ ..] => restore::command(
+            rest,
+            get_env,
+            dev_unconfined,
+            now,
+            &restore::Run::production(),
+            attached.input,
+            out,
+            err,
+        ),
         ["audit", "export"] => audit::export(get_env, out, err),
         ["account", rest @ ..] => account::run(rest, get_env, now, out, err),
         ["wiki", "keys", ..] => {
@@ -119,9 +171,11 @@ pub(crate) fn run(
         other => {
             let _ = writeln!(
                 err,
-                "inklkunn: unknown command `{}`; there are `--version`, `serve`, `audit export`, `account`, `wiki keys`, `wiki create`, `wiki import-folder`, `wiki import-bundle`, `wiki export`, `wiki recover` and `wiki metrics`\n{}\n{}\n{}",
+                "inklkunn: unknown command `{}`; there are `--version`, `serve`, `backup`, `restore`, `audit export`, `account`, `wiki keys`, `wiki create`, `wiki import-folder`, `wiki import-bundle`, `wiki export`, `wiki recover` and `wiki metrics`\n{}\n{}\n{}\n{}\n{}",
                 other.join(" "),
                 SERVE_USAGE,
+                backup::USAGE,
+                restore::USAGE,
                 keys::USAGE,
                 admin::USAGE
             );

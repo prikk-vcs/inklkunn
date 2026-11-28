@@ -117,6 +117,17 @@ fn prepare_probing(
         .with_size_hints(hints.clone());
     std::fs::create_dir_all(&settings.data_dir)
         .map_err(|e| format!("INKLKUNN_DATA_DIR could not be made ({})", e.kind()))?;
+    // A restore that was killed half-way leaves `.restoring/` (RFC 012 D-3): a server over a half-restored directory would serve
+    // what is not yet a server's state, so it does not start until `inklkunn restore` is run again.
+    crate::restore::refuse_unfinished(&settings.data_dir)?;
+    // A backup that was killed leaves a staging directory with a copy of the store in it; one that is not held is removed (D-1).
+    for name in
+        crate::backup::stage::sweep_stale(&settings.data_dir, inklkunn_store::record::now_secs())
+    {
+        log(&format!(
+            "removed a staging directory a backup that was killed left behind ({name})"
+        ));
+    }
     let store_is_new = !settings.store_path().is_file();
     let store = Arc::new(SqliteStore::open(&settings.store_path()).map_err(|e| {
         format!(

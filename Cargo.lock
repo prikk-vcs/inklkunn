@@ -786,6 +786,7 @@ dependencies = [
  "inklkunn-web",
  "rusqlite",
  "rustix",
+ "serde",
  "serde_json",
  "sha2",
  "tar",

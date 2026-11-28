@@ -9,6 +9,8 @@
 mod account;
 mod admin;
 mod audit;
+// The backup and the restore of a server's whole state (RFC 012 D-1 – D-4).
+mod backup;
 mod cli;
 mod config;
 mod keys;
@@ -16,16 +18,22 @@ mod keys;
 mod hardening;
 // Outbound HTTPS for OpenID Connect (handoff 002 C8): the provider `serve` builds when one is configured.
 mod outbound;
+mod restore;
 mod serve;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let status = cli::run(
+    let mut input = std::io::stdin().lock();
+    let status = cli::run_attached(
         &args,
         &|name| std::env::var_os(name),
         inklkunn_store::record::now_secs(),
         &mut std::io::stdout(),
         &mut std::io::stderr(),
+        &mut cli::Attached {
+            out_is_terminal: std::io::IsTerminal::is_terminal(&std::io::stdout()),
+            input: &mut input,
+        },
     );
     std::process::exit(status);
 }
