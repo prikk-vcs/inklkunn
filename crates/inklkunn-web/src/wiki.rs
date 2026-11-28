@@ -420,7 +420,7 @@ pub(crate) enum Shown {
         /// The claims said in the page's paragraphs, from the knowledge index of the tip.
         claims: Vec<ParagraphClaim>,
         /// The protections in force on the page, for whoever may read it (RFC 006 D-7): one display for both kinds.
-        protections: Vec<Notice>,
+        protections: Box<[Notice]>,
         /// What signed the page's content-origin addresses, for a wiki that anonymous may not read (RFC 011 D-4).
         signing: Option<Signing>,
         /// May the reader put a temporary protection in place? Only a hint for a link: the form and the act ask again.
@@ -508,7 +508,7 @@ fn read_page(
             );
             Shown::Found {
                 claims: marks::for_page(services, &wiki, view_full.as_deref(), &view),
-                protections,
+                protections: protections.into_boxed_slice(),
                 may_protect: services.authorizer.may_moderate(&principal, &wiki.id),
                 signing,
                 wiki,
@@ -569,7 +569,7 @@ fn read_page(
                     asked: address.title,
                     view_name,
                     claims: Vec::new(),
-                    protections: Vec::new(),
+                    protections: Box::default(),
                     signing: None,
                     may_protect: false,
                 },

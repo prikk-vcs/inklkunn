@@ -27,7 +27,11 @@ use crate::services::Services;
 /// What signs the addresses of one page of a restricted wiki: the key, the wiki and the one expiry every address of the page carries
 /// (so a view writes one window's addresses, and a browser's `304` works for the images across views within it).
 #[derive(Clone, Debug)]
-pub(crate) struct Signing {
+pub(crate) struct Signing(Arc<Parts>);
+
+/// Behind one pointer, so that a value that carries a `Signing` stays small.
+#[derive(Debug)]
+struct Parts {
     key: Arc<ContentAddressKey>,
     wiki: WikiId,
     exp: u64,
@@ -37,8 +41,9 @@ impl Signing {
     /// The query of the address of `path` (decoded) on `route`: `?sig=<signature>&exp=<seconds>`. `None` only for a path no address
     /// has (4 GiB), whose address is left as it was and is then refused.
     pub(crate) fn query(&self, route: ContentRoute, path: &str) -> Option<String> {
-        let sig = self.key.sign(route, &self.wiki, path, self.exp)?;
-        Some(format!("?sig={sig}&exp={}", self.exp))
+        let parts = &self.0;
+        let sig = parts.key.sign(route, &parts.wiki, path, parts.exp)?;
+        Some(format!("?sig={sig}&exp={}", parts.exp))
     }
 }
 
@@ -62,11 +67,11 @@ impl Services {
         if self.readable_by_anyone(&wiki.id) {
             return None;
         }
-        Some(Signing {
+        Some(Signing(Arc::new(Parts {
             key,
             wiki: wiki.id.clone(),
             exp: content_address_expiry((self.clock)()),
-        })
+        })))
     }
 }
 
