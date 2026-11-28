@@ -4870,4 +4870,68 @@ pub const CATALOG: &[Entry] = &[
         "file.busy",
         "Files are being served to many readers just now. Try again in a little while.",
     ),
+    msg("attachment.heading", "File {name}"),
+    msg("attachment.name", "Name: {name}"),
+    msg("attachment.size", "Size: {size}"),
+    msg("attachment.type", "Type: {type}"),
+    msg("attachment.preview_alt", "Preview of {name}"),
+    msg(
+        "attachment.download",
+        "This file is a download: a browser saves it, and the wiki shows none of it.",
+    ),
+    msg("attachment.download_link", "Download {name}"),
+    msg("attachment.license", "License: {license}"),
+    msg(
+        "attachment.license_wiki",
+        "No license is recorded for this file. The wiki's license applies: {license}",
+    ),
+    msg("attachment.attribution", "Attribution: {attribution}"),
+    msg("attachment.source", "Source: {source}"),
+    msg(
+        "attachment.sidecar_hidden",
+        "The note about this file's license and attribution is hidden by moderation.",
+    ),
+    msg(
+        "attachment.sidecar_unreadable",
+        "The note about this file's license and attribution cannot be read.",
+    ),
+    msg(
+        "attachment.last_change",
+        "The change that last wrote this file",
+    ),
+    msg("attachment.hide_link", "Hide this file"),
+    msg("attachment.remove_link", "Propose removing this file"),
+    msg(
+        "attachment.hide_intro",
+        "Hiding {name} takes the file and its license note out of the wiki's pages, its addresses and its exports, at once and for everyone. It can be restored from the moderation log.",
+    ),
+    msg(
+        "attachment.remove_intro",
+        "This opens a draft proposal that removes {name} and its license note. Nothing changes until the proposal is sent for review and accepted.",
+    ),
+    msg(
+        "attachment.pages_intro",
+        "Pages at the tip that show or link to this file:",
+    ),
+    msg(
+        "attachment.pages_none",
+        "No page at the tip shows or links to this file.",
+    ),
+    msg(
+        "attachment.pages_unknown",
+        "The pages that show this file could not be listed just now.",
+    ),
+    msg("attachment.remove_summary", "Remove the file {name}"),
+    msg("attachment.remove_button", "Open the draft"),
+    msg(
+        "attachment.remove_gone",
+        "The file is no longer there. Nothing was proposed.",
+    ),
+    msg("proposal.files_heading", "Files removed"),
+    msg("proposal.removes_file", "Removes the file {name}."),
+    msg(
+        "proposal.removes_file_note",
+        "Removes the file {name} and its license note.",
+    ),
+    msg("moderate.item_file", "The file {name}"),
 ];

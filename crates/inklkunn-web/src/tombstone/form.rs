@@ -41,14 +41,14 @@ type Params = Result<Query<HashMap<String, String>>, QueryRejection>;
 pub(crate) const FORM_LIMIT: usize = SMALL_FORM_LIMIT;
 
 /// How a request that did not end at the form ended, in the fixed cases the words are written for.
-enum Outcome {
+pub(crate) enum Outcome {
     /// The visitor does not hold the role that moderates.
     NotAllowed,
     /// The records could not be used; nothing was changed.
     Unavailable,
 }
 
-fn outcome_page(page: &Page, ctx: &Ctx, outcome: &Outcome) -> Response {
+pub(crate) fn outcome_page(page: &Page, ctx: &Ctx, outcome: &Outcome) -> Response {
     let t = page.t();
     let (status, heading, key) = match outcome {
         Outcome::NotAllowed => (
@@ -444,7 +444,7 @@ fn previewed(page: &Page, ctx: &Ctx, item: &Item) -> Result<Preview, Box<Respons
 }
 
 /// The page for a refusal that ends a request: no form to show again.
-fn refused(page: &Page, ctx: &Ctx, error: &ModerationError) -> Response {
+pub(crate) fn refused(page: &Page, ctx: &Ctx, error: &ModerationError) -> Response {
     match error {
         ModerationError::NotFound | ModerationError::NoSuchItem | ModerationError::NoSuchHiding => {
             generic_not_found(page)
@@ -501,7 +501,7 @@ pub(crate) async fn moderate_form(
     .await
 }
 
-fn form_fields(
+pub(crate) fn form_fields(
     page: &Page,
     ctx: &Ctx,
     headers: &HeaderMap,

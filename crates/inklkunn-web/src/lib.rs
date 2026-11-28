@@ -23,6 +23,7 @@
 mod account;
 pub mod api;
 mod appeals;
+mod attachment;
 mod authority;
 pub mod catalog;
 mod changes;

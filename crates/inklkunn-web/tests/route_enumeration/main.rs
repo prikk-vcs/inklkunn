@@ -29,6 +29,7 @@ fn address(pattern: &str, slug: &str) -> String {
     pattern
         .replace("{slug}", slug)
         .replace("{*title}", "Home")
+        .replace("{*path}", "tray.png")
         .replace("{*rest}", "pages")
         .replace("{id}", PROPOSAL)
         .replace("{block}", BLOCK)
@@ -107,6 +108,8 @@ async fn every_guarded_route_answers_a_restricted_wiki_exactly_as_one_that_is_no
                 && entry.path != "/{slug}/-/proposals/{id}")
                 // The proposal that restores a removed page (RFC 006 D-10; handoff G-T6) is a proposal.
                 || entry.path == "/{slug}/-/restore/{*title}"
+                // The form that proposes removing a file (RFC 011 D-6; handoff A-T4) opens a draft proposal.
+                || entry.path == "/{slug}/-/attachment-remove/{*path}"
                 // The form that proposes a change to the rules (RFC 006 D-4; handoff G-T7) is a proposal.
                 || entry.path == "/{slug}/-/policy/edit"
                 || (entry.path.starts_with("/{slug}/-/api/v1/proposals")
@@ -125,6 +128,8 @@ async fn every_guarded_route_answers_a_restricted_wiki_exactly_as_one_that_is_no
                 || (entry.path.starts_with("/{slug}/-/people/")
                     && entry.path != "/{slug}/-/people/grant")
                 || entry.path.starts_with("/{slug}/-/moderate")
+                // The form that hides one file (RFC 011 D-6; handoff A-T4) is a hide.
+                || entry.path == "/{slug}/-/attachment-hide/{*path}"
                 || entry.path == "/{slug}/-/knowledge/replace";
             // A change of a role is no action of its own: a maintainer's depends on the rung and `rungs.grant_up_to` alone
             // (handoff G-T1 correction F-7), so its form is read like the page and the core authorizes the act.

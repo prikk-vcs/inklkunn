@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block body %}
+{% include "wiki_nav.html" %}
+<h1>{{ heading }}</h1>
+{% if !problems.is_empty() %}<div class="form-problems" role="alert">
+<h2 id="problems">{{ page.get(Key::ProposeProblems) }}</h2>
+<ul>
+{% for p in problems %}<li>{{ p }}</li>
+{% endfor %}</ul>
+</div>
+{% endif %}<p>{{ intro }}</p>
+<section class="attachment-pages">
+<p>{{ pages_intro }}</p>
+{% if !pages.is_empty() %}<ul>
+{% for p in pages %}<li><a href="{{ p.href }}">{{ p.label }}</a></li>
+{% endfor %}</ul>
+{% endif %}</section>
+<form method="post" action="{{ action }}" class="proposal-form">
+{% include "csrf.html" %}<div class="field">
+<label for="remove-file-summary">{{ summary_label }}</label>
+<input id="remove-file-summary" name="{{ summary_field }}" type="text" maxlength="{{ summary_max }}" value="{{ summary }}" aria-describedby="remove-file-summary-hint">
+<p id="remove-file-summary-hint" class="note">{{ summary_hint }}</p>
+</div>
+<p class="buttons"><button type="submit">{{ button }}</button></p>
+</form>
+<p><a href="{{ back.href }}">{{ back.label }}</a></p>
+{% endblock %}

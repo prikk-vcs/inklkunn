@@ -38,7 +38,18 @@
 {% endif %}<section aria-labelledby="changes">
 <h2 id="changes">{{ changes_heading }}</h2>
 {% if let Some(changes) = changes %}{% include "proposal_changes.html" %}{% endif %}</section>
-{% if !know.is_empty() || !know_notes.is_empty() || !know_curate.is_empty() %}<section aria-labelledby="knowledge">
+{% if !files_removed.is_empty() %}<section aria-labelledby="files-removed">
+<h2 id="files-removed">{{ files_heading }}</h2>
+<ul class="files-removed">
+{% for f in files_removed %}<li>{{ f.line }}{% if let Some(p) = f.page %} <a href="{{ p.href }}">{{ p.label }}</a>{% endif %}
+<p class="note">{{ f.pages_intro }}</p>
+{% if !f.pages.is_empty() %}<ul>
+{% for p in f.pages %}<li><a href="{{ p.href }}">{{ p.label }}</a></li>
+{% endfor %}</ul>
+{% endif %}</li>
+{% endfor %}</ul>
+</section>
+{% endif %}{% if !know.is_empty() || !know_notes.is_empty() || !know_curate.is_empty() %}<section aria-labelledby="knowledge">
 <h2 id="knowledge">{{ know_heading }}</h2>
 {% for n in know_notes %}<p class="note">{{ n }}</p>
 {% endfor %}{% for c in know_curate.links %}<p class="know-curate"><a href="{{ c.1 }}">{{ c.0 }}</a></p>

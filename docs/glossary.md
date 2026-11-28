@@ -2071,6 +2071,34 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `file.embed_removed` | in an older version of a page, in place of an image whose file has been removed since that version (RFC 011 D-1) | "This file has since been removed." | "このファイルはその後削除されました。" |
 | `file.too_large` | the plain-text answer (status 413) of the content origin to a request for a file larger than the operator's limit (`INKLKUNN_FILE_MAX_BYTES`) (RFC 011 D-2) | "This file is too large to be served." | "このファイルは大きすぎるため、配信できません。" |
 | `file.busy` | the plain-text answer (status 503, with a wait) of the content origin to a request for a file when files are already being served to as many readers as the server allows at once; pages are not affected (RFC 011 D-2) | "Files are being served to many readers just now. Try again in a little while." | "ただいまファイルの配信が混み合っています。しばらくしてから、もう一度お試しください。" |
+| `attachment.heading` | the heading and the title of the page about one file of the wiki (RFC 011 D-5); `{name}` is the file's name | "File {name}" | "ファイル {name}" |
+| `attachment.name` | on that page: the file's name | "Name: {name}" | "名前: {name}" |
+| `attachment.size` | on that page: the file's size, as a size is said (`{size}`) | "Size: {size}" | "サイズ: {size}" |
+| `attachment.type` | on that page: the file's type as its name says it (`{type}`, a media type, written as it is) | "Type: {type}" | "種類: {type}" |
+| `attachment.preview_alt` | the alternative text of the image the page shows of a file that is an image | "Preview of {name}" | "{name} のプレビュー" |
+| `attachment.download` | on that page, for a file that is not an image: it is saved by the browser, never shown (a download is one deliberate step) | "This file is a download: a browser saves it, and the wiki shows none of it." | "このファイルはダウンロード用です。ブラウザーに保存され、Wiki 上には表示されません。" |
+| `attachment.download_link` | on that page: the link that fetches the file from the content origin | "Download {name}" | "{name} をダウンロード" |
+| `attachment.license` | on that page: the license the file's own note (its sidecar) states; the text is shown as written, an address in it is not a link | "License: {license}" | "ライセンス: {license}" |
+| `attachment.license_wiki` | on that page, for a file whose note states no license: the wiki's license applies (`{license}`) | "No license is recorded for this file. The wiki's license applies: {license}" | "このファイルにはライセンスの記録がありません。Wiki のライセンスが適用されます: {license}" |
+| `attachment.attribution` | on that page: the attribution the file's note states, shown as written | "Attribution: {attribution}" | "帰属表示: {attribution}" |
+| `attachment.source` | on that page: where the file came from, as its note states it, shown as written | "Source: {source}" | "出典: {source}" |
+| `attachment.sidecar_hidden` | on that page: moderation hid the file's note about its license and attribution, and none of it is given | "The note about this file's license and attribution is hidden by moderation." | "このファイルのライセンスと帰属表示についてのメモは、モデレーションにより非表示になっています。" |
+| `attachment.sidecar_unreadable` | on that page: the file's note cannot be read as text within a page's size | "The note about this file's license and attribution cannot be read." | "このファイルのライセンスと帰属表示についてのメモを読み取れません。" |
+| `attachment.last_change` | on that page: the link to the change that last wrote the file | "The change that last wrote this file" | "このファイルを最後に書き込んだ変更" |
+| `attachment.hide_link` | on that page and on the form it leads to, for the people who moderate: hide the one file (and its note) | "Hide this file" | "このファイルを非表示にする" |
+| `attachment.remove_link` | on that page and on the form it leads to, for the people who moderate: propose removing the file with its note | "Propose removing this file" | "このファイルの削除を提案する" |
+| `attachment.hide_intro` | on the form that hides one file: what hiding does (`{name}` is the file) | "Hiding {name} takes the file and its license note out of the wiki's pages, its addresses and its exports, at once and for everyone. It can be restored from the moderation log." | "{name} を非表示にすると、このファイルとそのライセンスのメモが、Wiki のページ、アドレス、エクスポートから、すぐに、全員に対して除かれます。モデレーションログから元に戻せます。" |
+| `attachment.remove_intro` | on the form that proposes removing one file: what it opens (a draft; nothing changes until it is accepted) | "This opens a draft proposal that removes {name} and its license note. Nothing changes until the proposal is sent for review and accepted." | "{name} とそのライセンスのメモを削除する提案の下書きを作ります。提案をレビューに送り、承認されるまで、何も変わりません。" |
+| `attachment.pages_intro` | over the list of pages that show or link to a file, on that form and on the proposal that removes it | "Pages at the tip that show or link to this file:" | "最新の版でこのファイルを表示している、またはリンクしているページ:" |
+| `attachment.pages_none` | where that list is empty | "No page at the tip shows or links to this file." | "最新の版でこのファイルを表示している、またはリンクしているページはありません。" |
+| `attachment.pages_unknown` | where that list could not be made just now | "The pages that show this file could not be listed just now." | "このファイルを表示しているページを、いまは一覧にできませんでした。" |
+| `attachment.remove_summary` | the summary a removal's draft starts with, which the person may change | "Remove the file {name}" | "ファイル {name} を削除" |
+| `attachment.remove_button` | the button of the form that proposes removing a file | "Open the draft" | "下書きを作る" |
+| `attachment.remove_gone` | where the file was no longer there when the form was sent: nothing was proposed | "The file is no longer there. Nothing was proposed." | "ファイルはもうありません。何も提案していません。" |
+| `proposal.files_heading` | on a proposal's page: the heading of the files it removes | "Files removed" | "削除するファイル" |
+| `proposal.removes_file` | on a proposal's page: a file it removes, with no note (`{name}`) | "Removes the file {name}." | "ファイル {name} を削除します。" |
+| `proposal.removes_file_note` | on a proposal's page: a file it removes together with its license note | "Removes the file {name} and its license note." | "ファイル {name} とそのライセンスのメモを削除します。" |
+| `moderate.item_file` | in the moderation log and on its forms: what a hide or a restore of one file is about (`{name}`); the record's own kind is a storage token and is never shown | "The file {name}" | "ファイル {name}" |
 
 ## 3. Words the interface does not say
 

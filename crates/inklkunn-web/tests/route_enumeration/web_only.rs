@@ -30,6 +30,8 @@ const WEB_ONLY: &[&str] = &[
     "/{slug}/-/moderate",
     "/{slug}/-/moderate/unhide",
     "/{slug}/-/moderate/show",
+    "/{slug}/-/attachment-hide/{*path}",
+    "/{slug}/-/attachment-remove/{*path}",
     "/{slug}/-/people/grant",
     "/{slug}/-/people/restrict",
     "/{slug}/-/people/renew",
@@ -191,6 +193,14 @@ fn stand() -> Stand {
     add_person(&s.w, &s.admin, "Ada Admin", Some(Role::Admin));
     add_person(&s.w, &s.maintainer, "Mika Ito", Some(Role::Maintainer));
     add_person(&s.w, &s.contributor, "Aiko Tanaka", Some(Role::Contributor));
+    // A file of the wiki's attachments, written by the second change, for the forms that hide it and propose removing it (RFC 011 D-6).
+    s.w.fake.set_bytes("attachments/tray.png", b"\x89PNG\r\n\x1a\n");
+    s.w.fake
+        .show(1, common::shown(vec![common::op("create-file", &["pages/Home.md"])]));
+    s.w.fake.show(
+        2,
+        common::shown(vec![common::op("create-file", &["attachments/tray.png"])]),
+    );
     s
 }
 
@@ -367,6 +377,10 @@ async fn prepare(route: &str, s: &Stand) -> Vec<(String, String)> {
             fields.push(("hide".to_owned(), hide.id.to_string()));
             fields
         }
+        "/{slug}/-/attachment-hide/{*path}" => {
+            pairs(&[("category", "personal-data"), ("note", "")])
+        }
+        "/{slug}/-/attachment-remove/{*path}" => pairs(&[("summary", "Remove the file")]),
         "/{slug}/-/people/grant" => pairs(&[
             ("who", s.contributor.as_str()),
             ("role", "reviewer"),
@@ -410,7 +424,7 @@ async fn prepare(route: &str, s: &Stand) -> Vec<(String, String)> {
 }
 
 fn address(route: &str) -> String {
-    route.replace("{slug}", "handbook")
+    route.replace("{slug}", "handbook").replace("{*path}", "tray.png")
 }
 
 /// A token of `scope` for `account`, as the test identity reads it.

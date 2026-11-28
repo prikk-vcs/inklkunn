@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block body %}
+{% include "wiki_nav.html" %}
+<h1>{{ heading }}</h1>
+{% if !problems.is_empty() %}<div class="form-problems" role="alert">
+<h2 id="problems">{{ page.get(Key::ProposeProblems) }}</h2>
+<ul>
+{% for p in problems %}<li>{{ p }}</li>
+{% endfor %}</ul>
+</div>
+{% endif %}<p>{{ intro }}</p>
+<p class="note" role="note">{{ still_held }}</p>
+<form method="post" action="{{ action }}" class="proposal-form">
+{% include "csrf.html" %}<fieldset>
+<legend>{{ category_legend }}</legend>
+{% for c in categories %}<p><input id="hide-file-cat-{{ c.value }}" type="radio" name="{{ category_field }}" value="{{ c.value }}"{% if c.checked %} checked{% endif %}> <label for="hide-file-cat-{{ c.value }}">{{ c.label }}</label></p>
+{% endfor %}</fieldset>
+<div class="field">
+<label for="hide-file-note">{{ note_label }}</label>
+<input id="hide-file-note" name="{{ note_field }}" type="text" value="{{ typed_note }}" maxlength="{{ note_max }}" autocomplete="off">
+</div>
+<p class="buttons"><button type="submit">{{ button }}</button></p>
+</form>
+<p><a href="{{ back.href }}">{{ back.label }}</a></p>
+{% endblock %}

@@ -461,22 +461,30 @@ async fn surface_rules_history() {
     }
 }
 
-// ------------------------------------------------------------------------------------ the attachment's bytes (RFC 011)
+// ------------------------------------------------------------------------------------ a file and the page about it (RFC 011)
 
-/// The wiki with an attachment written as change 4, whose bytes say `ZEBRA` so that a leak is found in every byte of an answer.
+/// The wiki with an attachment and its sidecar written as change 4, whose bytes and licence say `ZEBRA` so that a leak is found in every
+/// byte of an answer.
 pub(crate) async fn with_attachment() -> Env {
     let e = env().await;
     e.w.fake
         .set_bytes("attachments/tray.png", b"\x89PNG\r\n\x1a\nZEBRA-picture");
+    e.w.fake.set_bytes(
+        "attachments/tray.png.meta.yaml",
+        b"license: ZEBRA-licence\nattribution: Zed ZEBRA\n",
+    );
     e.w.fake.show(
         4,
-        common::shown(vec![common::op("create-file", &["attachments/tray.png"])]),
+        common::shown(vec![
+            common::op("create-file", &["attachments/tray.png"]),
+            common::op("create-file", &["attachments/tray.png.meta.yaml"]),
+        ]),
     );
     e
 }
 
-/// The moderator hid the content of change `n`, as the store holds it: the tip rule is the form's, and the content of a view's tip is
-/// not what the form lets be hidden, so a hide of a file the tip holds is written as the record.
+/// The moderator hid the content of change `n`, as the store holds it: a hide of the change as a whole (every file it wrote), which the
+/// form for a change refuses while a tip holds its text, and so is written as the record.
 pub(crate) fn hide_recorded(e: &Env, n: u64) {
     use inklkunn_store::{
         Actor, GovernanceStore, HiddenItem, HiddenItemKind, HiddenParts, ReasonCategory, Role,
@@ -514,6 +522,17 @@ pub(crate) fn hide_recorded(e: &Env, n: u64) {
         .expect("a hide");
 }
 
+/// Hide the one file `tray.png` as the maintainer, through the form: the act's answer.
+pub(crate) async fn hide_file(e: &Env) -> common::Answer {
+    post_form(
+        &e.w,
+        "/handbook/-/attachment-hide/tray.png",
+        Some(&e.maintainer),
+        &[("category", "personal-data"), ("note", "")],
+    )
+    .await
+}
+
 /// Ask the file on the content origin as `who`.
 pub(crate) async fn file_as(e: &Env, who: Option<&AccountId>) -> common::Answer {
     let id = who.map(ToString::to_string);
@@ -531,10 +550,12 @@ pub(crate) async fn file_as(e: &Env, who: Option<&AccountId>) -> common::Answer 
     .await
 }
 
-/// **The file route** (a surface's row with RFC 011 A-T4's per-file hide; until then it states it shows none): a hidden file is `410` with its sentence and none of its bytes, for every viewer including the
-/// `moderate` rung, in every byte of the answer and its headers.
+/// **The file and the page about it** (RFC 011 D-5, D-6; INV-13): while the file is shown, the file route serves it and the page says its
+/// licence as text; hidden **by the form that hides one file**, the file is `410` with its sentence and none of its bytes, and the page about
+/// it is its tombstone with no size, no preview and nothing of its sidecar, for every viewer including the `moderate` rung, in every byte of
+/// the answers and their headers; and the unhide brings both back.
 #[tokio::test]
-async fn attachment_file_hidden_is_gone_with_none_of_its_bytes() {
+async fn surface_attachment() {
     let e = with_attachment().await;
     for who in viewers(&e) {
         let a = file_as(&e, who.as_ref()).await;
@@ -543,7 +564,54 @@ async fn attachment_file_hidden_is_gone_with_none_of_its_bytes() {
             a.bytes.ends_with(b"ZEBRA-picture"),
             "the file is served before it is hidden"
         );
+        let page = read(&e, "/handbook/-/attachment/tray.png", who.as_ref()).await;
+        assert_eq!(page.status, StatusCode::OK, "{who:?}: {}", page.body());
+        assert!(
+            page.body().contains("License: ZEBRA-licence")
+                && page.body().contains("Attribution: Zed ZEBRA"),
+            "{who:?}: {}",
+            page.body()
+        );
     }
+    let hidden = hide_file(&e).await;
+    assert_eq!(hidden.status, StatusCode::OK, "{}", hidden.body());
+    for who in viewers(&e) {
+        let a = file_as(&e, who.as_ref()).await;
+        assert_eq!(a.status, StatusCode::GONE, "{who:?}: {}", a.body());
+        nothing_hidden_in(&a, "the file");
+        assert_eq!(a.body(), "This file is hidden by moderation.");
+        let page = read(&e, "/handbook/-/attachment/tray.png", who.as_ref()).await;
+        assert_eq!(page.status, StatusCode::OK, "{who:?}: {}", page.body());
+        nothing_hidden_in(&page, "the page about the file");
+        let body = page.body();
+        assert!(
+            body.contains("This file is hidden by moderation.") && body.contains("Reason"),
+            "{who:?} does not see why: {body}"
+        );
+        assert!(
+            !body.contains("attachment-preview") && !body.contains("Size:") && !body.contains("License:"),
+            "{who:?}: nothing of the file or its sidecar is on its page: {body}"
+        );
+    }
+    // The sidecar was hidden in the same act: it is no file to ask for, and its text is on no surface.
+    let log = read(&e, "/handbook/-/moderation", Some(&e.maintainer)).await;
+    assert!(
+        log.body().contains("The file tray.png"),
+        "the log says the file, never the record's kind: {}",
+        log.body()
+    );
+    assert!(
+        !log.body().contains("A change in the history"),
+        "{}",
+        log.body()
+    );
+}
+
+/// The file route, **through the one reader and the old change-wide hide of a change that wrote files**: the same `410` and nothing of it
+/// (the hide of a change as a whole names each file it wrote).
+#[tokio::test]
+async fn attachment_file_hidden_with_its_change_is_gone_with_none_of_its_bytes() {
+    let e = with_attachment().await;
     hide_recorded(&e, 4);
     for who in viewers(&e) {
         let a = file_as(&e, who.as_ref()).await;

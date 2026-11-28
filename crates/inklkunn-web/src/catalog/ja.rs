@@ -4927,4 +4927,68 @@ pub const CATALOG: &[Entry] = &[
         "file.busy",
         "ただいまファイルの配信が混み合っています。しばらくしてから、もう一度お試しください。",
     ),
+    msg("attachment.heading", "ファイル {name}"),
+    msg("attachment.name", "名前: {name}"),
+    msg("attachment.size", "サイズ: {size}"),
+    msg("attachment.type", "種類: {type}"),
+    msg("attachment.preview_alt", "{name} のプレビュー"),
+    msg(
+        "attachment.download",
+        "このファイルはダウンロード用です。ブラウザーに保存され、Wiki 上には表示されません。",
+    ),
+    msg("attachment.download_link", "{name} をダウンロード"),
+    msg("attachment.license", "ライセンス: {license}"),
+    msg(
+        "attachment.license_wiki",
+        "このファイルにはライセンスの記録がありません。Wiki のライセンスが適用されます: {license}",
+    ),
+    msg("attachment.attribution", "帰属表示: {attribution}"),
+    msg("attachment.source", "出典: {source}"),
+    msg(
+        "attachment.sidecar_hidden",
+        "このファイルのライセンスと帰属表示についてのメモは、モデレーションにより非表示になっています。",
+    ),
+    msg(
+        "attachment.sidecar_unreadable",
+        "このファイルのライセンスと帰属表示についてのメモを読み取れません。",
+    ),
+    msg(
+        "attachment.last_change",
+        "このファイルを最後に書き込んだ変更",
+    ),
+    msg("attachment.hide_link", "このファイルを非表示にする"),
+    msg("attachment.remove_link", "このファイルの削除を提案する"),
+    msg(
+        "attachment.hide_intro",
+        "{name} を非表示にすると、このファイルとそのライセンスのメモが、Wiki のページ、アドレス、エクスポートから、すぐに、全員に対して除かれます。モデレーションログから元に戻せます。",
+    ),
+    msg(
+        "attachment.remove_intro",
+        "{name} とそのライセンスのメモを削除する提案の下書きを作ります。提案をレビューに送り、承認されるまで、何も変わりません。",
+    ),
+    msg(
+        "attachment.pages_intro",
+        "最新の版でこのファイルを表示している、またはリンクしているページ:",
+    ),
+    msg(
+        "attachment.pages_none",
+        "最新の版でこのファイルを表示している、またはリンクしているページはありません。",
+    ),
+    msg(
+        "attachment.pages_unknown",
+        "このファイルを表示しているページを、いまは一覧にできませんでした。",
+    ),
+    msg("attachment.remove_summary", "ファイル {name} を削除"),
+    msg("attachment.remove_button", "下書きを作る"),
+    msg(
+        "attachment.remove_gone",
+        "ファイルはもうありません。何も提案していません。",
+    ),
+    msg("proposal.files_heading", "削除するファイル"),
+    msg("proposal.removes_file", "ファイル {name} を削除します。"),
+    msg(
+        "proposal.removes_file_note",
+        "ファイル {name} とそのライセンスのメモを削除します。",
+    ),
+    msg("moderate.item_file", "ファイル {name}"),
 ];

@@ -314,10 +314,10 @@ pub(crate) async fn unchecked_rules_history() {
     assert!(!page.body().contains(HIDING), "{}", page.body());
 }
 
-/// **The file route**: a file whose writer the index does not know is not given, with `503` and a wait, and **no
-/// tombstone** (no hide is the reason).
+/// **A file and the page about it**: a file whose writer the index does not know is not given, nor is its page, with `503` and a wait, and
+/// **no tombstone** (no hide is the reason).
 #[tokio::test]
-pub(crate) async fn attachment_file_unchecked_is_try_again() {
+pub(crate) async fn unchecked_attachment() {
     let e = super::surfaces::with_attachment().await;
     // A hide of an earlier change puts the index in force; the index is planted knowing only the page.
     super::surfaces::hide_recorded(&e, 1);
@@ -331,6 +331,21 @@ pub(crate) async fn attachment_file_unchecked_is_try_again() {
             !a.body().contains("hidden by moderation") && !a.body().contains(HIDING),
             "no tombstone is shown where no hide is the reason: {}",
             a.body()
+        );
+        // The page about the file says the same, in the app's words.
+        let page = crate::read(&e, "/handbook/-/attachment/tray.png", who).await;
+        assert_eq!(
+            page.status,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "{}",
+            page.body()
+        );
+        assert!(page.header("retry-after").is_some(), "{:?}", page.headers);
+        nothing_hidden_in(&page, "the page about the file");
+        assert!(
+            !page.body().contains("hidden by moderation") && !page.body().contains(HIDING),
+            "no tombstone is shown where no hide is the reason: {}",
+            page.body()
         );
     }
 }

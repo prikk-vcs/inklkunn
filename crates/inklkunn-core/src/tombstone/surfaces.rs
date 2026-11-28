@@ -245,6 +245,19 @@ pub const SURFACES: &[Surface] = &[
         unchecked: Unchecked::TryAgain("unchecked_restore_offer"),
     },
     Surface {
+        // A file of the wiki's attachments, and the page about it (RFC 011 D-1, D-5, D-6): **the content of one file can be hidden at the
+        // tip** (a per-file hide: the record of a page revision whose reference is the file's path; its sidecar goes with it), so the file's
+        // bytes on the content origin (`410`, never read), the page about it (its tombstone in place of its size, its preview and its sidecar's
+        // licence and attribution) and a page's image (a tombstone in its place) are one row. An attachment is not a page: RFC 006 D-8's tip
+        // rule does not apply to its path, and a hide of a page's path at the tip is still refused.
+        id: "attachment",
+        shows: Shows::new(true, false, false),
+        routes: &["/{slug}/-/file/{*path}", "/{slug}/-/attachment/{*path}"],
+        api: &[],
+        test: "surface_attachment",
+        unchecked: Unchecked::TryAgain("unchecked_attachment"),
+    },
+    Surface {
         id: "inbox",
         shows: Shows::new(false, true, true),
         routes: &["/-/inbox"],
@@ -276,10 +289,6 @@ pub const SHOWS_NONE: &[(&str, &str)] = &[
     (
         "/{slug}",
         "the wiki's front page: a page at the tip, and the wiki's own facts",
-    ),
-    (
-        "/{slug}/-/file/{*path}",
-        "an attachment's bytes at the tip, read through the one reader (`ReadService::attachment`, which reads through `file_at`): a hidden file is `410` and never read, one nobody is recorded as having written is `503`, both tested in `tests/files` and `tests/tombstones` (`attachment_file_*`). Until RFC 011 A-T4's per-file hide no act can hide a file the tip holds (D-8), so no hide reaches this route in a story the readiness proof can tell; **A-T4 makes this a surface's row, with its item in that proof**",
     ),
     ("/{slug}/-/search", "searches the tip's text only"),
     (
@@ -371,6 +380,14 @@ pub const SHOWS_NONE: &[(&str, &str)] = &[
     (
         "/{slug}/-/moderate/unhide",
         "restores what a hide hid, and answers with a redirect",
+    ),
+    (
+        "/{slug}/-/attachment-hide/{*path}",
+        "the form that hides one file, and the act: it names the file by its path and says what hiding does, never the file's content; a hide of a file the tip holds is allowed (RFC 011 D-6) and the act answers with a notice",
+    ),
+    (
+        "/{slug}/-/attachment-remove/{*path}",
+        "the form that opens a draft proposal removing one file: the file's name, the titles of the pages at the tip that show it, and the person's own summary; the draft is the proposal's own (its page is the surface `proposal-page`)",
     ),
     // The rules of the wiki (RFC 006 D-11, D-12; handoff G-T7): sentences of the rules in force, never a revision. (The page of the
     // rules also names the proposals that changed them: it is the surface `rules-history`.)

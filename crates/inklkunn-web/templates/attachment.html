@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block body %}
+{% include "wiki_nav.html" %}
+<h1>{{ heading }}</h1>
+{% if let Some(lines) = tombstone %}<div class="tombstone attachment-tombstone" role="note">
+{% for line in lines %}<p>{{ line }}</p>
+{% endfor %}</div>
+{% else %}<ul class="attachment-facts">
+<li>{{ name }}</li>
+<li>{{ size }}</li>
+<li>{{ media }}</li>
+</ul>
+{% if let Some(image) = preview %}<p class="attachment-preview"><img src="{{ image.src }}" alt="{{ image.alt }}"></p>
+{% endif %}{% if let Some(download) = download %}<p class="attachment-download">{{ download.note }} <a href="{{ download.href }}">{{ download.label }}</a></p>
+{% endif %}<ul class="attachment-notes">
+{% for line in notes %}<li>{{ line }}</li>
+{% endfor %}</ul>
+{% for line in sidecar_notes %}<p class="note">{{ line }}</p>
+{% endfor %}{% if let Some(link) = last_change %}<p><a href="{{ link.href }}">{{ link.label }}</a></p>
+{% endif %}{% endif %}{% if !actions.is_empty() %}<ul class="change-links">
+{% for a in actions %}<li><a href="{{ a.href }}">{{ a.label }}</a></li>
+{% endfor %}</ul>
+{% endif %}{% endblock %}

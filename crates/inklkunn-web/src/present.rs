@@ -78,6 +78,13 @@ impl Presentation for WikiLinks {
         ))
     }
 
+    /// The page about a file (RFC 011 D-5): on the application origin, under the page's own read check. **The page about a file that is not
+    /// there is the not-found it is**, so an address is only written for a file the render has decided is there.
+    fn attachment_page(&self, rel: &str) -> Option<String> {
+        self.files.as_ref()?;
+        Some(crate::attachment::page_path(&self.slug, rel))
+    }
+
     fn embed_note(&self, note: EmbedNote) -> String {
         self.t.get(match note {
             EmbedNote::NotChecked => Key::FileEmbedPending,

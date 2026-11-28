@@ -11,6 +11,7 @@ mod common;
 
 mod acts;
 mod appeals;
+mod attachment;
 mod changes;
 mod gate;
 mod guards;

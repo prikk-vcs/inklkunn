@@ -1,0 +1,424 @@
+//! **One file, taken down** (RFC 011 D-5, D-6; handoff A-T4; acceptance criteria 5, 6 for the surfaces; threat model C-15i, C-17d): the
+//! page about a file (its name, size and type, the licence and the attribution its sidecar states **as escaped text**, an image's preview
+//! from the content origin, the two actions for the people who moderate); the form that hides one file and its sidecar in one act,
+//! **allowed at the tip** for a file and still refused for a page; the unhide that takes both back; the form that opens a draft proposal
+//! removing the file, naming the pages that show it; and that the screens say *the file*, never the record's kind. The records are the
+//! in-memory store's and the repository is a double.
+
+use axum::http::StatusCode;
+use inklkunn_store::{GovernanceStore, TombstoneAct, TombstoneEventId};
+
+use super::surfaces::{file_as, hide_file, with_attachment};
+use super::{Env, change, page_item, read};
+use crate::common::{self, get_as, post_form};
+
+/// The moderation log's events of the wiki, newest first.
+fn log_of(e: &Env) -> Vec<inklkunn_store::TombstoneEvent> {
+    e.w.store
+        .tombstone_log(&e.w.wiki.id, None, 50)
+        .expect("the log")
+}
+
+const PAGE: &str = "/handbook/-/attachment/tray.png";
+
+#[tokio::test]
+async fn the_page_about_a_file_says_what_the_sidecar_says_as_text_and_nothing_else() {
+    let e = with_attachment().await;
+    // A hostile sidecar: markup, an address, quotes and an ampersand in each value.
+    e.w.fake.set_bytes(
+        "attachments/tray.png.meta.yaml",
+        b"license: \"CC0 <script>alert(1)</script>\"\nattribution: \"Ann <https://evil.example/x?a=1&b=2> end\"\nsource: https://evil.example/source\n",
+    );
+    for who in [None, Some(e.reader.clone())] {
+        let a = get_as(&e.w, PAGE, who.as_ref()).await;
+        assert_eq!(a.status, StatusCode::OK, "{who:?}: {}", a.body());
+        let body = a.body();
+        assert!(
+            body.contains("File tray.png")
+                && body.contains("Name: tray.png")
+                && body.contains("Size: ")
+                && body.contains("Type: image/png"),
+            "{body}"
+        );
+        // The licence and the attribution are text, escaped, and an address in them is no link (C-17d).
+        assert!(
+            body.contains("License: CC0 ") && body.contains("alert(1)"),
+            "{body}"
+        );
+        assert!(!body.contains("<script>alert(1)"), "{body}");
+        assert!(
+            body.contains("Attribution: Ann ") && body.contains("https://evil.example/x?a=1"),
+            "{body}"
+        );
+        assert!(
+            body.contains("Source: https://evil.example/source"),
+            "{body}"
+        );
+        assert!(
+            !body.contains("href=\"https://evil.example"),
+            "an address a sidecar states is never a link: {body}"
+        );
+        // An image shows from the content origin, and is no download.
+        assert!(
+            body.contains("<img src=\"http://localhost:8081/handbook/-/file/tray.png\" alt=\"Preview of tray.png\">"),
+            "{body}"
+        );
+        assert!(!body.contains("Download tray.png"), "{body}");
+        // The actions are for the people who moderate.
+        assert!(
+            !body.contains("Hide this file") && !body.contains("Propose removing this file"),
+            "{who:?}: {body}"
+        );
+    }
+    let a = get_as(&e.w, PAGE, Some(&e.maintainer)).await;
+    let body = a.body();
+    assert!(
+        body.contains("href=\"/handbook/-/attachment-hide/tray.png\">Hide this file</a>")
+            && body.contains(
+                "href=\"/handbook/-/attachment-remove/tray.png\">Propose removing this file</a>"
+            ),
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn a_file_that_is_no_image_says_it_is_a_download_and_offers_it_as_one_step() {
+    let e = with_attachment().await;
+    e.w.fake.set_bytes("attachments/plan.pdf", b"%PDF-1.4 ZEBRA");
+    let a = get_as(&e.w, "/handbook/-/attachment/plan.pdf", None).await;
+    let body = a.body();
+    assert_eq!(a.status, StatusCode::OK, "{body}");
+    assert!(
+        body.contains("Type: application/pdf")
+            && body.contains("This file is a download: a browser saves it")
+            && body.contains(
+                "<a href=\"http://localhost:8081/handbook/-/file/plan.pdf\">Download plan.pdf</a>"
+            ),
+        "{body}"
+    );
+    assert!(!body.contains("<img"), "{body}");
+    // No sidecar: the wiki's own licence is said, so a file always leads to one.
+    assert!(
+        body.contains("No license is recorded for this file. The wiki&#39;s license applies: ")
+            || body.contains("No license is recorded for this file. The wiki's license applies: "),
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn what_is_not_there_and_what_cannot_be_a_file_are_one_not_found() {
+    let e = with_attachment().await;
+    let missing = get_as(&e.w, "/handbook/-/attachment/nothing.png", None).await;
+    let sidecar = get_as(&e.w, "/handbook/-/attachment/tray.png.meta.yaml", None).await;
+    let unknown = get_as(&e.w, "/nowhere/-/attachment/tray.png", None).await;
+    for a in [&missing, &sidecar] {
+        assert_eq!(a.status, StatusCode::NOT_FOUND, "{}", a.body());
+    }
+    // The page is the same for all three, save the address it says it was asked at (the language switch returns to it).
+    let said = |a: &common::Answer, address: &str| a.body().replace(address, "ADDRESS");
+    assert_eq!(
+        said(&missing, "/handbook/-/attachment/nothing.png"),
+        said(&sidecar, "/handbook/-/attachment/tray.png.meta.yaml")
+    );
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        said(&missing, "/handbook/-/attachment/nothing.png"),
+        said(&unknown, "/nowhere/-/attachment/tray.png"),
+        "byte for byte"
+    );
+}
+
+#[tokio::test]
+async fn one_file_is_hidden_with_its_sidecar_while_the_page_its_change_wrote_stays_whole_and_an_unhide_brings_both_back()
+ {
+    let e = with_attachment().await;
+    e.w.fake
+        .set_bytes("attachments/seed.png", b"\x89PNG\r\n\x1a\nSEED");
+    // Change 4 wrote the home page as well as the files: the case an import is.
+    e.w.fake.show(
+        4,
+        common::shown(vec![
+            common::op("edit-text", &["pages/Home.md"]),
+            common::op("create-file", &["attachments/tray.png"]),
+            common::op("create-file", &["attachments/tray.png.meta.yaml"]),
+            common::op("create-file", &["attachments/seed.png"]),
+        ]),
+    );
+    let before = read(&e, "/handbook/Home", None).await;
+    assert_eq!(before.status, StatusCode::OK, "{}", before.body());
+    let made = hide_file(&e).await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body());
+    let events = log_of(&e);
+    assert_eq!(events.len(), 2, "the file and its sidecar: {events:?}");
+    assert_eq!(
+        events.first().map(|ev| ev.act_id.clone()),
+        events.get(1).map(|ev| ev.act_id.clone()),
+        "one act, so one appeal and one unhide can take both"
+    );
+    let mut references: Vec<String> = events
+        .iter()
+        .map(|ev| ev.item.reference.clone().unwrap_or_default())
+        .collect();
+    references.sort();
+    assert_eq!(
+        references,
+        ["attachments/tray.png", "attachments/tray.png.meta.yaml"]
+    );
+    assert!(events.iter().all(|ev| ev.act == TombstoneAct::Hide
+        && ev.item.id == change(4)
+        && ev.parts.content
+        && !ev.parts.summary
+        && !ev.parts.author));
+    // The other file of that very change, and the page the change wrote, are as they were.
+    let other = common::request(
+        &e.w,
+        common::CONTENT,
+        "GET",
+        "/handbook/-/file/seed.png",
+        &[],
+    )
+    .await;
+    assert_eq!(other.status, StatusCode::OK, "{}", other.body());
+    assert!(other.bytes.ends_with(b"SEED"));
+    let after = read(&e, "/handbook/Home", None).await;
+    assert_eq!(after.status, StatusCode::OK, "{}", after.body());
+    assert!(
+        after.body().contains("Plain tip paragraph."),
+        "the page the same change wrote is not hidden by a file's hide: {}",
+        after.body()
+    );
+    for uri in [
+        format!("/handbook/-/change/{}", change(4)),
+        "/handbook/-/history/Home".to_owned(),
+    ] {
+        let a = read(&e, &uri, None).await;
+        assert_eq!(a.status, StatusCode::OK, "{uri}: {}", a.body());
+        assert!(
+            !a.body().contains("Hidden by moderation"),
+            "{uri}: a file's hide is not the change's content hidden: {}",
+            a.body()
+        );
+    }
+    // The file is gone from its address, its page is its tombstone, and the log says the file.
+    let gone = file_as(&e, None).await;
+    assert_eq!(gone.status, StatusCode::GONE);
+    let page = read(&e, PAGE, None).await;
+    assert!(page.body().contains("This file is hidden by moderation."));
+    let log = read(&e, "/handbook/-/moderation", None).await;
+    assert!(log.body().contains("The file tray.png"), "{}", log.body());
+    assert!(
+        !log.body().contains("page-revision") && !log.body().contains("A change in the history"),
+        "never the record's kind: {}",
+        log.body()
+    );
+    // Hidden again: refused with the sentence of a hide that is already there.
+    let again = hide_file(&e).await;
+    assert_eq!(again.status, StatusCode::CONFLICT, "{}", again.body());
+    // An unhide of the file's record takes the sidecar's back in the same act.
+    let file_record: TombstoneEventId = events
+        .iter()
+        .find(|ev| ev.item.reference.as_deref() == Some("attachments/tray.png"))
+        .map(|ev| ev.id.clone())
+        .expect("the file's record");
+    let restored = post_form(
+        &e.w,
+        "/handbook/-/moderate/unhide",
+        Some(&e.maintainer),
+        &[("hide", file_record.as_str())],
+    )
+    .await;
+    assert_eq!(
+        restored.status,
+        StatusCode::SEE_OTHER,
+        "{}",
+        restored.body()
+    );
+    let back = file_as(&e, None).await;
+    assert_eq!(back.status, StatusCode::OK);
+    let page = read(&e, PAGE, None).await;
+    assert!(
+        page.body().contains("License: ZEBRA-licence"),
+        "the sidecar is back with its file: {}",
+        page.body()
+    );
+    let unhides = log_of(&e)
+        .into_iter()
+        .filter(|ev| ev.act == TombstoneAct::Unhide)
+        .count();
+    assert_eq!(unhides, 2, "both records are taken back");
+}
+
+#[tokio::test]
+async fn a_hide_of_a_page_at_the_tip_is_still_refused_with_the_sentence_and_a_file_is_not_a_page() {
+    let e = with_attachment().await;
+    // The text at the tip is change 3's: its change cannot be hidden (RFC 006 D-8, which is for pages).
+    let item = page_item(3);
+    let borrowed: Vec<(&str, &str)> = item.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let refused = super::hide(&e, &borrowed, &["part_content"], "").await;
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.body());
+    assert!(
+        refused.body().contains("current text is never hidden"),
+        "{}",
+        refused.body()
+    );
+    assert!(log_of(&e).is_empty());
+    // The file the tip holds, in the same wiki, can be.
+    let made = hide_file(&e).await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body());
+}
+
+#[tokio::test]
+async fn the_hide_form_is_for_the_people_who_may_and_a_missing_file_is_not_found() {
+    let e = with_attachment().await;
+    // A reader who may not moderate: the form says so, and nothing is hidden.
+    let form = get_as(
+        &e.w,
+        "/handbook/-/attachment-hide/tray.png",
+        Some(&e.reader),
+    )
+    .await;
+    assert_eq!(form.status, StatusCode::FORBIDDEN, "{}", form.body());
+    let done = post_form(
+        &e.w,
+        "/handbook/-/attachment-hide/tray.png",
+        Some(&e.reader),
+        &[("category", "spam"), ("note", "")],
+    )
+    .await;
+    assert_eq!(done.status, StatusCode::FORBIDDEN, "{}", done.body());
+    assert!(log_of(&e).is_empty());
+    // Signed out: an account is needed.
+    let anonymous = get_as(&e.w, "/handbook/-/attachment-hide/tray.png", None).await;
+    assert_eq!(anonymous.status, StatusCode::FORBIDDEN);
+    // The form of the moderator names the file and says what hiding does; no category shows the form again.
+    let form = get_as(
+        &e.w,
+        "/handbook/-/attachment-hide/tray.png",
+        Some(&e.maintainer),
+    )
+    .await;
+    assert_eq!(form.status, StatusCode::OK, "{}", form.body());
+    assert!(
+        form.body()
+            .contains("Hiding tray.png takes the file and its license note out"),
+        "{}",
+        form.body()
+    );
+    assert!(!form.body().contains("page-revision"), "{}", form.body());
+    let none = post_form(
+        &e.w,
+        "/handbook/-/attachment-hide/tray.png",
+        Some(&e.maintainer),
+        &[("note", "")],
+    )
+    .await;
+    assert_eq!(
+        none.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        none.body()
+    );
+    assert!(log_of(&e).is_empty());
+    // A file that is not there, a sidecar and a name no file has are one not-found.
+    for rel in ["nothing.png", "tray.png.meta.yaml", "a%5Cb.png"] {
+        let a = get_as(
+            &e.w,
+            &format!("/handbook/-/attachment-hide/{rel}"),
+            Some(&e.maintainer),
+        )
+        .await;
+        assert_eq!(a.status, StatusCode::NOT_FOUND, "{rel}: {}", a.body());
+    }
+}
+
+#[tokio::test]
+async fn the_removal_form_names_the_pages_that_show_the_file_and_opens_a_draft_that_removes_it_with_its_sidecar()
+ {
+    let e = with_attachment().await;
+    // A page that embeds the file and a page that links to it as the BookStack converter writes a link.
+    e.w.fake.set_files(&[
+        (
+            "pages/Tray.md",
+            "---\ntitle: Tray\n---\n\nSee ![[tray.png]] and ![the tray](../attachments/tray.png).\n",
+        ),
+        (
+            "pages/Notes.md",
+            "---\ntitle: Notes\n---\n\nThe [picture](../attachments/tray.png).\n",
+        ),
+    ]);
+    let form = get_as(
+        &e.w,
+        "/handbook/-/attachment-remove/tray.png",
+        Some(&e.author),
+    )
+    .await;
+    assert_eq!(form.status, StatusCode::OK, "{}", form.body());
+    let body = form.body();
+    assert!(
+        body.contains("This opens a draft proposal that removes tray.png and its license note.")
+            && body.contains("Pages at the tip that show or link to this file:")
+            && body.contains("<a href=\"/handbook/Notes\">Notes</a>")
+            && body.contains("<a href=\"/handbook/Tray\">Tray</a>")
+            && body.contains("value=\"Remove the file tray.png\""),
+        "{body}"
+    );
+    // Sent: a draft is made, which removes the file and its sidecar against the tip.
+    let made = post_form(
+        &e.w,
+        "/handbook/-/attachment-remove/tray.png",
+        Some(&e.author),
+        &[("summary", "")],
+    )
+    .await;
+    assert_eq!(made.status, StatusCode::SEE_OTHER, "{}", made.body());
+    let at = made.header("location").unwrap().to_owned();
+    let id = at.split("/proposals/").nth(1).expect("an address");
+    use inklkunn_store::ProposalStore;
+    let proposal = inklkunn_store::ProposalId::parse(id.split(['/', '?']).next().unwrap())
+        .expect("a proposal id");
+    let draft = e
+        .w
+        .store
+        .draft(&proposal, Some(&e.author))
+        .unwrap()
+        .expect("a draft");
+    let files: Vec<(String, bool)> = draft
+        .files
+        .iter()
+        .map(|f| (f.path.clone(), f.text.is_none()))
+        .collect();
+    assert_eq!(
+        files,
+        [
+            ("attachments/tray.png".to_owned(), true),
+            ("attachments/tray.png.meta.yaml".to_owned(), true)
+        ],
+        "both removed, nothing written"
+    );
+    let record = e
+        .w
+        .store
+        .proposal(&proposal, Some(&e.author))
+        .unwrap()
+        .expect("record");
+    assert_eq!(record.summary, "Remove the file tray.png");
+    // The proposal's page says what it removes and names the pages that show it, as links.
+    let page = get_as(&e.w, &at, Some(&e.author)).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body());
+    let body = page.body();
+    assert!(
+        body.contains("Removes the file tray.png and its license note.")
+            && body.contains("<a href=\"/handbook/Notes\">Notes</a>")
+            && body.contains("<a href=\"/handbook/Tray\">Tray</a>")
+            && body.contains("href=\"/handbook/-/attachment/tray.png\""),
+        "{body}"
+    );
+    // A file that is not there is not found.
+    let nothing = get_as(
+        &e.w,
+        "/handbook/-/attachment-remove/nothing.png",
+        Some(&e.author),
+    )
+    .await;
+    assert_eq!(nothing.status, StatusCode::NOT_FOUND);
+}

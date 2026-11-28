@@ -111,6 +111,9 @@ struct ProposalTpl<'a> {
     governance: Option<super::governance_view::GovernanceView>,
     changes_heading: String,
     changes: Option<ChangesView>,
+    files_heading: String,
+    /// The files the proposal removes, each with the pages at the tip that show it or link to it (RFC 011 D-6).
+    files_removed: Vec<FileRemovalView>,
     know_heading: String,
     know_notes: Vec<String>,
     /// Where a change that needs a curation proposal is made: the curation form of each claim it touches, for those
@@ -136,6 +139,93 @@ struct ProposalTpl<'a> {
     decide: Option<DecideFormView>,
     own_proposal: Option<String>,
     list: LinkView,
+}
+
+// ------------------------------------------------------------------------------------ the files a proposal removes
+
+/// One file a proposal removes, and what the removal leaves without it.
+struct FileRemovalView {
+    /// *Removes the file {name}* (and its license note, when the proposal removes the sidecar with it).
+    line: String,
+    /// The page about the file, while the tip still holds it.
+    page: Option<LinkView>,
+    /// The sentence over the list of pages, or the sentence that there are none, or that they could not be listed.
+    pages_intro: String,
+    /// The pages at the tip that embed the file or link to it, each once.
+    pages: Vec<LinkView>,
+}
+
+/// The files the revision's `files` remove, one line each: **the review names the pages at the tip that embed each file or link to it**
+/// (the link graph's backlinks), so that a reviewer sees what the removal leaves without its image. A sidecar is said with its file.
+fn files_removed_of(ctx: &Ctx, t: T, files: &[inklkunn_store::FileChange]) -> Vec<FileRemovalView> {
+    use inklkunn_core::read::{SIDECAR_SUFFIX, attachment_rel};
+    let removed: Vec<&str> = files
+        .iter()
+        .filter(|f| f.text.is_none())
+        .map(|f| f.path.as_str())
+        .filter(|p| attachment_rel(p).is_some())
+        .collect();
+    let mut out = Vec::new();
+    for path in removed.iter().filter(|p| !p.ends_with(SIDECAR_SUFFIX)) {
+        let Some(rel) = attachment_rel(path) else {
+            continue;
+        };
+        let name = rel.rsplit('/').next().unwrap_or(rel);
+        let with_note = removed.contains(&[*path, SIDECAR_SUFFIX].concat().as_str());
+        let (pages_intro, pages) =
+            match ctx
+                .services
+                .read
+                .attachment_backlinks(&ctx.wiki, None, path)
+            {
+                Ok(backlinks) => {
+                    let pages: Vec<LinkView> =
+                        crate::attachment::pages_of(t, ctx.slug(), &backlinks)
+                            .into_iter()
+                            .map(|l| LinkView {
+                                href: l.href,
+                                label: l.label,
+                            })
+                            .collect();
+                    (
+                        t.get(if pages.is_empty() {
+                            Key::AttachmentPagesNone
+                        } else {
+                            Key::AttachmentPagesIntro
+                        }),
+                        pages,
+                    )
+                }
+                Err(e) => {
+                    ctx.log(&format!(
+                        "the pages that show a file a proposal removes could not be listed: {e}"
+                    ));
+                    (t.get(Key::AttachmentPagesUnknown), Vec::new())
+                }
+            };
+        // The page about the file is there while the tip holds the file.
+        let held = matches!(
+            ctx.services.read.attachment_files(&ctx.wiki, rel),
+            Ok(Some(_))
+        );
+        out.push(FileRemovalView {
+            line: t
+                .msg(if with_note {
+                    Key::ProposalRemovesFileNote
+                } else {
+                    Key::ProposalRemovesFile
+                })
+                .with("name", name)
+                .text(),
+            page: held.then(|| LinkView {
+                href: crate::attachment::page_path(ctx.slug(), rel),
+                label: t.msg(Key::AttachmentHeading).with("name", name).text(),
+            }),
+            pages_intro,
+            pages,
+        });
+    }
+    out
 }
 
 // ------------------------------------------------------------------------------------ comments
@@ -513,6 +603,8 @@ pub(crate) fn draw(
             inklkunn_core::knowledge::family_of(&f.path).is_none()
                 // The rules are said as before and after sentences ([`super::governance_view`]), never as the text of a file.
                 && inklkunn_core::governance::GovernanceFile::at_or_below(&f.path).is_none()
+                // A file is removed whole: it is said as a line of its own, with the pages that show it, never as the text of a page.
+                && inklkunn_core::read::attachment_rel(&f.path).is_none()
         }) {
             let old =
                 match ctx
@@ -1068,6 +1160,11 @@ pub(crate) fn draw(
     } else {
         Vec::new()
     };
+    let files_removed = files_removed_of(
+        ctx,
+        t,
+        r.content.as_ref().map_or(&[][..], |c| c.files.as_slice()),
+    );
     let rendered = ProposalTpl {
         page: &head,
         shell: &shell,
@@ -1102,6 +1199,8 @@ pub(crate) fn draw(
         overlaps,
         changes_heading: t.get(Key::ProposalChangesHeading),
         changes: Some(changes),
+        files_heading: t.get(Key::ProposalFilesHeading),
+        files_removed,
         know_heading: t.get(Key::KnowHeading),
         know_notes,
         know_curate,

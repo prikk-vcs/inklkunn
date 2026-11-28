@@ -697,3 +697,20 @@ exact :: words.rs :: role :: a placeholder name of a catalog message
 exact :: words.rs :: authority :: a placeholder name of a catalog message
 # --- 0.6.0, RFC 011 A-T1: the content origin's file route
 scope :: file.rs :: * :: the file route's media types, file extensions, signature bytes and the shape of one header value (`Content-Disposition`): machine-readable data, no sentence a reader sees; every sentence the route says is a catalog message (`file.*`)
+# --- 0.6.0, RFC 011 A-T4: the page about a file, the form that hides one file and the form that proposes removing it
+prefix :: attachment.rs :: /{slug}/-/attachment :: the addresses of the page about a file and of its two forms, under the reserved prefix: path patterns, no sentence a reader sees
+exact :: attachment.rs :: summary :: the name of the removal form's field, which the form and its handler agree on
+exact :: attachment.rs :: license :: a key of a file's sidecar, and a placeholder name of a catalog message
+exact :: attachment.rs :: attribution :: a key of a file's sidecar, and a placeholder name of a catalog message
+exact :: attachment.rs :: author :: a key of a file's sidecar (what stands in for an attribution)
+exact :: attachment.rs :: source :: a key of a file's sidecar, and a placeholder name of a catalog message
+exact :: attachment.rs :: name :: a placeholder name of a catalog message
+exact :: attachment.rs :: page :: a placeholder name of a catalog message
+exact :: attachment.rs :: wiki :: a placeholder name of a catalog message
+exact :: attachment.rs :: type :: a placeholder name of a catalog message
+exact :: attachment.rs :: size :: a placeholder name of a catalog message
+exact :: attachment.rs :: limit :: a placeholder name of a catalog message
+exact :: attachment.rs :: an attachment's page could not be made: {cause} :: a line for the person who runs the server (English by decision: operator vocabulary); no response carries it
+exact :: attachment.rs :: the pages that show an attachment could not be listed: {e} :: a line for the person who runs the server (English by decision: operator vocabulary); no response carries it
+exact :: show.rs :: the pages that show a file a proposal removes could not be listed: {e} :: a line for the person who runs the server (English by decision: operator vocabulary); no response carries it
+exact :: log.rs :: name :: a placeholder name of a catalog message

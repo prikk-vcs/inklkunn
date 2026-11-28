@@ -20,7 +20,8 @@ use crate::origin::Dispatch;
 use crate::pages::{self, LANGUAGE_PATH, PageState};
 use crate::services::Services;
 use crate::{
-    account, api, appeals, changes, csrf, discover, file, health, history, inbox, knowledge,
+    account, api, appeals, attachment, changes, csrf, discover, file, health, history, inbox,
+    knowledge,
     people, policy, probe, proposals, protections, raw, restore, search, signin, style, tombstone,
     views, watch, web_only, wiki,
 };
@@ -57,6 +58,7 @@ fn page_specs() -> Vec<Spec> {
     specs.extend(wiki_specs());
     specs.extend(view_specs());
     specs.extend(moderation_specs());
+    specs.extend(attachment_specs());
     specs.extend(people_specs());
     specs.extend(appeal_specs());
     specs.extend(policy_specs());
@@ -308,6 +310,43 @@ fn moderation_specs() -> Vec<Spec> {
             web_only: true,
             guard: Guard::Action(Action::Moderate),
             handler: post_route!(tombstone::form::show_post, tombstone::form::FORM_LIMIT),
+        },
+    ]
+}
+
+/// The page about a file and the two ways down (RFC 011 D-5, D-6; handoff A-T4). The page is the page's own read check; the form that hides
+/// one file is the `moderate` rung's and the one that proposes removing it is `propose`'s, each **web only** (the API has no member for
+/// either), and each begins with the wiki's read check, so a wiki the visitor may not read, and a file that is not there, answer alike.
+fn attachment_specs() -> Vec<Spec> {
+    vec![
+        Spec {
+            path: "/{slug}/-/attachment/{*path}",
+            methods: &["GET", "HEAD"],
+            web_only: false,
+            guard: Guard::Action(Action::Read),
+            handler: || get(attachment::attachment_page),
+        },
+        Spec {
+            path: "/{slug}/-/attachment-hide/{*path}",
+            methods: &["GET", "HEAD", "POST"],
+            web_only: true,
+            guard: Guard::Action(Action::Moderate),
+            handler: form_route!(
+                attachment::hide_get,
+                attachment::hide_post,
+                attachment::FORM_LIMIT
+            ),
+        },
+        Spec {
+            path: "/{slug}/-/attachment-remove/{*path}",
+            methods: &["GET", "HEAD", "POST"],
+            web_only: true,
+            guard: Guard::Action(Action::Propose),
+            handler: form_route!(
+                attachment::remove_get,
+                attachment::remove_post,
+                attachment::FORM_LIMIT
+            ),
         },
     ]
 }

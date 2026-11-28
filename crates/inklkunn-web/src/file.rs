@@ -142,6 +142,32 @@ pub(crate) fn classify(name: &str, bytes: &[u8]) -> Served {
     }
 }
 
+/// The media type a file's **name** says it has, and whether an `<img>` shows a file of that name: what the page about a file says of it
+/// (RFC 011 D-5). No byte is read for it, so it is the name's word and not the bytes' ([`classify`] is the content origin's, which reads
+/// them): a `.png` whose bytes are not a PNG is served as the download it then is.
+pub(crate) fn media_type_of_name(name: &str) -> (&'static str, bool) {
+    let Some((_, extension)) = name.rsplit_once('.') else {
+        return ("application/octet-stream", false);
+    };
+    let extension = extension.to_ascii_lowercase();
+    if extension == "svg" {
+        return ("image/svg+xml", true);
+    }
+    if let Some(raster) = Raster::of_extension(&extension) {
+        return (raster.media_type(), true);
+    }
+    let known = match extension.as_str() {
+        "pdf" => "application/pdf",
+        "txt" => "text/plain",
+        "md" => "text/markdown",
+        "csv" => "text/csv",
+        "json" => "application/json",
+        "zip" => "application/zip",
+        _ => "application/octet-stream",
+    };
+    (known, false)
+}
+
 /// Is a file of this name one an `<img>` shows (so an answer for it, a `304` too, may be shared with the application's pages)?
 fn is_image_name(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, extension)| {
