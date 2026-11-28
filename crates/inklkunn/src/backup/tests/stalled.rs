@@ -13,6 +13,17 @@ struct Stalled<'a> {
     kept: Vec<u8>,
 }
 
+/// Lets the pipe go when the test ends, however it ends: a failed assertion must not leave the backup blocked and the scope waiting.
+struct LetGo<'a>(&'a (Mutex<State>, Condvar));
+
+impl Drop for LetGo<'_> {
+    fn drop(&mut self) {
+        let (lock, changed) = self.0;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).released = true;
+        changed.notify_all();
+    }
+}
+
 #[derive(Default)]
 struct State {
     blocked: bool,
@@ -61,6 +72,7 @@ fn a_reader_that_stalls_holds_no_lease_and_the_archive_is_whole_when_it_goes_on(
             (status, out.kept, String::from_utf8(err).unwrap())
         });
         // Wait until the pipe is blocked: the archive is being written, nothing before it is left to do.
+        let _let_go = LetGo(&state);
         let (lock, changed) = &state;
         let mut guard = lock.lock().unwrap();
         let waited = Instant::now();
