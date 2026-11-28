@@ -173,7 +173,7 @@ resolves optional dependencies of dependencies ahead of any feature choice, and 
 | `idna_adapter` | 1.2.2 | `ammonia` via `inklkunn-core` |
 | `indexmap` | 2.14.2 | locked but never built: an optional dependency of a dependency that no feature of this workspace enables (still scanned by deny and audit) |
 | `inout` | 0.1.4 | `chacha20poly1305` via `inklkunn-signer` |
-| `itoa` | 1.0.18 | `ammonia` via `inklkunn-core`; `askama` via `inklkunn-web`; +10 more |
+| `itoa` | 1.0.18 | `ammonia` via `inklkunn-core`; `askama` via `inklkunn-web`; +11 more |
 | `jobserver` | 0.1.35 | `jsonwebtoken` via `inklkunn-auth` (build-only); `rusqlite` via `inklkunn-store` (build-only) |
 | `js-sys` | 0.3.106 | `jsonwebtoken` via `inklkunn-auth` |
 | `jsonwebtoken` | 11.1.0 | `jsonwebtoken` via `inklkunn-auth` |
@@ -186,7 +186,7 @@ resolves optional dependencies of dependencies ahead of any feature choice, and 
 | `maplit` | 1.0.2 | `ammonia` via `inklkunn-core` |
 | `markup5ever` | 0.40.0 | `ammonia` via `inklkunn-core` |
 | `matchit` | 0.8.4 | `axum` via `inklkunn-web` |
-| `memchr` | 2.8.3 | `ammonia` via `inklkunn-core`; `askama` via `inklkunn-web`; +11 more |
+| `memchr` | 2.8.3 | `ammonia` via `inklkunn-core`; `askama` via `inklkunn-web`; +12 more |
 | `mime` | 0.3.17 | `axum` via `inklkunn-web` |
 | `mio` | 1.2.4 | `axum` via `inklkunn-web`; `tokio` via `inklkunn-web` |
 | `new_debug_unreachable` | 1.0.6 | `ammonia` via `inklkunn-core` |
@@ -207,12 +207,12 @@ resolves optional dependencies of dependencies ahead of any feature choice, and 
 | `potential_utf` | 0.1.6 | `ammonia` via `inklkunn-core` |
 | `precomputed-hash` | 0.1.1 | `ammonia` via `inklkunn-core` |
 | `proc-macro-crate` | 3.5.0 | locked but never built: an optional dependency of a dependency that no feature of this workspace enables (still scanned by deny and audit) |
-| `proc-macro2` | 1.0.107 | `ammonia` via `inklkunn-core`; `askama` via `inklkunn-web`; +19 more |
+| `proc-macro2` | 1.0.107 | `ammonia` via `inklkunn-core`; `askama` via `inklkunn-web`; +21 more |
 | `proptest` | 1.12.0 | `proptest` via `inklkunn-markup` (dev-only); `proptest` via `inklkunn-signer` (dev-only) |
 | `pulldown-cmark` | 0.13.6 | `pulldown-cmark` via `inklkunn-markup` |
 | `pulldown-cmark-escape` | 0.11.0 | `pulldown-cmark` via `inklkunn-markup` |
 | `quick-error` | 1.2.3 | `proptest` via `inklkunn-markup` (dev-only); `proptest` via `inklkunn-signer` (dev-only) |
-| `quote` | 1.0.47 | `ammonia` via `inklkunn-core`; `askama` via `inklkunn-web`; +19 more |
+| `quote` | 1.0.47 | `ammonia` via `inklkunn-core`; `askama` via `inklkunn-web`; +21 more |
 | `r-efi` | 6.0.0 | `jsonwebtoken` via `inklkunn-auth` (build-only); `rusqlite` via `inklkunn-store` (build-only) |
 | `rand` | 0.10.3 | `proptest` via `inklkunn-markup` (dev-only); `proptest` via `inklkunn-signer` (dev-only) |
 | `rand_core` | 0.10.1 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer` |
@@ -226,10 +226,10 @@ resolves optional dependencies of dependencies ahead of any feature choice, and 
 | `rusty-fork` | 0.3.1 | `proptest` via `inklkunn-markup` (dev-only); `proptest` via `inklkunn-signer` (dev-only) |
 | `ryu` | 1.0.23 | `axum` via `inklkunn-web` |
 | `scopeguard` | 1.2.0 | `ammonia` via `inklkunn-core` |
-| `serde` | 1.0.229 | `axum` via `inklkunn-web`; `jsonwebtoken` via `inklkunn-auth`; +14 more |
-| `serde_core` | 1.0.229 | `axum` via `inklkunn-web`; `jsonwebtoken` via `inklkunn-auth`; +14 more |
-| `serde_derive` | 1.0.229 | `axum` via `inklkunn-web`; `jsonwebtoken` via `inklkunn-auth`; +14 more |
-| `serde_json` | 1.0.154 | `jsonwebtoken` via `inklkunn-auth`; `serde_json` via `inklkunn-auth`; +7 more |
+| `serde` | 1.0.229 | `axum` via `inklkunn-web`; `jsonwebtoken` via `inklkunn-auth`; +16 more |
+| `serde_core` | 1.0.229 | `axum` via `inklkunn-web`; `jsonwebtoken` via `inklkunn-auth`; +16 more |
+| `serde_derive` | 1.0.229 | `axum` via `inklkunn-web`; `jsonwebtoken` via `inklkunn-auth`; +16 more |
+| `serde_json` | 1.0.154 | `jsonwebtoken` via `inklkunn-auth`; `serde_json` via `inklkunn-auth`; +8 more |
 | `serde_path_to_error` | 0.1.20 | `axum` via `inklkunn-web` |
 | `serde_urlencoded` | 0.7.1 | `axum` via `inklkunn-web` |
 | `sha2` | 0.10.9 | `sha2` via `inklkunn-auth`; `sha2` via `inklkunn-core`; +2 more |
@@ -244,7 +244,7 @@ resolves optional dependencies of dependencies ahead of any feature choice, and 
 | `string_cache` | 0.11.0 | `ammonia` via `inklkunn-core` |
 | `string_cache_codegen` | 0.11.2 | `ammonia` via `inklkunn-core` (build-only) |
 | `subtle` | 2.6.1 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +7 more |
-| `syn` | 3.0.9 | `ammonia` via `inklkunn-core`; `askama` via `inklkunn-web`; +19 more |
+| `syn` | 3.0.9 | `ammonia` via `inklkunn-core`; `askama` via `inklkunn-web`; +21 more |
 | `sync_wrapper` | 1.0.2 | `axum` via `inklkunn-web` |
 | `synstructure` | 0.14.0 | `ammonia` via `inklkunn-core` |
 | `tar` | 0.4.46 | `tar` via `inklkunn` |
@@ -263,7 +263,7 @@ resolves optional dependencies of dependencies ahead of any feature choice, and 
 | `typenum` | 1.20.1 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +6 more |
 | `unarray` | 0.1.4 | `proptest` via `inklkunn-markup` (dev-only); `proptest` via `inklkunn-signer` (dev-only) |
 | `unicase` | 2.10.0 | `pulldown-cmark` via `inklkunn-markup` |
-| `unicode-ident` | 1.0.27 | `ammonia` via `inklkunn-core`; `askama` via `inklkunn-web`; +19 more |
+| `unicode-ident` | 1.0.27 | `ammonia` via `inklkunn-core`; `askama` via `inklkunn-web`; +21 more |
 | `unicode-normalization` | 0.1.26 | `unicode-normalization` via `inklkunn-auth`; `unicode-normalization` via `inklkunn-core`; +1 more |
 | `universal-hash` | 0.5.1 | `chacha20poly1305` via `inklkunn-signer` |
 | `untrusted` | 0.7.1 | `jsonwebtoken` via `inklkunn-auth` |
@@ -291,4 +291,4 @@ resolves optional dependencies of dependencies ahead of any feature choice, and 
 | `zerotrie` | 0.2.5 | `ammonia` via `inklkunn-core` |
 | `zerovec` | 0.11.9 | `ammonia` via `inklkunn-core` |
 | `zerovec-derive` | 0.11.7 | `ammonia` via `inklkunn-core` |
-| `zmij` | 1.0.23 | `jsonwebtoken` via `inklkunn-auth`; `serde_json` via `inklkunn-auth`; +7 more |
+| `zmij` | 1.0.23 | `jsonwebtoken` via `inklkunn-auth`; `serde_json` via `inklkunn-auth`; +8 more |
