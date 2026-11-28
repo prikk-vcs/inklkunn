@@ -55,6 +55,41 @@ impl Presentation for Att {
     }
 }
 
+/// [`Att`] with addresses that are good only for a while (a signed address): the key says so, and the pages it writes are not kept.
+struct Short;
+
+impl Presentation for Short {
+    fn lang(&self) -> &str {
+        Att.lang()
+    }
+    fn key(&self) -> String {
+        "/w|files|short".to_owned()
+    }
+    fn page_href(&self, title: &str) -> String {
+        Att.page_href(title)
+    }
+    fn create_href(&self, title: &str) -> Option<String> {
+        Att.create_href(title)
+    }
+    fn transclusion_label(&self, title: &str) -> String {
+        Att.transclusion_label(title)
+    }
+    fn transclusion_notice(&self, refusal: &TransclusionRefusal) -> String {
+        Att.transclusion_notice(refusal)
+    }
+    fn shows_attachments(&self) -> bool {
+        true
+    }
+    fn keeps_pages(&self) -> bool {
+        false
+    }
+    fn attachment_src(&self, rel: &str) -> Option<String> {
+        Some(format!(
+            "https://files.example/w/-/file/{rel}?sig=S&exp=900"
+        ))
+    }
+}
+
 /// The same presentation with no address for a file: an image embed stays the span it was.
 struct Plain;
 
@@ -951,5 +986,52 @@ fn an_image_keeps_an_address_on_the_content_origin_and_no_other_absolute_one() {
             .clean(r#"<img src="https://files.example/a.png" alt="a">"#)
             .as_str()
             .contains("src=")
+    );
+}
+
+// ------------------------------------------------------------------------------------ a presentation whose addresses are good for a while (RFC 011 D-4)
+
+#[test]
+fn a_page_written_with_addresses_that_expire_is_shown_and_never_kept_beside_one_that_is() {
+    let r = rig_with_image();
+    let short = |r: &Rig| match r.service.page(&r.w.wiki, None, "Home", &Short).unwrap() {
+        PageOutcome::Found(view) => view,
+        other => panic!("{other:?}"),
+    };
+    let first = short(&r);
+    assert!(
+        first.html.as_str().contains("?sig=S&amp;exp=900"),
+        "{}",
+        first.html
+    );
+    assert!(!first.cached);
+    // Rendered again by the next view: the read of the page is made again, and nothing is served from a row.
+    let reads = r.w.counting.calls().read;
+    let second = short(&r);
+    assert!(!second.cached);
+    assert_eq!(r.w.counting.calls().read - reads, 1, "rendered again");
+    // Another presentation of the same page reads no row of it: its page has no signature, and is kept as ever.
+    let plain = html_of(&r);
+    assert!(!plain.contains("sig="), "{plain}");
+    let reads = r.w.counting.calls().read;
+    let _ = html_of(&r);
+    assert_eq!(r.w.counting.calls().read, reads, "the other kind is kept");
+    // The same holds for a version of the page.
+    let at = |r: &Rig| match r
+        .service
+        .page_at(&r.w.wiki, None, &block_id(1), "Home", &Short)
+        .unwrap()
+    {
+        crate::read::AtOutcome::Found { view, .. } => view,
+        other => panic!("{other:?}"),
+    };
+    let _ = at(&r);
+    let reads = r.w.counting.calls().read;
+    let again = at(&r);
+    assert!(!again.cached);
+    assert_eq!(
+        r.w.counting.calls().read - reads,
+        1,
+        "the version is rendered again"
     );
 }

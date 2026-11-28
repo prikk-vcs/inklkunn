@@ -63,9 +63,17 @@ pub trait Presentation: Send + Sync {
         false
     }
     /// The address an image is loaded from: the file `attachments/{rel}` on the content origin. `None` leaves the embed as it was.
-    /// (A restricted wiki's address will carry a signature, RFC 011 D-4: this is where it is put, and the page is then never kept.)
+    /// A restricted wiki's address carries a signature (RFC 011 D-4: this is where it is put), and such a presentation says so in
+    /// [`Presentation::keeps_pages`] and in its [`Presentation::key`].
     fn attachment_src(&self, _rel: &str) -> Option<String> {
         None
+    }
+    /// May a page written with this presentation be kept (in the derived store, or held for a permalink)? **No** for one whose
+    /// addresses are good only for a while (RFC 011 D-4: a signed address): the page is written for each view, and a row kept would show
+    /// the next reader an address that is over. A presentation that does not keep also differs in its [`Presentation::key`], so it
+    /// reads no row that another kind wrote.
+    fn keeps_pages(&self) -> bool {
+        true
     }
     /// The address of the page about the file `attachments/{rel}` (its licence and attribution), where a reader is led from the image;
     /// `None` when there is no such page to lead to.

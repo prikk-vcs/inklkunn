@@ -1535,8 +1535,9 @@ impl ReadService {
                         text,
                     });
                 }
-                // A version that says of an image what a later view will not say is shown and not held.
-                if !provisional {
+                // A version that says of an image what a later view will not say is shown and not held, and neither is one whose
+                // addresses are good only for a while (a signed address, RFC 011 D-4).
+                if !provisional && presentation.keeps_pages() {
                     let mut held = self
                         .history
                         .at_pages

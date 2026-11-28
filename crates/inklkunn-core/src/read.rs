@@ -1014,8 +1014,12 @@ impl ReadService {
             None => {
                 let (row, provisional) =
                     self.render(wiki, &tip, &index, &found.entry, presentation)?;
-                // A page that says of an image what the next view will not say is shown and not kept.
-                if !provisional && self.derived.put_page(&key, &row).is_err() {
+                // A page that says of an image what the next view will not say is shown and not kept, and neither is one whose
+                // addresses are good only for a while (a signed address, RFC 011 D-4).
+                if !provisional
+                    && presentation.keeps_pages()
+                    && self.derived.put_page(&key, &row).is_err()
+                {
                     self.store_failures.fetch_add(1, Ordering::Relaxed);
                 }
                 (row, false)
