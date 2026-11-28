@@ -174,3 +174,164 @@ fn a_store_the_0_5_0_binary_made_gets_the_window_indexes_here_and_is_read_again_
     assert!(!printed.contains(SECRET), "a secret reached a log");
     let _ = &world.tmp;
 }
+
+/// The rows of `tombstones` a store file holds: (kind, reference, hides content), in the order they were made.
+fn tombstone_rows(store: &Path) -> Vec<(String, Option<String>, bool)> {
+    let db =
+        rusqlite::Connection::open_with_flags(store, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+    let mut statement = db
+        .prepare("SELECT item_kind, item_ref, hides_content FROM tombstones ORDER BY seq")
+        .unwrap();
+    statement
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get::<_, i64>(2)? == 1))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// RFC 011 A-T4 (0.6.0): **a per-file hide is a record the 0.5.0 store already has a place for** (no migration: the schema stays 19, no table,
+/// no column, no value of a checked set), so the 0.5.0 release binary still opens, serves and exports the store this tree wrote after one.
+/// This tree makes the wiki, brings an image and its sidecar in, and a maintainer hides that one file through its form; then the 0.5.0
+/// binary opens the same directory and reads its pages, its moderation log and its changes, and exports it.
+#[test]
+fn a_store_this_tree_wrote_after_a_per_file_hide_is_opened_served_and_exported_by_the_0_5_0_binary()
+{
+    let Some(prikk) = crate::keys::tests::prikk_probes::prikk_first() else {
+        return;
+    };
+    let Some(old) = binary_0_5_0() else {
+        return;
+    };
+    let world = bare_world(&prikk, "upgrade-0-5-0-hide");
+    let store_file = world.settings.store_path();
+
+    // ---- this tree makes the wiki, brings the image in and hides it
+    let (status, _, err) = world.cli(&[
+        "wiki",
+        "create",
+        "handbook",
+        "--name",
+        "Handbook",
+        "--visibility",
+        "public",
+    ]);
+    assert_eq!(status, 0, "{err}");
+    let folder = world.tmp.0.join("garden-folder");
+    std::fs::create_dir_all(folder.join("attachments")).unwrap();
+    std::fs::write(
+        folder.join("attachments/garden.png"),
+        b"\x89PNG\r\n\x1a\nA GARDEN",
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("attachments/garden.png.meta.yaml"),
+        "license: CC0-1.0\nattribution: the gardener\n",
+    )
+    .unwrap();
+    let (status, out, err) =
+        world.cli(&["wiki", "import-folder", "handbook", folder.to_str().unwrap()]);
+    assert_eq!(status, 0, "{out}\n{err}");
+    let running = Running::start(&world);
+    let mut maya = join(&world, &running, "maya", "Maya Maintainer", Role::Maintainer);
+    let action = "/handbook/-/attachment-hide/garden.png";
+    let page = maya.browser.get(action);
+    assert_eq!(page.status, 200, "{}", page.body);
+    let mut form = form_to(&page, action);
+    let category = form
+        .choices
+        .iter()
+        .find(|c| c.0 == "category")
+        .map(|c| c.1.clone())
+        .expect("a category");
+    form.check("category", &category);
+    let hid = maya.browser.submit(&form, None);
+    assert_eq!(hid.status, 200, "{}\n{}", hid.head, hid.body);
+    let on_content = wire(
+        running.port,
+        "GET",
+        "/handbook/-/file/garden.png",
+        &[(
+            "Host".to_owned(),
+            format!("localhost:{}", running.content_port),
+        )],
+        b"",
+    );
+    assert_eq!(
+        on_content.status, 410,
+        "{}\n{}",
+        on_content.head, on_content.body
+    );
+    let here_log = running.stop();
+    assert_eq!(schema_of(&store_file), 19, "a per-file hide is no migration");
+    let rows = tombstone_rows(&store_file);
+    assert_eq!(
+        rows,
+        [
+            (
+                "page-revision".to_owned(),
+                Some("attachments/garden.png".to_owned()),
+                true
+            ),
+            (
+                "page-revision".to_owned(),
+                Some("attachments/garden.png.meta.yaml".to_owned()),
+                true
+            ),
+        ],
+        "the hide of one file is the records of a page revision the store has always kept, one per path"
+    );
+    say(
+        "this tree hid one file: two records of a page revision, each with its path, the schema still 19",
+    );
+
+    // ---- the 0.5.0 binary opens the directory and reads it
+    let server = OldServer::start(&old, &world);
+    let mut reader = server.browser();
+    for path in [
+        "/handbook/Help",
+        "/handbook/-/moderation",
+        "/handbook/-/changes",
+    ] {
+        let got = reader.get(path);
+        assert_eq!(
+            got.status, 200,
+            "0.5.0 reads {path}: {}\n{}",
+            got.head, got.body
+        );
+    }
+    let log = reader.get("/handbook/-/moderation");
+    assert!(
+        log.body.contains("Hidden"),
+        "0.5.0's moderation log lists the hide: {}",
+        log.body
+    );
+    let there_log = server.stop();
+    let dest = world.tmp.0.join("old-export");
+    let (status, out, err) = old_cli(
+        &old,
+        &world,
+        &[
+            "wiki",
+            "export",
+            "handbook",
+            "--bundle",
+            dest.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(status, 0, "0.5.0 exports the store: {out}\n{err}");
+    assert_eq!(schema_of(&store_file), 19, "0.5.0 left the version alone");
+    assert_eq!(
+        tombstone_rows(&store_file).len(),
+        2,
+        "0.5.0 added no record and took none away"
+    );
+    say(
+        "0.5.0 opened the directory, read its pages, its moderation log and its changes, and exported it",
+    );
+    let printed = [here_log, there_log].join("\n");
+    assert!(!printed.contains(SECRET), "a secret reached a log");
+    let _ = &world.tmp;
+}
