@@ -26,6 +26,7 @@ use crate::outbound;
 mod acceptor;
 mod follow_up;
 mod index_warm;
+mod keyed;
 #[cfg(test)]
 mod test_ports;
 #[cfg(test)]
@@ -43,8 +44,34 @@ pub(crate) struct Prepared {
     /// What the start-up work did or could not do (unfinished creations removed, checkpoint records
     /// refreshed), one line each. None of it stops the server.
     pub notes: Vec<String>,
+    /// Where the status file goes and what the counters read the builder's queue from (RFC 012 D-8): started by [`run`] and stopped
+    /// when it ends.
+    status: StatusPlan,
     // Held so what `prepare` checked stays true while serving: the services the pages ask hold these too.
     _services: Arc<Services>,
+}
+
+/// What the status file is written from.
+struct StatusPlan {
+    /// The data directory: the file is `<data>/status.json`.
+    data_dir: std::path::PathBuf,
+    /// The background build of the writes indexes, whose queue the counters name.
+    warmer: Arc<index_warm::IndexWarmer>,
+}
+
+/// The status file's numbers: the process's counters and the wikis in the builder's queue.
+struct ServerNumbers(Arc<index_warm::IndexWarmer>);
+
+impl crate::status::file::Sources for ServerNumbers {
+    fn read(&self) -> (crate::status::file::Counters, Vec<String>) {
+        crate::status::file::process_counters(
+            self.0
+                .queued()
+                .into_iter()
+                .map(|id| id.as_str().to_owned())
+                .collect(),
+        )
+    }
 }
 
 fn refusal(e: ConfigError) -> String {
@@ -354,10 +381,22 @@ fn prepare_probing(
         )),
         auth: Some(auth),
         content_addresses,
-        log,
+        log: log.clone(),
         clock: inklkunn_store::record::now_secs,
     });
-    let site = routes::site_with(&config, Some(services.clone()))
+    // `/-/health`: the store, prikk and (when this server can sign) the key records, checked at most every ten seconds (RFC 012 D-5).
+    let listed = store.clone();
+    let health = Arc::new(inklkunn_web::probe::Gate::new(
+        Arc::new(crate::health::ServerChecks::new(
+            Arc::new(move || listed.list().ok()),
+            settings.prikk.clone(),
+            signing.signing.then(|| settings.key_dir.clone()),
+            log.clone(),
+        )),
+        inklkunn_web::probe::process_clock(),
+        Some(log.clone()),
+    ));
+    let site = routes::site_with_health(&config, Some(services.clone()), Some(health))
         .map_err(|e| format!("the routes are inconsistent: {e}"))?;
     notes.extend(join_note(web.join));
     notes.extend(outbound::start_notes(web));
@@ -393,6 +432,10 @@ fn prepare_probing(
         banner,
         trusted_proxies_declared: !web.trusted_proxies.is_empty(),
         notes,
+        status: StatusPlan {
+            data_dir: settings.data_dir.clone(),
+            warmer: index_warmer,
+        },
         _services: services,
     })
 }
@@ -473,6 +516,13 @@ pub(crate) fn run(
         &prepared.notes,
         &prepared.web,
         prepared.trusted_proxies_declared,
+    );
+    // The counters are written while the server serves, and the file is removed when it stops cleanly (RFC 012 D-8).
+    let _status = crate::status::file::Writer::start(
+        prepared.status.data_dir.clone(),
+        ServerNumbers(prepared.status.warmer.clone()),
+        inklkunn_store::record::now_secs,
+        crate::status::file::INTERVAL,
     );
     run_blocking(&prepared.web, prepared.site, shutdown, on_listening).map_err(|e| e.to_string())
 }

@@ -1045,6 +1045,10 @@ pub const CATALOG: &[Entry] = &[
         "problem.backup.detail",
         "This wiki is being backed up; try again in a moment. Nothing was done.",
     ),
+    msg(
+        "problem.keys_missing.detail",
+        "This wiki cannot take changes until the operator restores its keys. Nothing was done.",
+    ),
     msg("problem.needs_recovery.title", "The wiki needs recovery"),
     msg(
         "problem.needs_recovery.detail",
@@ -1297,6 +1301,10 @@ pub const CATALOG: &[Entry] = &[
         "outcome.backup",
         "This wiki is being backed up; try again in a moment",
     ),
+    msg(
+        "outcome.keys_missing",
+        "This wiki cannot take changes until the operator restores its keys",
+    ),
     msg("outcome.recovery", "The wiki needs recovery"),
     msg("outcome.refused", "Refused: {limit}"),
     msg("outcome.refused_heading", "Refused"),
@@ -1324,6 +1332,10 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "outcome_note.backup",
         "Nothing was changed. The backup takes a moment; send the change again when it is done.",
+    ),
+    msg(
+        "outcome_note.keys_missing",
+        "Nothing was changed. Tell the person who runs this wiki.",
     ),
     msg(
         "outcome_note.recovery",

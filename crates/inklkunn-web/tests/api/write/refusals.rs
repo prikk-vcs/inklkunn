@@ -117,6 +117,7 @@ fn expected(failure: &AcceptFailure) -> (u16, &'static str, Option<&'static str>
         Cause::RulesUnreadable => (403, "forbidden", Some("rules-unreadable")),
         Cause::Failed => (502, "acceptance-failed", Some("refused")),
         Cause::Unavailable | Cause::Store => (503, "unavailable", None),
+        Cause::KeysMissing => (503, "unavailable", Some("keys-missing")),
     }
 }
 

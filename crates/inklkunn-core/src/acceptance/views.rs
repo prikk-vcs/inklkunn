@@ -78,6 +78,8 @@ pub enum ViewFailure {
     Busy(Busy),
     /// *The wiki needs recovery*: it refuses writes until recovery has looked. Nothing was done by this call.
     NeedsRecovery(inklkunn_store::RecoveryFlag),
+    /// The wiki's key records are missing (RFC 012 D-6): there is nothing to sign the view's creation with. Nothing was created.
+    KeysMissing,
     /// A change to the wiki's keys was begun and is not finished: the signer makes nothing new until the person who
     /// runs the wiki finishes it. Nothing was created; the act is recorded as failed.
     RetirementUnfinished(String),
@@ -129,6 +131,7 @@ impl std::fmt::Display for ViewFailure {
                 write!(f, "failed ({word}); nothing was created: {detail}")
             }
             ViewFailure::Unavailable(why) => write!(f, "could not be done now: {why}"),
+            ViewFailure::KeysMissing => write!(f, "the wiki's key records are missing"),
             ViewFailure::Uncertain(why) => {
                 write!(f, "the view may or may not have been created: {why}")
             }

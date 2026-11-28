@@ -80,6 +80,48 @@ fn open(path: &Path) -> Result<Connection> {
     Ok(conn)
 }
 
+/// [`open`], read-only: the store file is never written. What `inklkunn status` reads a store with, a running server's or a stopped one's.
+///
+/// **A server that runs has a `-wal` file beside the store**, and a read-only connection reads through it as the server does. **A
+/// store at rest has none**, and is opened `immutable`, so that the connection makes no side file at all: the `-wal` and `-shm` files
+/// a read-only connection would make there would be owned by whoever ran the command, and a server of another user could not open
+/// the store afterwards.
+fn open_read_only(path: &Path) -> Result<Connection> {
+    let mut wal = path.as_os_str().to_owned();
+    wal.push("-wal");
+    let at_rest = !Path::new(&wal).exists();
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = if at_rest {
+        Connection::open_with_flags(immutable_uri(path)?, flags | OpenFlags::SQLITE_OPEN_URI)
+    } else {
+        Connection::open_with_flags(path, flags)
+    }
+    .map_err(backend)?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(backend)?;
+    conn.pragma_update(None, "trusted_schema", "OFF")
+        .map_err(backend)?;
+    Ok(conn)
+}
+
+/// The URI that opens the file at `path` immutable: `file:` and the path with everything that is not a plain path character
+/// percent-encoded, and `immutable=1`. A path that is not UTF-8 is refused (a store's path is the operator's setting, which is).
+fn immutable_uri(path: &Path) -> Result<String> {
+    let text = path
+        .to_str()
+        .ok_or_else(|| StoreError::Backend("the store's path is not UTF-8".to_owned()))?;
+    let mut uri = String::from("file:");
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'_' | b'.' | b'~') {
+            uri.push(char::from(byte));
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    uri.push_str("?immutable=1");
+    Ok(uri)
+}
+
 /// The schema version of `conn`'s database, refused when it is newer than this build knows (naming both) or not a version at all.
 fn checked_version(conn: &Connection) -> Result<i64> {
     match read_version(conn)? {
@@ -108,10 +150,19 @@ fn has_table(conn: &Connection, name: &str) -> Result<bool> {
 
 /// The facts of the store file at `path`: its schema version (refused when newer than this build's) and its wikis, ordered by id.
 pub fn read_facts(path: &Path) -> Result<Facts> {
-    let conn = open(path)?;
-    let schema_version = checked_version(&conn)?;
+    facts_of(&open(path)?)
+}
+
+/// [`read_facts`] over a connection that cannot write: the facts `inklkunn status` lists, read while a server runs and changed by
+/// nothing the reading does.
+pub fn read_facts_read_only(path: &Path) -> Result<Facts> {
+    facts_of(&open_read_only(path)?)
+}
+
+fn facts_of(conn: &Connection) -> Result<Facts> {
+    let schema_version = checked_version(conn)?;
     let mut flags = std::collections::HashMap::new();
-    if has_table(&conn, "wiki_flags")? {
+    if has_table(conn, "wiki_flags")? {
         let mut statement = conn
             .prepare("SELECT wiki_id, reason FROM wiki_flags")
             .map_err(backend)?;

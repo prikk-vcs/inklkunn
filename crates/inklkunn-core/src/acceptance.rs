@@ -106,6 +106,8 @@ pub mod words {
     pub const BUSY: &str = "wiki-busy";
     /// *The wiki needs recovery*.
     pub const NEEDS_RECOVERY: &str = "needs-recovery";
+    /// *This wiki cannot take changes until the operator restores its keys* (RFC 012 D-6).
+    pub const KEYS_MISSING: &str = "keys-missing";
     /// *Refused: (the named limit)*; the limit is named by the refusal.
     pub const REFUSED_LIMIT: &str = "refused-limit";
     /// prikk or the signer refused the prepared files (nothing was committed).
@@ -419,6 +421,9 @@ pub enum AcceptFailure {
     Unavailable(String),
     /// A store failed (the text is for operators). What was written before is in the records.
     Store(StoreError),
+    /// **The wiki's key records are missing** (RFC 012 D-6): there is nothing to sign it with, so it cannot take changes until the
+    /// operator restores its keys. Nothing was done, and no more is said to the person than that.
+    KeysMissing,
 }
 
 impl AcceptFailure {
@@ -452,6 +457,7 @@ impl AcceptFailure {
                 words::GOVERNANCE_INVALID
             }
             AcceptFailure::Proposal(ProposalError::NamespaceMapped(_)) => words::NAMESPACE_MAPPED,
+            AcceptFailure::KeysMissing => words::KEYS_MISSING,
             AcceptFailure::Proposal(_)
             | AcceptFailure::InProgress { .. }
             | AcceptFailure::Unavailable(_)
@@ -560,6 +566,7 @@ impl std::fmt::Display for AcceptFailure {
                 reason.as_str()
             ),
             AcceptFailure::Unavailable(why) => write!(f, "could not be done now: {why}"),
+            AcceptFailure::KeysMissing => write!(f, "the wiki's key records are missing"),
             AcceptFailure::Store(e) => write!(f, "{e}"),
         }
     }

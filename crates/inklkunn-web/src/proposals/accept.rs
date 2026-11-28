@@ -120,6 +120,8 @@ pub enum AcceptOutcome {
         /// What `Retry-After` says.
         retry_after: u64,
     },
+    /// *This wiki cannot take changes until the operator restores its keys* (RFC 012 D-6): the wiki's key records are missing.
+    KeysMissing,
     /// *The wiki needs recovery.*
     NeedsRecovery,
     /// *Refused: the named limit.*
@@ -204,6 +206,10 @@ pub(crate) fn outcome_of(
             retry_after: busy.estimate.as_secs().clamp(1, LONGEST_WAIT),
         },
         Err(AcceptFailure::Refused(refusal)) => AcceptOutcome::Refused(refusal),
+        Err(AcceptFailure::KeysMissing) => {
+            log(Line::warn(event::ACCEPTANCE_REFUSED).kind(kind::KEYS_MISSING));
+            AcceptOutcome::KeysMissing
+        }
         Err(AcceptFailure::NeedsRecovery(flag)) => {
             log(Line::warn(event::ACCEPTANCE_REFUSED)
                 .kind(kind::NEEDS_RECOVERY)
@@ -334,6 +340,11 @@ pub fn render_accept_outcome(
             StatusCode::SERVICE_UNAVAILABLE,
             Key::OutcomeBackup,
             vec![t.get(Key::OutcomeNoteBackup)],
+        ),
+        AcceptOutcome::KeysMissing => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Key::OutcomeKeysMissing,
+            vec![t.get(Key::OutcomeNoteKeysMissing)],
         ),
         AcceptOutcome::NeedsRecovery => (
             StatusCode::SERVICE_UNAVAILABLE,

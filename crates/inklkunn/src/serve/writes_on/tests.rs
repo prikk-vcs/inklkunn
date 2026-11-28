@@ -1409,6 +1409,7 @@ mod policy;
 
 mod knowledge;
 mod measure;
+mod observability;
 mod readiness;
 mod readiness_0_5_0;
 mod rehearsal;

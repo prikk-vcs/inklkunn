@@ -8,7 +8,7 @@ use inklkunn_prikk::sandbox::Sandbox;
 use inklkunn_prikk::{Admission, MIN_PRIKK_VERSION, PrikkCli};
 
 use crate::config::{self, Settings, WebSettings};
-use crate::{account, admin, audit, backup, keys, restore, serve};
+use crate::{account, admin, audit, backup, keys, restore, serve, status};
 
 /// The commit the release workflow built from (`INKLKUNN_COMMIT` at build time), or `unknown`.
 const COMMIT: &str = match option_env!("INKLKUNN_COMMIT") {
@@ -116,6 +116,7 @@ pub(crate) fn run_attached(
             out,
             err,
         ),
+        ["status", rest @ ..] => status::command(rest, get_env, dev_unconfined, now, out, err),
         ["audit", "export"] => audit::export(get_env, out, err),
         ["account", rest @ ..] => account::run(rest, get_env, now, out, err),
         ["wiki", "keys", ..] => {
@@ -184,11 +185,12 @@ pub(crate) fn run_attached(
         other => {
             let _ = writeln!(
                 err,
-                "inklkunn: unknown command `{}`; there are `--version`, `serve`, `backup`, `restore`, `audit export`, `account`, `wiki keys`, `wiki create`, `wiki import-folder`, `wiki import-bundle`, `wiki export`, `wiki recover` and `wiki metrics`\n{}\n{}\n{}\n{}\n{}",
+                "inklkunn: unknown command `{}`; there are `--version`, `serve`, `backup`, `restore`, `status`, `audit export`, `account`, `wiki keys`, `wiki create`, `wiki import-folder`, `wiki import-bundle`, `wiki export`, `wiki recover` and `wiki metrics`\n{}\n{}\n{}\n{}\n{}\n{}",
                 other.join(" "),
                 SERVE_USAGE,
                 backup::USAGE,
                 restore::USAGE,
+                status::USAGE,
                 keys::USAGE,
                 admin::USAGE
             );

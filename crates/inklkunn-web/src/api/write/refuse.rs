@@ -255,6 +255,14 @@ pub(crate) fn acceptance_problem(failure: AcceptFailure, log: &dyn Fn(Line)) -> 
             .member("waiting", json!(busy.depth))
             .said("waiting", busy.depth)
             .retry_after(busy.estimate.as_secs().max(1)),
+        // The wiki's key records are missing (RFC 012 D-6): the contributor's own sentence and nothing of the operator's (which is in
+        // `inklkunn status` and the log). `unavailable`, since only the operator can mend it (the code's own `Retry-After` is the only one it carries).
+        AcceptFailure::KeysMissing => {
+            log(Line::warn(event::ACCEPTANCE_REFUSED).kind(kind::KEYS_MISSING));
+            Problem::new(Code::Unavailable)
+                .named("reason", "keys-missing")
+                .detailed(Key::ProblemKeysMissingDetail)
+        }
         AcceptFailure::NeedsRecovery(flag) => {
             log(Line::warn(event::ACCEPTANCE_REFUSED)
                 .kind(kind::NEEDS_RECOVERY)

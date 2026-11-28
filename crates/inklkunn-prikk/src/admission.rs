@@ -126,6 +126,16 @@ impl Admission {
     /// Admit a read whose ceiling is `bytes`, waiting at most the gate's bound for room. The class is the
     /// cost's (`bytes / 1.5`), so a floor-cost read stays light.
     pub fn admit(&self, bytes: u64) -> Result<Permit, Refusal> {
+        let answer = self.admit_counted(bytes);
+        match &answer {
+            Ok(_) => crate::counters::admitted(),
+            Err(why) => crate::counters::refused(why),
+        }
+        answer
+    }
+
+    /// [`Admission::admit`] without the count.
+    fn admit_counted(&self, bytes: u64) -> Result<Permit, Refusal> {
         let cost = bytes;
         let light = ReadVerb::is_light(crate::cost::cost_of_ceiling(bytes));
         let pool = if light {

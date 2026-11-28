@@ -63,6 +63,8 @@ pub enum ViewOutcome {
     },
     /// A backup holds the wiki (RFC 012 D-1): *this wiki is being backed up; try again in a moment*. Never the general busy.
     BackedUp,
+    /// The wiki's key records are missing (RFC 012 D-6): *this wiki cannot take changes until the operator restores its keys*.
+    KeysMissing,
     /// A change to the wiki's keys is not finished.
     RetirementUnfinished,
     /// The history did not accept the view; nothing was changed.
@@ -107,6 +109,11 @@ pub fn render_view_outcome(page: &Page, wiki: &WikiRecord, outcome: &ViewOutcome
             StatusCode::SERVICE_UNAVAILABLE,
             Key::OutcomeBackup,
             vec![t.get(Key::OutcomeNoteBackup)],
+        ),
+        ViewOutcome::KeysMissing => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Key::OutcomeKeysMissing,
+            vec![t.get(Key::OutcomeNoteKeysMissing)],
         ),
         ViewOutcome::NeedsRecovery => (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -551,6 +558,10 @@ fn ended(
             outcome(ViewOutcome::BackedUp)
         }
         ViewFailure::Busy(_) => outcome(ViewOutcome::Busy),
+        ViewFailure::KeysMissing => {
+            ctx.log(Line::warn(event::VIEWS_NOT_CREATED).kind(kind::KEYS_MISSING));
+            outcome(ViewOutcome::KeysMissing)
+        }
         ViewFailure::NeedsRecovery(flag) => {
             ctx.log(
                 Line::warn(event::VIEWS_NOT_CREATED)

@@ -942,6 +942,7 @@ pub fn application_table() -> Result<RouteTable, RouteError> {
 pub(crate) fn application_with(
     origins: Origins,
     services: Option<Arc<Services>>,
+    health: Option<Arc<probe::Gate>>,
 ) -> Result<Router, RouteError> {
     application_table()?;
     let https = origins.app_origin().scheme() == Scheme::Https;
@@ -954,6 +955,7 @@ pub(crate) fn application_with(
         https,
         services,
         origins: Arc::new(origins),
+        health,
     };
     let mut router = Router::new();
     for spec in application_specs() {
@@ -1019,6 +1021,7 @@ pub(crate) fn content_with(
             https,
             services,
             origins: Arc::new(origins),
+            health: None,
         })
         .layer(from_fn(move |req, next| {
             headers::layer(surface.clone(), req, next)
@@ -1038,13 +1041,23 @@ pub fn site_with(
     config: &WebConfig,
     services: Option<Arc<Services>>,
 ) -> Result<Router, RouteError> {
+    site_with_health(config, services, None)
+}
+
+/// [`site_with`], with `/-/health` answering what `health` finds (store, prikk and keys; RFC 012 D-5). Without a gate it is the fixed
+/// `ok`.
+pub fn site_with_health(
+    config: &WebConfig,
+    services: Option<Arc<Services>>,
+    health: Option<Arc<probe::Gate>>,
+) -> Result<Router, RouteError> {
     let origins = Origins::new(
         config.app_origin.clone(),
         config.content_origin.clone(),
         config.image_corp,
     );
     let dispatch = Dispatch::new(
-        application_with(origins.clone(), services.clone())?,
+        application_with(origins.clone(), services.clone(), health)?,
         content_with(origins, services)?,
         config.app_origin.clone(),
         config.content_origin.clone(),

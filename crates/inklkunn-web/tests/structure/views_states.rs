@@ -543,6 +543,11 @@ const OUTCOMES: &[(&str, &str, &str)] = &[
     ),
     ("views-outcome-busy", "busy", "accept-busy"),
     ("views-outcome-backed-up", "backed-up", "accept-backed-up"),
+    (
+        "views-outcome-keys-missing",
+        "keys-missing",
+        "accept-keys-missing",
+    ),
     ("views-outcome-recovery", "recovery", "accept-recovery"),
     (
         "views-outcome-too-many",
@@ -574,6 +579,7 @@ fn outcome(name: &str) -> ViewOutcome {
         "not-allowed" => ViewOutcome::NotAllowed,
         "busy" => ViewOutcome::Busy,
         "backed-up" => ViewOutcome::BackedUp,
+        "keys-missing" => ViewOutcome::KeysMissing,
         "recovery" => ViewOutcome::NeedsRecovery,
         "too-many" => ViewOutcome::TooMany { bound: 100 },
         "retirement" => ViewOutcome::RetirementUnfinished,

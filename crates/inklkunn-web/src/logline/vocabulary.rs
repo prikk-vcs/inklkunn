@@ -53,6 +53,12 @@ pub mod event {
     pub const API_WIKI_UNREADABLE: &str = "api.wiki_unreadable";
     /// `appeal.unavailable`.
     pub const APPEAL_UNAVAILABLE: &str = "appeal.unavailable";
+    /// `keys.missing`.
+    pub const KEYS_MISSING: &str = "keys.missing";
+    /// `health.degraded`.
+    pub const HEALTH_DEGRADED: &str = "health.degraded";
+    /// `health.ok`.
+    pub const HEALTH_OK: &str = "health.ok";
     /// `history.read_failed`.
     pub const HISTORY_READ_FAILED: &str = "history.read_failed";
     /// `identity.credential_unchecked`.
@@ -151,6 +157,8 @@ pub mod event {
 pub mod kind {
     /// `governance-invalid`.
     pub const GOVERNANCE_INVALID: &str = "governance-invalid";
+    /// `keys-missing`.
+    pub const KEYS_MISSING: &str = "keys-missing";
     /// `knowledge-invalid`.
     pub const KNOWLEDGE_INVALID: &str = "knowledge-invalid";
     /// `needs-recovery`.
@@ -163,6 +171,12 @@ pub mod kind {
 
 /// The program's own sentences that tell the operator what to do (`Line::says`): fixed text, built from nothing that happened.
 pub mod sentence {
+    /// What the operator does about a wiki whose key records are missing (RFC 012 D-6), as `inklkunn status` says it after the
+    /// wiki's name.
+    pub const KEYS_MISSING_ACTION: &str =
+        "restore the key directory from a backup (KEYS.md); re-keying is not available yet";
+    /// The same, as a log line says it: the wiki is the line's `wiki`.
+    pub const KEYS_MISSING: &str = "the key records of this wiki are missing: restore the key directory from a backup (KEYS.md); re-keying is not available yet";
     /// A seal was made and the directory of decrypted seeds could not be removed.
     pub const SEEDS_LEFT: &str =
         "a temporary directory of decrypted seeds was left behind; remove it";
@@ -177,12 +191,24 @@ pub mod field {
     pub const FILES: &str = "files";
     /// `findings`.
     pub const FINDINGS: &str = "findings";
+    /// `down`: a part of the server that does not answer.
+    pub const DOWN: &str = "down";
     /// `flagged`.
     pub const FLAGGED: &str = "flagged";
+    /// `keys`: the key store, in the health line.
+    pub const KEYS: &str = "keys";
+    /// `missing`: the key records of a wiki are not there.
+    pub const MISSING: &str = "missing";
     /// `no`.
     pub const NO: &str = "no";
+    /// `ok`: a part of the server that answers.
+    pub const OK: &str = "ok";
+    /// `prikk`: prikk, in the health line.
+    pub const PRIKK: &str = "prikk";
     /// `reason`.
     pub const REASON: &str = "reason";
+    /// `store`: the service store, in the health line.
+    pub const STORE: &str = "store";
     /// `unmatched`: the route of a request no route took.
     pub const UNMATCHED: &str = "unmatched";
     /// `what`.

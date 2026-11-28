@@ -16,6 +16,8 @@
 scope :: catalog.rs :: * :: the catalog's own machinery: language tags and endonyms, the identifiers of the keys, the markup of the typed slots and its escaping; the messages are the tables in catalog/
 scope :: config.rs :: * :: start-up refusals printed for the person who runs the server before a socket is opened (English by decision: operator vocabulary, like a log line); no response carries them
 scope :: serve.rs :: * :: operator-facing errors of binding and serving, printed at start; no response carries them
+exact :: probe.rs :: degraded :: the one word /-/health says when something is wrong (RFC 012 D-5): machine-facing text for the operator's proxy, like `ok`; no sentence a reader sees
+exact :: probe.rs :: Gate :: the name in the type's Debug output
 scope :: logline.rs :: * :: the operator's log line's own format (logfmt: the level words, the keys and their punctuation); no response carries it
 scope :: vocabulary.rs :: * :: the one list of the words the operator's log may hold (RFC 012 D-7): event names, kinds, field names and the program's own operator sentences; every call site names one of them, so that no other source holds a log word, and no response carries them
 scope :: headers.rs :: * :: header names and values, policy directives and the cache and vary tokens; nothing a reader sees

@@ -45,7 +45,7 @@ pub mod pages;
 mod people;
 mod policy;
 mod present;
-mod probe;
+pub mod probe;
 pub mod proposals;
 mod protections;
 mod raw;

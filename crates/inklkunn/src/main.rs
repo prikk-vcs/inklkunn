@@ -13,6 +13,8 @@ mod audit;
 mod backup;
 mod cli;
 mod config;
+// The checks behind `/-/health` and the one question about key records (RFC 012 D-5, D-6).
+mod health;
 mod keys;
 // What the process does about itself before anything else (no core dumps; the sign-in handoff's A1).
 mod hardening;
@@ -20,6 +22,8 @@ mod hardening;
 mod outbound;
 mod restore;
 mod serve;
+// `inklkunn status` and the status file the running server writes (RFC 012 D-6, D-8).
+mod status;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

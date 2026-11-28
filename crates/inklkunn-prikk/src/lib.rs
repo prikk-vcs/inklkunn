@@ -13,6 +13,7 @@
 
 pub mod admission;
 pub mod cost;
+pub mod counters;
 pub mod driver;
 pub mod format;
 mod log_kind;

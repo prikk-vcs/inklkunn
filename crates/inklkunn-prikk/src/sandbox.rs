@@ -364,6 +364,8 @@ impl Sandbox {
         let mounts = mounts
             .validate()
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+        // Counted for the status file (RFC 012 D-8): one per prikk process this server starts, read or write.
+        crate::counters::called();
         run_bounded(
             self.command_mounts(prikk_binary, &mounts, args, limits),
             deadline,

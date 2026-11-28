@@ -44,6 +44,8 @@ pub(crate) struct PageState {
     /// The two origins, for the addresses that must be absolute (feeds, the sitemap, links to the content
     /// origin).
     pub origins: std::sync::Arc<crate::discover::Origins>,
+    /// What `/-/health` asks (RFC 012 D-5); `None` answers the fixed `ok` of a build that serves no wiki.
+    pub health: Option<std::sync::Arc<crate::probe::Gate>>,
 }
 
 /// One language the switcher offers.

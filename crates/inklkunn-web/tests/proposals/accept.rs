@@ -359,6 +359,19 @@ fn cases() -> Vec<Case> {
             japanese: &["<h1>許可されていません</h1>"],
         },
         Case {
+            name: "the wiki's key records are missing (RFC 012 D-6)",
+            answer: || Err(AcceptFailure::KeysMissing),
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            english: &[
+                "<h1>This wiki cannot take changes until the operator restores its keys</h1>",
+                "Nothing was changed. Tell the person who runs this wiki.",
+            ],
+            japanese: &[
+                "<h1>この Wiki を運営している人が鍵を復元するまで、この Wiki は変更を受け付けられません</h1>",
+                "何も変更していません。この Wiki を運営している人にお知らせください。",
+            ],
+        },
+        Case {
             name: "busy with a depth",
             answer: || {
                 Err(AcceptFailure::Busy(Busy {

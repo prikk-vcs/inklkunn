@@ -46,10 +46,11 @@ pub enum Cause {
     Incomplete,
     Unavailable,
     Store,
+    KeysMissing,
 }
 
 /// Every cause. A cause that is in the enum and not here is found by the test that counts them.
-pub const ALL: [Cause; 22] = [
+pub const ALL: [Cause; 23] = [
     Cause::NotAllowed,
     Cause::Restricted,
     Cause::AuthorNotAllowed,
@@ -72,6 +73,7 @@ pub const ALL: [Cause; 22] = [
     Cause::Incomplete,
     Cause::Unavailable,
     Cause::Store,
+    Cause::KeysMissing,
 ];
 
 /// The cause of a failure. **No wildcard**: a variant added to [`AcceptFailure`] does not compile here until it is placed.
@@ -99,6 +101,7 @@ pub fn cause_of(failure: &AcceptFailure) -> Cause {
         AcceptFailure::Incomplete { .. } => Cause::Incomplete,
         AcceptFailure::Unavailable(_) => Cause::Unavailable,
         AcceptFailure::Store(_) => Cause::Store,
+        AcceptFailure::KeysMissing => Cause::KeysMissing,
     }
 }
 
@@ -200,6 +203,7 @@ pub fn samples() -> Vec<AcceptFailure> {
         },
         AcceptFailure::Unavailable("the lock file /srv/x/lock".to_owned()),
         AcceptFailure::Store(StoreError::NotFound),
+        AcceptFailure::KeysMissing,
     ]
 }
 

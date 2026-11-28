@@ -229,7 +229,11 @@ fn assemble_signer(parts: Parts) -> Assembled {
     .with_reconciliation(true)
     .with_follow_up(follow_up);
     Assembled {
-        acceptor: Arc::new(acceptor),
+        // Asked first whether the wiki has its keys, and counted (RFC 012 D-6, D-8).
+        acceptor: Arc::new(super::keyed::Keyed::new(
+            Arc::new(acceptor),
+            settings.key_dir.clone(),
+        )),
         signing: true,
         notes,
     }

@@ -158,6 +158,19 @@ impl IndexWarmer {
     }
 }
 
+impl IndexWarmer {
+    /// The wikis whose writes index is queued or being built now, in no order (the counters name them).
+    pub(crate) fn queued(&self) -> Vec<WikiId> {
+        self.shared
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .queued
+            .iter()
+            .cloned()
+            .collect()
+    }
+}
+
 impl WritesBackground for IndexWarmer {
     fn ask(&self, wiki: &WikiRecord, why: AskedFor) {
         let Some(queue) = &self.queue else {
