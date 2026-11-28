@@ -42,3 +42,26 @@ delta with `cargo deny` and `cargo audit` results when a manifest changed; devia
 known limitations; open questions for the architect. The architect answers *Approved*, *Conditionally
 Approved*, *Corrections Required*, *Design Reconsideration Required*, *Requirements Clarification Required* or
 *Owner Decision Required*.
+
+## Local machine load (owner, 2026-11-28; binding on the dev team and the architect)
+
+The owner's machine runs every build, test, soak and mutation of this project. **Its heat is a cost, like the budget,**
+and a long run at full load is not acceptable. On that machine (32 cores):
+1. **A quarter of the cores, at the lowest priority.** Every local `cargo` build or test runs with
+   `CARGO_BUILD_JOBS=8` and `RUST_TEST_THREADS=8`, under `nice -n 19` (and `ionice -c 3` where available).
+2. **One heavy run at a time.** Never two workspace builds or test passes at once, in any worktree or agent. Passes
+   against several prikk versions run one after another.
+3. **One target directory, reused.** Builds share one `CARGO_TARGET_DIR`, so a new worktree never rebuilds from
+   nothing. Remove a target only for a stated reason.
+4. **Run what the change needs, and no more.**
+   - **A request's evidence is three passes:** the whole workspace on prikk 0.55.0 first, shimmed off, and on the
+     newest prikk.
+   - **The 0.57.0 and 0.58.0 passes are added** only for a change to prikk-facing code (`inklkunn-prikk`, the signer,
+     recovery, the kill matrix), and for a re-baseline.
+   - While working, run the tests of the crate you changed, not the workspace.
+5. **Mutations are the ones the handoff names,** each run against its own test, never a whole-crate mutation sweep.
+6. **Soaks and kill matrices are bounded:** at most 30 runs locally, under rules 1 and 2. A longer soak is asked for
+   in the request, with its reason, before it runs.
+7. **Say the load in the request:** which passes ran, and the longest single run's wall time.
+
+An independent reviewer or a subagent follows the same rules, and the architect's gates (`gates.sh`) apply them.

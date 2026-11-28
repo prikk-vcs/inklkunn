@@ -803,8 +803,23 @@ The full log is `~/.pgtmp/gates-logs/main-on-059.log`.
     the floor stays 0.54.0;
   - `pin-check` and `floor-check` follow;
   - the release notes' *runtime prikk … (0.59.0 tested)*.
-- **(f) The kill matrix** on 0.59.0: a soak of 100 runs of the inside-seal rows, logs kept, as at 0.4.0's readiness.
+- **(f) The kill matrix** on 0.59.0: a soak of **30 runs** of the inside-seal rows, logs kept, under the local-load
+  rules (`../README.md`, *Local machine load*; the owner, 2026-11-28). It was 100 at 0.4.0's readiness.
 
 Hand back as `010-maintenance-2026-11-m69-review-request.md`, with the whole workspace's numbers on 0.55.0 first,
 shimmed off, on 0.57.0, on 0.58.0 **and on 0.59.0** (the architect's gates now run all five). **It comes before RFC 011
 and 012's build.** The architect rehearses the workflows.
+
+## Local machine load (2026-11-28; binding on every request from now)
+
+The owner asked that the machine's heat be respected, as the budget is. **`../README.md`, *Local machine load*,
+binds every task here:**
+- a quarter of the cores at the lowest priority;
+- one heavy run at a time;
+- one reused target directory;
+- three passes for a request's evidence, with five only for prikk-facing code. **M69 is a re-baseline, so it runs all
+  five, one after another**;
+- named mutations only;
+- soaks of at most 30 runs.
+
+**M64 – M67** need three passes: none of them touches prikk-facing code.

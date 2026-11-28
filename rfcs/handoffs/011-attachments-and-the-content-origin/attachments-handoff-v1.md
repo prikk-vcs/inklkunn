@@ -6,7 +6,7 @@
 | Status | RFC 011 accepted by the owner 2026-11-28 (Q-1 – Q-4 as recommended, after three checks against the owner's philosophy, the last an independent review). **Assignable after M69** (prikk 0.59.0's re-baseline, maintenance handoff), which comes first. |
 | Basis | `rfcs/accepted/011-attachments-and-the-content-origin.md`: D-1 … D-7, acceptance criteria 1 – 10, *How this was checked*, and the review record. Threat model v0.6: C-4c amended, C-6d, C-6e, C-15i, INV-13's surfaces, RR-14 closed. `docs/releases/0.6.0-plan.md` (P-1 – P-5, refinement 5: no migration). |
 | Audience | The dev team. The two lenses of handoff 003 apply unchanged, and RFC 011's *How this was checked* is the reviewer's checklist. |
-| Handback | One review request per group: **A-T1 – A-T2** (the image shows); **A-T3** (signed addresses); **A-T4 – A-T5** (the attachment page, takedown, the words). Each comes with the usual gates: the whole workspace on prikk 0.55.0 first, shimmed off, on 0.57.0, 0.58.0 and 0.59.0; the floor (0.54.0); mutations named per task; an independent reviewer's read for A-T3 and A-T4 (security). |
+| Handback | One review request per group: **A-T1 – A-T2** (the image shows); **A-T3** (signed addresses); **A-T4 – A-T5** (the attachment page, takedown, the words). Each comes with the usual gates, **under the local-load rules** (`../README.md`, *Local machine load*): the whole workspace on prikk 0.55.0 first, shimmed off, and on 0.59.0 (0.57.0 and 0.58.0 added for prikk-facing code); the floor (0.54.0); mutations named per task; an independent reviewer's read for A-T3 and A-T4 (security). |
 
 **The rules above every task:**
 - **Every byte served comes through `file_at`** (RFC 006 J-1). A second way to read a file's bytes, for any surface, is
