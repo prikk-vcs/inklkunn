@@ -531,10 +531,10 @@ pub(crate) async fn file_as(e: &Env, who: Option<&AccountId>) -> common::Answer 
     .await
 }
 
-/// **The surface `attachment-file`**: a hidden file is `410` with its sentence and none of its bytes, for every viewer including the
+/// **The file route** (a surface's row with RFC 011 A-T4's per-file hide; until then it states it shows none): a hidden file is `410` with its sentence and none of its bytes, for every viewer including the
 /// `moderate` rung, in every byte of the answer and its headers.
 #[tokio::test]
-async fn surface_attachment_file() {
+async fn attachment_file_hidden_is_gone_with_none_of_its_bytes() {
     let e = with_attachment().await;
     for who in viewers(&e) {
         let a = file_as(&e, who.as_ref()).await;

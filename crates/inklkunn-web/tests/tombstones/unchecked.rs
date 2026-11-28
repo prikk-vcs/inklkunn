@@ -314,10 +314,10 @@ pub(crate) async fn unchecked_rules_history() {
     assert!(!page.body().contains(HIDING), "{}", page.body());
 }
 
-/// **The surface `attachment-file`**: a file whose writer the index does not know is not given, with `503` and a wait, and **no
+/// **The file route**: a file whose writer the index does not know is not given, with `503` and a wait, and **no
 /// tombstone** (no hide is the reason).
 #[tokio::test]
-pub(crate) async fn unchecked_attachment_file() {
+pub(crate) async fn attachment_file_unchecked_is_try_again() {
     let e = super::surfaces::with_attachment().await;
     // A hide of an earlier change puts the index in force; the index is planted knowing only the page.
     super::surfaces::hide_recorded(&e, 1);

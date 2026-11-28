@@ -105,7 +105,7 @@ fn is_avif(bytes: &[u8]) -> bool {
     let major = brands.get(0..4);
     let compatible = brands.get(8..).unwrap_or(&[]);
     let is_brand = |b: &[u8]| b == b"avif" || b == b"avis";
-    major.is_some_and(is_brand) || compatible.chunks_exact(4).any(is_brand)
+    major.is_some_and(is_brand) || compatible.as_chunks::<4>().0.iter().any(|b| is_brand(b))
 }
 
 /// How a file is served.
