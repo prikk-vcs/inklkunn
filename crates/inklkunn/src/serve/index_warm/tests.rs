@@ -252,8 +252,11 @@ fn a_failed_step_ends_the_task_and_is_said_once_a_hide_retries_at_once_and_a_rea
     r.quiet();
     assert_eq!(r.script.count(&slug), 1);
     assert_eq!(r.heard().len(), 1, "{:?}", r.heard());
+    // The line names the wiki by its id, and the kind of failure, never a slug or the failure's text.
     assert!(
-        r.heard().iter().all(|l| l.contains(&slug)),
+        r.heard()
+            .iter()
+            .all(|l| l.contains(&format!("wiki={}", wiki.id)) && l.contains("kind=")),
         "{:?}",
         r.heard()
     );
@@ -487,8 +490,11 @@ fn a_second_look_that_fails_is_said_once_and_takes_the_retry_pause() {
     r.quiet();
     assert_eq!(r.script.count(&slug), 2, "the step and the second look");
     assert_eq!(r.heard().len(), 1, "said: {:?}", r.heard());
+    // The line names the wiki by its id, and the kind of failure, never a slug or the failure's text.
     assert!(
-        r.heard().iter().all(|l| l.contains(&slug)),
+        r.heard()
+            .iter()
+            .all(|l| l.contains(&format!("wiki={}", wiki.id)) && l.contains("kind=")),
         "{:?}",
         r.heard()
     );

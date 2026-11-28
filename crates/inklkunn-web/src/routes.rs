@@ -645,7 +645,7 @@ fn wiki_specs() -> Vec<Spec> {
             methods: &["GET", "HEAD"],
             web_only: false,
             guard: Guard::Public {
-                reason: "liveness for the proxy: a fixed word, no wiki data, the same for everyone",
+                reason: "liveness for the proxy: one word, ok or degraded, no wiki data, the same for everyone",
             },
             handler: || get(probe::health),
         },
