@@ -365,6 +365,49 @@ async fn an_unhide_from_either_row_of_the_act_takes_the_whole_act_back() {
 
 /// L-3: a hide of the content of a change that wrote only files, made by the form for a change (the files are no longer at the tip, so the
 /// tip rule lets it), counts as the change's: it cannot be made again and again, and it hides the files the change wrote.
+/// L-4: a hide is bound to the change that wrote the file as it was read; when the file is written again before the act is done, the hide
+/// names a change that is no longer the file's writer, and the moderator is told so (and looks again) instead of being told it is hidden.
+#[tokio::test]
+async fn a_file_written_again_while_it_is_hidden_says_the_records_changed() {
+    use inklkunn_core::tombstone::ModerationError;
+    use inklkunn_store::ReasonCategory;
+    let e = with_attachment().await;
+    let wiki = e.w.wiki.clone();
+    let principal = inklkunn_core::Principal::session(
+        &inklkunn_core::IdentityAuthority::for_tests(),
+        e.maintainer.clone(),
+    );
+    let done = e.w.services.moderation.hide_file_between(
+        &principal,
+        &wiki,
+        "tray.png",
+        ReasonCategory::Copyright,
+        "",
+        &|| {
+            e.w.fake
+                .set_bytes("attachments/tray.png", b"\x89PNG\r\n\x1a\nREWRITTEN");
+            e.w.fake.show(
+                6,
+                common::shown(vec![common::op("edit-text", &["attachments/tray.png"])]),
+            );
+        },
+    );
+    assert!(matches!(done, Err(ModerationError::Changed)), "{done:?}");
+    // And with nothing moving the act is what it was.
+    let calm = e.w.services.moderation.hide_file_between(
+        &principal,
+        &wiki,
+        "tray.png",
+        ReasonCategory::Copyright,
+        "",
+        &|| {},
+    );
+    assert!(
+        calm.is_ok() || matches!(calm, Err(ModerationError::AlreadyHidden)),
+        "{calm:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_change_of_files_alone_is_hidden_once_by_the_form_for_a_change() {
     let e = with_attachment().await;

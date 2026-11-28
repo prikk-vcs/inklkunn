@@ -751,6 +751,12 @@ impl ModerationService {
     ///
     /// A file hidden already but whose sidecar is not (an earlier act that did not finish) is completed; when nothing is left to hide it
     /// is [`ModerationError::AlreadyHidden`].
+    ///
+    /// **The file is read again once the records are written** (L-4): the hide is bound to the change that wrote the file as the act read
+    /// it, so a file written again meanwhile is not the one hidden, and the act says [`ModerationError::Changed`] (the records stay, and
+    /// name a change that is no longer the file's writer; the moderator looks again and hides the file as it is). A tip the service holds
+    /// for a few seconds (`ReadConfig::tip_ttl`) is read as held: the check narrows the window, and the operator's import refuses a hidden
+    /// path, so only a write that is not one of the service's own can be in it.
     pub fn hide_file(
         &self,
         principal: &Principal,
@@ -758,6 +764,21 @@ impl ModerationService {
         rel: &str,
         category: ReasonCategory,
         note: &str,
+    ) -> Result<HideMade, ModerationError> {
+        self.hide_file_between(principal, wiki, rel, category, note, &|| {})
+    }
+
+    /// [`ModerationService::hide_file`], running `between` after the records are written and before the file is read again: the one place a
+    /// test moves the file under the act.
+    #[doc(hidden)]
+    pub fn hide_file_between(
+        &self,
+        principal: &Principal,
+        wiki: &WikiRecord,
+        rel: &str,
+        category: ReasonCategory,
+        note: &str,
+        between: &dyn Fn(),
     ) -> Result<HideMade, ModerationError> {
         let acting = self.begin(principal, wiki)?;
         self.authorize(principal, wiki)?;
@@ -862,6 +883,26 @@ impl ModerationService {
         match done {
             Ok(()) => {
                 self.read.warm_writes_after_hide(wiki);
+                between();
+                // The file as it is now: the change that wrote it must be the one the records name.
+                let moved = fresh.iter().any(|target| {
+                    !matches!(
+                        self.read.file_writer(wiki, &target.path),
+                        Ok(crate::read::FileWriter::Change { ref block, .. }) if *block == target.block
+                    )
+                });
+                if moved {
+                    let _ = self.audit_act(
+                        principal,
+                        wiki,
+                        &acting,
+                        "tombstone-hide",
+                        &act,
+                        AuditOutcome::Failed,
+                        &format!("{detail}; the file was written again meanwhile"),
+                    );
+                    return Err(ModerationError::Changed);
+                }
                 Ok(HideMade {
                     id,
                     act,
