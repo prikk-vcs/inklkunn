@@ -54,13 +54,6 @@ impl RootLayout {
             .join(format!("{}.creating", id.as_str()))
     }
 
-    /// The file whose lock **pauses the creation of wikis** (RFC 012 D-1): a creation holds it shared from before its mark is made
-    /// until the mark is gone, and a backup holds it exclusive for the whole backup, so that no wiki is made while one is
-    /// copied. It lies in the root, beside the shards (a root's listing of wikis reads only directories).
-    pub fn creation_pause_file(&self) -> PathBuf {
-        self.root.join(".creations.lock")
-    }
-
     /// The report of an import of a bundle (RFC 007 D-6), kept beside the repository: what the plan said, as the operator read it
     /// before the run. It is made before the wiki's record is stored, and so is part of what an unfinished creation leaves.
     pub fn import_report(&self, id: &WikiId) -> PathBuf {

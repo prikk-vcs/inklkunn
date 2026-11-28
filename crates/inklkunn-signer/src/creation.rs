@@ -51,11 +51,7 @@ impl CreationsPaused {
     pub fn begin(layout: &RootLayout, wait: Duration) -> Result<CreationsPaused, SignerError> {
         std::fs::create_dir_all(layout.root())
             .map_err(|e| io_error("the wikis' root could not be made", &e))?;
-        match flock::exclusive_within_labelled(
-            &layout.creation_pause_file(),
-            wait,
-            Some(flock::BACKUP_LABEL),
-        ) {
+        match flock::exclusive_within_labelled(layout.root(), wait, Some(flock::BACKUP_LABEL)) {
             Ok(Acquired::Held(lock)) => Ok(CreationsPaused { _lock: lock }),
             Ok(Acquired::Busy { .. }) => Err(SignerError::Unavailable(
                 "a wiki is being created, or another backup is running; try again when it is finished".to_owned(),
@@ -92,7 +88,7 @@ impl CreationMark {
         // A backup pauses the creations (RFC 012 D-1): no mark is made, and nothing else, while it holds the pause.
         std::fs::create_dir_all(layout.root())
             .map_err(|e| io_error("the wikis' root could not be made", &e))?;
-        let unpaused = match flock::shared_within(&layout.creation_pause_file(), LOCK_GRACE) {
+        let unpaused = match flock::shared_within(layout.root(), LOCK_GRACE) {
             Ok(Acquired::Held(lock)) => lock,
             Ok(Acquired::Busy { .. }) => {
                 return Err(SignerError::Unavailable(

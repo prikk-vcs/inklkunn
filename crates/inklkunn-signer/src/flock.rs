@@ -66,7 +66,12 @@ pub enum Acquired {
     },
 }
 
+/// Open what a lock is taken on: the lock file (made if absent), or **a directory** (opened for reading: a directory can be locked, and
+/// holds no record). The creations' pause is taken on the wikis' root itself, so that no file of its own is left in it.
 fn open(path: &Path) -> std::io::Result<File> {
+    if std::fs::metadata(path).is_ok_and(|m| m.is_dir()) {
+        return File::open(path);
+    }
     let nofollow = i32::try_from(OFlags::NOFOLLOW.bits()).unwrap_or(0);
     OpenOptions::new()
         .read(true)
@@ -121,8 +126,10 @@ pub fn try_exclusive_labelled(path: &Path, label: Option<&str>) -> std::io::Resu
                 Some(label) => format!("{} {label}", std::process::id()),
                 None => std::process::id().to_string(),
             };
-            let _ = file.set_len(0);
-            let _ = file.write_all_at(record.as_bytes(), 0);
+            if file.metadata().is_ok_and(|m| m.is_file()) {
+                let _ = file.set_len(0);
+                let _ = file.write_all_at(record.as_bytes(), 0);
+            }
             Ok(Acquired::Held(FileLock { file }))
         }
         Err(Errno::WOULDBLOCK) => Ok(Acquired::Busy {
