@@ -21,9 +21,9 @@ type May = &'static [(&'static str, &'static str, usize, &'static str)];
 const READ_MAY: May = &[
     (
         "inklkunn-core/src/read/text.rs",
-        "file_at",
+        "file_at_checked",
         1,
-        "the one reader of a file's text at a block: what `text_at` gives after the check of what moderation hides",
+        "the one reader of a file's text at a block: what `text_at` gives after the check of what moderation hides (`file_at` is it with no question between the decision and the read)",
     ),
     (
         "inklkunn-core/src/read/text.rs",
@@ -923,7 +923,7 @@ fn the_scan_finds_a_planted_call_and_not_what_is_not_one() {
     // The same call in the reader's own function is the reader.
     let reader = at(
         "inklkunn-core/src/read/text.rs",
-        "fn file_at() { let b = storage.read(repo, &point, path, max); }",
+        "fn file_at_checked() { let b = storage.read(repo, &point, path, max); }",
     );
     assert!(violations(&reader).is_empty());
     // What is not the storage's call: a stream's, a builder's, a definition, a comment, a string, other arities.
@@ -1021,25 +1021,25 @@ fn a_planted_call_by_a_path_is_found_whatever_the_type_is_called() {
             "the storage's `read`",
             "fn f() { <dyn Storage>::read(&*s, repo, &point, path, max); }",
             "inklkunn-core/src/read/text.rs",
-            "file_at",
+            "file_at_checked",
         ),
         (
             "the storage's `read`",
             "fn f() { <S as Storage>::read(&s, repo, &point, path, max); }",
             "inklkunn-core/src/read/text.rs",
-            "file_at",
+            "file_at_checked",
         ),
         (
             "the storage's `read`",
             "fn f<S: Storage>() { S::read(&s, repo, &point, path, max); }",
             "inklkunn-core/src/read/text.rs",
-            "file_at",
+            "file_at_checked",
         ),
         (
             "the storage's `read`",
             "fn f() { Store::read(\n    &s,\n    repo,\n    &point,\n    path,\n    max,\n); }",
             "inklkunn-core/src/read/text.rs",
-            "file_at",
+            "file_at_checked",
         ),
         (
             "the storage's `diff`",
@@ -1119,10 +1119,10 @@ fn a_planted_call_by_a_path_is_found_whatever_the_type_is_called() {
     }
     // A call by a path is counted like any other in a place that may: the second one fails.
     let text = "inklkunn-core/src/read/text.rs";
-    let two = "fn file_at() { storage.read(repo, &point, path, max);\n    <S as Storage>::read(&s, repo, &point, path, max); }";
+    let two = "fn file_at_checked() { storage.read(repo, &point, path, max);\n    <S as Storage>::read(&s, repo, &point, path, max); }";
     assert_eq!(
         violations_of(&way("the storage's `read`"), &at(text, two)),
-        vec![format!("{text}:2 (file_at)")]
+        vec![format!("{text}:2 (file_at_checked)")]
     );
 }
 

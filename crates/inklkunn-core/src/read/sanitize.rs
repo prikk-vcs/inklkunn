@@ -19,8 +19,9 @@
 //!
 //! - schemes: `http`, `https`, `mailto`, `tel`; a relative URL passes; nothing else (no `javascript:`, no
 //!   `data:`);
-//! - an image keeps its `src` only when it is relative (an attachment): no remote image is ever loaded on a
-//!   reader's behalf (PRV-6), and the image degrades to its alt text;
+//! - an image keeps its `src` only when it is relative (an attachment), **or when it is an address on the content origin the
+//!   service was given** ([`Sanitizer::profile_with_images_from`]; RFC 011 D-3): no remote image is ever loaded on a reader's
+//!   behalf (PRV-6), and the image degrades to its alt text;
 //! - classes are the renderer's names (and the callout types, directive names and code languages the page
 //!   chooses, bounded); `id` is one token; `role` is `note`; `dir` and `lang` are plain; a link's `rel`
 //!   keeps only `nofollow`, `ugc`, `noopener` and `noreferrer`;
@@ -90,6 +91,17 @@ impl Default for Sanitizer {
 impl Sanitizer {
     /// The profile's policy.
     pub fn profile() -> Self {
+        Self::build(None)
+    }
+
+    /// The profile's policy, which also keeps an image's `src` that is an address **on `origin`** (the content origin, `https://host`
+    /// with no path): exactly the origin and a `/`, so that `https://host.evil/…`, `https://host@evil/…` and `https://host:1/…` are
+    /// not it. Nothing else of the policy changes.
+    pub fn profile_with_images_from(origin: &str) -> Self {
+        Self::build(Some(format!("{}/", origin.trim_end_matches('/'))))
+    }
+
+    fn build(images_from: Option<String>) -> Self {
         let tags: HashSet<&'static str> = ELEMENTS.iter().chain(HTML_SUBSET).copied().collect();
         // `input`'s `type` and `disabled` are allowed so that the renderer's own attributes stay where it put
         // them, and their values are forced below whatever a page wrote. (An attribute the sanitizer has to
@@ -114,7 +126,16 @@ impl Sanitizer {
             .strip_comments(true)
             .set_tag_attribute_value("input", "type", "checkbox")
             .set_tag_attribute_value("input", "disabled", "")
-            .attribute_filter(filter_attribute);
+            .attribute_filter(move |element, attribute, value| {
+                if (element, attribute) == ("img", "src") {
+                    let kept = is_attachment_url(value)
+                        || images_from
+                            .as_deref()
+                            .is_some_and(|origin| is_address_on(value, origin));
+                    return kept.then_some(Cow::Borrowed(value));
+                }
+                filter_attribute(element, attribute, value)
+            });
         Sanitizer { policy }
     }
 
@@ -185,6 +206,15 @@ fn is_language_tag(value: &str) -> bool {
         .next()
         .is_some_and(|p| (2..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphabetic()))
         && parts.all(|p| (1..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+/// Is `value` an address that begins with `origin` (which ends with `/`) and is otherwise a path: no control character, no backslash
+/// and no space, so no browser reads it as another place than the one it was written for.
+fn is_address_on(value: &str, origin: &str) -> bool {
+    value.starts_with(origin)
+        && !value
+            .chars()
+            .any(|c| c == '\\' || c.is_control() || c.is_whitespace())
 }
 
 /// A URL that names a file of this wiki and not a place elsewhere: no scheme, not scheme-relative.

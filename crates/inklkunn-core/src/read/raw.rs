@@ -32,7 +32,7 @@ pub struct RawPage {
 }
 
 /// FNV-1a over the path, to keep the tag short and free of characters a header does not take.
-fn path_tag(path: &str) -> u32 {
+pub(super) fn path_tag(path: &str) -> u32 {
     path.bytes().fold(0x811c_9dc5_u32, |h, b| {
         (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
     })
@@ -57,16 +57,7 @@ impl ReadService {
             Lookup::Ambiguous { .. } | Lookup::Missing => return Ok(None),
         };
         let bytes = self.bytes_at_tip(wiki, &tip, &entry.path)?;
-        let last_modified = self
-            .derived
-            .first_seen(
-                &wiki.id,
-                std::slice::from_ref(&tip.block_id().to_owned()),
-                inklkunn_store::record::now_secs(),
-            )
-            .ok()
-            .and_then(|seen| seen.first().copied())
-            .unwrap_or_else(inklkunn_store::record::now_secs);
+        let last_modified = self.first_seen(wiki, &tip);
         Ok(Some(RawPage {
             etag: format!("\"{}-{:08x}\"", tip.block_id(), path_tag(&entry.path)),
             title: entry.title,

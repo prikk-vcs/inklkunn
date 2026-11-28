@@ -69,7 +69,27 @@ pub(in crate::read) fn rig_with(
     files: &[(&str, &str)],
     adjust: impl FnOnce(ReadService) -> ReadService,
 ) -> Rig {
-    let w = World::with(files, config());
+    rig_held(files, Duration::from_secs(3600), adjust)
+}
+
+/// A rig that asks prikk for a view's tip at every request (a tip is not held), for a test that moves the tip and reads it.
+pub(in crate::read) fn rig_fresh(
+    files: &[(&str, &str)],
+    adjust: impl FnOnce(ReadService) -> ReadService,
+) -> Rig {
+    rig_held(files, Duration::ZERO, adjust)
+}
+
+fn rig_held(
+    files: &[(&str, &str)],
+    tip_ttl: Duration,
+    adjust: impl FnOnce(ReadService) -> ReadService,
+) -> Rig {
+    let config = ReadConfig {
+        tip_ttl,
+        ..config()
+    };
+    let w = World::with(files, config.clone());
     w.fake().derive_changes();
     w.store
         .add_account(&Account {
@@ -80,7 +100,10 @@ pub(in crate::read) fn rig_with(
             disabled: false,
         })
         .unwrap();
-    let service = adjust(service_of(&w));
+    let service = adjust(
+        World::service_over(&w.counting, &w.store, &w.layout, config)
+            .with_tombstones(Arc::new(Tombstones::new(w.store.clone(), w.store.clone()))),
+    );
     Rig { w, service }
 }
 

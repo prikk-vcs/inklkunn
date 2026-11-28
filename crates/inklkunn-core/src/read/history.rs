@@ -1446,7 +1446,7 @@ impl ReadService {
             "{}|{block_id}|{path}|{}|{}|{}",
             wiki.id,
             presentation.lang(),
-            super::cache_presentation(presentation, index.interwiki()),
+            self.page_cache_key(wiki, presentation, index.interwiki())?,
             index.tip()
         );
         let held = self
@@ -1518,7 +1518,16 @@ impl ReadService {
                 let included = |e: &IndexEntry| {
                     self.included_at(wiki, view, block_id, &e.path, &hidden_include, &budget)
                 };
-                let row = self.render_text(&index, &entry, presentation, &text, &included)?;
+                // An image of the version is the file only when it is the one the version had (RFC 011 D-1, D-3).
+                let embeds = |file: &str| self.embed_at_block(wiki, &tip, block_id, file, &budget);
+                let (row, provisional) = self.render_text(
+                    &index,
+                    &entry,
+                    presentation,
+                    &text,
+                    &included,
+                    Some(&embeds),
+                )?;
                 if let Some(text) = hidden_include.into_inner() {
                     return Ok(AtOutcome::Hidden {
                         title: page_title,
@@ -1526,14 +1535,17 @@ impl ReadService {
                         text,
                     });
                 }
-                let mut held = self
-                    .history
-                    .at_pages
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                held.push_back((key, row.clone()));
-                while held.len() > MAX_AT_PAGES {
-                    held.pop_front();
+                // A version that says of an image what a later view will not say is shown and not held.
+                if !provisional {
+                    let mut held = self
+                        .history
+                        .at_pages
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner);
+                    held.push_back((key, row.clone()));
+                    while held.len() > MAX_AT_PAGES {
+                        held.pop_front();
+                    }
                 }
                 (row, false)
             }

@@ -52,6 +52,7 @@
 //!   [`inklkunn_markup::MAX_TRANSCLUDED_BYTES`] of their source, however it nests them, and an included page's
 //!   footnotes keep the ids the Markdown writer gives them.
 
+mod attachment;
 mod changes;
 mod compare;
 mod counting;
@@ -107,6 +108,10 @@ use tip::Place;
 use crate::governance::Interwiki;
 use crate::knowledge::index::{self as knowledge_index, KnowledgeIndex};
 
+pub use attachment::{
+    ATTACHMENTS_DIR, AttachmentFile, AttachmentOutcome, DEFAULT_FILE_SHARE_BYTES, SIDECAR_SUFFIX,
+    Validators, attachment_path, attachment_rel,
+};
 pub use changes::{
     ChangeFilter, ChangeKind, ChangeList, ChangeRow, ChangedPage, Person, SCAN_WINDOW, StaleList,
     StalePage, Tri,
@@ -136,7 +141,7 @@ pub use index::{
 pub use inklkunn_markup::{TransclusionRefusal, Via};
 pub use inklkunn_store::SearchKind;
 pub use linediff::{DiffLine, Hunk, HunkView, LineKind, MAX_WORDS, Segment};
-pub use links::Presentation;
+pub use links::{EmbedNote, Presentation};
 pub use preview::Preview;
 pub use raw::RawPage;
 pub use removed::{MAX_REMOVAL_STEPS, Reason, RemovedPage, Restore};
@@ -185,6 +190,9 @@ pub struct ReadConfig {
     pub index_max_bytes: u64,
     /// The most files the index is built from (and the most the tree walk visits).
     pub index_max_files: u64,
+    /// The largest attachment the file route serves, in bytes (RFC 011 D-2): a larger file is said to be too large and none of it is
+    /// read. The default is the most one change can carry, which is the most an attachment can be.
+    pub file_max_bytes: u64,
 }
 
 impl Default for ReadConfig {
@@ -194,6 +202,7 @@ impl Default for ReadConfig {
             page_max_bytes: 1 << 20,
             index_max_bytes: 4 << 30,
             index_max_files: 200_000,
+            file_max_bytes: inklkunn_signer::MAX_CHANGE_BYTES,
         }
     }
 }
@@ -469,6 +478,10 @@ pub struct ReadService {
     /// The title indexes at a base with what a hidden change wrote taken out, each held with the moderation log's newest event it was
     /// made under (correction L-10).
     titles_filtered: past::FilteredTitles,
+    /// The attachments a tip holds, listed once per tip (no file is read to know them).
+    listings: attachment::Listings,
+    /// What the file route may hold of the admission budget at once (RFC 011 D-2).
+    file_share: Arc<attachment::FileShare>,
     /// How many times a title index at a base was filtered, not served from [`ReadService::titles_filtered`] (test builds only).
     #[cfg(test)]
     titles_filter_runs: AtomicU64,
@@ -524,6 +537,8 @@ impl ReadService {
             writes_background: None,
             request_advances: AtomicU64::new(0),
             titles_filtered: past::FilteredTitles::default(),
+            listings: attachment::Listings::default(),
+            file_share: attachment::FileShare::new(attachment::DEFAULT_FILE_SHARE_BYTES),
             #[cfg(test)]
             titles_filter_runs: AtomicU64::new(0),
             governance: None,
@@ -634,6 +649,15 @@ impl ReadService {
     #[must_use]
     pub fn with_tombstones(mut self, tombstones: Arc<crate::tombstone::Tombstones>) -> Self {
         self.tombstones = Some(tombstones);
+        self
+    }
+
+    /// The content origin's address (`https://files.example`, no path), **the one origin a page's image may be loaded from** besides the
+    /// wiki's own relative files (RFC 011 D-3): the sanitizer keeps an image's `src` only when it is relative or begins with this
+    /// origin and a `/`. Without it no absolute image address survives, as before attachments were served.
+    #[must_use]
+    pub fn with_content_origin(mut self, origin: &str) -> Self {
+        self.sanitizer = Sanitizer::profile_with_images_from(origin);
         self
     }
 
@@ -971,7 +995,7 @@ impl ReadService {
                 _ => PageProblem::Frontmatter("the frontmatter is not readable".to_owned()),
             }));
         }
-        let presentation_key = cache_presentation(presentation, index.interwiki());
+        let presentation_key = self.page_cache_key(wiki, presentation, index.interwiki())?;
         let key = PageKey {
             wiki: &wiki.id,
             tip: tip.state_id(),
@@ -987,8 +1011,10 @@ impl ReadService {
         let (row, from_cache) = match cached {
             Some(row) => (row, true),
             None => {
-                let row = self.render(wiki, &tip, &index, &found.entry, presentation)?;
-                if self.derived.put_page(&key, &row).is_err() {
+                let (row, provisional) =
+                    self.render(wiki, &tip, &index, &found.entry, presentation)?;
+                // A page that says of an image what the next view will not say is shown and not kept.
+                if !provisional && self.derived.put_page(&key, &row).is_err() {
                     self.store_failures.fetch_add(1, Ordering::Relaxed);
                 }
                 (row, false)
@@ -1038,7 +1064,9 @@ impl ReadService {
         if found.entry.problem.is_some() {
             return None;
         }
-        let presentation_key = cache_presentation(presentation, index.interwiki());
+        let presentation_key = self
+            .page_cache_key(wiki, presentation, index.interwiki())
+            .ok()?;
         let key = PageKey {
             wiki: &wiki.id,
             tip: &state_id,
@@ -1063,7 +1091,25 @@ impl ReadService {
 
     // ------------------------------------------------------------------------------------ rendering
 
-    /// Read, parse, resolve, render and sanitize one page.
+    /// The presentation part of a page's cache key: [`cache_presentation`], and, for a presentation that writes attachments' addresses,
+    /// **what moderation had hidden when the page was written** (the newest event of the moderation log). A hide or an unhide of a file
+    /// moves no tip, and the next view must show the tombstone or the image (INV-5): a page written before it is another key.
+    fn page_cache_key(
+        &self,
+        wiki: &WikiRecord,
+        presentation: &dyn Presentation,
+        interwiki: &Interwiki,
+    ) -> Result<String, ReadError> {
+        let mut key = cache_presentation(presentation, interwiki);
+        if presentation.shows_attachments() {
+            key.push_str("|h");
+            key.push_str(&self.moderation_head(wiki)?.unwrap_or_default());
+        }
+        Ok(key)
+    }
+
+    /// Read, parse, resolve, render and sanitize one page. The second value is whether the page is **provisional**: it says of an image
+    /// what the next view will not say (see [`ReadService::render_text`]), so it is not kept.
     fn render(
         &self,
         wiki: &WikiRecord,
@@ -1071,17 +1117,23 @@ impl ReadService {
         index: &TitleIndex,
         entry: &IndexEntry,
         presentation: &dyn Presentation,
-    ) -> Result<DerivedPage, ReadError> {
+    ) -> Result<(DerivedPage, bool), ReadError> {
         let text = self
             .read_text(wiki, tip, &entry.path)?
             .ok_or(ReadError::PageUnreadable(PageProblem::NotUtf8))?;
         // An included page of a tip is read at the tip: its content cannot be hidden.
         let included = |e: &IndexEntry| self.read_text(wiki, tip, &e.path);
-        self.render_text(index, entry, presentation, &text, &included)
+        // An image of the page is what the tip holds of its file, decided without reading it (RFC 011 D-3).
+        let budget = self.request_budget();
+        let embeds = |path: &str| self.embed_at_tip(wiki, tip, path, &budget);
+        self.render_text(index, entry, presentation, &text, &included, Some(&embeds))
     }
 
     /// Parse, resolve, render and sanitize the source `text` of the page `entry`; `included` reads the page an embed names, **at
-    /// the place the page is read at** (a tip: unchecked; any other block: through the one reader, handoff G-T4, correction J-3).
+    /// the place the page is read at** (a tip: unchecked; any other block: through the one reader, handoff G-T4, correction J-3);
+    /// `embeds` decides what an image of the page is **at the place the page is read at** (RFC 011 D-3), from what is known of the
+    /// file and never from its bytes. The second value is whether a note was written that the next view will not write (a file not
+    /// checked yet; an older version whose index could not decide): **such a page is not kept**.
     fn render_text(
         &self,
         index: &TitleIndex,
@@ -1089,11 +1141,12 @@ impl ReadService {
         presentation: &dyn Presentation,
         text: &str,
         included: links::BodyReader<'_>,
-    ) -> Result<DerivedPage, ReadError> {
+        embeds: Option<links::EmbedDecider<'_>>,
+    ) -> Result<(DerivedPage, bool), ReadError> {
         let page = Page::parse(text).map_err(|ParseError::Frontmatter(e)| {
             ReadError::PageUnreadable(PageProblem::Frontmatter(e.to_string()))
         })?;
-        let links = PageLinks::new(index, presentation, &entry.path, included);
+        let links = PageLinks::new(index, presentation, &entry.path, included).with_embeds(embeds);
         // The author's raw HTML is escaped to text while the profile declares no subset; with one, it goes on
         // to the sanitizer, whose allowlist is exactly that subset (RFC 003 D-3).
         let author_html = author_html_for(HTML_SUBSET);
@@ -1114,31 +1167,35 @@ impl ReadService {
         }
         let html = self.sanitizer.clean(&rendered.unsanitized_html);
         let md = &page.metadata;
-        Ok(DerivedPage {
-            html: html.as_str().to_owned(),
-            meta: DerivedMeta {
-                title: entry.title.clone(),
-                id: md.id.clone(),
-                kind: md.kind.clone(),
-                status: md.status.clone(),
-                lang: md.lang.clone(),
-                license: md.license.clone(),
-                description: md.description.clone(),
-                tags: md.tags.clone(),
-                aliases: md.aliases.clone(),
+        let provisional = links.is_provisional();
+        Ok((
+            DerivedPage {
+                html: html.as_str().to_owned(),
+                meta: DerivedMeta {
+                    title: entry.title.clone(),
+                    id: md.id.clone(),
+                    kind: md.kind.clone(),
+                    status: md.status.clone(),
+                    lang: md.lang.clone(),
+                    license: md.license.clone(),
+                    description: md.description.clone(),
+                    tags: md.tags.clone(),
+                    aliases: md.aliases.clone(),
+                },
+                links: links.into_links(rendered.transcluded),
+                toc: rendered
+                    .toc
+                    .into_iter()
+                    .map(|t| DerivedHeading {
+                        level: t.level,
+                        id: t.id,
+                        text: t.text,
+                    })
+                    .collect(),
+                computed_at: inklkunn_store::record::now_secs(),
             },
-            links: links.into_links(rendered.transcluded),
-            toc: rendered
-                .toc
-                .into_iter()
-                .map(|t| DerivedHeading {
-                    level: t.level,
-                    id: t.id,
-                    text: t.text,
-                })
-                .collect(),
-            computed_at: inklkunn_store::record::now_secs(),
-        })
+            provisional,
+        ))
     }
 
     /// A page's source at the tip as text: `Ok(None)` when it is not UTF-8 (a content problem), an error when

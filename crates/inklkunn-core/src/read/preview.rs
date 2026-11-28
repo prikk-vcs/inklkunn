@@ -193,7 +193,8 @@ impl ReadService {
         };
         // The includes of a draft are read at the tip, which cannot be hidden.
         let included = |e: &IndexEntry| self.read_text(wiki, &tip, &e.path);
-        let row = self.render_text(&index, &entry, presentation, text, &included)?;
+        // A draft's images are not decided: the preview shows its words, and the page it becomes is decided when it is a page.
+        let (row, _) = self.render_text(&index, &entry, presentation, text, &included, None)?;
         Ok(Preview {
             html: self.sanitizer.clean(&row.html),
             toc: row.toc,

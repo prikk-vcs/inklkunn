@@ -77,7 +77,7 @@ pub(super) enum FileAt {
 /// every version it admits: `path P does not exist at REF` (0.54.0 – 0.58.0), the refusal `path-not-found` where it reports one (0.57.0
 /// and later, under `--format json`), and the test double's `path P not found`. A refusal that is none of them (an unknown block, a
 /// bound, a damaged store) says nothing of the file.
-fn is_no_such_path(e: &StorageError, path: &str) -> bool {
+pub(super) fn is_no_such_path(e: &StorageError, path: &str) -> bool {
     let StorageError::Refused {
         kind,
         reason: None,
@@ -165,34 +165,70 @@ impl ReadService {
         max: u64,
         budget: &RequestBudget,
     ) -> Result<FileAt, ReadError> {
+        match self.file_at_checked::<std::convert::Infallible>(
+            wiki, view, block_id, path, max, budget, None,
+        )? {
+            Ok(file) => Ok(file),
+            Err(never) => match never {},
+        }
+    }
+
+    /// [`ReadService::file_at`] with a question asked **between the decision and the read**: when `before` is given, the file's size
+    /// is asked of the storage (`stat`, no bytes) once the file is known to be there and not hidden, and `before` is told it. A
+    /// `before` that answers `Some(stop)` ends the read there, and the caller gets `Err(stop)` with no byte read: a file too large for
+    /// what is served, an answer that needs no bytes (`304`), the share of the budget the read would take (RFC 011 D-2). The decision
+    /// of what is hidden is first and unchanged: **a hidden file is never asked about, and never read.**
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn file_at_checked<S>(
+        &self,
+        wiki: &WikiRecord,
+        view: Option<&str>,
+        block_id: &str,
+        path: &str,
+        max: u64,
+        budget: &RequestBudget,
+        before: Option<&dyn Fn(u64) -> Option<S>>,
+    ) -> Result<Result<FileAt, S>, ReadError> {
         // What is there and whose it is are two questions; the second is asked first, so that a hidden text is never read.
         let unattributed = match self.authorship(wiki, view, block_id, path, budget)? {
-            Authorship::Hidden(mark) => return Ok(FileAt::Hidden(mark)),
+            Authorship::Hidden(mark) => return Ok(Ok(FileAt::Hidden(mark))),
             Authorship::NothingHidden | Authorship::Shown { written: true } => false,
             // Nobody is recorded as having written the path: a text there cannot be attributed (and is not given).
             Authorship::Shown { written: false } => true,
         };
         let point = Point::Block(block_id.to_owned());
-        match self
-            .storage
-            .read(&self.layout.repo_dir(&wiki.id), &point, path, max)
-        {
+        let repo = self.layout.repo_dir(&wiki.id);
+        if let Some(before) = before {
+            match self.storage.stat(&repo, &point, path) {
+                Ok(_) if unattributed => return Err(ReadError::NotCheckedYet),
+                Ok(meta) => {
+                    if let Some(stop) = before(meta.size) {
+                        return Ok(Err(stop));
+                    }
+                }
+                // Where nobody is recorded as having written the path, only *not found* says there is no file.
+                Err(e) if is_no_such_path(&e, path) => return Ok(Ok(FileAt::Missing)),
+                Err(StorageError::Refused { .. }) if unattributed => {
+                    return Err(ReadError::NotCheckedYet);
+                }
+                Err(StorageError::Refused { .. }) => return Ok(Ok(FileAt::Missing)),
+                Err(e) => return Err(self.storage_error(wiki, e)),
+            }
+        }
+        match self.storage.read(&repo, &point, path, max) {
             Ok(_) if unattributed => Err(ReadError::NotCheckedYet),
-            Ok(bytes) => Ok(FileAt::Held(bytes)),
+            Ok(bytes) => Ok(Ok(FileAt::Held(bytes))),
             Err(refused @ StorageError::Refused { .. }) => {
                 // Either there was no such file then, or it is over the size read: `stat` tells.
-                match self
-                    .storage
-                    .stat(&self.layout.repo_dir(&wiki.id), &point, path)
-                {
+                match self.storage.stat(&repo, &point, path) {
                     Ok(_) if unattributed => Err(ReadError::NotCheckedYet),
-                    Ok(_) => Ok(FileAt::TooLarge(refused)),
+                    Ok(_) => Ok(Ok(FileAt::TooLarge(refused))),
                     // Where nobody is recorded as having written the path, only *not found* says there is no text: any other
                     // refusal says nothing, and a text that may be there is unattributed (correction L-3).
                     Err(e) if unattributed && !is_no_such_path(&e, path) => {
                         Err(ReadError::NotCheckedYet)
                     }
-                    Err(StorageError::Refused { .. }) => Ok(FileAt::Missing),
+                    Err(StorageError::Refused { .. }) => Ok(Ok(FileAt::Missing)),
                     Err(e) => Err(self.storage_error(wiki, e)),
                 }
             }
