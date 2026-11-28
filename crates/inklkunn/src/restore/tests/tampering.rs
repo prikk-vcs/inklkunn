@@ -459,6 +459,24 @@ fn an_authentic_archive_whose_repository_does_not_verify_is_refused_and_a_sound_
     parts.refresh();
     let to = good.world.tmp.0.join("damaged.tar");
     parts.write_sealed(&to, &auth);
+    // Nothing is moved into place before prikk has had its say: no step of the move is reached, and the destination is as found.
+    let seen = std::sync::Mutex::new(Vec::new());
+    let observe = |step: Step<'_>| {
+        seen.lock().unwrap().push(format!("{step:?}"));
+        ControlFlow::Continue(())
+    };
+    let fresh = good.world.fresh("verify-steps");
+    let (status, _, said) = restore_observed(&fresh, &to, &observe);
+    assert_eq!(status, 1, "{said}");
+    let seen = seen.into_inner().unwrap();
+    assert!(seen.iter().any(|s| s == "AccessCleared"), "{seen:?}");
+    assert!(
+        !seen
+            .iter()
+            .any(|s| s.starts_with("Move") || s.starts_with("AllMoved")),
+        "a move began before the repositories were checked: {seen:?}"
+    );
+    as_found(&fresh);
     let err = good.refused(&to, "after the restore");
     assert!(err.contains("nothing was restored"), "{err}");
     // And a manifest that says a wiki is flagged that the store does not: not what the backup made.
