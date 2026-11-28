@@ -268,6 +268,65 @@ fn the_queue_is_bounded_and_the_one_past_the_bound_is_not_queued() {
 }
 
 #[test]
+fn a_lock_held_by_a_backup_is_told_as_a_backup_to_the_act_at_the_head_and_to_the_acts_behind_it() {
+    let w = world("backup", quick(300));
+    // A backup's lease: the same lock, another open file description, and the word in its record.
+    let theirs = inklkunn_signer::WriteLeases::new(w.layout.clone());
+    let backup = theirs.try_acquire_for_backup(&w.wiki.id).unwrap();
+    let leases = &w.leases;
+    let wiki = &w.wiki.id;
+    // Three acts ask at once: one is at the head and asks the lock, the others wait behind it and never ask it. All three are told it
+    // is a backup, and none is told the wiki is busy.
+    let answers: Vec<BusyWhy> = std::thread::scope(|scope| {
+        let asking: Vec<_> = (0..3)
+            .map(|_| {
+                scope.spawn(|| match leases.acquire(wiki, Purpose::Acceptance, None) {
+                    Err(LeaseError::Busy(busy)) => busy.why,
+                    other => panic!("{other:?}"),
+                })
+            })
+            .collect();
+        asking.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let expected = BusyWhy::BackedUp {
+        holder: Some(std::process::id()),
+    };
+    assert_eq!(answers, vec![expected.clone(); 3]);
+    // Without queueing: the same.
+    let LeaseError::Busy(busy) = leases
+        .try_acquire(wiki, Purpose::Acceptance, None)
+        .unwrap_err()
+    else {
+        panic!()
+    };
+    assert_eq!(busy.why, expected);
+    assert!(
+        w.store.lease_holder(wiki).unwrap().is_none(),
+        "nobody was recorded"
+    );
+    // The backup lets go: the next act takes the wiki, and what the line remembered of the backup is gone, so that an ordinary holder
+    // is never told it is one.
+    drop(backup);
+    drop(
+        leases
+            .acquire(wiki, Purpose::Acceptance, None)
+            .expect("free"),
+    );
+    let other = theirs.try_acquire(wiki).unwrap();
+    let LeaseError::Busy(busy) = leases.acquire(wiki, Purpose::Acceptance, None).unwrap_err()
+    else {
+        panic!()
+    };
+    assert_eq!(
+        busy.why,
+        BusyWhy::OtherProcess {
+            holder: Some(std::process::id())
+        }
+    );
+    drop(other);
+}
+
+#[test]
 fn a_lock_held_by_another_process_is_told_as_such_with_the_process_that_holds_it() {
     let w = world("other", quick(100));
     // Another open file description on the same lock file is what another process is.

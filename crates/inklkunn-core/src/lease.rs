@@ -234,6 +234,10 @@ struct Line {
     held: bool,
     /// What the leases of this wiki have taken, lately (an exponential average).
     average_hold: Option<Duration>,
+    /// **A backup holds the wiki's lock**, as the act at the head of the line found it last (RFC 012 D-1): the acts behind it, which
+    /// never ask the lock themselves, are blocked by the same backup, and are told so and not that the wiki is busy. Cleared when
+    /// the lock is taken. `Some(None)` is a backup whose process id could not be read.
+    backed_up_by: Option<Option<u32>>,
 }
 
 impl Line {
@@ -393,6 +397,13 @@ impl WikiLeases {
                     Err(LeaseRefusal::ThisProcess) => other_process = None,
                 }
                 lines = self.lines();
+                // What the head found, for the acts behind it.
+                if let Some(line) = lines.get_mut(wiki) {
+                    line.backed_up_by = match other_process {
+                        Some(Holder::Backup(holder)) => Some(holder),
+                        _ => None,
+                    };
+                }
             }
             let now = Instant::now();
             if now >= deadline {
@@ -400,7 +411,10 @@ impl WikiLeases {
                     let why = match other_process {
                         Some(Holder::Process(holder)) => BusyWhy::OtherProcess { holder },
                         Some(Holder::Backup(holder)) => BusyWhy::BackedUp { holder },
-                        None => BusyWhy::Waited,
+                        None => match line.backed_up_by {
+                            Some(holder) => BusyWhy::BackedUp { holder },
+                            None => BusyWhy::Waited,
+                        },
                     };
                     self.busy(line, Some(ticket), why)
                 });
@@ -502,6 +516,7 @@ impl WikiLeases {
             let line = lines.entry(wiki.clone()).or_default();
             line.waiting.retain(|t| *t != ticket);
             line.held = true;
+            line.backed_up_by = None;
         }
         self.turn.notify_all();
         Ok(Lease {
