@@ -734,7 +734,7 @@ async fn the_content_origin_writes_no_query_string_in_any_line_the_operator_read
 
 #[tokio::test]
 async fn a_page_of_a_restricted_wiki_with_no_image_carries_no_address_and_is_kept_as_ever() {
-    let owned = vec![
+    let owned = [
         ("pages/Home.md".to_owned(), home()),
         (
             "pages/Plain.md".to_owned(),
