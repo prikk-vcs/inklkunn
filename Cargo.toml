@@ -55,6 +55,11 @@ pulldown-cmark = { version = "0.13", default-features = false }
 unicode-normalization = "0.1"
 proptest = "1"
 rusqlite = { version = "0.42", default-features = false, features = ["bundled"] }
+# RFC 012 (0.6.0): the backup's authentication (and RFC 011's signed addresses): RustCrypto's HMAC over the SHA-256 the tree has.
+hmac = "0.12"
+# RFC 012 D-2: the backup's archive format. Pure Rust, no default features (no `xattr`); entries are read and written one by one,
+# never unpacked by the crate.
+tar = { version = "0.4", default-features = false }
 
 # RFC 001 D-1: the lints every crate inherits. `unsafe_code` is forbidden workspace-wide; a crate
 # cannot opt out without failing the boundary gate.

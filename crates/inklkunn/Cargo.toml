@@ -21,7 +21,12 @@ inklkunn-store = { path = "../inklkunn-store", version = "0.5.0" }
 inklkunn-web = { path = "../inklkunn-web", version = "0.5.0" }
 # Already locked and built for two other crates of the workspace: the safe `prctl` wrapper that makes the
 # process non-dumpable (`PR_SET_DUMPABLE`), and `getuid` for the secret file's owner. No new crate.
-rustix = { version = "1", default-features = false, features = ["process", "std"] }
+rustix = { version = "1", default-features = false, features = ["process", "std", "fs"] }
+# `backup` and `restore` (RFC 012): the archive is a tar, read and written entry by entry by this crate's own code (the crate's
+# `unpack` is never called), every file's SHA-256 is in the manifest, and the free space is asked of the file system (`fs`: a feature
+# of a crate already in the tree, `statvfs`).
+tar = { workspace = true }
+sha2 = "0.10"
 
 [dev-dependencies]
 # Test-only, already in the lock for the store: the account tests break the audit trail to show that an act the

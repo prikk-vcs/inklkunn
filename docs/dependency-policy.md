@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The rules that produce inklkunn's dependency tree, and the record of every supply-chain decision (accepted with its measured cost, rejected with its reason), so settled battles are not refought and new ones are decided the same way. |
-| As of | 2026-11-14 (lock: 210 entries — the 13 workspace members and 192 external crates, five of which (`chacha20`, `cpufeatures`, `getrandom`, `rand_core`, `syn`) are locked at two versions) |
+| As of | 2026-11-28 (lock: 213 entries — the 13 workspace members and 195 external crates, five of which (`chacha20`, `cpufeatures`, `getrandom`, `rand_core`, `syn`) are locked at two versions) |
 | Basis | RFC 010 D-5 (the triage ladder), D-6 (this policy and ledger), D-9 (the pinned build chain); threat model T-11, INV-9; planeter's dependency policy, whose settled rejections are carried in as evidence |
 
 ## Rules
@@ -50,6 +50,7 @@
 
 | Date | Crate(s) | Cost (lock) | Notes |
 |---|---|---|---|
+| 2026-11-28 | `hmac` 0.12 (workspace dependency; direct dependency of `inklkunn-signer`) and `tar` 0.4 (`default-features = false`; workspace dependency; direct dependency of the `inklkunn` binary), with `sha2` 0.10 as a direct dependency of the binary (already locked) — RFC 012 D-2, D-3, handoff 012 O-T1 – O-T3 (0.6.0): the backup's archive and its manifest's authentication (an HMAC-SHA256 under a key derived from the operator's secret). `hmac` is added to the workspace table **once, here**, so that RFC 011's signed addresses (A-T3) find it | 210 → 213 (+3: `hmac` 0.12.1 (its one dependency, `digest`, is locked and built already), `tar` 0.4.46 and `filetime` 0.2.30 (`tar`'s one other dependency; `cfg-if` and `libc` are locked already)); deny: advisories, bans, licenses, sources ok (exit 0); audit: 0 vulnerabilities, 1,571 advisories, 213 crates (exit 0); new licenses: none (`hmac` MIT OR Apache-2.0, `tar` MIT OR Apache-2.0, `filetime` MIT OR Apache-2.0); MSRV: `cargo +1.89.0 check --workspace --all-targets --locked` ok (`tar` declares Rust 1.63, `hmac` 0.12.1 declares none beyond `digest`'s) | **`hmac`**: RustCrypto's, the crate beside the `sha2`, `subtle` and `digest` this tree has; the tag is checked with `Mac::verify_slice` (constant time), never by comparing bytes by hand, and nothing is hand-written. 0.12.1 is on the `digest` 0.10 the tree has (see the alternatives below). **`tar`** is the pure-Rust archive crate with the most users (3.0e8 downloads; 0.4.46 of 2026-05-18, 0.4.45 of 2026-03-19). Its `unpack` and `unpack_in` are **never called**: the restore reads each entry's header and bytes and checks and writes them with this repository's own code (RFC 012 D-3, C-19b); the crate is the format's reader and writer and nothing else. `default-features = false` turns off `xattr`: extended attributes are not part of a backup. **Measured alternatives** (one probe project each; the crates a candidate would add to *this* lock, `cargo generate-lockfile` against this lock's names): `tar` with its default features +3 (`tar`, `filetime`, `xattr`: one more than chosen, for attributes nobody wants; rejected); `astral-tokio-tar` 0.6 +4 (itself, `tokio-stream`, `portable-atomic`, `xattr`; async, and the backup is blocking code; rejected); `tar-no-std` 0.4 +1 (itself; **reads only**, no writer; rejected); `binstall-tar` 0.4 +3 (a fork of `tar` with the same code and `xattr`; rejected); `hmac` 0.13 +4 (`hmac`, `cmov`, `ctutils`, `hybrid-array`, and a second `digest` generation; rejected for 0.12.1, which sits on the `digest` 0.10 the tree has). A hand-written ustar reader and writer was not chosen: a format with long-name, PAX and GNU extensions that an untrusted archive may use is what a restore must not parse by hand. |
 | 2026-11-14 | `pulldown-cmark` 0.13 (`default-features = false`, through the workspace manifest) as a **dev-dependency** of `inklkunn-core` (handoff 005 K53, accepted at the review of 2026-11-14, decision 4; row asked for by K64) | 210 → 210 (+0: the crate is the Markdown parser of `inklkunn-markup` and is locked and built already; `Cargo.lock` changes only in the dependency list of `inklkunn-core`; one workspace edge, no new feature: the parser is used for its events only, so the `html` feature the markup crate turns on is not asked for here); deny: advisories, bans, licenses, sources ok; audit: 0 vulnerabilities; new licenses: none | **Test-only.** An exported claim-thread body is a fenced `text` block, and the test reads it as a bundle's reader does, with a CommonMark and GFM parser other than inklkunn's renderer, every extension on (`bundle/tests.rs` `text_block_of`; the export's round trip). It is under `[dev-dependencies]`, so no product build links it for this crate. Written here as the policy asks of a new edge (rule 1). |
 | 2026-11-14 | `ammonia` 4.2.4 → **4.2.5** and `rustix` 1.1.5 → **1.1.6** (patch; the architect, at the review of 2026-11-14) | 210 → 210 (+0; the lock changes only these two crates' versions and checksums); deny: advisories, bans, licenses, sources ok; audit: 0 vulnerabilities, no ignore; MSRV 1.89.0 check ok; the suite 2,686 passed with prikk 0.55.0 and with the published 0.57.0 | **RUSTSEC-2026-0533** (2026-11-12): mutation XSS when an application allows a MathML text integration point or SVG `foreignObject` **and** a raw-text element. inklkunn's sanitizer allows only the renderer's vocabulary (`inklkunn-markup` `ELEMENTS`: no `math`, `mi`, `mo`, `mn`, `ms`, `mtext`, `svg`, `foreignObject`, no raw-text element), drops `math`, `svg` and every raw-text element with their contents (`inklkunn-core/src/read/sanitize.rs` `DROPPED_WHOLE`), and Markdown's raw HTML is escaped first: **0.2.0 is not affected**. **RUSTSEC-2026-0486** (*unsound*, `xattr` with a zero-length buffer): not called. |
 | 2026-11-14 | `rusqlite` 0.40.2 → **0.42.0** (and `libsqlite3-sys` 0.38.2 → **0.40.0**), `bundled`, no default features, unchanged; **the minimum compiler rises 1.88.0 → 1.89.0** (maintenance handoff M1, RFC 010) | 210 → 210 (+0; `Cargo.lock` changes only these two packages' versions and checksums); **RUSTSEC-2026-0459** (`libsqlite3-sys` < 0.39.0: bundled SQLite < 3.54.0, CVE-2026-119375) is cleared, **no ignore** in `deny.toml` or `.cargo/audit.toml`; advisory database `RustSec/advisory-db` at `4ef2df8e806a65e2f1ecc14f56f51249062b23d6` (1,509 advisories, fetched fresh 2026-11-14); the bundled SQLite is **3.54.1** (was 3.53.2), read from the built crate with `select sqlite_version()` and `rusqlite::version()` (both 3.54.1) and from `#define SQLITE_VERSION` in the crate's `sqlite3.c`; deny: bans, licenses, sources ok, new licenses: none (`rusqlite`, `libsqlite3-sys` MIT); declared Rust: `rusqlite` 0.41.1 and 0.42.0 **1.89.0** (0.40.2 declared none), `libsqlite3-sys` 0.39.1 and 0.40.0 1.88.0; source lines changed in the workspace: **0** (`cargo check --workspace --all-targets --locked` is clean on 0.41.1 and on 0.42.0); the suite passes | Measured in a scratch copy first (rule 1), for the two candidates: `rusqlite` 0.41.1 (`libsqlite3-sys` 0.39.1) and 0.42.0 (`libsqlite3-sys` 0.40.0) are the same on every measured axis (210 crates, SQLite 3.54.1, Rust 1.89.0, no source change), so the newest was adopted. `libsqlite3-sys` 0.39 stops compiling in `SQLITE_ENABLE_MEMORY_MANAGEMENT`; nothing here calls `sqlite3_release_memory` or the heap-limit functions. **Reachability** (evidence, not the reason to wait): the one non-test `Connection::open` is `SqliteStore::open` (`inklkunn-store/src/sqlite.rs`), which opens `<INKLKUNN_DATA_DIR>/store.sqlite` (`store_path()`; the `audit`, `account`, `admin`, `keys` and `serve` commands) — a file only the service's user can write, and a crafted database-and-`-wal` pair there needs that access, which already gives the store itself; every other open is `open_in_memory` or a path a test or the `measure_*` examples create in their own scratch directory. No path an outsider can influence. **Not M1's, open on this tree**: RUSTSEC-2026-0533 (`ammonia` 4.2.4, 2026-11-12; fixed in 4.2.5) and RUSTSEC-2026-0486 (`rustix` 1.1.5, unsound; 1.1.6), both lock-only patch updates (measured: the two together leave 210 crates and make deny and audit exit 0), left to the architect's decision. |
@@ -92,12 +93,12 @@ Generated by `python3 tools/spikes/lock-inventory.py` from `Cargo.lock` and `car
 *build-only* never ships in the binary; one marked *locked but never built* is in the lock because Cargo
 resolves optional dependencies of dependencies ahead of any feature choice, and is never compiled here.
 
-192 crates.
+195 crates.
 
 | crate | version | enters through |
 |---|---|---|
 | `aead` | 0.5.2 | `chacha20poly1305` via `inklkunn-signer` |
-| `ammonia` | 4.2.4 | `ammonia` via `inklkunn-core` |
+| `ammonia` | 4.2.5 | `ammonia` via `inklkunn-core` |
 | `argon2` | 0.5.3 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer` |
 | `askama` | 0.16.1 | `askama` via `inklkunn-web` |
 | `askama_derive` | 0.16.1 | `askama` via `inklkunn-web` |
@@ -113,44 +114,46 @@ resolves optional dependencies of dependencies ahead of any feature choice, and 
 | `base64ct` | 1.8.3 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +1 more |
 | `bit-set` | 0.11.1 | `proptest` via `inklkunn-markup` (dev-only); `proptest` via `inklkunn-signer` (dev-only) |
 | `bit-vec` | 0.10.1 | `proptest` via `inklkunn-markup` (dev-only); `proptest` via `inklkunn-signer` (dev-only) |
-| `bitflags` | 2.13.2 | `ammonia` via `inklkunn-core`; `pulldown-cmark` via `inklkunn-markup`; +3 more |
+| `bitflags` | 2.13.2 | `ammonia` via `inklkunn-core`; `pulldown-cmark` via `inklkunn-markup`; +4 more |
 | `blake2` | 0.10.6 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer` |
-| `block-buffer` | 0.10.4 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +3 more |
+| `block-buffer` | 0.10.4 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +5 more |
 | `borsh` | 1.8.1 | locked but never built: an optional dependency of a dependency that no feature of this workspace enables (still scanned by deny and audit) |
 | `borsh-derive` | 1.8.1 | locked but never built: an optional dependency of a dependency that no feature of this workspace enables (still scanned by deny and audit) |
 | `bumpalo` | 3.20.3 | `jsonwebtoken` via `inklkunn-auth` |
 | `bytes` | 1.12.1 | `axum` via `inklkunn-web` |
 | `cc` | 1.10.0 | `jsonwebtoken` via `inklkunn-auth` (build-only); `rusqlite` via `inklkunn-store` (build-only) |
-| `cfg-if` | 1.0.5 | `ammonia` via `inklkunn-core`; `chacha20poly1305` via `inklkunn-signer`; +4 more |
+| `cfg-if` | 1.0.5 | `ammonia` via `inklkunn-core`; `chacha20poly1305` via `inklkunn-signer`; +6 more |
 | `cfg_aliases` | 0.2.2 | locked but never built: an optional dependency of a dependency that no feature of this workspace enables (still scanned by deny and audit) |
 | `chacha20` | 0.10.2 | `chacha20poly1305` via `inklkunn-signer` |
 | `chacha20poly1305` | 0.10.1 | `chacha20poly1305` via `inklkunn-signer` |
 | `cipher` | 0.4.4 | `chacha20poly1305` via `inklkunn-signer` |
 | `cmake` | 0.1.58 | `jsonwebtoken` via `inklkunn-auth` (build-only) |
 | `core_detect` | 1.0.0 | `proptest` via `inklkunn-markup` (dev-only); `proptest` via `inklkunn-signer` (dev-only) |
-| `cpufeatures` | 0.3.1 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +4 more |
-| `crypto-common` | 0.1.7 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +4 more |
+| `cpufeatures` | 0.3.1 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +5 more |
+| `crypto-common` | 0.1.7 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +6 more |
 | `cssparser` | 0.38.0 | `ammonia` via `inklkunn-core` |
-| `digest` | 0.10.7 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +3 more |
+| `digest` | 0.10.7 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +5 more |
 | `displaydoc` | 0.2.7 | `ammonia` via `inklkunn-core` |
 | `dtoa` | 1.0.11 | `ammonia` via `inklkunn-core` |
 | `dtoa-short` | 0.3.5 | `ammonia` via `inklkunn-core` |
 | `dunce` | 1.0.5 | `jsonwebtoken` via `inklkunn-auth` (build-only) |
 | `equivalent` | 1.0.3 | locked but never built: an optional dependency of a dependency that no feature of this workspace enables (still scanned by deny and audit) |
-| `errno` | 0.3.14 | `axum` via `inklkunn-web`; `rustix` via `inklkunn-core`; +2 more |
+| `errno` | 0.3.14 | `axum` via `inklkunn-web`; `rustix` via `inklkunn-core`; +3 more |
 | `fallible-iterator` | 0.3.0 | `rusqlite` via `inklkunn-store` |
 | `fallible-streaming-iterator` | 0.1.9 | `rusqlite` via `inklkunn-store` |
 | `fastrand` | 2.5.0 | `ammonia` via `inklkunn-core` (build-only) |
+| `filetime` | 0.2.30 | `tar` via `inklkunn` |
 | `find-msvc-tools` | 0.1.15 | `jsonwebtoken` via `inklkunn-auth` (build-only); `rusqlite` via `inklkunn-store` (build-only) |
 | `fnv` | 1.0.7 | `proptest` via `inklkunn-markup` (dev-only); `proptest` via `inklkunn-signer` (dev-only) |
-| `form_urlencoded` | 1.2.2 | `ammonia` via `inklkunn-core`; `axum` via `inklkunn-web` |
+| `form_urlencoded` | 1.2.3 | `ammonia` via `inklkunn-core`; `axum` via `inklkunn-web` |
 | `fs_extra` | 1.3.0 | `jsonwebtoken` via `inklkunn-auth` (build-only) |
 | `futures-core` | 0.3.34 | `axum` via `inklkunn-web`; `jsonwebtoken` via `inklkunn-auth` |
 | `futures-task` | 0.3.34 | `axum` via `inklkunn-web`; `jsonwebtoken` via `inklkunn-auth` |
 | `futures-util` | 0.3.34 | `axum` via `inklkunn-web`; `jsonwebtoken` via `inklkunn-auth` |
-| `generic-array` | 0.14.7 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +4 more |
+| `generic-array` | 0.14.7 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +6 more |
 | `getrandom` | 0.4.3 | `jsonwebtoken` via `inklkunn-auth` |
 | `hashbrown` | 0.17.1 | locked but never built: an optional dependency of a dependency that no feature of this workspace enables (still scanned by deny and audit) |
+| `hmac` | 0.12.1 | `hmac` via `inklkunn-signer` |
 | `html5ever` | 0.40.1 | `ammonia` via `inklkunn-core` |
 | `http` | 1.5.0 | `axum` via `inklkunn-web` |
 | `http-body` | 1.1.0 | `axum` via `inklkunn-web` |
@@ -174,9 +177,9 @@ resolves optional dependencies of dependencies ahead of any feature choice, and 
 | `jobserver` | 0.1.35 | `jsonwebtoken` via `inklkunn-auth` (build-only); `rusqlite` via `inklkunn-store` (build-only) |
 | `js-sys` | 0.3.106 | `jsonwebtoken` via `inklkunn-auth` |
 | `jsonwebtoken` | 11.1.0 | `jsonwebtoken` via `inklkunn-auth` |
-| `libc` | 0.2.191 | `ammonia` via `inklkunn-core`; `argon2` via `inklkunn-auth`; +10 more |
+| `libc` | 0.2.191 | `ammonia` via `inklkunn-core`; `argon2` via `inklkunn-auth`; +13 more |
 | `libsqlite3-sys` | 0.40.0 | `rusqlite` via `inklkunn-store` |
-| `linux-raw-sys` | 0.12.1 | `rustix` via `inklkunn-core`; `rustix` via `inklkunn-signer` |
+| `linux-raw-sys` | 0.12.1 | `rustix` via `inklkunn-core`; `rustix` via `inklkunn-signer`; +1 more |
 | `litemap` | 0.8.3 | `ammonia` via `inklkunn-core` |
 | `lock_api` | 0.4.14 | `ammonia` via `inklkunn-core` |
 | `log` | 0.4.34 | `ammonia` via `inklkunn-core` |
@@ -206,7 +209,7 @@ resolves optional dependencies of dependencies ahead of any feature choice, and 
 | `proc-macro-crate` | 3.5.0 | locked but never built: an optional dependency of a dependency that no feature of this workspace enables (still scanned by deny and audit) |
 | `proc-macro2` | 1.0.107 | `ammonia` via `inklkunn-core`; `askama` via `inklkunn-web`; +19 more |
 | `proptest` | 1.12.0 | `proptest` via `inklkunn-markup` (dev-only); `proptest` via `inklkunn-signer` (dev-only) |
-| `pulldown-cmark` | 0.13.5 | `pulldown-cmark` via `inklkunn-markup` |
+| `pulldown-cmark` | 0.13.6 | `pulldown-cmark` via `inklkunn-markup` |
 | `pulldown-cmark-escape` | 0.11.0 | `pulldown-cmark` via `inklkunn-markup` |
 | `quick-error` | 1.2.3 | `proptest` via `inklkunn-markup` (dev-only); `proptest` via `inklkunn-signer` (dev-only) |
 | `quote` | 1.0.47 | `ammonia` via `inklkunn-core`; `askama` via `inklkunn-web`; +19 more |
@@ -218,7 +221,7 @@ resolves optional dependencies of dependencies ahead of any feature choice, and 
 | `regex-syntax` | 0.8.11 | `proptest` via `inklkunn-markup` (dev-only); `proptest` via `inklkunn-signer` (dev-only) |
 | `rusqlite` | 0.42.0 | `rusqlite` via `inklkunn-store` |
 | `rustc-hash` | 2.1.3 | `askama` via `inklkunn-web` |
-| `rustix` | 1.1.5 | `rustix` via `inklkunn`; `rustix` via `inklkunn-core`; `rustix` via `inklkunn-signer` |
+| `rustix` | 1.1.6 | `rustix` via `inklkunn-core`; `rustix` via `inklkunn-signer`; +1 more |
 | `rustversion` | 1.0.23 | `jsonwebtoken` via `inklkunn-auth` (build-only) |
 | `rusty-fork` | 0.3.1 | `proptest` via `inklkunn-markup` (dev-only); `proptest` via `inklkunn-signer` (dev-only) |
 | `ryu` | 1.0.23 | `axum` via `inklkunn-web` |
@@ -229,7 +232,7 @@ resolves optional dependencies of dependencies ahead of any feature choice, and 
 | `serde_json` | 1.0.154 | `jsonwebtoken` via `inklkunn-auth`; `serde_json` via `inklkunn-auth`; +7 more |
 | `serde_path_to_error` | 0.1.20 | `axum` via `inklkunn-web` |
 | `serde_urlencoded` | 0.7.1 | `axum` via `inklkunn-web` |
-| `sha2` | 0.10.9 | `sha2` via `inklkunn-auth`; `sha2` via `inklkunn-core`; +1 more |
+| `sha2` | 0.10.9 | `sha2` via `inklkunn-auth`; `sha2` via `inklkunn-core`; +2 more |
 | `shlex` | 2.0.1 | `jsonwebtoken` via `inklkunn-auth` (build-only); `rusqlite` via `inklkunn-store` (build-only) |
 | `signal-hook-registry` | 1.4.8 | `axum` via `inklkunn-web`; `tokio` via `inklkunn-web` |
 | `signature` | 2.2.0 | `jsonwebtoken` via `inklkunn-auth` |
@@ -240,10 +243,11 @@ resolves optional dependencies of dependencies ahead of any feature choice, and 
 | `stable_deref_trait` | 1.2.1 | `ammonia` via `inklkunn-core` |
 | `string_cache` | 0.11.0 | `ammonia` via `inklkunn-core` |
 | `string_cache_codegen` | 0.11.2 | `ammonia` via `inklkunn-core` (build-only) |
-| `subtle` | 2.6.1 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +5 more |
+| `subtle` | 2.6.1 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +7 more |
 | `syn` | 3.0.9 | `ammonia` via `inklkunn-core`; `askama` via `inklkunn-web`; +19 more |
 | `sync_wrapper` | 1.0.2 | `axum` via `inklkunn-web` |
 | `synstructure` | 0.14.0 | `ammonia` via `inklkunn-core` |
+| `tar` | 0.4.46 | `tar` via `inklkunn` |
 | `tempfile` | 3.27.0 | `proptest` via `inklkunn-markup` (dev-only); `proptest` via `inklkunn-signer` (dev-only) |
 | `tendril` | 0.5.1 | `ammonia` via `inklkunn-core` |
 | `tinystr` | 0.8.5 | `ammonia` via `inklkunn-core` |
@@ -256,17 +260,17 @@ resolves optional dependencies of dependencies ahead of any feature choice, and 
 | `tower` | 0.5.3 | `axum` via `inklkunn-web` |
 | `tower-layer` | 0.3.3 | `axum` via `inklkunn-web` |
 | `tower-service` | 0.3.3 | `axum` via `inklkunn-web`; `tower-service` via `inklkunn-web` |
-| `typenum` | 1.20.1 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +4 more |
+| `typenum` | 1.20.1 | `argon2` via `inklkunn-auth`; `argon2` via `inklkunn-signer`; +6 more |
 | `unarray` | 0.1.4 | `proptest` via `inklkunn-markup` (dev-only); `proptest` via `inklkunn-signer` (dev-only) |
 | `unicase` | 2.10.0 | `pulldown-cmark` via `inklkunn-markup` |
 | `unicode-ident` | 1.0.27 | `ammonia` via `inklkunn-core`; `askama` via `inklkunn-web`; +19 more |
 | `unicode-normalization` | 0.1.26 | `unicode-normalization` via `inklkunn-auth`; `unicode-normalization` via `inklkunn-core`; +1 more |
 | `universal-hash` | 0.5.1 | `chacha20poly1305` via `inklkunn-signer` |
 | `untrusted` | 0.7.1 | `jsonwebtoken` via `inklkunn-auth` |
-| `url` | 2.5.8 | `ammonia` via `inklkunn-core` |
+| `url` | 2.5.9 | `ammonia` via `inklkunn-core` |
 | `utf8_iter` | 1.0.4 | `ammonia` via `inklkunn-core` |
 | `vcpkg` | 0.2.15 | `rusqlite` via `inklkunn-store` (build-only) |
-| `version_check` | 0.9.5 | `argon2` via `inklkunn-auth` (build-only); `argon2` via `inklkunn-signer` (build-only); +4 more |
+| `version_check` | 0.9.5 | `argon2` via `inklkunn-auth` (build-only); `argon2` via `inklkunn-signer` (build-only); +6 more |
 | `wait-timeout` | 0.2.1 | `proptest` via `inklkunn-markup` (dev-only); `proptest` via `inklkunn-signer` (dev-only) |
 | `wasi` | 0.11.1+wasi-snapshot-preview1 | `axum` via `inklkunn-web`; `jsonwebtoken` via `inklkunn-auth`; +1 more |
 | `wasm-bindgen` | 0.2.129 | `jsonwebtoken` via `inklkunn-auth` |
@@ -274,8 +278,8 @@ resolves optional dependencies of dependencies ahead of any feature choice, and 
 | `wasm-bindgen-macro-support` | 0.2.129 | `jsonwebtoken` via `inklkunn-auth` |
 | `wasm-bindgen-shared` | 0.2.129 | `jsonwebtoken` via `inklkunn-auth` |
 | `web_atoms` | 0.3.0 | `ammonia` via `inklkunn-core` |
-| `windows-link` | 0.2.1 | `ammonia` via `inklkunn-core`; `axum` via `inklkunn-web`; +3 more |
-| `windows-sys` | 0.61.2 | `axum` via `inklkunn-web`; `rustix` via `inklkunn-core`; +2 more |
+| `windows-link` | 0.2.1 | `ammonia` via `inklkunn-core`; `axum` via `inklkunn-web`; +4 more |
+| `windows-sys` | 0.61.2 | `axum` via `inklkunn-web`; `rustix` via `inklkunn-core`; +3 more |
 | `winnow` | 1.0.4 | `askama` via `inklkunn-web` |
 | `writeable` | 0.6.4 | `ammonia` via `inklkunn-core` |
 | `yoke` | 0.8.4 | `ammonia` via `inklkunn-core` |

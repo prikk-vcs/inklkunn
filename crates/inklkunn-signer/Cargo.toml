@@ -27,6 +27,9 @@ zeroize = "1"
 # SHA-256 of a prepared change (the acceptance guard binds the files, not only the message); already in the lock
 # for inklkunn-auth.
 sha2 = "0.10"
+# The backup's authentication tag (RFC 012 D-2): the HMAC under a key derived from the operator's secret, here because the secret
+# is read in this crate and nowhere else.
+hmac = { workspace = true }
 # flock(2) for the key store and the per-wiki lock: chosen when std's File::lock (Rust 1.89) was above the
 # declared minimum (1.88; it is the minimum since M1, replacing this is a separate decision). Already in the lock
 # (via tempfile, dev-only); `fs` only, no libc backend needed.
