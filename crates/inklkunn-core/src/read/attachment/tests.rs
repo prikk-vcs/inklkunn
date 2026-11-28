@@ -927,6 +927,36 @@ fn the_records_of_a_change_read_once_answer_for_every_path_as_the_one_path_quest
     }
 }
 
+/// L-6: the listings of tips held are kept **per wiki** (the newest of each, and the one before), so that one busy wiki does not push the
+/// others' out and make each of their reads ask the repository again.
+#[test]
+fn the_listings_held_are_kept_for_each_wiki_and_not_for_the_server_as_a_whole() {
+    let listings = Listings::default();
+    let wikis: Vec<WikiId> = (0..10).map(|_| WikiId::new()).collect();
+    let listing = || Arc::new(Listing::new());
+    for wiki in &wikis {
+        listings.keep((wiki.clone(), "tip-1".to_owned()), listing());
+    }
+    for wiki in &wikis {
+        assert!(
+            listings.get(&(wiki.clone(), "tip-1".to_owned())).is_some(),
+            "every wiki's listing is still held after the others' were made"
+        );
+    }
+    // One wiki's tips move on: it keeps its newest two, and the others are not touched.
+    let busy = wikis.first().unwrap();
+    for n in 2..=5 {
+        listings.keep((busy.clone(), format!("tip-{n}")), listing());
+    }
+    assert!(listings.get(&(busy.clone(), "tip-1".to_owned())).is_none());
+    assert!(listings.get(&(busy.clone(), "tip-3".to_owned())).is_none());
+    assert!(listings.get(&(busy.clone(), "tip-4".to_owned())).is_some());
+    assert!(listings.get(&(busy.clone(), "tip-5".to_owned())).is_some());
+    for other in wikis.iter().skip(1) {
+        assert!(listings.get(&(other.clone(), "tip-1".to_owned())).is_some());
+    }
+}
+
 #[test]
 fn the_files_a_removal_takes_are_the_file_and_its_sidecar_against_the_tip() {
     let r = rig_with_import();

@@ -52,8 +52,13 @@ pub const SIDECAR_SUFFIX: &str = ".meta.yaml";
 /// The share of the admission budget the file route may hold when none is given: a quarter of the default budget.
 pub const DEFAULT_FILE_SHARE_BYTES: u64 = 256 << 20;
 
-/// The most listings of a tip's attachments held at once.
-const MAX_HELD_LISTINGS: usize = 4;
+/// The most listings of a wiki's tips held at once: its newest tip's and the one before (a read that began at the old tip finishes at it).
+const MAX_HELD_LISTINGS_PER_WIKI: usize = 2;
+
+/// The most listings held for all wikis at once: a bound on what a server that serves very many wikis keeps, and far above what a busy
+/// server serves in the seconds a tip is held. **Per wiki first**: a bound for the whole server would let one wiki whose tip moves push the
+/// others' out, and each of their next reads would ask the repository for its listing again.
+const MAX_HELD_LISTINGS: usize = 256;
 
 /// The repository path of the attachment `rel` names (`attachments/{rel}`), **when `rel` can be the name of a file there**: every
 /// component is non-empty, is not `.` or `..`, and is plain ASCII with no control character, no backslash and no more than 255
@@ -217,7 +222,14 @@ impl Listings {
     fn keep(&self, key: ListingKey, listing: Arc<Listing>) {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         held.retain(|(k, _)| *k != key);
+        let wiki = key.0.clone();
         held.push_back((key, listing));
+        // The wiki's own, oldest first, beyond its share; then, only if the server as a whole holds too many, the oldest of all.
+        while held.iter().filter(|((w, _), _)| *w == wiki).count() > MAX_HELD_LISTINGS_PER_WIKI {
+            if let Some(at) = held.iter().position(|((w, _), _)| *w == wiki) {
+                held.remove(at);
+            }
+        }
         while held.len() > MAX_HELD_LISTINGS {
             held.pop_front();
         }
