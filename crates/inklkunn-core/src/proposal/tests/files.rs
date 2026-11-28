@@ -1596,6 +1596,21 @@ fn a_file_is_removed_with_its_sidecar_and_nothing_else_under_attachments_is_prop
         ] {
             assert_eq!(removal(files), invalid(Invalid::PathOutsidePages), "{why}");
         }
+        // L-8: the removal of a file the base does not have (or whose sidecar it does not have) is refused when it is made, not left to the
+        // acceptance to find nothing to do.
+        assert_eq!(
+            removal(vec![change("attachments/gone.png", None)]),
+            invalid(Invalid::PathOutsidePages),
+            "a file the base does not have"
+        );
+        assert_eq!(
+            removal(vec![
+                change("attachments/seed.png", None),
+                change("attachments/seed.png.meta.yaml", None)
+            ]),
+            invalid(Invalid::PathOutsidePages),
+            "a sidecar the base does not have"
+        );
         // A rename of a file, either end.
         assert_eq!(
             create(
@@ -1609,6 +1624,7 @@ fn a_file_is_removed_with_its_sidecar_and_nothing_else_under_attachments_is_prop
             invalid(Invalid::PathOutsidePages)
         );
         // The same judgement when a draft is sent: a sidecar appeared since the draft was saved.
+        e.bases.put_page("attachments/new.png", "png");
         let draft = e
             .service
             .create(

@@ -437,6 +437,13 @@ impl ProposalService {
             .map(|f| f.path.as_str())
             .filter(|p| is_attachment_path(p))
             .collect();
+        // **The base has what is removed** (L-8): a removal of a path it does not have changes nothing, and a proposal that says so is
+        // refused when it is made, not left for the acceptance to find nothing to do (or, on a moved tip, the wrong thing).
+        for path in &removed {
+            if !self.bases.file_exists(wiki, &content.base, path)? {
+                return Err(Invalid::PathOutsidePages.into());
+            }
+        }
         for file in removed.iter().filter(|p| file_of_sidecar(p).is_none()) {
             let sidecar = format!("{file}{}", crate::read::SIDECAR_SUFFIX);
             if !removed.contains(sidecar.as_str())
