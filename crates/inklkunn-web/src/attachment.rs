@@ -232,7 +232,8 @@ fn draw(
         .services
         .moderation
         .may_moderate(&ctx.principal, &ctx.wiki);
-    let links = WikiLinks::new(t, slug, None).with_files(origins);
+    let links =
+        WikiLinks::new(t, slug, None).with_files(origins, ctx.services.signing_for(&ctx.wiki));
     let (media, image) = media_type_of_name(name);
     let mut actions: Vec<Choice> = Vec::new();
     let mut tpl = PageTpl {
@@ -344,7 +345,12 @@ fn draw(
         }
     }
     tpl.actions = actions;
-    answer(StatusCode::OK, &head, tpl.render())
+    let mut res = answer(StatusCode::OK, &head, tpl.render());
+    // A page that wrote a signed address (the preview, the download) is written for this view and never stored (RFC 011 D-4).
+    if !links.keeps_pages() {
+        crate::headers::no_store(&mut res);
+    }
+    res
 }
 
 /// `GET /{slug}/-/attachment/{*path}`.

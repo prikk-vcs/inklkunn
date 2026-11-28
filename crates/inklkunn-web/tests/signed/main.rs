@@ -762,3 +762,36 @@ async fn a_page_of_a_restricted_wiki_with_no_image_carries_no_address_and_is_kep
         "a page with no address is served from what was kept"
     );
 }
+
+#[tokio::test]
+async fn the_attachment_page_of_a_restricted_wiki_signs_its_preview_and_is_never_stored() {
+    // The join of A-T3 and A-T4: the page of a file writes a content-origin address (the preview of an image, the link of a download),
+    // so it is signed like a page's images, opens, and is written for this view and never kept.
+    let (w, _key) = vault();
+    let w = with_accounts(w);
+    let reader = person(9);
+    let_read(&w, &reader);
+    let a = get_as(&w, "/vault/-/attachment/tray.png", Some(&reader)).await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body());
+    let images = srcs(&a.body());
+    assert_eq!(images.len(), 1, "{images:?}\n{}", a.body());
+    // The template writes the ampersand as the character reference a browser reads back (`&#38;`).
+    let src = images.first().unwrap().replace("&#38;", "&");
+    assert!(
+        src.starts_with("http://localhost:8081/vault/-/file/tray.png?sig="),
+        "{src}"
+    );
+    let served = on_content(&w, &on_content_origin(&src)).await;
+    assert_eq!(served.status, StatusCode::OK, "{src}");
+    assert_eq!(served.bytes, PNG);
+    assert_eq!(a.header("cache-control"), Some("no-store"));
+    // A download's link is signed the same way.
+    let d = get_as(&w, "/vault/-/attachment/my%20notes.txt", Some(&reader)).await;
+    assert_eq!(d.status, StatusCode::OK, "{}", d.body());
+    let body = d.body().replace("&amp;", "&").replace("&#38;", "&");
+    assert!(
+        body.contains("http://localhost:8081/vault/-/file/my%20notes.txt?sig="),
+        "{body}"
+    );
+    assert_eq!(d.header("cache-control"), Some("no-store"));
+}
