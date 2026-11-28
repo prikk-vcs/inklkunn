@@ -285,6 +285,81 @@ fn the_real_doctor_text_of_0_55_0_0_57_0_and_0_58_0_still_parses() {
     }
 }
 
+/// `doctor` on prikk 0.59.0 after a maintainer key was removed (measured on the published binary, the verification part
+/// shortened): three errors by finding id, and the verification part's `way out [...]` line, headed in 0.59.0's words
+/// (*a publication's signing key is not adopted*; ledger PK-51).
+const DOCTOR_0_59_0_KEY_REMOVED: &str = "\
+doctor repository: /srv/r/.prikk
+verified repository: /srv/r/.prikk
+checked publication trust records: 3
+publication trust issues: 3
+publication-trust [PRIKK-TRUST-PUBLICATION-UNTRUSTED]: block 19fdae5b6a4be99aa884def085d61cc88cbbe203f150f7c7b2dc00389cb40dbc has no trusted MAINTAINER signature
+publication-trust [PRIKK-TRUST-PUBLICATION-UNTRUSTED]: ref-state bfd0031fb1205199fbc4170878d6b9343ccd7046ca7fc74593aa8951b0eb7773 has no trusted MAINTAINER signature
+publication-trust [PRIKK-TRUST-PUBLICATION-UNTRUSTED]: ref-update 0ac1a4b76cd2fe47202b8dd74a67ce0c63a4b73e54da238f7993a7d9c50f21fd has no trusted MAINTAINER signature
+way out [a publication's signing key is not adopted]: adopt the key that signed it with `prikk trust maintainer add --key-id <id> --public-key <hex>` and run `prikk verify` again: a key that was removed stops counting for everything it signed, and adding it back with its original public key restores it; doctor will not auto-trust keys or repair signatures
+error [PRIKK-TRUST-PUBLICATION-UNTRUSTED]: block 19fdae5b6a4be99aa884def085d61cc88cbbe203f150f7c7b2dc00389cb40dbc has no trusted MAINTAINER signature
+  recommendation: adopt the key that signed it with `prikk trust maintainer add --key-id <id> --public-key <hex>` and run `prikk verify` again: a key that was removed stops counting for everything it signed, and adding it back with its original public key restores it; doctor will not auto-trust keys or repair signatures
+error [PRIKK-TRUST-PUBLICATION-UNTRUSTED]: ref-state bfd0031fb1205199fbc4170878d6b9343ccd7046ca7fc74593aa8951b0eb7773 has no trusted MAINTAINER signature
+  recommendation: adopt the key that signed it with `prikk trust maintainer add --key-id <id> --public-key <hex>` and run `prikk verify` again: a key that was removed stops counting for everything it signed, and adding it back with its original public key restores it; doctor will not auto-trust keys or repair signatures
+error [PRIKK-TRUST-PUBLICATION-UNTRUSTED]: ref-update 0ac1a4b76cd2fe47202b8dd74a67ce0c63a4b73e54da238f7993a7d9c50f21fd has no trusted MAINTAINER signature
+  recommendation: adopt the key that signed it with `prikk trust maintainer add --key-id <id> --public-key <hex>` and run `prikk verify` again: a key that was removed stops counting for everything it signed, and adding it back with its original public key restores it; doctor will not auto-trust keys or repair signatures
+issue summary: errors=3, warnings=0, info=0
+error: doctor found repository health errors
+";
+
+#[test]
+fn a_removed_keys_findings_are_read_by_their_id_whatever_the_way_out_heading_says() {
+    // M69 (d): `doctor`'s findings are read by code and subject, never by the heading of the way out beside them.
+    for text in [
+        DOCTOR_0_59_0_KEY_REMOVED.to_owned(),
+        DOCTOR_0_59_0_KEY_REMOVED.replace(
+            "way out [a publication's signing key is not adopted]",
+            "way out [a signature's key is not trusted]",
+        ),
+        DOCTOR_0_59_0_KEY_REMOVED
+            .replace("way out [a publication's signing key is not adopted]: ", ""),
+    ] {
+        let r = parse_doctor_output(&text).unwrap();
+        assert_eq!((r.errors, r.warnings, r.info), (3, 0, 0));
+        let subjects: Vec<_> = r
+            .diagnostics
+            .iter()
+            .filter_map(Diagnostic::publication_subject)
+            .map(|(kind, _)| kind)
+            .collect();
+        assert_eq!(subjects, ["block", "ref-state", "ref-update"]);
+        // A retirement that recorded exactly those three accounts for all of them; one that recorded none, for none.
+        let (rest, taken) = r.without_excused_publication_findings(|_, _| true);
+        assert_eq!(taken, 3);
+        assert!(rest.diagnostics.is_empty() && rest.is_clean_for_recovery());
+        let (rest, taken) = r.without_excused_publication_findings(|_, _| false);
+        assert_eq!((taken, rest.errors), (0, 3));
+    }
+}
+
+#[test]
+fn whatever_prikk_says_of_a_holder_that_exited_at_the_look_is_read_and_kept_and_decides_nothing() {
+    // M69 (d): from 0.59.0 a holder that exited at the moment of the look reads as gone, where it read as "a field of
+    // the holder record is missing or could not be read". The wording of the new reading could not be measured on a
+    // release binary (prikk holds it with a kernel-level test), so no sentence is asserted for it: whatever the line
+    // says is kept as prikk's own words, and the decision is never made from it (ledger PL-8).
+    for liveness in [
+        "a field of the holder record is missing or could not be read",
+        "gone: the holder exited before it could be read",
+        "gone",
+        "appears running (pid 4242)",
+    ] {
+        let text = format!(
+            "/srv/r/.prikk/active/default/active.lock\n  kind: active\n  recorded pid: 4242\n  liveness: {liveness}\n\nliveness is advisory only: a pid may be reused\n"
+        );
+        let locks = parse_unlock_output(&text).unwrap();
+        assert_eq!(locks.len(), 1, "{liveness}");
+        assert_eq!(nth(&locks, 0).liveness, liveness);
+        assert_eq!(nth(&locks, 0).recorded_pid, 4242);
+        assert_eq!(nth(&locks, 0).kind, "active");
+    }
+}
+
 #[test]
 fn the_unlock_listing_is_read_with_its_locks_and_its_advisory_kept_but_not_used() {
     let locks = parse_unlock_output(UNLOCK_TWO).unwrap();

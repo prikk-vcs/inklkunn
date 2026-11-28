@@ -110,6 +110,31 @@ fn what_prikk_prints_about_publication_trust_is_read_strictly() {
 }
 
 #[test]
+fn the_way_out_heading_of_a_removed_key_is_no_finding_and_its_words_decide_nothing() {
+    // M69 (d): prikk 0.59.0 headed the way out of a removed key's findings `way out [a publication's signing key is not
+    // adopted]` (measured on the published binary); an older prikk worded it otherwise. The finding is its id on the
+    // `publication-trust` lines, and the heading is read by neither its words nor its presence.
+    let body = text(
+        &[("block", 'a'), ("ref-state", '1'), ("ref-update", '9')],
+        3,
+    );
+    let plain = parse_publication_trust(&body);
+    for heading in [
+        "way out [a publication's signing key is not adopted]: adopt the key that signed it with `prikk trust maintainer add --key-id <id> --public-key <hex>` and run `prikk verify` again",
+        "way out [a signature's key is not trusted]: adopt it",
+        "way out [anything at all]: whatever prikk says next",
+        "way out []:",
+        "way out",
+    ] {
+        let with = format!("ref publication issues: 0\n{heading}\n{body}{heading}\n");
+        let t = parse_publication_trust(&with);
+        assert_eq!(t, plain, "{heading}");
+        assert_eq!(t.unrecognised, 0, "{heading}");
+        assert_eq!(t.blocks, [id('a')]);
+    }
+}
+
+#[test]
 fn exactly_one_count_line_is_read_and_two_are_refused_whichever_comes_last() {
     // P14: the last one used to win, so a count line planted after prikk's own could make the numbers agree.
     let one = text(&[("block", 'a')], 1);

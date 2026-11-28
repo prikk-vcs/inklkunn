@@ -2727,3 +2727,71 @@ fn a_format_marker_that_is_not_a_number_is_said_so_and_the_flags_reason_is_expla
         build(&queued).lines()
     );
 }
+
+/// What prikk 0.59.0's `doctor` says for a directory left in `.prikk/refs/tmp` (measured on the published binary): the
+/// stage `refs` failed, and the recommendation names `doctor --remove-ref-candidates` (ledger PK-51).
+const REF_CANDIDATE_RECOMMENDATION: &str = "`.prikk/refs/tmp/adir` is an empty directory, which nothing in prikk writes or reads: run `prikk doctor --remove-ref-candidates --plan-only`, then `prikk doctor --remove-ref-candidates` (it holds no bytes, so nothing is saved); if this stage still fails after that: the findings listed with this one name the cause and its command";
+
+#[test]
+fn a_file_or_a_directory_in_the_ref_candidates_is_a_stop_that_names_prikks_command_and_runs_nothing()
+ {
+    // M69 (d): fail closed, in a word of its own, with prikk's command in the stop's words; no step, whatever else the
+    // wiki is flagged for, and recovery never runs the command.
+    let stage = |recommendation: Option<&str>| {
+        diag(
+            Severity::Error,
+            "PRIKK-DOCTOR-VERIFY-STAGE-INCOMPLETE",
+            recommendation,
+        )
+    };
+    let mut w = flagged();
+    w.doctor = doctor(vec![
+        stage(Some(REF_CANDIDATE_RECOMMENDATION)),
+        stage(Some(REF_CANDIDATE_RECOMMENDATION)),
+    ]);
+    let plan = build(&w);
+    assert_eq!(plan.stop, Some(Stop::RefCandidates));
+    assert!(plan.steps.is_empty() && plan.ops().is_empty());
+    assert_eq!(Stop::RefCandidates.as_str(), "ref-candidates");
+    let lines = plan.lines();
+    let said = lines
+        .iter()
+        .find(|l| l.contains("STOP (ref-candidates)"))
+        .unwrap_or_else(|| panic!("{lines:#?}"));
+    for words in [
+        "prikk doctor --remove-ref-candidates --plan-only",
+        "prikk doctor --remove-ref-candidates`",
+        "recovery never runs it",
+        "recovery changes nothing and the wiki stays flagged",
+    ] {
+        assert!(said.contains(words), "{words}: {said}");
+    }
+    // The finding's own path is the repository's and is not echoed into the plan.
+    assert!(!lines.iter().any(|l| l.contains("adir")), "{lines:#?}");
+    // The same stage failing for any other reason is the generic stop, and the flag alone makes no stop of its own.
+    let mut other = flagged();
+    other.doctor = doctor(vec![stage(Some(
+        "restore a sound copy of the sealed history",
+    ))]);
+    assert_eq!(build(&other).stop, Some(Stop::DoctorTrouble));
+    let mut none = flagged();
+    none.doctor = doctor(vec![stage(None)]);
+    assert_eq!(build(&none).stop, Some(Stop::DoctorTrouble));
+    // Information that names the flag asks for nothing.
+    let mut info = flagged();
+    info.doctor = doctor(vec![diag(
+        Severity::Info,
+        "PRIKK-DOCTOR-VERIFY-OK",
+        Some(REF_CANDIDATE_RECOMMENDATION),
+    )]);
+    assert_ne!(build(&info).stop, Some(Stop::RefCandidates));
+    // Beside a pending cleanup it is still this stop, and the cleanup is not finished beside it.
+    let mut beside = cleanup_pending();
+    beside.doctor = doctor(vec![
+        cleanup_error(),
+        stage(Some(REF_CANDIDATE_RECOMMENDATION)),
+    ]);
+    let plan = build(&beside);
+    assert_eq!(plan.stop, Some(Stop::RefCandidates));
+    assert!(plan.steps.is_empty() && plan.ops().is_empty());
+}

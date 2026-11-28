@@ -32,6 +32,10 @@ pub const ACTIVE_CLEANUP_PENDING_CODE: &str = "PRIKK-VERIFY-REF-ACTIVE-CLEANUP-P
 /// 0.55.0 for an interrupted `branch create`; handoff 005 K4). While it stands, every other publication refuses.
 pub const POINTER_LEADS_LOG_CODE: &str = "PRIKK-VERIFY-REF-POINTER-LEADS-LOG";
 
+/// The flag of prikk 0.59.0's `doctor` that removes a file or a directory left in `.prikk/refs/tmp` (ledger PK-51).
+/// Recovery names it in a stop and never runs it.
+pub const REMOVE_REF_CANDIDATES_FLAG: &str = "--remove-ref-candidates";
+
 /// What prikk 0.59.0 says for a pointer that leads its log, before the ref's name: the `seal` first, then `ref
 /// complete` (ledger PK-49).
 const SEAL_FIRST_HEAD: &str = "run `prikk seal --allow-no-audit`: it finishes the publication and the queue, and needs a maintainer key adopted here; `prikk ref complete ";
@@ -163,6 +167,20 @@ impl Diagnostic {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-' | b'.')))
         .then_some(ref_name)
+    }
+
+    /// Does this error or warning name prikk's `doctor --remove-ref-candidates`: a file or a directory in
+    /// `.prikk/refs/tmp` (prikk 0.59.0, ledger PK-51), which keeps `verify` and `doctor` failing and which nothing in
+    /// prikk reads. The
+    /// recommendation names the command and the finding's own code is the verification stage that failed, so the flag is
+    /// the one thing read here; **it is read to be named and never to be run** (the command removes what is there, after
+    /// saving its bytes to prikk's recovery log: a person reads its `--plan-only` first).
+    pub fn names_ref_candidate_removal(&self) -> bool {
+        self.severity != Severity::Info
+            && self
+                .named_flags()
+                .iter()
+                .any(|flag| flag == REMOVE_REF_CANDIDATES_FLAG)
     }
 
     /// The `--flags` this diagnostic's message and recommendation name (without `--plan-only`), in order, without

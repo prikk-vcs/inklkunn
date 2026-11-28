@@ -69,6 +69,27 @@ be the same one (`prikk verify` on the restored copy). If the number is one a ne
 no table for), run the prikk that made the wiki. **After.** `prikk verify` exits 0, a check records *Verified*, and
 `inklkunn wiki recover <wiki>` clears the flag. Nothing here should be done by guessing a number into the file.
 
+## A file or a directory left in `.prikk/refs/tmp`: recovery stops at `ref-candidates`
+
+**What you see.** `inklkunn wiki recover <wiki> --plan` ends with `STOP (ref-candidates)`, and `prikk doctor` (run in the
+repository as its owner) says the stage `refs` failed (*unexpected non-file in ref candidate directory*, or a file that
+nothing in prikk writes or reads), with a recommendation that names `prikk doctor --remove-ref-candidates`. From prikk
+0.59.0 such a thing no longer stops a writer, but `verify` and `doctor` fail on it until it is gone, and they name the
+command. **What it is.** `.prikk/refs/tmp` is where prikk stages a ref's candidate files; something that is not one of
+them is left there (a copy made by hand, an interrupted tool). Recovery makes no step beside it, because `doctor` is not
+clean while the stage fails, and it never runs the command: the command removes things from the repository.
+
+**The step.** Read what prikk would do, then do it, as the user that owns the repository:
+
+```sh
+prikk doctor --remove-ref-candidates --plan-only    # what would go, and where its bytes are saved first
+prikk doctor --remove-ref-candidates                # removes it; prikk keeps the bytes in its recovery log
+```
+
+If the plan names anything that is not debris, stop there and compare with a backup. **After.** `prikk verify` exits 0,
+and `inklkunn wiki recover <wiki>` goes on with whatever else the wiki was flagged for. prikk before 0.59.0 has no such
+command (the file is removed by hand after a backup of `.prikk/`); inklkunn does not name one for it.
+
 ## The commands
 
 Run on the host that runs the service, as the user that owns its data directory, with the same settings as the
@@ -192,7 +213,7 @@ either rewrites the history or puts an unaccepted change into it:
 The other STOP words (`queued-patch-is-not-the-act`, `published-block-is-not-the-act`, `several-queued`,
 `several-acts`, `tip-moved`, `interrupted-state`, `doctor-trouble`, `unknown-lock`, `foreign-process`,
 `history-unreadable`, and those of the sections below: `retirement-unfinished`,
-`cleanup-beside-trust-findings`, `view-creation-unclear` and `format-marker`) are printed with their meaning by `inklkunn wiki recover <wiki> --plan`. Each one is a state
+`cleanup-beside-trust-findings`, `view-creation-unclear`, `format-marker` and `ref-candidates`) are printed with their meaning by `inklkunn wiki recover <wiki> --plan`. Each one is a state
 where the witnesses disagree or recovery has no answer; the principle is the same: read, export, decide, and do not
 guess. Two states have no word, because recovery cannot even read them; they are the next two sections.
 

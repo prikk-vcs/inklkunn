@@ -296,6 +296,11 @@ pub enum Stop {
     /// ref's publication unfinished; or it is not there and nothing is unfinished): the view is at another block, or
     /// its tip cannot be read, or it is not listed while `doctor` names its publication (handoff 005 K4).
     ViewCreationUnclear,
+    /// prikk 0.59.0 reports a file or a directory left in `.prikk/refs/tmp` (older prikk refuse every write over it), and
+    /// names its own command for it (`doctor --remove-ref-candidates`, which saves the bytes to its recovery log first). The stop's
+    /// words name that command; recovery never runs it: it removes things from the repository, and a person reads its
+    /// plan first (maintenance M69 (d)).
+    RefCandidates,
 }
 
 impl Stop {
@@ -317,6 +322,7 @@ impl Stop {
             Stop::HistoryUnreadable => "history-unreadable",
             Stop::FormatMarker => "format-marker",
             Stop::ViewCreationUnclear => "view-creation-unclear",
+            Stop::RefCandidates => "ref-candidates",
         }
     }
 
@@ -355,6 +361,9 @@ impl Stop {
             }
             Stop::ViewCreationUnclear => {
                 "the creation of a view never ended, and what prikk shows is not a state recovery can tell apart: the view is at another block than the one it was forked from, or its block cannot be read, or the view is not listed while doctor names its publication"
+            }
+            Stop::RefCandidates => {
+                "prikk's doctor reports a file or a directory left in `.prikk/refs/tmp`, which keeps `verify` and `doctor` failing; prikk's own command for it is `prikk doctor --remove-ref-candidates --plan-only`, then `prikk doctor --remove-ref-candidates` (it saves the bytes of what it removes to prikk's recovery log first); recovery never runs it, because it removes things from the repository and a person reads its plan first; run it as the user that owns the repository, then recover again (docs/RECOVERY.md, ref-candidates)"
             }
         }
     }
@@ -1236,6 +1245,16 @@ fn build_plan(w: &Witness, discard: &DiscardInput, unused: &mut Option<String>) 
             .any(|d| d.code == PUBLICATION_UNTRUSTED_CODE)
     {
         stop(&mut plan, Stop::CleanupBesideTrustFindings);
+        return plan;
+    }
+    // A file or a directory left in `.prikk/refs/tmp` (prikk 0.59.0): a stop of its own that names prikk's command and
+    // never runs it. It comes before the generic one below, which would say only that doctor reports damage.
+    if w.doctor
+        .others()
+        .iter()
+        .any(|d| d.names_ref_candidate_removal())
+    {
+        stop(&mut plan, Stop::RefCandidates);
         return plan;
     }
     // The debris warning is nobody's business (M16, PK-46), and the signer's two steps that ask for "exactly this one
