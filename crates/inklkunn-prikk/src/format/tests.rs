@@ -213,3 +213,107 @@ fn the_sentence_for_a_marker_that_is_not_a_number_names_the_file_and_claims_noth
     );
     assert!(!said.chars().any(|c| c.is_ascii_digit()), "{said}");
 }
+
+/// prikk 0.59.0's integrity error for a lost marker, as the published binary printed it (maintenance M69; ledger
+/// PK-51): `reason` is `absent` or `empty`.
+fn lost_marker(reason: &str) -> String {
+    format!(
+        "error: integrity error: the format marker is lost (.prikk/FORMAT is {reason}): `prikk format upgrade` verifies the repository and writes format 8 (prikk before 0.57.0 does not open format 8); or restore a sound copy of the sealed history: `prikk setup <new-dir>`, then, in <new-dir>, `prikk archive verify <backup>` and `prikk archive import <backup> --adopt` (or `prikk bundle import --input <bundle>` for one branch); the key that sealed the history must be adopted in <new-dir> (`archive verify` reports it). Only sealed history travels in a backup: a commit still waiting for a `prikk seal` is made again there\n"
+    )
+}
+
+/// What prikk 0.59.0 says over a `.prikk` that holds only what a killed `init` leaves (measured on the published binary
+/// with an empty `.prikk`).
+const KILLED_INIT: &str = "error: precondition not met: the format marker .prikk/FORMAT is absent: an `init` did not finish here: `prikk init` finishes it\n";
+
+#[test]
+fn prikk_0_59_0s_lost_marker_and_killed_init_are_a_damaged_marker_that_names_no_number() {
+    for said in [
+        lost_marker("absent"),
+        lost_marker("empty"),
+        KILLED_INIT.to_owned(),
+    ] {
+        for running in [None, Some(V054), Some(V057), Some(V058), Some((0, 59, 0))] {
+            assert_eq!(
+                classify_format_error(Some(1), b"", &said, running),
+                Some(FormatError::Marker { format: None }),
+                "{running:?}: {said}"
+            );
+        }
+        // Without the `error:` prefix and padded, as for the other sentences.
+        let bare = said.trim_start_matches("error: ");
+        assert_eq!(
+            classify_format_error(Some(1), b"", &format!("  {bare}\n"), Some(V057)),
+            Some(FormatError::Marker { format: None })
+        );
+    }
+}
+
+#[test]
+fn the_lost_marker_sentences_are_matched_whole_and_under_the_same_conditions_as_the_others() {
+    let refusal = br#"{"schema_version":"refusal-v1","refusal":"precondition-not-met","reason":null,"message":"x"}"#;
+    for said in [lost_marker("absent"), KILLED_INIT.to_owned()] {
+        assert!(classify_format_error(Some(1), b"", &said, Some(V057)).is_some());
+        assert_eq!(
+            classify_format_error(Some(1), refusal, &said, Some(V057)),
+            None
+        );
+        for code in [Some(0), Some(2), Some(101), None] {
+            assert_eq!(
+                classify_format_error(code, b"", &said, Some(V057)),
+                None,
+                "{code:?}"
+            );
+        }
+    }
+    let lost = lost_marker("absent");
+    let init_tail = KILLED_INIT.trim_start_matches("error: precondition not met: ");
+    for (what, said) in [
+        // A name a contributor chose never makes some other refusal a format error.
+        (
+            "a page title",
+            format!("error: page \"{}\" not found", lost.trim_start_matches("error: ").trim()),
+        ),
+        ("another reason", lost.replace("is absent", "is unreadable")),
+        ("another file", lost.replace(".prikk/FORMAT", ".prikk/OTHER")),
+        (
+            "another word for the error",
+            lost.replace("integrity error", "i/o error"),
+        ),
+        (
+            "another advice",
+            lost.replace("`prikk format upgrade`", "`prikk format downgrade`"),
+        ),
+        ("a second line", format!("{lost}and more\n")),
+        (
+            "a carriage return",
+            lost.replace("; or restore", "\r or restore"),
+        ),
+        (
+            "no advice",
+            "error: integrity error: the format marker is lost (.prikk/FORMAT is absent)\n".to_owned(),
+        ),
+        (
+            "a killed init that says more",
+            KILLED_INIT.replace("finishes it", "finishes it, and more"),
+        ),
+        (
+            "a killed init of another file",
+            KILLED_INIT.replace(".prikk/FORMAT", ".prikk/OTHER"),
+        ),
+        (
+            "a killed init that is another refusal",
+            KILLED_INIT.replace("an `init` did not finish here", "a `seal` did not finish here"),
+        ),
+        (
+            "a killed init after other words",
+            format!("error: page precondition not met: {init_tail}"),
+        ),
+    ] {
+        assert_eq!(
+            classify_format_error(Some(1), b"", &said, Some(V057)),
+            None,
+            "{what}: {said}"
+        );
+    }
+}

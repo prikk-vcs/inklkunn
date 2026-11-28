@@ -783,21 +783,63 @@ pub fn unsupported_format_version(message: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
-/// Is `message` (prikk's stderr, with or without the `error:` prefix) **exactly** prikk's integrity error for a format
-/// marker it cannot read as a number: `integrity error: the repository format marker .prikk/FORMAT holds "<text>", which
-/// is not a format number this version reads (it reads formats 6 and 7)` (maintenance M20)? Measured on prikk 0.55.0
-/// and 0.57.0 with the markers `8\r\n`, ` 8\n`, `x\n`, an empty file and others: `<text>` is the marker's first line in
-/// Rust's `Debug` escapes (`\r`, `\"`, `\\`, `\u{…}`), so it holds no bare double quote, and the list is the formats
-/// that prikk reads (`6 and 7`, `6, 7 and 8`).
+/// Is `message` (prikk's stderr, with or without the `error:` prefix) **exactly** one of prikk's sentences for a format
+/// marker it cannot use, none of which names a format number? Three are known, and each is a damaged marker on every
+/// prikk:
+///
+/// * the integrity error for a marker it cannot read as a number (maintenance M20): `integrity error: the repository
+///   format marker .prikk/FORMAT holds "<text>", which is not a format number this version reads (it reads formats 6
+///   and 7)`. Measured on prikk 0.55.0 to 0.58.0 with the markers `8\r\n`, ` 8\n`, `x\n`, an empty file and others:
+///   `<text>` is the marker's first line in Rust's `Debug` escapes (`\r`, `\"`, `\\`, `\u{…}`), so it holds no bare
+///   double quote, and the list is the formats that prikk reads (`6 and 7`, `6, 7 and 8`);
+/// * prikk 0.59.0's integrity error for a **lost** marker (maintenance M69; ledger PK-51): `integrity error: the format
+///   marker is lost (.prikk/FORMAT is absent): `prikk format upgrade` verifies the repository and writes format 8 …`,
+///   with `empty` for `absent` when the file is there and holds nothing (0.59.0 says this where 0.55.0 to 0.58.0 said
+///   `holds ""`). The advice after the colon is prikk's own, on one line, and is read only as far as its first clause;
+/// * prikk 0.59.0's refusal for a `.prikk` that holds only what a killed `init` leaves: `precondition not met: the
+///   format marker .prikk/FORMAT is absent: an `init` did not finish here: `prikk init` finishes it`, whole. **Nothing
+///   here runs that `init`**: it is the person's to run; the wiki is flagged and recovery stops at the marker.
 ///
 /// The text itself is never kept or shown: it is somebody's file. **Never a substring match**, as for
-/// [`unsupported_format_version`]: only the whole sentence counts, and what follows the closing quote is checked word
-/// for word.
+/// [`unsupported_format_version`]: only a whole sentence counts, and what follows the closing quote of the first is
+/// checked word for word.
 pub fn unreadable_format_marker(message: &str) -> bool {
-    const HEAD: &str = "integrity error: the repository format marker .prikk/FORMAT holds \"";
-    const MIDDLE: &str = ", which is not a format number this version reads (it reads formats ";
     let message = message.trim();
     let message = message.strip_prefix("error:").map_or(message, str::trim);
+    marker_read_as_no_number(message) || lost_format_marker(message) || killed_init_marker(message)
+}
+
+/// prikk 0.59.0's integrity error for a lost marker (see [`unreadable_format_marker`]): the reason in the parentheses is
+/// one of the two known (`absent`, `empty`), and the advice that follows begins with the command that repairs it and
+/// stays on one line.
+fn lost_format_marker(message: &str) -> bool {
+    const HEAD: &str = "integrity error: the format marker is lost (.prikk/FORMAT is ";
+    const ADVICE: &str = "): `prikk format upgrade` verifies the repository and writes format 8 (prikk before 0.57.0 does not open format 8)";
+    let Some(rest) = message.strip_prefix(HEAD) else {
+        return false;
+    };
+    let Some(after_reason) = rest
+        .strip_prefix("absent")
+        .or_else(|| rest.strip_prefix("empty"))
+    else {
+        return false;
+    };
+    after_reason
+        .strip_prefix(ADVICE)
+        .is_some_and(|tail| !tail.contains(['\n', '\r']))
+}
+
+/// prikk 0.59.0's refusal for what a killed `init` leaves (see [`unreadable_format_marker`]), whole.
+fn killed_init_marker(message: &str) -> bool {
+    message
+        == "precondition not met: the format marker .prikk/FORMAT is absent: an `init` did not finish here: `prikk init` finishes it"
+}
+
+/// prikk's integrity error for a marker it cannot read as a number (maintenance M20), whole; see
+/// [`unreadable_format_marker`].
+fn marker_read_as_no_number(message: &str) -> bool {
+    const HEAD: &str = "integrity error: the repository format marker .prikk/FORMAT holds \"";
+    const MIDDLE: &str = ", which is not a format number this version reads (it reads formats ";
     let Some(rest) = message.strip_prefix(HEAD) else {
         return false;
     };

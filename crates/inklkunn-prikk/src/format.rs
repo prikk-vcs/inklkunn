@@ -113,11 +113,11 @@ pub fn format_marker_sentence(format: u64) -> String {
     )
 }
 
-/// What an operator is told of a format marker prikk could not read as a number (M20). It says what prikk said, names
-/// the file, and claims nothing about the rest of the repository; the marker's text is not repeated (it is the
-/// repository's file).
+/// What an operator is told of a format marker prikk could not read as a number (M20), or from 0.59.0 says is lost
+/// (M69: absent, empty, or what a killed `init` leaves). It says what prikk said, names the file, and claims nothing
+/// about the rest of the repository; the marker's text is not repeated (it is the repository's file).
 pub fn unreadable_marker_sentence() -> String {
-    "prikk says the format marker (`.prikk/FORMAT`) holds something that is not a format number it reads, and will not open the repository: the marker is damaged (a stray character, an empty file); compare it with a backup, and do not take the rest of the repository to be intact".to_owned()
+    "prikk says the format marker (`.prikk/FORMAT`) holds something that is not a format number it reads, or is lost, and will not open the repository: the marker is damaged (a stray character, an empty file) or gone; compare it with a backup, and do not take the rest of the repository to be intact".to_owned()
 }
 
 /// What an operator is told of a damaged or unknown marker, by what prikk named (`None`: no number).

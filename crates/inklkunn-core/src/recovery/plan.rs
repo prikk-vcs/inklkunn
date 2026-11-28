@@ -246,7 +246,7 @@ pub enum MarkerError {
     /// prikk named the format (maintenance M17).
     Numbered(u64),
     /// prikk's own integrity error: the marker holds something that is not a format number (`8\r\n`, an empty file;
-    /// maintenance M20).
+    /// maintenance M20), or, from prikk 0.59.0, is lost (absent or empty, or what a killed `init` leaves; M69).
     NotANumber,
 }
 
@@ -1064,7 +1064,7 @@ fn build_plan(w: &Witness, discard: &DiscardInput, unused: &mut Option<String>) 
             MarkerError::Numbered(format) => format!(
                 "prikk refuses the repository by its format marker (format {format}), which this prikk is not known to refuse: nothing else of prikk could be read"
             ),
-            MarkerError::NotANumber => "prikk refuses the repository because its format marker holds something that is not a format number: nothing else of prikk could be read".to_owned(),
+            MarkerError::NotANumber => "prikk refuses the repository because its format marker holds something that is not a format number, or is lost: nothing else of prikk could be read".to_owned(),
         });
         plan.stop = Some(Stop::FormatMarker);
         return plan;
