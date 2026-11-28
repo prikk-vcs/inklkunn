@@ -10,6 +10,14 @@
 - [Threat model](inklkunn-03-threat-model.md)
 - [Internal design](inklkunn-04-internal-design.md)
 
+# The operator's guide
+
+- [The operator's guide](operator-guide.md)
+  - [Two hosts, the proxy and TLS](operator-hosts-and-proxy.md)
+  - [Running the server](operator-running.md)
+  - [Backup, restore and upgrading](operator-backup-and-restore.md)
+  - [Watching the server](operator-watching.md)
+
 # Living records
 
 - [Upstream dependency ledger](inklkunn-upstream-dependency-ledger.md)

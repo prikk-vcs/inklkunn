@@ -8,7 +8,9 @@ background, the goals and who decides what, then the [requirements specification
 the contract every design must satisfy. The roadmap and milestones are in the repository's `ROADMAP.md`;
 the design records are under `rfcs/`; where the project stands right now is `docs/STATUS.md`.
 
-User documentation (features, tutorials, the API reference) is added here as the milestones ship.
+The [operator's guide](operator-guide.md) is for whoever runs a server: the two hosts and the proxy, the settings, the
+container, backup and restore, and what to watch. User documentation (features, tutorials, the API reference) is added
+here as the milestones ship.
 
 The living records that are not chapters of this book live beside it in the repository: the
 [status brief](https://github.com/prikk-vcs/inklkunn/blob/main/docs/STATUS.md), the
