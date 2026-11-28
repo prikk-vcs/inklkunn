@@ -158,6 +158,12 @@ pub trait RenderLinks {
     fn image(&self, _src: &str) -> Option<Embed> {
         None
     }
+    /// Where a Markdown link `[text](dest)` leads when `dest` names a file of the wiki (a relative path): **the page about the file,
+    /// never its bytes**, so a download is one deliberate step (RFC 011 D-3). `None` (the default, and the answer for a `dest` that is
+    /// not a file of the wiki) leaves the link as the parser wrote it. Asked only for the page's own links.
+    fn attachment_link(&self, _dest: &str) -> Option<String> {
+        None
+    }
     /// The href of a tag page, if tags have one.
     fn tag(&self, _tag: &str) -> Option<String> {
         None
@@ -1175,6 +1181,11 @@ fn rewrite_links<'a>(
                     out.push(Event::Html(CowStr::from(a)));
                 } else {
                     opened.push(Opened::Kept);
+                    // A link to a file of the wiki leads to the page about it (the page's own links, not an included page's).
+                    let dest_url = decide_images
+                        .then(|| links.attachment_link(&dest_url))
+                        .flatten()
+                        .map_or(dest_url, CowStr::from);
                     out.push(Event::Start(Tag::Link {
                         link_type,
                         dest_url,

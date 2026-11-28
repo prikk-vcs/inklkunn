@@ -191,6 +191,24 @@ impl<'a> PageLinks<'a> {
         }
     }
 
+    /// The address of the page about the attachment `rel`, **when the file is there to be about** (RFC 011 D-3): the tip holds it (shown,
+    /// hidden, not checked yet: the page says which), or, in an older version, the tip still holds a file that has changed. A file that is
+    /// not there, or that has been removed since, has no page to lead to: `None`, and the link is as it was. Asked of a link that is no
+    /// image (an image is [`PageLinks::embed`]'s), and only when the surface writes attachments' addresses.
+    fn attachment_page_of(&self, rel: &str) -> Option<String> {
+        let decide = self.embeds?;
+        let page = self.presentation.attachment_page(rel)?;
+        let path = attachment_path(rel)?;
+        match decide(&path) {
+            Ok(EmbedState::Absent | EmbedState::Removed) => None,
+            Ok(_) => Some(page),
+            Err(e) => {
+                self.failure.borrow_mut().get_or_insert(e);
+                None
+            }
+        }
+    }
+
     /// The first failure to read an included page, if any: a page that was rendered around it is not a page
     /// to keep.
     pub(super) fn take_failure(&self) -> Option<ReadError> {
@@ -260,6 +278,14 @@ impl RenderLinks for PageLinks<'_> {
                         None => LinkHref::Missing { href: None },
                     };
                 }
+                // A link to a file that is no image leads to the page about it, never to its bytes (RFC 011 D-3): a download is one
+                // deliberate step. A name no file has is the missing page it always was.
+                if let Some(page) = self.attachment_page_of(&target) {
+                    return LinkHref::Page {
+                        href: page,
+                        title: None,
+                    };
+                }
                 let href = self.presentation.create_href(&target);
                 seen.dangling.insert(target);
                 LinkHref::Missing { href }
@@ -285,6 +311,11 @@ impl RenderLinks for PageLinks<'_> {
     /// A Markdown image whose `src` is a relative path that leads to a file under `attachments/` (from this page's own directory).
     fn image(&self, src: &str) -> Option<Embed> {
         self.embed(&relative_attachment(self.from_path, src)?)
+    }
+
+    /// A Markdown link whose destination is a relative path that leads to a file under `attachments/`: the page about it.
+    fn attachment_link(&self, dest: &str) -> Option<String> {
+        self.attachment_page_of(&relative_attachment(self.from_path, dest)?)
     }
 
     fn transclusion(&self, link: &Link) -> Option<Transclusion> {
@@ -317,7 +348,7 @@ impl RenderLinks for PageLinks<'_> {
 /// The path below `attachments/` that the relative address `src`, written in the page at `from`, leads to; `None` when it does not lead
 /// to a file there (it has a scheme, a query or a fragment, or leaves the repository, or goes elsewhere). Percent-escapes are read as an
 /// address reads them.
-fn relative_attachment(from: &str, src: &str) -> Option<String> {
+pub(super) fn relative_attachment(from: &str, src: &str) -> Option<String> {
     if src.is_empty()
         || src.starts_with(['/', '\\'])
         || src.contains(['?', '#', '\\'])

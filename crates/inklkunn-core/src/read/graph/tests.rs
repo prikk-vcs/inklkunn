@@ -96,7 +96,10 @@ fn graph() -> (LinkGraph, TempDir) {
     );
     let entries = entries_from_tree(r, 1000).expect("entries");
     let index = TitleIndex::new("tip", entries);
-    (LinkGraph::build(&index, r, 1 << 20), tmp)
+    (
+        LinkGraph::build(&index, r, 1 << 20, &std::collections::BTreeMap::new()),
+        tmp,
+    )
 }
 
 fn titles(pages: &[&GraphPage]) -> Vec<String> {
@@ -201,4 +204,73 @@ fn a_page_that_cannot_be_read_is_still_a_page_of_the_graph() {
     assert!(g.pages().iter().any(|p| p.entry.title == "Binary"));
     // It is not listed as an orphan or a dead end: it says nothing either way.
     assert!(!titles(&g.orphans()).contains(&"Binary".to_owned()));
+}
+
+/// The files the tip holds, with a size each.
+fn files(paths: &[&str]) -> std::collections::BTreeMap<String, u64> {
+    paths.iter().map(|p| ((*p).to_owned(), 3)).collect()
+}
+
+#[test]
+fn a_page_that_embeds_or_links_to_a_file_the_tip_holds_is_a_backlink_of_the_file_and_names_no_wanted_page() {
+    let tmp = TempDir::new("graph-files");
+    let r = &tmp.0;
+    write(
+        r,
+        "pages/Home.md",
+        &page(
+            &["title: Home"],
+            "A wiki embed ![[tray.png]] and a link [[plan.pdf]] and [[gone.pdf]].\n\nA Markdown image ![the tray](../attachments/tray.png) and [the notes](../attachments/sub/notes.txt).\n\n```\n![code](../attachments/tray.png)\n```\n",
+        ),
+    );
+    write(
+        r,
+        "pages/Other.md",
+        &page(&["title: Other"], "![[tray.png|200]] and [a page](Home).\n"),
+    );
+    let entries = entries_from_tree(r, 1000).expect("entries");
+    let index = TitleIndex::new("tip", entries);
+    let held = files(&[
+        "attachments/tray.png",
+        "attachments/plan.pdf",
+        "attachments/sub/notes.txt",
+    ]);
+    let g = LinkGraph::build(&index, r, 1 << 20, &held);
+    let by = |path: &str| -> Vec<(String, BacklinkKind, usize)> {
+        g.attachment_backlinks(path)
+            .iter()
+            .map(|b| (b.from_title.clone(), b.kind, b.context.len().min(1)))
+            .collect()
+    };
+    assert_eq!(
+        by("attachments/tray.png"),
+        [
+            ("Home".to_owned(), BacklinkKind::Include, 1),
+            ("Home".to_owned(), BacklinkKind::Include, 1),
+            ("Other".to_owned(), BacklinkKind::Include, 1),
+        ],
+        "an embed, a Markdown image (not the one in code) and another page's embed"
+    );
+    assert_eq!(
+        by("attachments/plan.pdf"),
+        [("Home".to_owned(), BacklinkKind::Link, 1)]
+    );
+    assert_eq!(
+        by("attachments/sub/notes.txt"),
+        [("Home".to_owned(), BacklinkKind::Link, 1)]
+    );
+    assert!(g.attachment_backlinks("attachments/none.png").is_empty());
+    // A name no file has is the wanted page it always was; a file the tip holds is not one.
+    let wanted: Vec<String> = g.wanted().into_iter().map(|w| w.title).collect();
+    assert_eq!(wanted, ["gone.pdf"]);
+    // The context is the line of the page's source.
+    assert!(g.attachment_backlinks("attachments/plan.pdf")[0]
+        .context
+        .contains("[[plan.pdf]]"));
+}
+
+#[test]
+fn a_tip_with_no_files_builds_the_graph_it_always_did() {
+    let (g, _tmp) = graph();
+    assert!(g.attachment_backlinks("attachments/logo.png").is_empty());
 }

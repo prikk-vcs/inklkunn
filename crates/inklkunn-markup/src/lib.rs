@@ -24,6 +24,7 @@ pub mod anchor;
 pub mod frontmatter;
 pub mod lint;
 pub mod path;
+pub mod references;
 pub mod render;
 pub mod resolve;
 pub mod scan;

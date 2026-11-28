@@ -733,6 +733,54 @@ fn a_file_hide_does_not_hide_the_content_of_the_change_in_what_a_surface_says_of
     );
 }
 
+#[test]
+fn a_link_to_a_file_that_is_no_image_leads_to_its_page_and_never_to_its_bytes() {
+    let r = rig(&[
+        (
+            "pages/Home.md",
+            &home("A [[plan.pdf]], [the notes](../attachments/sub/notes.txt), [[gone.pdf]] and [a page](Other)."),
+        ),
+        ("pages/Other.md", "---\ntitle: Other\n---\n\nx\n"),
+        ("attachments/plan.pdf", "%PDF"),
+        ("attachments/sub/notes.txt", "notes"),
+    ]);
+    r.w.fake().show(
+        1,
+        shows(vec![
+            op("create-file", &["pages/Home.md"]),
+            op("create-file", &["pages/Other.md"]),
+            op("create-file", &["attachments/plan.pdf"]),
+            op("create-file", &["attachments/sub/notes.txt"]),
+        ]),
+    );
+    let html = html_of(&r);
+    assert!(html.contains(r#"href="/w/-/attachment/plan.pdf""#), "{html}");
+    assert!(
+        html.contains(r#"href="/w/-/attachment/sub/notes.txt""#),
+        "{html}"
+    );
+    assert!(!html.contains("/-/file/"), "never the bytes: {html}");
+    // A name no file has is the missing page it was, and a page is a page.
+    assert!(html.contains("/w/-/create?title=gone.pdf"), "{html}");
+    assert!(html.contains(r#"href="Other""#), "{html}");
+    // A hidden file is still a page to lead to: it says what it is.
+    r.hide_path(1, "attachments/plan.pdf");
+    let hidden = html_of(&r);
+    assert!(
+        hidden.contains(r#"href="/w/-/attachment/plan.pdf""#),
+        "{hidden}"
+    );
+    // A surface that gives no address for a file leaves the link as it was.
+    let plain = rig(&[
+        ("pages/Home.md", &home("A [[plan.pdf]].")),
+        ("attachments/plan.pdf", "%PDF"),
+    ]);
+    match plain.service.page(&plain.w.wiki, None, "Home", &Plain).unwrap() {
+        PageOutcome::Found(view) => assert!(!view.html.as_str().contains("attachment"), "{}", view.html),
+        other => panic!("{other:?}"),
+    }
+}
+
 // ------------------------------------------------------------------------------------ the sanitizer
 
 #[test]

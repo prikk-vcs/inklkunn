@@ -184,3 +184,45 @@ fn an_included_pages_markdown_images_are_not_decided_with_the_including_pages_pa
     );
     assert_eq!(links.0.borrow().as_slice(), ["attachments/o.png"]);
 }
+
+#[test]
+fn a_markdown_link_to_a_file_leads_to_the_page_about_it_and_other_links_are_as_the_parser_wrote_them()
+{
+    struct Files(RefCell<Vec<String>>);
+    impl RenderLinks for Files {
+        fn link(&self, _: &Link) -> LinkHref {
+            LinkHref::Missing { href: None }
+        }
+        fn attachment_link(&self, dest: &str) -> Option<String> {
+            self.0.borrow_mut().push(dest.to_owned());
+            dest.strip_prefix("attachments/")
+                .map(|name| format!("/w/-/attachment/{name}"))
+        }
+        fn transclusion(&self, link: &Link) -> Option<inklkunn_markup::Transclusion> {
+            Some(inklkunn_markup::Transclusion {
+                href: "/w/Inc".to_owned(),
+                label: "From".to_owned(),
+                title: link.target.clone(),
+                path: "pages/Inc.md".to_owned(),
+            })
+        }
+        fn transclusion_body(&self, _: &inklkunn_markup::Transclusion) -> Option<String> {
+            Some("[inner](attachments/inner.pdf)\n".to_owned())
+        }
+    }
+    let links = Files(RefCell::new(Vec::new()));
+    let rendered = render_html(
+        "See [the plan](attachments/plan.pdf) and [a page](Other) and [out](https://example.org/x).\n\n![[Inc]]\n",
+        &links,
+    );
+    let h = &rendered.unsanitized_html;
+    assert!(h.contains(r#"href="/w/-/attachment/plan.pdf""#), "{h}");
+    assert!(h.contains(r#"href="Other""#), "{h}");
+    assert!(h.contains(r#"href="https://example.org/x""#), "{h}");
+    // An included page's links are not decided with the including page's paths, and an external one is not asked at all.
+    assert!(h.contains(r#"href="attachments/inner.pdf""#), "{h}");
+    assert_eq!(
+        links.0.borrow().as_slice(),
+        ["attachments/plan.pdf", "Other"]
+    );
+}

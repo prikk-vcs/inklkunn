@@ -27,7 +27,9 @@ use inklkunn_markup::render::IMAGE_EXTENSIONS;
 use inklkunn_markup::{Page, Via, nfc_trim, normalize};
 use inklkunn_store::{IndexEntry, WikiRecord};
 
+use super::attachment::attachment_path;
 use super::index::{MAX_REDIRECT_HOPS, TitleIndex};
+use super::links::relative_attachment;
 use super::{ReadError, ReadService};
 use crate::governance::Interwiki;
 
@@ -138,6 +140,9 @@ pub struct LinkGraph {
     inbound: HashMap<String, Vec<Backlink>>,
     /// Normalized wanted title → (first spelling, the pages that link to it).
     wanted: BTreeMap<String, (String, Vec<Backlink>)>,
+    /// Attachment path (`attachments/…`) → the pages that embed it or link to it: a `![[file.png]]`, a `[[file.pdf]]`, a Markdown image or a
+    /// Markdown link to a file the tip holds (RFC 011 D-6: a removal's review names them).
+    attached: HashMap<String, Vec<Backlink>>,
     redirects: Vec<RedirectIssue>,
 }
 
@@ -161,6 +166,12 @@ impl LinkGraph {
     /// The pages that link to the page at `path`, in path order.
     pub fn backlinks(&self, path: &str) -> &[Backlink] {
         self.inbound.get(path).map_or(&[], Vec::as_slice)
+    }
+
+    /// **The pages that embed or link to the attachment at `path`** (`attachments/…`), in path order: the pages a removal of the file
+    /// would leave without it. A page that names the file twice is listed for each line.
+    pub fn attachment_backlinks(&self, path: &str) -> &[Backlink] {
+        self.attached.get(path).map_or(&[], Vec::as_slice)
     }
 
     /// The pages that link to `title`, which is no page.
@@ -215,8 +226,15 @@ impl LinkGraph {
     }
 
     /// Build the graph of `index` from the extracted tree at `root`. Pages bigger than `page_max_bytes` are
-    /// pages with no edges.
-    pub fn build(index: &TitleIndex, root: &Path, page_max_bytes: u64) -> LinkGraph {
+    /// pages with no edges. `attachments` is what the tip holds under `attachments/` (the repository paths): a link to one of those is
+    /// no wanted page, it is a backlink of the file.
+    pub fn build(
+        index: &TitleIndex,
+        root: &Path,
+        page_max_bytes: u64,
+        attachments: &BTreeMap<String, u64>,
+    ) -> LinkGraph {
+        let mut attached: HashMap<String, Vec<Backlink>> = HashMap::new();
         let mut inbound: HashMap<String, Vec<Backlink>> = HashMap::new();
         let mut wanted: BTreeMap<String, (String, Vec<Backlink>)> = BTreeMap::new();
         let mut outbound: HashMap<String, HashSet<String>> = HashMap::new();
@@ -256,6 +274,16 @@ impl LinkGraph {
                 match resolution.via {
                     Via::Interwiki | Via::SamePage => {}
                     Via::Dangling => {
+                        // A file the tip holds is no page that is missing: it is linked, and the file's backlink is this page.
+                        if let Some(file) = attachment_path(&target)
+                            .filter(|path| attachments.contains_key(path))
+                        {
+                            let slot = attached.entry(file).or_default();
+                            if slot.len() < MAX_BACKLINKS {
+                                slot.push(from(kind));
+                            }
+                            continue;
+                        }
                         // A file named in an embed is not a page that is missing.
                         let file = link.embed
                             && target.rsplit('.').next().is_some_and(|e| {
@@ -294,6 +322,36 @@ impl LinkGraph {
                     }
                 }
             }
+            // The Markdown links and images of the page that lead to a file the tip holds.
+            if !attachments.is_empty() {
+                let body_lines: Vec<&str> = page.body.lines().collect();
+                for reference in
+                    inklkunn_markup::references::destinations(&page.body, MAX_LINKS_PER_PAGE)
+                {
+                    let Some(file) = relative_attachment(&entry.path, &reference.dest)
+                        .and_then(|rel| attachment_path(&rel))
+                        .filter(|path| attachments.contains_key(path))
+                    else {
+                        continue;
+                    };
+                    let slot = attached.entry(file).or_default();
+                    if slot.len() < MAX_BACKLINKS {
+                        slot.push(Backlink {
+                            from_path: entry.path.clone(),
+                            from_title: entry.title.clone(),
+                            kind: if reference.image {
+                                BacklinkKind::Include
+                            } else {
+                                BacklinkKind::Link
+                            },
+                            context: body_lines
+                                .get(reference.line.saturating_sub(1))
+                                .map(|l| shorten(l))
+                                .unwrap_or_default(),
+                        });
+                    }
+                }
+            }
         }
         // A redirect is a link to its target.
         for entry in index.entries() {
@@ -327,7 +385,7 @@ impl LinkGraph {
                 context: String::new(),
             });
         }
-        for list in inbound.values_mut() {
+        for list in inbound.values_mut().chain(attached.values_mut()) {
             list.sort_by(|a, b| {
                 (&a.from_path, a.kind as u8, &a.context).cmp(&(
                     &b.from_path,
@@ -365,6 +423,7 @@ impl LinkGraph {
             pages,
             inbound,
             wanted,
+            attached,
             redirects,
         }
     }
@@ -449,14 +508,31 @@ impl ReadService {
             return Ok(graph);
         }
         let max = self.config.page_max_bytes;
-        let graph =
-            Arc::new(self.with_tree(wiki, &tip, |root| Ok(LinkGraph::build(&index, root, max)))?);
+        let attachments = self.attachments_at(wiki, &tip)?;
+        let graph = Arc::new(self.with_tree(wiki, &tip, |root| {
+            Ok(LinkGraph::build(&index, root, max, &attachments))
+        })?);
         let mut held = self.graphs.lock().unwrap_or_else(PoisonError::into_inner);
         held.retain(|(w, g)| !(*w == wiki.id && g.tip() == graph.tip()));
         held.push((wiki.id.clone(), Arc::clone(&graph)));
         let excess = held.len().saturating_sub(MAX_MEMORY_GRAPHS);
         held.drain(..excess);
         Ok(graph)
+    }
+
+    /// **The pages at the view's tip that embed or link to the file `path`** (`attachments/…`): what a removal's review names, so that a
+    /// reviewer sees what the removal leaves without its image (RFC 011 D-6). The link graph of the tip, built once per tip and held
+    /// (INV-5); the answer is bounded as every backlink list is ([`MAX_BACKLINKS`]).
+    pub fn attachment_backlinks(
+        &self,
+        wiki: &WikiRecord,
+        view: Option<&str>,
+        path: &str,
+    ) -> Result<Vec<Backlink>, ReadError> {
+        Ok(self
+            .link_graph(wiki, view)?
+            .attachment_backlinks(path)
+            .to_vec())
     }
 
     fn remembered_graph(
