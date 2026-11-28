@@ -163,11 +163,17 @@ treat that place as you treat the backups. A backup and the secret together open
 ## Takedown of a file and a backup
 
 A moderator can hide one attachment (a per-file hide). **The hide is bound to the change that last wrote the file**: it
-hides the file as that change left it. A later change that writes the same file again (an import of a folder with
-`wiki import-folder --replace-existing`, an accepted proposal) makes it the later change's file, which no hide reaches.
-After you re-import a folder, check the files you had taken down and hide them again. A backup holds a hidden file as
-every copy of a repository does: hiding is not removing (see
-[SECURITY.md](https://github.com/prikk-vcs/inklkunn/blob/main/SECURITY.md)).
+hides the file as that change left it, and its sidecar (the note of its licence and attribution) with it, wherever the
+sidecar was written. A proposal cannot write an attachment, and `wiki import-bundle` makes a new wiki, so the one way to
+write a file again in an existing wiki is `wiki import-folder`; **it refuses, by name, a path (a file or its sidecar) that
+carries a hide in force**, with or without `--replace-existing`. Unhide the file first if you mean to replace it, and hide it
+again after. A write that goes around the server (a change made straight in the repository with prikk) is not seen by the
+hide; do not do that to a wiki that has hidden files.
+
+An export (`wiki export`) leaves a hidden file and its sidecar out, **but its manifest names their paths and the reasons**
+(`tombstones.files`, and `files_withheld` for a file whose writer could not be told): it is the operator's own file, and a
+manifest that names a hidden file must not be published. A backup holds a hidden file as every copy of a repository does:
+hiding is not removing (see [SECURITY.md](https://github.com/prikk-vcs/inklkunn/blob/main/SECURITY.md)).
 
 ## Upgrading
 
