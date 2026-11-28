@@ -17,6 +17,7 @@ use crate::backup::testing::{
 };
 
 mod kill;
+mod pipe;
 mod tampering;
 
 pub(super) type Tar = Vec<(String, tar::EntryType, u32, Vec<u8>)>;

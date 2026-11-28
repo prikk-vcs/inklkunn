@@ -1410,6 +1410,7 @@ mod knowledge;
 mod measure;
 mod readiness;
 mod readiness_0_5_0;
+mod rehearsal;
 mod upgrade;
 mod upgrade_0_3_0;
 mod upgrade_0_4_0;
