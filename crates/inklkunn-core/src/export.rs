@@ -868,18 +868,19 @@ fn build(
     // The files left out because moderation hides them: only a bundle that is told what is hidden can tell.
     let check_files = records.is_some() && !suppressions.is_empty();
     let mut suppressed_files: Vec<(String, String)> = Vec::new();
+    let mut withheld_files: Vec<String> = Vec::new();
+    // The attachments to be asked of the one reader once the history is read (what the index cannot do is said by the history's own
+    // errors first).
+    let mut deferred: Vec<String> = Vec::new();
     for rel in files {
         // The manifest is rewritten; everything else is the file as stored.
         if rel == bundle::MANIFEST {
             continue;
         }
         // **A file that moderation hides is not in the bundle** (RFC 011 D-6; C-15e), nor is its sidecar: the one reader says it, as it says
-        // it of a page's text, and the manifest lists what was left out. Asked only when something is hidden at all.
-        if check_files
-            && rel.starts_with("attachments/")
-            && let Some(reason) = history::hidden_file(inputs, record, view, tip, &rel)?
-        {
-            suppressed_files.push((rel, reason.as_str().to_owned()));
+        // it of a page's text, and the manifest lists what was left out. Asked only when something is hidden at all, and after the history.
+        if check_files && rel.starts_with("attachments/") {
+            deferred.push(rel);
             continue;
         }
         let from = extracted.join(&rel);
@@ -916,6 +917,25 @@ fn build(
         now,
         inputs,
     )?;
+    for rel in deferred {
+        match history::hidden_file(inputs, record, view, tip, &rel)? {
+            history::FileState::Hidden(reason) => {
+                suppressed_files.push((rel, reason.as_str().to_owned()));
+                continue;
+            }
+            // Whose it is cannot be said, ever: it cannot be told from a file moderation hides, so it is not written, and is said.
+            history::FileState::Unattributable => {
+                withheld_files.push(rel);
+                continue;
+            }
+            history::FileState::Shown => {}
+        }
+        let hash = copy_hashed(&extracted.join(&rel), &partial.join(&rel))?;
+        checksums.push((rel.clone(), hash));
+        if !rel.ends_with(".keep") && !rel.ends_with(".meta.yaml") {
+            attachments += 1;
+        }
+    }
     // A file left out is an entry the bundle says is hidden, as a history line with a hidden part is.
     let mut suppressed_entries = suppressed_files.len();
     let mut history_entries = 0;
@@ -1058,6 +1078,7 @@ fn build(
                 records_read: records.is_some(),
                 suppressed_entries,
                 suppressed_files: suppressed_files.clone(),
+                withheld_files: withheld_files.clone(),
                 revisions_withheld,
                 histories_after_untraced: after_untraced.clone(),
             }),

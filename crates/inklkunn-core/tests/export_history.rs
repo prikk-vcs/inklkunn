@@ -1324,6 +1324,18 @@ fn a_text_no_index_can_attribute_is_withheld_with_its_reason_not_waited_for_and_
         "it said so for the revision: {said:?}"
     );
     let files = files_of(&r.out.with_file_name("bundle"));
+    // An attachment the index cannot attribute is, like the text, not given: it cannot be told from one moderation hides. The bundle leaves
+    // it out and its manifest says so (RFC 011 D-6).
+    assert!(
+        !files.contains_key("attachments/map.png"),
+        "{:?}",
+        files.keys().collect::<Vec<_>>()
+    );
+    let manifest = String::from_utf8(files.get("wiki-bundle.yaml").unwrap().clone()).unwrap();
+    assert!(
+        manifest.contains("  files_withheld:\n    - \"attachments/map.png\"\n"),
+        "{manifest}"
+    );
     let lines = records(&files, "harbour-1");
     assert_eq!(lines.len(), 5);
     // The withheld record is whole but for its text, and is not moderation's.

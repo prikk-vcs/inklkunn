@@ -40,6 +40,7 @@ fn facts() -> ManifestFacts {
             records_read: true,
             suppressed_entries: 0,
             suppressed_files: Vec::new(),
+            withheld_files: Vec::new(),
             revisions_withheld: 0,
             histories_after_untraced: Vec::new(),
         }),

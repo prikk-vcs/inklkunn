@@ -537,23 +537,32 @@ enum Answered<T> {
 
 /// Whether the file at `path` at `block` (an attachment of the tip) is **hidden by moderation**, through the one reader
 /// ([`ReadService::hidden_text`]), waiting for the index as [`read_text`] does: the reason category when it is, `None` when it is
-/// shown. A file the index cannot attribute, ever, fails the export: it cannot be told from one that moderation hides, and a bundle is
-/// never written with a gap nor with what may be hidden.
+/// shown, and [`FileState::Unattributable`] for a file the index cannot attribute, ever: it cannot be told from one that moderation
+/// hides, so the export leaves it out and says so, never writing what may be hidden.
 pub(super) fn hidden_file(
     inputs: &mut HistoryInputs<'_>,
     wiki: &WikiRecord,
     view: &str,
     block: &str,
     path: &str,
-) -> Result<Option<ReasonCategory>, ExportError> {
+) -> Result<FileState, ExportError> {
     match asked_of_the_reader(inputs, wiki, view, block, path, |reads| {
         reads.hidden_text(wiki, Some(view), block, path)
     })? {
-        Answered::Read(hidden) => Ok(hidden.map(|mark| mark.category)),
-        Answered::Never(_) => Err(ExportError::Io(format!(
-            "the file `{path}` cannot be told from one that moderation hides (the index of who wrote it cannot say), so it cannot be exported; nothing was written"
-        ))),
+        Answered::Read(Some(mark)) => Ok(FileState::Hidden(mark.category)),
+        Answered::Read(None) => Ok(FileState::Shown),
+        Answered::Never(_) => Ok(FileState::Unattributable),
     }
+}
+
+/// What the one reader says of an attachment of the tip, for the export.
+pub(super) enum FileState {
+    /// Not hidden: the file is exported.
+    Shown,
+    /// Hidden by moderation, for this reason: left out and listed.
+    Hidden(ReasonCategory),
+    /// The index cannot say whose it is, ever: left out and listed as withheld.
+    Unattributable,
 }
 
 /// [`read_text`]'s loop for any question of the one reader.

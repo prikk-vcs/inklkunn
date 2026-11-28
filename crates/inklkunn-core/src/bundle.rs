@@ -82,6 +82,9 @@ pub struct ExportFacts {
     /// each file's path in the repository and the reason category it was hidden for, in path order. They count in
     /// [`ExportFacts::suppressed_entries`] too.
     pub suppressed_files: Vec<(String, String)>,
+    /// The attachments the bundle **leaves out because the index cannot say whose they are**, so that they cannot be told from a file moderation
+    /// hides (`inklkunn.files_withheld`): written only when there are some.
+    pub withheld_files: Vec<String>,
     /// History records whose text is **withheld** because no index can attribute it (`inklkunn.withheld`): the manifest counts them
     /// (`inklkunn.revisions_withheld`), always, zero included.
     pub revisions_withheld: usize,
@@ -263,6 +266,12 @@ pub fn manifest_with(record: &WikiRecord, inklkunn_version: &str, facts: &Manife
             lines.push("  histories_after_untraced:".to_owned());
             for file in &e.histories_after_untraced {
                 lines.push(format!("    - {}", yaml_str(file)));
+            }
+        }
+        if !e.withheld_files.is_empty() {
+            lines.push("  files_withheld:".to_owned());
+            for path in &e.withheld_files {
+                lines.push(format!("    - {}", yaml_str(path)));
             }
         }
         if e.suppressed_entries > 0 {
