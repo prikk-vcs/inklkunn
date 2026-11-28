@@ -398,6 +398,17 @@ fn an_attachment_the_tip_has_changed_or_given_a_sidecar_since_is_an_overlap_and_
         .map(|o| (o.page.as_str(), o.place.as_str()))
         .collect();
     assert_eq!(pairs, [("attachments/tray.png", "attachment")]);
+    // L-7: the same size is not the same file: a picture changed to another of the same length is a changed file.
+    let fake = Fake::new(&[("pages/A.md", "x"), ("attachments/tray.png", "aaaa")]);
+    fake.set("attachments/tray.png", "bbbb");
+    let Prepared::Overlaps(overlaps) = run(&fake, &removal(&fake)) else {
+        panic!("an overlap");
+    };
+    let pairs: Vec<(&str, &str)> = overlaps
+        .iter()
+        .map(|o| (o.page.as_str(), o.place.as_str()))
+        .collect();
+    assert_eq!(pairs, [("attachments/tray.png", "attachment")]);
     // A sidecar the tip has and the revision does not remove: a file is not served without its attribution, nor a sidecar kept alone.
     let fake = Fake::new(&[("pages/A.md", "x"), ("attachments/tray.png", "short")]);
     fake.set("attachments/tray.png.meta.yaml", "license: CC0\n");

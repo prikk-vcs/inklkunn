@@ -35,6 +35,7 @@ use inklkunn_markup::{BlockKind, blocks, frontmatter};
 use inklkunn_prikk::{Point, Storage, StorageError};
 use inklkunn_signer::PreparedFile;
 use inklkunn_store::{CommentRecord, FileChange, OverlapText, RevisionContent};
+use sha2::{Digest, Sha256};
 
 use crate::governance::{GovernanceFile, is_governance_path};
 use crate::knowledge::{family_of, readability};
@@ -318,6 +319,19 @@ fn attachment_removals(
             Err(e) => Err(e.into()),
         }
     };
+    // The SHA-256 of the file at a block, read through the one `read` of the storage, bounded by its size: `None` for a file too large to be
+    // compared (the caller says so with the size).
+    let digest_at =
+        |block: &str, path: &str, size: u64| -> Result<Option<[u8; 32]>, PrepareError> {
+            if size > MAX_COMPARED_FILE_BYTES {
+                return Ok(None);
+            }
+            match storage.read(repo, &Point::Block(block.to_owned()), path, size) {
+                Ok(bytes) => Ok(Some(Sha256::digest(&bytes).into())),
+                Err(StorageError::Refused { .. }) => Ok(None),
+                Err(e) => Err(e.into()),
+            }
+        };
     let removed: BTreeSet<&str> = removals.iter().map(|f| f.path.as_str()).collect();
     let overlap = |path: &str, place: &str| OverlapText {
         page: path.to_owned(),
@@ -334,7 +348,12 @@ fn attachment_removals(
         let Some(now) = size_at(tip_block, path)? else {
             continue;
         };
-        if size_at(&content.base.block_id, path)? != Some(now) {
+        // **The file the base had** (L-7): the same bytes, which the size alone does not say. A file too large to compare is not told from a
+        // changed one: a person decides.
+        if size_at(&content.base.block_id, path)? != Some(now)
+            || digest_at(&content.base.block_id, path, now)? != digest_at(tip_block, path, now)?
+            || now > MAX_COMPARED_FILE_BYTES
+        {
             overlaps.push(overlap(path, "attachment"));
             continue;
         }
@@ -382,6 +401,10 @@ fn attachment_removals(
         overlaps @ Prepared::Overlaps(_) => overlaps,
     }))
 }
+
+/// The largest attachment whose bytes an acceptance compares to say that the file a removal was approved for is the one the tip has
+/// (the signer's own limit for an attachment is far above it: a larger file is not told from a changed one, and a person decides).
+const MAX_COMPARED_FILE_BYTES: u64 = 64 << 20;
 
 /// The raw bytes of the file at `path` at `block`, whatever they are: `None` when there is no such file, or when it is over
 /// [`MAX_PAGE_BYTES`] (the read is refused, and nothing is known of it here).
