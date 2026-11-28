@@ -30,7 +30,11 @@
 //!   moderation hid (a form opened before the hiding is refused), and the restore, accepted, brings back the last text it
 //!   had;
 //! - (f) a claim is retired through the curation proposal, with its reason: it leaves the paragraph and keeps its page, its
-//!   sources and its thread, and a reader with no account reads that it is retired and why.
+//!   sources and its thread, and a reader with no account reads that it is retired and why;
+//! - (g) a file is taken down one at a time (RFC 011 D-5, D-6; 0.6.0): the operator brings an image and its sidecar into the wiki,
+//!   a page shows it, and Maya hides **that one file** through the form that says so: the file is `410` on the content origin, the
+//!   page about it is its tombstone with nothing of the file or its sidecar, the page that showed it shows the tombstone in its
+//!   place (the row `attachment` of the table, hidden and shown), and the unhide brings all three back.
 //!
 //! **What stands in for nothing:** the accounts are made by the invitation machinery, the rules by the policy form, the
 //! protection and every hide by their forms, the appeal by its form and its decision by the admin's. The one thing the test
@@ -125,6 +129,8 @@ enum Item {
     Removal,
     /// The last text of the removed page.
     LastText,
+    /// A file of the wiki's attachments, and its sidecar: the bytes and the licence note (RFC 011).
+    File,
 }
 
 /// One thing that must not be served when its item is hidden, and must be where it is shown: a word nothing else says.
@@ -186,7 +192,17 @@ const LAST_TEXT: Mark = Mark {
     part: Part::Content,
     needle: "QUOKKALAST",
 };
-const MARKS: [Mark; 10] = [
+const FILE_BYTES: Mark = Mark {
+    item: Item::File,
+    part: Part::Content,
+    needle: "QUOKKAFILEBYTES",
+};
+const FILE_NOTE: Mark = Mark {
+    item: Item::File,
+    part: Part::Content,
+    needle: "QUOKKAFILENOTE",
+};
+const MARKS: [Mark; 12] = [
     REV_TEXT,
     REV_SUMMARY,
     REV_AUTHOR,
@@ -197,6 +213,8 @@ const MARKS: [Mark; 10] = [
     RULES_SUMMARY,
     REMOVAL_SUMMARY,
     LAST_TEXT,
+    FILE_BYTES,
+    FILE_NOTE,
 ];
 
 /// How an address is asked.
@@ -217,6 +235,8 @@ struct Address {
     url: String,
     kind: Kind,
     status: u16,
+    /// What the address answers while its item is hidden, when it is not what it answers when it is shown (a file is `200`, then `410`).
+    hidden_status: Option<u16>,
     /// Who asks: `anonymous`, `maya` (the moderator), or a person whose page it is (`zora`, `noor`).
     viewers: &'static [&'static str],
     /// What the address shows of the hidden items, where they are shown.
@@ -232,6 +252,7 @@ impl Address {
             url: url.into(),
             kind,
             status: 200,
+            hidden_status: None,
             viewers: &["anonymous", "maya"],
             carries: carries.to_vec(),
             ignore: &[],
@@ -240,6 +261,11 @@ impl Address {
 
     fn status(mut self, status: u16) -> Address {
         self.status = status;
+        self
+    }
+
+    fn hidden_status(mut self, status: u16) -> Address {
+        self.hidden_status = Some(status);
         self
     }
 
@@ -259,8 +285,9 @@ fn addr(surface: &'static str, url: impl Into<String>, kind: Kind, carries: &[Ma
 }
 
 /// The words a surface says in place of what is hidden (`TOMBSTONE_WORDS` in the HTML, the API's members).
-const TOMBSTONE_WORDS: [&str; 5] = [
+const TOMBSTONE_WORDS: [&str; 6] = [
     "Hidden by moderation",
+    "is hidden by moderation.",
     "(summary hidden)",
     "This comment is hidden.",
     "tombstones",
@@ -294,6 +321,8 @@ struct Story {
     claim: String,
     /// The removal story, once it is told.
     removal: Option<Removal>,
+    /// The file of part (g), by its name below `attachments/`, once the operator has brought it in.
+    file: Option<&'static str>,
     /// Which surfaces were checked hidden, and checked shown.
     hidden_checked: Vec<&'static str>,
     shown_checked: Vec<&'static str>,
@@ -461,6 +490,7 @@ fn governance_and_moderation_work_end_to_end_on_a_real_prikk() {
         open: String::new(),
         claim: String::new(),
         removal: None,
+        file: None,
         hidden_checked: Vec::new(),
         shown_checked: Vec::new(),
     };
@@ -480,12 +510,13 @@ fn governance_and_moderation_work_end_to_end_on_a_real_prikk() {
     s.an_appeal_is_decided();
     s.a_page_is_removed_and_restored();
     s.a_claim_is_retired();
+    s.a_file_is_taken_down_one_at_a_time();
 
     s.t.part("The table");
     let parts = s.t.lines.iter().filter(|l| l.starts_with("\n== (")).count();
     s.t.saw(
-        parts == 6,
-        "the six parts of the story, (a) to (f), were told",
+        parts == 7,
+        "the seven parts of the story, (a) to (g), were told",
         &format!("{parts}"),
     );
     let surfaces: Vec<&str> = SURFACES.iter().map(|x| x.id).collect();
@@ -993,6 +1024,25 @@ impl Story {
             addr("inbox", "/-/inbox", Html, &[COMMENT_AUTHOR]).viewers(&["noor"]),
             addr("rules-history", POLICY, Html, &[RULES_SUMMARY]),
         ];
+        if let Some(file) = self.file {
+            out.extend([
+                // The bytes, on the content origin: `200` while shown, `410` and none of them while hidden.
+                addr(
+                    "attachment",
+                    format!("/handbook/-/file/{file}"),
+                    Raw,
+                    &[FILE_BYTES],
+                )
+                .hidden_status(410),
+                // The page about the file: its licence note while shown, its tombstone and nothing of the file while hidden.
+                addr(
+                    "attachment",
+                    format!("/handbook/-/attachment/{file}"),
+                    Html,
+                    &[FILE_NOTE],
+                ),
+            ]);
+        }
         if let Some(gone) = &self.removal {
             let title = gone.title;
             out.extend([
@@ -1086,10 +1136,15 @@ impl Story {
                 let r = self.fetch(who, a);
                 fetched += 1;
                 let all = format!("{}\n{}", r.head, r.body);
-                if r.status != a.status {
+                let expected = if hidden {
+                    a.hidden_status.unwrap_or(a.status)
+                } else {
+                    a.status
+                };
+                if r.status != expected {
                     problems.push(format!(
-                        "surface {}: {} as {who} answers {} and not {}",
-                        a.surface, a.url, r.status, a.status
+                        "surface {}: {} as {who} answers {} and not {expected}",
+                        a.surface, a.url, r.status
                     ));
                     continue;
                 }
@@ -1670,6 +1725,109 @@ const RETIRED_BECAUSE: &str = "The survey was withdrawn by its author.";
 
 impl Story {
     /// (f)
+    /// (g)
+    fn a_file_is_taken_down_one_at_a_time(&mut self) {
+        self.t.part("(g) one file is hidden at a time: its bytes, its page and the image in the page that shows it, and the unhide brings them back (RFC 011 D-5, D-6; criterion 5; INV-13)");
+        let file = "garden.png";
+        // What the operator brings in: an image whose bytes and whose sidecar's note carry a word nothing else says.
+        let folder = self.world.tmp.0.join("garden-folder");
+        std::fs::create_dir_all(folder.join("attachments")).unwrap();
+        let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+        bytes.extend_from_slice(FILE_BYTES.needle.as_bytes());
+        std::fs::write(folder.join("attachments").join(file), bytes).unwrap();
+        std::fs::write(
+            folder.join("attachments").join(format!("{file}.meta.yaml")),
+            format!(
+                "license: CC0-1.0\nattribution: {} the gardener\n",
+                FILE_NOTE.needle
+            ),
+        )
+        .unwrap();
+        let (status, out, err) = self.world.cli(&[
+            "wiki",
+            "import-folder",
+            "handbook",
+            folder.to_str().unwrap(),
+        ]);
+        self.t
+            .did("the operator brings an image and its sidecar into the wiki with `wiki import-folder`, with the server running");
+        self.t.saw(
+            status == 0,
+            "the import is done",
+            &format!("{out}\n{err}"),
+        );
+        self.file = Some(file);
+        // A page that shows it.
+        self.t
+            .did("Noor proposes that Help show the image; it is reviewed and accepted");
+        let shown = propose_edit(&mut self.noor, "Help", "Show the garden", |text| {
+            format!("{text}\n\n![[garden.png]]\n")
+        });
+        self.accepted_by_two(&shown);
+        let help = self.anonymous.get(HELP);
+        self.t.saw(
+            help.status == 200
+                && help.body.contains("src=\"http://localhost:")
+                && help.body.contains("/handbook/-/file/garden.png\""),
+            "the page shows the image from the content origin",
+            &plain(&help.body),
+        );
+        let rows = ["attachment"];
+        self.t
+            .did("the row of the table that speaks of a file: its bytes and its page, as a reader and as Maya");
+        self.check_table(&[Item::File], false, &rows);
+
+        self.t.did("Maya hides that one file through the form that says so");
+        let action = format!("/handbook/-/attachment-hide/{file}");
+        let page = self.maya.browser.get(&action);
+        assert_eq!(page.status, 200, "{}", page.body);
+        self.t.saw(
+            plain(main_of(&page)).contains("Hiding garden.png takes the file and its license note out")
+                && !page.body.contains("page-revision"),
+            "the screen says to hide this file, in words, and not the record's kind",
+            &plain(main_of(&page)),
+        );
+        let mut form = form_to(&page, &action);
+        let category = form
+            .choices
+            .iter()
+            .find(|c| c.0 == "category")
+            .map(|c| c.1.clone())
+            .expect("a category");
+        form.check("category", &category);
+        let hid = self.maya.browser.submit(&form, None);
+        assert_eq!(hid.status, 200, "{}\n{}", hid.head, hid.body);
+        self.check_table(&[Item::File], true, &rows);
+        let help = self.anonymous.get(HELP);
+        self.t.saw(
+            help.status == 200
+                && !help.body.contains("/handbook/-/file/garden.png\"")
+                && TOMBSTONE_WORDS.iter().any(|w| help.body.contains(w)),
+            "the page that showed it says in the image's place that the file is hidden, and its text is as it was",
+            &plain(main_of(&help)),
+        );
+        let log = self.maya.browser.get(LOG);
+        self.t.saw(
+            plain(main_of(&log)).contains("The file garden.png") && !log.body.contains("page-revision"),
+            "the moderation log says the file, never the record's kind",
+            &plain(main_of(&log)),
+        );
+        let undone = self.unhide_all();
+        self.t.saw(
+            undone == 1,
+            "one unhide takes back the file and its sidecar, which one act hid",
+            &format!("{undone}"),
+        );
+        self.t.did("Maya restores it from the log; the row again, shown");
+        self.check_table(&[Item::File], false, &rows);
+        let help = self.anonymous.get(HELP);
+        self.t.saw(
+            help.body.contains("/handbook/-/file/garden.png\""),
+            "the page shows the image again",
+            &plain(main_of(&help)),
+        );
+    }
+
     fn a_claim_is_retired(&mut self) {
         self.t.part("(f) a claim is retired, with its reason, through the curation proposal (RFC 006 D-10; criterion 11)");
         let claim_page = format!("/handbook/-/claim/{}", self.claim);

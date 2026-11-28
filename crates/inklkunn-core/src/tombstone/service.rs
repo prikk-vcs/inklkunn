@@ -880,27 +880,30 @@ impl ModerationService {
         }
     }
 
-    /// The hides in force that **an unhide of `hide` takes back with it**: for a hide of one file, the hide of its sidecar made in the
-    /// same act ([`ModerationService::hide_file`]). The sidecar is looked for on the change of the file's hide and on the change that last
-    /// wrote the sidecar now; a hide of a sidecar, or of anything else, has none.
+    /// The hides in force that **an unhide of `hide` takes back with it**: for a hide of one file, the hide of its sidecar made in the same
+    /// act ([`ModerationService::hide_file`]), and for the hide of a sidecar, the hide of its file: one act is taken back whole, from
+    /// either of its two rows of the log. The other is looked for on the change of this hide and on the change that last wrote that path
+    /// now; a hide of anything else has none.
     fn partners_of(
         &self,
         wiki: &WikiRecord,
         hide: &TombstoneEvent,
     ) -> Result<Vec<TombstoneEvent>, ModerationError> {
-        let Some(file) = hide
+        let Some(reference) = hide
             .item
             .reference
             .as_deref()
             .filter(|r| hide.item.kind == HiddenItemKind::PageRevision && is_file_path(r))
-            .filter(|r| !r.ends_with(crate::read::SIDECAR_SUFFIX))
         else {
             return Ok(Vec::new());
         };
-        let sidecar = format!("{file}{}", crate::read::SIDECAR_SUFFIX);
+        let partner = match reference.strip_suffix(crate::read::SIDECAR_SUFFIX) {
+            Some(file) => file.to_owned(),
+            None => format!("{reference}{}", crate::read::SIDECAR_SUFFIX),
+        };
         let mut blocks = vec![hide.item.id.clone()];
         if let Ok(crate::read::FileWriter::Change { block, .. }) =
-            self.read.file_writer(wiki, &sidecar)
+            self.read.file_writer(wiki, &partner)
             && !blocks.contains(&block)
         {
             blocks.push(block);
@@ -910,7 +913,7 @@ impl ModerationService {
             let item = HiddenItem {
                 kind: HiddenItemKind::PageRevision,
                 id: block,
-                reference: Some(sidecar.clone()),
+                reference: Some(partner.clone()),
             };
             let events = self
                 .governance

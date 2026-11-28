@@ -249,6 +249,38 @@ async fn one_file_is_hidden_with_its_sidecar_while_the_page_its_change_wrote_sta
 }
 
 #[tokio::test]
+async fn an_unhide_from_either_row_of_the_act_takes_the_whole_act_back() {
+    let e = with_attachment().await;
+    let made = hide_file(&e).await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body());
+    // The sidecar's row, the one the log lists first: restoring it restores the file too.
+    let side = log_of(&e)
+        .into_iter()
+        .find(|ev| ev.item.reference.as_deref() == Some("attachments/tray.png.meta.yaml"))
+        .expect("the sidecar's record");
+    let restored = post_form(
+        &e.w,
+        "/handbook/-/moderate/unhide",
+        Some(&e.maintainer),
+        &[("hide", side.id.as_str())],
+    )
+    .await;
+    assert_eq!(
+        restored.status,
+        StatusCode::SEE_OTHER,
+        "{}",
+        restored.body()
+    );
+    assert_eq!(file_as(&e, None).await.status, StatusCode::OK);
+    let page = read(&e, PAGE, None).await;
+    assert!(page.body().contains("License: ZEBRA-licence"), "{}", page.body());
+    // And once taken back it can be hidden again, the same act again.
+    let again = hide_file(&e).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body());
+    assert_eq!(file_as(&e, None).await.status, StatusCode::GONE);
+}
+
+#[tokio::test]
 async fn a_hide_of_a_page_at_the_tip_is_still_refused_with_the_sentence_and_a_file_is_not_a_page() {
     let e = with_attachment().await;
     // The text at the tip is change 3's: its change cannot be hidden (RFC 006 D-8, which is for pages).
