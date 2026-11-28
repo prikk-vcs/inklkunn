@@ -75,6 +75,12 @@ const READ_MAY: May = &[
     ),
     (
         "inklkunn-core/src/acceptance/prepare.rs",
+        "attachment_removals",
+        1,
+        "the write path: an attachment at the base and at the tip, hashed to say the file removed is the file approved; the bytes are not kept and nothing is served",
+    ),
+    (
+        "inklkunn-core/src/acceptance/prepare.rs",
         "governance_change",
         1,
         "the write path: the governance file at the tip, which the change to it is judged against; nothing is served",

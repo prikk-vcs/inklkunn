@@ -22,6 +22,16 @@
 //! whichever is more, and no more than the share. Beyond the share the answer is [`AttachmentOutcome::Busy`] at once, and a read of a
 //! page has the rest of the budget.
 //!
+//! # What a hide of one file is bound to
+//!
+//! A hide of one file is the record of a page revision whose reference is the file's path (RFC 011 D-6): it is **bound to the change that
+//! last wrote the file when it was made**, and a later change that writes the path again is another change that no hide names. So the
+//! takedown is undone, silently, by a rewrite. The only way into an existing wiki that writes an attachment is the operator's
+//! `wiki import-folder` (a proposal writes none, P-4, and `import-bundle` makes a new wiki), and it **refuses, by name, a path that carries
+//! a hide in force** (the file's, or its sidecar's) until it is unhidden, whether the file is there or not
+//! ([`crate::import::Existing::with_hidden_files`]). **That is the limit**: a write that does not go through the service's own paths (a
+//! change signed into the repository by other means) is not seen by the hide. A sidecar is hidden whenever its file is, whoever wrote it.
+//!
 //! # What an embed is decided to be
 //!
 //! At the tip: the file is **not there** (an ordinary span, no invitation), **hidden** (its tombstone), **not checked yet**
