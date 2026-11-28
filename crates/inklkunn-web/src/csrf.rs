@@ -200,9 +200,7 @@ async fn check(
     token: Option<String>,
 ) -> Option<WriteIdentity> {
     let services = services.clone();
-    tokio::task::spawn_blocking(move || services.identity.for_write(&headers, token.as_deref()))
-        .await
-        .ok()
+    crate::logline::blocking(move || services.identity.for_write(&headers, token.as_deref())).await
 }
 
 /// The refusal of a request to `path`: for the API a problem detail (`forbidden`, as its cookie-only writes from

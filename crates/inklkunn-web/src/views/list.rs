@@ -19,6 +19,8 @@ use inklkunn_store::WikiRecord;
 use super::{named, paths};
 use crate::catalog::{Key, T};
 use crate::discover::Subject;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer};
 use crate::proposals::render::LinkView;
 use crate::services::Services;
@@ -87,10 +89,10 @@ fn load(services: &Services, headers: &HeaderMap, slug: &str) -> Loaded {
             }
         }
         Err(e) => {
-            (services.log)(&format!(
-                "the views of wiki `{}` could not be read now: {e}",
-                wiki.slug
-            ));
+            Line::warn(event::VIEWS_LIST_UNREADABLE)
+                .wiki(&wiki.id)
+                .kind(e.log_kind())
+                .emit(&*services.log);
             Loaded::Shown(Shown::Unavailable {
                 wiki: Box::new(wiki),
             })

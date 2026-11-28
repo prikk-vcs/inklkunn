@@ -33,6 +33,8 @@ use crate::catalog::{Key, Rich, T};
 use crate::discover::{Origins, Subject};
 use crate::knowledge::marks::{self, BodyPart, ParagraphClaim};
 use crate::knowledge::paths as knowledge_paths;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{self, Page, PageState, answer, render_form_refused};
 use crate::present::WikiLinks;
 use crate::services::Services;
@@ -72,7 +74,8 @@ pub(crate) fn open_as(
 pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
-    tokio::task::spawn_blocking(work).await.ok()
+    // With the request the caller is serving, so that what the work logs is that request's.
+    crate::logline::blocking(work).await
 }
 
 pub(crate) fn render_failed(page: &Page) -> Response {
@@ -554,10 +557,10 @@ fn read_page(
         Err(ReadError::PageUnreadable(problem)) => Shown::Unreadable { wiki, problem },
         Err(ReadError::NotCheckedYet) => Shown::NotChecked { wiki },
         Err(ReadError::CouldNotBeReadNow(cause)) => {
-            (services.log)(&format!(
-                "a page of wiki `{}` could not be read now: {cause}",
-                wiki.slug
-            ));
+            Line::warn(event::PAGE_READ_FAILED)
+                .wiki(&wiki.id)
+                .kind(cause.log_kind())
+                .emit(&*services.log);
             // The newest could not be asked for: the last version this server has, if it has one, says so.
             match services
                 .read
@@ -1081,10 +1084,10 @@ pub(crate) async fn check_now(
         let wiki = open_as(&services, &decided.principal(), &slug)?;
         let checked = services.verifier.check(&wiki);
         if let Some(why) = &checked.operator {
-            (services.log)(&format!(
-                "a verification of wiki `{}` could not be completed: {why}",
-                wiki.slug
-            ));
+            let _ = why;
+            Line::warn(event::VERIFICATION_NOT_COMPLETED)
+                .wiki(&wiki.id)
+                .emit(&*services.log);
         }
         let mut lines = Vec::new();
         let mut stages = Vec::new();

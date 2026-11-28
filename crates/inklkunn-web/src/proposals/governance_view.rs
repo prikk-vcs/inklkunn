@@ -13,6 +13,8 @@ use inklkunn_store::{RevisionContent, Role};
 use super::Ctx;
 use super::governance::fault_text;
 use crate::catalog::{Key, T};
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::policy::rules_change::{Compared, file_lines};
 use crate::policy::rules_phrases::{change_rules_value, change_who_value};
 
@@ -50,9 +52,10 @@ pub(crate) fn view(ctx: &Ctx, t: T, content: &RevisionContent) -> Option<Governa
             {
                 Ok(before) => before,
                 Err(error) => {
-                    ctx.log(&format!(
-                        "a governance file at the base of a proposal could not be read now: {error}"
-                    ));
+                    ctx.log(
+                        Line::warn(event::PROPOSAL_GOVERNANCE_BASE_UNREADABLE)
+                            .kind(error.log_kind()),
+                    );
                     notes.push(t.get(Key::UnavailableBody));
                     continue;
                 }

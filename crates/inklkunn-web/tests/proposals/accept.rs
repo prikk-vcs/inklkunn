@@ -965,14 +965,22 @@ async fn what_is_for_the_operator_goes_to_the_log_and_nowhere_else() {
     serving(&mut c, Ok(Accepted::Signed(done)));
     accept(&c, &p, Some(&c.maintainer), SAME_SITE, "revision=1").await;
     let log = c.w.logged().join("\n");
+    // What the operator is told is the kind of each: never prikk's words, a lock's path or the history's message.
     for line in [
-        "the patch does not apply",
-        "lock /srv/x/lock",
-        "the reconciliation could not run now: the history could not be read",
+        "event=acceptance.failed",
+        "event=acceptance.unavailable",
+        "event=acceptance.reconciliation_not_run",
     ] {
         assert!(log.contains(line), "{line} is not in the log: {log}");
     }
-    assert!(log.contains("wiki `handbook`"), "{log}");
+    for never in [
+        "the patch does not apply",
+        "lock /srv/x/lock",
+        "the history could not be read",
+        "prikk said",
+    ] {
+        assert!(!log.contains(never), "{never} is in the log: {log}");
+    }
 }
 
 // ------------------------------------------------------------------------------------ the overlaps

@@ -27,6 +27,8 @@ use super::{fields, named, paths};
 use crate::catalog::{Key, T};
 use crate::csrf::Decided;
 use crate::discover::Subject;
+use crate::logline::Line;
+use crate::logline::vocabulary::{event, field, kind, sentence};
 use crate::pages::{Page, PageState, answer};
 use crate::proposals::render::LinkView;
 use crate::proposals::{Ctx, SMALL_FORM_LIMIT, from_this_site, see, serve};
@@ -345,7 +347,7 @@ fn needs_account(page: &Page, ctx: &Ctx) -> Option<Response> {
 /// The views, for the choice of the one to fork from; or the page that says they could not be read now.
 fn views_of(ctx: &Ctx, page: &Page) -> Result<ViewList, Box<Response>> {
     list_views(&ctx.services.read, &*ctx.services.acts, &ctx.wiki).map_err(|e| {
-        ctx.log(&format!("the views could not be read now: {e}"));
+        ctx.log(Line::warn(event::VIEWS_LIST_UNREADABLE).kind(e.log_kind()));
         Box::new(present(
             page,
             Shown::Unavailable {
@@ -505,7 +507,7 @@ pub(crate) async fn new_post(
         match acceptor.create_view(&ctx.principal, &ctx.wiki, &typed.name, from, kind) {
             Ok(created) => {
                 if created.seeds_left {
-                    ctx.log("a view was created and a temporary directory of seeds could not be removed");
+                    ctx.log(Line::warn(event::VIEWS_SEEDS_LEFT).says(sentence::VIEW_SEEDS_LEFT));
                 }
                 see(&paths::list_at(ctx.slug(), &created.name))
             }
@@ -550,40 +552,35 @@ fn ended(
         }
         ViewFailure::Busy(_) => outcome(ViewOutcome::Busy),
         ViewFailure::NeedsRecovery(flag) => {
-            ctx.log(&format!(
-                "a view was not created: the wiki needs recovery ({})",
-                flag.reason.as_str()
-            ));
+            ctx.log(
+                Line::warn(event::VIEWS_NOT_CREATED)
+                    .kind(kind::NEEDS_RECOVERY)
+                    .word(field::REASON, flag.reason.as_str()),
+            );
             outcome(ViewOutcome::NeedsRecovery)
         }
-        ViewFailure::RetirementUnfinished(why) => {
-            ctx.log(&format!("a view was not created: {why}"));
+        ViewFailure::RetirementUnfinished(_) => {
+            ctx.log(Line::warn(event::VIEWS_NOT_CREATED).kind(kind::RETIREMENT_UNFINISHED));
             outcome(ViewOutcome::RetirementUnfinished)
         }
-        ViewFailure::Failed { act, word, detail } => {
-            ctx.log(&format!(
-                "creating a view (act {act}) failed ({word}): {detail}"
-            ));
+        ViewFailure::Failed { word, .. } => {
+            ctx.log(Line::warn(event::VIEWS_CREATION_FAILED).word(field::WORD, word));
             outcome(if *word == inklkunn_core::acceptance::words::UNAVAILABLE {
                 ViewOutcome::Unavailable
             } else {
                 ViewOutcome::Failed
             })
         }
-        ViewFailure::Unavailable(why) => {
-            ctx.log(&format!("a view could not be created now: {why}"));
+        ViewFailure::Unavailable(_) => {
+            ctx.log(Line::warn(event::VIEWS_UNAVAILABLE));
             outcome(ViewOutcome::Unavailable)
         }
-        ViewFailure::Uncertain(why) => {
-            ctx.log(&format!(
-                "it is not known whether a view was created: {why}"
-            ));
+        ViewFailure::Uncertain(_) => {
+            ctx.log(Line::warn(event::VIEWS_CREATION_UNCERTAIN));
             outcome(ViewOutcome::Uncertain)
         }
         ViewFailure::Store(error) => {
-            ctx.log(&format!(
-                "the records failed while a view was created: {error}"
-            ));
+            ctx.log(Line::warn(event::VIEWS_RECORDS_UNUSABLE).kind(error.log_kind()));
             outcome(ViewOutcome::Unavailable)
         }
     }

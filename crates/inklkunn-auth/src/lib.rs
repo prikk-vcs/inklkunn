@@ -24,6 +24,7 @@ pub mod error;
 mod gate;
 pub mod hashing;
 pub mod invitation;
+mod log_kind;
 pub mod oidc;
 pub mod proxy;
 mod random;

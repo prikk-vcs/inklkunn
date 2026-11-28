@@ -7,13 +7,15 @@ use inklkunn_core::knowledge::{Fault, Rule};
 
 use super::*;
 use crate::catalog::{EN, JA_DEF, Lang};
+use crate::logline::Line;
 
 #[test]
-fn a_retirement_that_is_not_finished_is_a_page_of_its_own_and_the_log_keeps_the_command() {
+fn a_retirement_that_is_not_finished_is_a_page_of_its_own_and_the_log_names_the_word_never_the_command()
+ {
     // W1: the signer's refusal reaches the acceptance as the word `retirement-unfinished`; the page says it in plain
-    // words and never the sentence the operator reads, which goes to the log.
+    // words and never the sentence the operator reads. The log has the word, and not that sentence (RFC 012 D-7).
     let logged = Mutex::new(Vec::new());
-    let log = |line: &str| logged.lock().unwrap().push(line.to_owned());
+    let log = |line: Line| logged.lock().unwrap().push(line.render_for(None));
     let outcome = outcome_of(
         Err(AcceptFailure::Failed {
             acceptance: inklkunn_store::AcceptanceId::new(),
@@ -29,7 +31,13 @@ fn a_retirement_that_is_not_finished_is_a_page_of_its_own_and_the_log_keeps_the_
     {
         let lines = logged.lock().unwrap();
         assert!(
-            lines.iter().any(|l| l.contains("finish-retirement")),
+            lines
+                .iter()
+                .any(|l| l.contains("word=retirement-unfinished")),
+            "{lines:?}"
+        );
+        assert!(
+            lines.iter().all(|l| !l.contains("finish-retirement")),
             "{lines:?}"
         );
     }
@@ -73,9 +81,10 @@ fn the_pause_sentence_does_not_promise_that_finishing_resumes_writes() {
 }
 
 #[test]
-fn a_knowledge_file_refused_before_the_signer_is_a_page_of_its_own_and_the_log_names_the_file() {
+fn a_knowledge_file_refused_before_the_signer_is_a_page_of_its_own_and_the_log_names_the_kind_not_the_file()
+ {
     let logged = Mutex::new(Vec::new());
-    let log = |line: &str| logged.lock().unwrap().push(line.to_owned());
+    let log = |line: Line| logged.lock().unwrap().push(line.render_for(None));
     let refusal = Refusal::of("knowledge/stray.txt", Fault::whole(Rule::Path));
     let outcome = outcome_of(Err(AcceptFailure::KnowledgeInvalid(vec![refusal])), &log);
     assert!(matches!(
@@ -84,7 +93,9 @@ fn a_knowledge_file_refused_before_the_signer_is_a_page_of_its_own_and_the_log_n
     ));
     let lines = logged.lock().unwrap();
     assert_eq!(lines.len(), 1);
-    assert!(lines.first().unwrap().contains("knowledge/stray.txt"));
+    let line = lines.first().unwrap();
+    assert!(line.contains("kind=knowledge-invalid"), "{line}");
+    assert!(!line.contains("stray"), "{line}");
 }
 
 /// K80 (the review's H-c): the sentences of a carried check say the source carries a day or an answer **this proposal does
@@ -293,10 +304,10 @@ mod governance_pages {
     }
 
     #[test]
-    fn an_acceptance_refused_by_the_rules_of_the_wiki_is_a_page_of_its_own_each_and_the_log_keeps_the_cause()
+    fn an_acceptance_refused_by_the_rules_of_the_wiki_is_a_page_of_its_own_each_and_the_log_keeps_the_kind()
      {
         let logged = Mutex::new(Vec::new());
-        let log = |line: &str| logged.lock().unwrap().push(line.to_owned());
+        let log = |line: Line| logged.lock().unwrap().push(line.render_for(None));
         let fault = Fault {
             line: Some(3),
             ..Fault::at(GovernanceFile::Policy, Refusal::WrongShape, "rungs")
@@ -336,15 +347,20 @@ mod governance_pages {
         let lines = logged.lock().unwrap();
         assert_eq!(lines.len(), 2, "the two that are the operator's: {lines:?}");
         assert!(
-            lines.iter().all(|l| l.contains("governance/policy.yaml")),
+            lines.iter().any(|l| l.contains("kind=governance-invalid"))
+                && lines.iter().any(|l| l.contains("kind=rules-unreadable")),
             "{lines:?}"
+        );
+        assert!(
+            lines.iter().all(|l| !l.contains("policy.yaml")),
+            "never the file: {lines:?}"
         );
     }
 
     #[test]
     fn a_proposal_whose_author_may_no_longer_replace_a_file_the_wiki_cannot_read_says_so_in_both_languages_and_never_the_restrictions_reason()
      {
-        let log = |_: &str| {};
+        let log = |_: Line| {};
         for restricted in [true, false] {
             assert_eq!(
                 outcome_of(Err(AcceptFailure::AuthorNotAllowed { restricted }), &log),

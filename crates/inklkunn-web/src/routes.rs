@@ -21,8 +21,8 @@ use crate::pages::{self, LANGUAGE_PATH, PageState};
 use crate::services::Services;
 use crate::{
     account, api, appeals, attachment, changes, csrf, discover, file, health, history, inbox,
-    knowledge, people, policy, probe, proposals, protections, raw, restore, search, signin, style,
-    tombstone, views, watch, web_only, wiki,
+    knowledge, people, policy, probe, proposals, protections, raw, request_log, restore, search,
+    signin, style, tombstone, views, watch, web_only, wiki,
 };
 
 /// One declared entry point and the handler that serves it.
@@ -949,6 +949,7 @@ pub(crate) fn application_with(
         https,
         content_origin: origins.content_origin().to_string(),
     };
+    let logged = services.as_ref().map(|s| s.log.clone());
     let state = PageState {
         https,
         services,
@@ -956,6 +957,7 @@ pub(crate) fn application_with(
     };
     let mut router = Router::new();
     for spec in application_specs() {
+        let path = spec.path;
         let route = (spec.handler)();
         // A web-only entry is refused to a bearer token before its handler, before the wiki is looked at: one
         // place, declared in the table, and not a check each handler remembers.
@@ -964,6 +966,11 @@ pub(crate) fn application_with(
         } else {
             route
         };
+        // Which route took the request, for the line it leaves (RFC 012 D-7): outside the refusal above, so that a refused
+        // request is the route's too.
+        let route = route.layer(from_fn(move |req, next| {
+            request_log::named(path, req, next)
+        }));
         router = router.route(spec.path, route);
     }
     Ok(router
@@ -975,6 +982,10 @@ pub(crate) fn application_with(
         .layer(from_fn_with_state(state, csrf::layer))
         .layer(from_fn(move |req, next| {
             headers::layer(surface.clone(), req, next)
+        }))
+        // Outside everything: the request's id, and the line it leaves when it is answered.
+        .layer(from_fn(move |req, next| {
+            request_log::traced(logged.clone(), req, next)
         })))
 }
 
@@ -991,9 +1002,16 @@ pub(crate) fn content_with(
         https,
         image_corp: origins.image_corp(),
     };
+    let logged = services.as_ref().map(|s| s.log.clone());
     let mut router = Router::new();
     for spec in content_specs() {
-        router = router.route(spec.path, (spec.handler)());
+        let path = spec.path;
+        router = router.route(
+            spec.path,
+            (spec.handler)().layer(from_fn(move |req, next| {
+                request_log::named(path, req, next)
+            })),
+        );
     }
     Ok(router
         .fallback(pages::plain_not_found)
@@ -1004,6 +1022,9 @@ pub(crate) fn content_with(
         })
         .layer(from_fn(move |req, next| {
             headers::layer(surface.clone(), req, next)
+        }))
+        .layer(from_fn(move |req, next| {
+            request_log::traced(logged.clone(), req, next)
         })))
 }
 

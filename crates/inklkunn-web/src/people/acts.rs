@@ -27,6 +27,8 @@ use super::{fields, paths, sentences};
 use crate::catalog::Key;
 use crate::csrf::Decided;
 use crate::discover::Subject;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer};
 use crate::proposals::render::LinkView;
 use crate::proposals::{Ctx, from_this_site, needs_account, see, serve};
@@ -338,8 +340,8 @@ fn ended(page: &Page, ctx: &Ctx, error: &PeopleError) -> Response {
             Key::RefusedNotNowHeading,
             vec![t.get(Key::PeopleChanged)],
         ),
-        PeopleError::Unavailable(cause) => {
-            ctx.log(&format!("people could not be changed now: {cause}"));
+        PeopleError::Unavailable(_) => {
+            ctx.log(Line::warn(event::PEOPLE_CHANGE_UNAVAILABLE));
             with_retry_after(refusal_page(
                 page,
                 ctx,

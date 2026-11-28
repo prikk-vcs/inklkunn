@@ -999,7 +999,7 @@ async fn when_prikk_is_busy_the_api_serves_the_last_copy_labelled_or_says_it_can
         "never rendered from nothing"
     );
     assert!(
-        w.logged().iter().any(|l| l.contains("handbook")),
+        w.logged().iter().any(|l| w.names_the_wiki(l)),
         "the operator is told: {:?}",
         w.logged()
     );

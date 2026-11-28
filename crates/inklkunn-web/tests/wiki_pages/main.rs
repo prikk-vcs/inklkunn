@@ -392,7 +392,7 @@ async fn when_prikk_is_busy_a_page_with_no_copy_is_unavailable_and_one_with_a_co
     assert!(a.body.contains("This page could not be read now"));
     assert!(!a.body.contains("Welcome"), "never rendered from nothing");
     assert!(
-        w.logged().iter().any(|l| l.contains("handbook")),
+        w.logged().iter().any(|l| w.names_the_wiki(l)),
         "the operator is told: {:?}",
         w.logged()
     );
@@ -842,7 +842,7 @@ async fn a_repository_of_a_format_prikk_does_not_read_is_could_not_be_read_now_a
     assert!(
         w.logged()
             .iter()
-            .any(|l| l.contains("format 8") && l.contains("0.57.0")),
+            .any(|l| l.contains("kind=prikk.unsupported-format") && w.names_the_wiki(l)),
         "the operator is told: {:?}",
         w.logged()
     );
@@ -872,7 +872,7 @@ async fn a_format_marker_prikk_will_not_read_is_could_not_be_read_now_and_the_op
     assert!(
         w.logged()
             .iter()
-            .any(|l| l.contains("format 9") && l.contains(".prikk/FORMAT")),
+            .any(|l| l.contains("kind=prikk.format-marker") && w.names_the_wiki(l)),
         "the operator is told: {:?}",
         w.logged()
     );

@@ -13,6 +13,8 @@ use inklkunn_core::protection::Notice;
 use inklkunn_core::read::RuleHistory;
 use inklkunn_store::WikiRecord;
 
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::services::Services;
 
 /// The rules of one wiki as a reader sees them.
@@ -59,10 +61,10 @@ pub(crate) fn gather(
         match services.read.rule_history(wiki) {
             Ok(history) => Some(history),
             Err(error) => {
-                (services.log)(&format!(
-                    "the changes of the rules of wiki `{}` could not be read now: {error}",
-                    wiki.slug
-                ));
+                Line::warn(event::RULES_HISTORY_UNREADABLE)
+                    .wiki(&wiki.id)
+                    .kind(error.log_kind())
+                    .emit(&*services.log);
                 None
             }
         }
@@ -72,10 +74,10 @@ pub(crate) fn gather(
     let interwiki = match services.read.interwiki_of(wiki) {
         Ok(map) => Some(map),
         Err(error) => {
-            (services.log)(&format!(
-                "the interwiki map of wiki `{}` could not be read now: {error}",
-                wiki.slug
-            ));
+            Line::warn(event::RULES_INTERWIKI_UNREADABLE)
+                .wiki(&wiki.id)
+                .kind(error.log_kind())
+                .emit(&*services.log);
             None
         }
     };

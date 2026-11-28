@@ -39,6 +39,8 @@ use inklkunn_auth::{AccountError, AuthError, Authenticator, ClientAddress, Signe
 use inklkunn_store::{DisplayNameError, LoginNameError};
 
 use crate::catalog::Key;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer, render_form_expired, render_form_refused};
 use crate::services::Services;
 use crate::wiki::{blocking, generic_not_found, redirect, render_failed};
@@ -105,10 +107,14 @@ pub(crate) fn client_of(
         forwarded.as_deref(),
     );
     if auth.first_ignored_forwarded_for(&client) {
-        (services.log)(FORWARDED_IGNORED_LINE);
+        Line::warn(event::SIGNIN_PROXY_NOT_DECLARED)
+            .says(FORWARDED_IGNORED_LINE)
+            .emit(&*services.log);
     }
     if auth.first_unreadable_forwarded_for(&client) {
-        (services.log)(FORWARDED_UNREADABLE_LINE);
+        Line::warn(event::SIGNIN_FORWARDED_UNREADABLE)
+            .says(FORWARDED_UNREADABLE_LINE)
+            .emit(&*services.log);
     }
     client
 }
@@ -193,7 +199,9 @@ async fn end_presented_session(
     // A failure is the operator's line; the person is signed in and the old session ends with its time.
     let _ = blocking(move || {
         if let Err(e) = auth.sign_out(&secret) {
-            (services.log)(&format!("a session could not be ended: {e}"));
+            Line::warn(event::SIGNIN_SESSION_NOT_ENDED)
+                .kind(e.log_kind())
+                .emit(&*services.log);
         }
     })
     .await;
@@ -369,7 +377,8 @@ pub(crate) async fn sign_in_post(
             now,
         ),
         Some(Err(other)) => {
-            (services.log)(&format!("a sign-in could not be completed: {other}"));
+            let _ = other;
+            Line::warn(event::SIGNIN_NOT_COMPLETED).emit(&*services.log);
             again(StatusCode::SERVICE_UNAVAILABLE, Key::ProblemUnavailable)
         }
     }
@@ -438,7 +447,9 @@ pub(crate) async fn sign_out_post(
         if let Some(secret) = secret
             && let Err(e) = auth.sign_out(&secret)
         {
-            (services.log)(&format!("a session could not be ended: {e}"));
+            Line::warn(event::SIGNIN_SESSION_NOT_ENDED)
+                .kind(e.log_kind())
+                .emit(&*services.log);
         }
     })
     .await;
@@ -676,7 +687,7 @@ fn problem_page(
                 new_account_form(page, making, action, status, Some(text), &typed_back)
             }
             None => {
-                log(&format!("an account could not be made: {other}"));
+                Line::warn(event::SIGNIN_ACCOUNT_NOT_MADE).emit(log);
                 new_account_form(
                     page,
                     making,
@@ -782,7 +793,9 @@ pub(crate) async fn invite_page(
         }
         Some(Ok(false)) => invitation_unusable(&page),
         Some(Err(e)) => {
-            (services.log)(&format!("an invitation could not be checked: {e}"));
+            Line::warn(event::SIGNIN_INVITATION_UNCHECKED)
+                .kind(e.log_kind())
+                .emit(&*services.log);
             render_failed(&page)
         }
     }

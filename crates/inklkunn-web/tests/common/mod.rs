@@ -803,12 +803,25 @@ impl World {
         World { services, ..self }
     }
 
-    /// The operator's log so far.
+    /// What the operator is told so far: the log without the line each request leaves (`logged_all` has those too).
     pub fn logged(&self) -> Vec<String> {
+        self.logged_all()
+            .into_iter()
+            .filter(|line| !inklkunn_web::logline::is_request_line(line))
+            .collect()
+    }
+
+    /// The operator's log so far, every line.
+    pub fn logged_all(&self) -> Vec<String> {
         self.log
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// The line of the log that names this wiki (by its id): a read of it that could not be made, say.
+    pub fn names_the_wiki(&self, line: &str) -> bool {
+        line.contains(&format!("wiki={}", self.wiki.id))
     }
 }
 

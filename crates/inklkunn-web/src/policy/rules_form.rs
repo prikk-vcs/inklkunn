@@ -46,6 +46,8 @@ use super::rules_phrases as phrases;
 use crate::catalog::{Key, T};
 use crate::csrf::Decided;
 use crate::discover::Subject;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer};
 use crate::people::sentences::role_label;
 use crate::proposals::governance::{rule_key, unreadable_paragraphs};
@@ -520,11 +522,7 @@ fn wiki_namespaces(ctx: &Ctx) -> Result<BTreeSet<String>, ()> {
         .services
         .read
         .title_index(&ctx.wiki, Some(&ctx.wiki.default_view))
-        .map_err(|e| {
-            ctx.log(&format!(
-                "the titles of the wiki could not be read now: {e}"
-            ))
-        })?;
+        .map_err(|e| ctx.log(Line::warn(event::RULES_TITLES_UNREADABLE).kind(e.log_kind())))?;
     let titles: Vec<String> = index
         .entries()
         .iter()
@@ -1255,7 +1253,7 @@ fn map_in_force(ctx: &Ctx, rules: &Rules) -> Result<Interwiki, ()> {
     ctx.services
         .read
         .interwiki_of(&ctx.wiki)
-        .map_err(|e| ctx.log(&format!("the interwiki map could not be read now: {e}")))
+        .map_err(|e| ctx.log(Line::warn(event::RULES_INTERWIKI_UNREADABLE).kind(e.log_kind())))
 }
 
 /// The base a form is opened on: the state of the default view now.
@@ -1263,7 +1261,7 @@ fn capture(ctx: &Ctx) -> Result<Base, ()> {
     ctx.services
         .proposals
         .capture_base(&ctx.wiki, None)
-        .map_err(|e| ctx.log(&format!("a base could not be read now: {e}")))
+        .map_err(|e| ctx.log(Line::warn(event::PROPOSAL_BASE_UNREADABLE).kind(e.log_kind())))
 }
 
 /// `GET /{slug}/-/policy/edit`.
@@ -1562,7 +1560,7 @@ fn defaults_files(ctx: &Ctx, rules: &Rules, base: &Base) -> Result<Vec<FileChang
             .services
             .read
             .file_exists_at(&ctx.wiki, &base.block_id, file.path())
-            .map_err(|e| ctx.log(&format!("a governance file could not be asked for: {e}")))?;
+            .map_err(|e| ctx.log(Line::warn(event::RULES_FILE_UNASKABLE).kind(e.log_kind())))?;
         if there && !files.iter().any(|c| c.path == file.path()) {
             files.push(FileChange {
                 path: file.path().to_owned(),

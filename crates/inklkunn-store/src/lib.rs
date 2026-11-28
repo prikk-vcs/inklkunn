@@ -39,6 +39,7 @@ pub mod governance;
 pub mod identity;
 pub mod inbox;
 pub mod invitation;
+mod log_kind;
 pub mod memory;
 pub mod proposal;
 pub mod record;

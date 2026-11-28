@@ -35,6 +35,7 @@ use super::reply::{self, Reply};
 use super::request::{language, parse_path};
 use crate::catalog::T;
 use crate::csrf::Decided;
+use crate::logline::Line;
 use crate::pages::PageState;
 use crate::services::{Services, WriteIdentity};
 use crate::url::decode;
@@ -66,9 +67,9 @@ impl Request {
         self.principal.account_id()
     }
 
-    /// The operator's log.
-    pub(crate) fn log(&self, line: &str) {
-        (self.services.log)(&format!("wiki `{}`: {line}", self.wiki.slug));
+    /// The operator's log: the line, with this wiki's id.
+    pub(crate) fn log(&self, line: Line) {
+        line.wiki(&self.wiki.id).emit(&*self.services.log);
     }
 
     /// The address of the proposal in the API.

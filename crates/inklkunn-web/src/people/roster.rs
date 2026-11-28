@@ -18,6 +18,8 @@ use inklkunn_store::{Visibility, WikiRecord};
 use super::{fields, paths, sentences};
 use crate::catalog::{Key, Rich, T};
 use crate::discover::Subject;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer};
 use crate::proposals::render::LinkView;
 use crate::proposals::{Ctx, serve};
@@ -342,8 +344,8 @@ pub(crate) async fn people(
                 services.appeals.may_decide(&ctx.principal, &ctx.wiki),
             ),
             Err(PeopleError::NotFound) => generic_not_found(page),
-            Err(error) => {
-                ctx.log(&format!("the people page could not be drawn: {error}"));
+            Err(_) => {
+                ctx.log(Line::warn(event::PEOPLE_PAGE_NOT_DRAWN));
                 crate::wiki::render_failed(page)
             }
         }

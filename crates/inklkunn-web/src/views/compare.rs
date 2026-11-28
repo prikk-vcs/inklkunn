@@ -32,6 +32,8 @@ use crate::discover::Subject;
 use crate::history::{DiffTpl, LinkView as DiffLink, hunk_view};
 use crate::knowledge::marks::distinct;
 use crate::knowledge::paths as claim_paths;
+use crate::logline::Line;
+use crate::logline::vocabulary::{event, field};
 use crate::pages::{Page, PageState, answer};
 use crate::proposals::render::LinkView;
 use crate::services::Services;
@@ -128,13 +130,14 @@ fn named_view(wiki: &WikiRecord, raw: &str) -> Result<(String, String), Shown> {
 fn unavailable(
     services: &Services,
     wiki: WikiRecord,
-    what: &str,
-    e: &dyn std::fmt::Display,
+    what: &'static str,
+    kind: &'static str,
 ) -> Loaded {
-    (services.log)(&format!(
-        "{what} of wiki `{}` could not be read now: {e}",
-        wiki.slug
-    ));
+    Line::warn(event::VIEWS_READ_FAILED)
+        .wiki(&wiki.id)
+        .word(field::WHAT, what)
+        .kind(kind)
+        .emit(&*services.log);
     Loaded::Shown(Shown::Unavailable {
         wiki: Box::new(wiki),
     })
@@ -158,7 +161,7 @@ fn load(
     };
     let list = match list_views(&services.read, &*services.acts, &wiki) {
         Ok(list) => list,
-        Err(e) => return unavailable(services, wiki, "the views", &e),
+        Err(e) => return unavailable(services, wiki, "the views", e.log_kind()),
     };
     let default = short_name(&wiki.default_view).to_owned();
     let (a, a_full) = match named_view(
@@ -204,7 +207,7 @@ fn load(
             comparison: Box::new(comparison),
         },
         Err(ReadError::NoSuchView(view)) => no_such_view(wiki, &view),
-        Err(e) => unavailable(services, wiki, "a comparison of views", &e),
+        Err(e) => unavailable(services, wiki, "a comparison of views", e.log_kind()),
     }
 }
 
@@ -519,10 +522,10 @@ fn load_page(
             wiki: Box::new(wiki),
         }),
         Err(e) => {
-            (services.log)(&format!(
-                "a page's difference between views of wiki `{}` could not be read now: {e}",
-                wiki.slug
-            ));
+            Line::warn(event::VIEWS_PAGE_DIFFERENCE_UNREADABLE)
+                .wiki(&wiki.id)
+                .kind(e.log_kind())
+                .emit(&*services.log);
             PageLoaded::Shown(Shown::Unavailable {
                 wiki: Box::new(wiki),
             })

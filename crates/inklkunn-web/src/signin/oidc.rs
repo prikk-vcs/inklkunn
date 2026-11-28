@@ -40,6 +40,8 @@ use super::{
     private, retry_after, served, sign_in_form, with_cookie,
 };
 use crate::catalog::{Key, Rich};
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer};
 use crate::services::Services;
 use crate::wiki::{blocking, generic_not_found, render_failed};
@@ -177,19 +179,15 @@ fn not_started(
             *until,
             now,
         ),
-        OidcSignInError::Oidc(e) => {
-            (services.log)(&format!(
-                "a sign-in through the provider could not start: {e}"
-            ));
+        OidcSignInError::Oidc(_) => {
+            Line::warn(event::SIGNIN_PROVIDER_UNREACHABLE).emit(&*services.log);
             again(
                 StatusCode::BAD_GATEWAY,
                 about_provider(page, Key::SignInProviderUnreachable),
             )
         }
-        other => {
-            (services.log)(&format!(
-                "a sign-in through the provider could not start: {other}"
-            ));
+        _ => {
+            Line::warn(event::SIGNIN_PROVIDER_NOT_STARTED).emit(&*services.log);
             again(
                 StatusCode::SERVICE_UNAVAILABLE,
                 page.get(Key::ProblemUnavailable),
@@ -428,9 +426,7 @@ pub(crate) async fn callback(
             with_cookie(invitation_unusable(&page), &clear_state_cookie())
         }
         Some(Err(error)) => {
-            (services.log)(&format!(
-                "a sign-in through the provider did not complete: {error}"
-            ));
+            Line::warn(event::SIGNIN_PROVIDER_NOT_COMPLETED).emit(&*services.log);
             let (status, problem) = if refused_by_provider {
                 (
                     StatusCode::UNAUTHORIZED,

@@ -56,6 +56,7 @@ pub mod import;
 pub mod inbox;
 pub mod knowledge;
 pub mod lease;
+mod log_kind;
 pub mod merge;
 pub mod notify;
 pub mod people;

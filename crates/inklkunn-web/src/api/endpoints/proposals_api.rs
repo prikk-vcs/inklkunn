@@ -27,6 +27,8 @@ use crate::api::propose::answer;
 use crate::api::reply::Reply;
 use crate::api::request::serve;
 use crate::api::shape;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::PageState;
 use crate::services::Services;
 use crate::url::decode;
@@ -59,10 +61,10 @@ fn refused(services: &Services, wiki: &WikiRecord, error: &ProposalError) -> Pro
     match error {
         ProposalError::NotFound | ProposalError::NotAllowed => Problem::new(Code::NotFound),
         other => {
-            (services.log)(&format!(
-                "wiki `{}`: a proposal could not be read: {other}",
-                wiki.slug
-            ));
+            Line::warn(event::API_PROPOSAL_UNREADABLE)
+                .wiki(&wiki.id)
+                .kind(other.log_kind())
+                .emit(&*services.log);
             Problem::new(Code::Unavailable)
         }
     }

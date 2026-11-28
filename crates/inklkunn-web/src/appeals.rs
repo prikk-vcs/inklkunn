@@ -24,6 +24,8 @@ use axum::response::Response;
 use inklkunn_core::appeal::AppealError;
 
 use crate::catalog::Key;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::Page;
 use crate::proposals::Ctx;
 use crate::wiki::{Choice, generic_not_found, notice, with_retry_after};
@@ -102,8 +104,8 @@ pub(crate) fn refused(page: &Page, ctx: &Ctx, error: &AppealError, back: Vec<Cho
             Key::RefusedNotNowHeading,
             vec![t.get(Key::RefusedChanged)],
         ),
-        AppealError::Unavailable(cause) => {
-            ctx.log(&format!("an appeal could not be handled now: {cause}"));
+        AppealError::Unavailable(_) => {
+            ctx.log(Line::warn(event::APPEAL_UNAVAILABLE));
             return with_retry_after(notice(
                 page,
                 &ctx.wiki,

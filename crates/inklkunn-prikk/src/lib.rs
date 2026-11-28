@@ -15,6 +15,7 @@ pub mod admission;
 pub mod cost;
 pub mod driver;
 pub mod format;
+mod log_kind;
 pub mod sandbox;
 pub mod storage;
 

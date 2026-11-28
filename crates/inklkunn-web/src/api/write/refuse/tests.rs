@@ -122,7 +122,9 @@ fn every_reason_a_proposal_can_be_unacceptable_has_a_distinct_stable_word() {
 
 fn failure_problem(failure: AcceptFailure) -> (Problem, Vec<String>) {
     let logged = RefCell::new(Vec::new());
-    let problem = acceptance_problem(failure, &|line| logged.borrow_mut().push(line.to_owned()));
+    let problem = acceptance_problem(failure, &|line: Line| {
+        logged.borrow_mut().push(line.render_for(None));
+    });
     (problem, logged.into_inner())
 }
 
@@ -272,10 +274,15 @@ fn each_way_an_acceptance_can_stop_is_one_problem_a_program_can_act_on() {
         failure_problem(AcceptFailure::KnowledgeInvalid(vec![knowledge_refusal()]));
     assert_eq!(at(&body(&refused), "word"), "knowledge-invalid");
     assert_eq!(logged.len(), 1);
+    // The line says what kind of refusal it was and how many files, never which file or what it said.
     assert!(
-        logged.first().unwrap().contains("knowledge/stray.txt"),
+        logged
+            .first()
+            .unwrap()
+            .contains("kind=knowledge-invalid files=1"),
         "{logged:?}"
     );
+    assert!(!logged.first().unwrap().contains("stray"), "{logged:?}");
     assert!(!body(&refused).to_string().contains("stray"));
     // The rules of the wiki: what a program needs to correct the file or understand the refusal, as names and numbers.
     let (invalid, logged) =
@@ -293,7 +300,12 @@ fn each_way_an_acceptance_can_stop_is_one_problem_a_program_can_act_on() {
         logged
             .first()
             .unwrap()
-            .contains("governance/policy.yaml, line 4")
+            .contains("kind=governance-invalid files=1"),
+        "{logged:?}"
+    );
+    assert!(
+        !logged.first().unwrap().contains("policy.yaml"),
+        "{logged:?}"
     );
     let (rung, _) = failure_problem(AcceptFailure::GovernanceRung(inklkunn_store::Role::Admin));
     assert_eq!(at(&body(&rung), "reason"), "governance-rung");
@@ -407,7 +419,13 @@ fn an_acceptance_the_signer_paused_for_an_unfinished_retirement_is_a_problem_of_
     assert_eq!(problem.code.status().as_u16(), 503);
     assert_eq!(problem.retry_after_secs(), None);
     assert_eq!(logged.len(), 1);
-    assert!(logged.first().unwrap().contains("finish-retirement"));
+    // The line names the kind; the command and the wiki's name are not in it.
+    let line = logged.first().unwrap();
+    assert!(line.contains("kind=retirement-unfinished"), "{line}");
+    assert!(
+        !line.contains("finish-retirement") && !line.contains("secret-wiki"),
+        "{line}"
+    );
     let shown = body(&problem).to_string();
     assert!(
         !shown.contains("finish-retirement") && !shown.contains("secret-wiki"),

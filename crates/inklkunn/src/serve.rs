@@ -15,6 +15,7 @@ use inklkunn_core::{
 use inklkunn_prikk::sandbox::{Sandbox, probe_bwrap};
 use inklkunn_prikk::{Admission, PrikkCli, SizeHints, Storage};
 use inklkunn_store::{AuditSink, RootLayout, SqliteStore, WikiStore};
+use inklkunn_web::logline::Line;
 use inklkunn_web::serve::{Shutdown, run_blocking};
 use inklkunn_web::{AuthIdentity, Services, Site, WebConfig, routes};
 
@@ -63,7 +64,7 @@ pub(crate) fn prepare(
         web,
         authority,
         Arc::new(|line| {
-            let _ = writeln!(std::io::stderr(), "inklkunn: {line}");
+            let _ = writeln!(std::io::stderr(), "{line}");
         }),
     )
 }
@@ -121,12 +122,12 @@ fn prepare_probing(
     // what is not yet a server's state, so it does not start until `inklkunn restore` is run again.
     crate::restore::refuse_unfinished(&settings.data_dir)?;
     // A backup that was killed leaves a staging directory with a copy of the store in it; one that is not held is removed (D-1).
-    for name in
+    for _removed in
         crate::backup::stage::sweep_stale(&settings.data_dir, inklkunn_store::record::now_secs())
     {
-        log(&format!(
-            "removed a staging directory a backup that was killed left behind ({name})"
-        ));
+        Line::warn("backup.staging_removed")
+            .says("removed a staging directory a backup that was killed left behind")
+            .emit(&*log);
     }
     let store_is_new = !settings.store_path().is_file();
     let store = Arc::new(SqliteStore::open(&settings.store_path()).map_err(|e| {

@@ -402,7 +402,7 @@ async fn a_busy_prikk_is_unavailable_with_a_retry_and_a_cause_for_the_operator()
         assert_eq!(problem_type(&a), "urn:inklkunn:problem:unavailable");
     }
     assert!(
-        w.logged().iter().any(|l| l.contains("handbook")),
+        w.logged().iter().any(|l| w.names_the_wiki(l)),
         "{:?}",
         w.logged()
     );

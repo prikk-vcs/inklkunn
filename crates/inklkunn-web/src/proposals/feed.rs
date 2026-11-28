@@ -25,6 +25,8 @@ use inklkunn_store::{ProposalEvent, ProposalEventKind};
 use super::{Ctx, serve};
 use crate::catalog::{Key, T};
 use crate::feed::{Entry, Feed};
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState};
 use crate::proposals::{list::named, paths, words};
 use crate::wiki::{generic_not_found, services_of, with_retry_after};
@@ -102,7 +104,7 @@ pub(crate) async fn atom(
                 | inklkunn_core::proposal::ProposalError::NotAllowed,
             ) => return generic_not_found(page),
             Err(error) => {
-                ctx.log(&format!("the feed of proposals could not be read: {error}"));
+                ctx.log(Line::warn(event::PROPOSAL_FEED_UNREADABLE).kind(error.log_kind()));
                 return with_retry_after(crate::pages::plain(
                     StatusCode::SERVICE_UNAVAILABLE,
                     t.lang(),

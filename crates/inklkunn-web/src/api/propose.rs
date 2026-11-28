@@ -22,6 +22,8 @@ use super::write::base::bad_if_match;
 use super::write::body::Fields;
 use super::write::{Request, serve_write};
 use crate::csrf::Decided;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::PageState;
 use crate::url::{decode, view_ref};
 
@@ -165,10 +167,10 @@ pub(crate) async fn get(State(state): State<PageState>, headers: HeaderMap, uri:
                     | inklkunn_core::proposal::ProposalError::NotAllowed,
                 ) => Err(Problem::new(Code::NotFound)),
                 Err(error) => {
-                    (services.log)(&format!(
-                        "wiki `{}`: a proposal could not be read: {error}",
-                        wiki.slug
-                    ));
+                    Line::warn(event::API_PROPOSAL_UNREADABLE)
+                        .wiki(&wiki.id)
+                        .kind(error.log_kind())
+                        .emit(&*services.log);
                     Err(Problem::new(Code::Unavailable))
                 }
             }

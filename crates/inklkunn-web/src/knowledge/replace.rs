@@ -35,6 +35,8 @@ use inklkunn_store::{Base, FileChange};
 use crate::catalog::Key;
 use crate::csrf::Decided;
 use crate::discover::Subject;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer};
 use crate::proposals::{
     Ctx, SMALL_FORM_LIMIT, fields_of, from_this_site, needs_account, notice_page, refused, see,
@@ -104,7 +106,7 @@ fn subject_of(ctx: &Ctx, file: &str, view: Option<&str>) -> Looked {
     {
         Ok(index) => index,
         Err(e) => {
-            ctx.log(&format!("the knowledge files could not be read now: {e}"));
+            ctx.log(Line::warn(event::KNOWLEDGE_FILES_UNREADABLE).kind(e.log_kind()));
             return Looked::Unavailable;
         }
     };
@@ -119,7 +121,7 @@ fn subject_of(ctx: &Ctx, file: &str, view: Option<&str>) -> Looked {
     {
         Ok(base) => base,
         Err(e) => {
-            ctx.log(&format!("a base could not be read now: {e}"));
+            ctx.log(Line::warn(event::PROPOSAL_BASE_UNREADABLE).kind(e.log_kind()));
             return Looked::Unavailable;
         }
     };

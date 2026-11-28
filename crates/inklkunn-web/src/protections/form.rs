@@ -23,6 +23,8 @@ use super::{NoticeView, fields, paths, rung_word, views};
 use crate::catalog::{Key, T};
 use crate::csrf::Decided;
 use crate::discover::Subject;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer};
 use crate::proposals::{Ctx, SMALL_FORM_LIMIT, from_this_site, needs_account, see, serve};
 use crate::wiki::{Choice, Shell, generic_not_found, notice, services_of, with_retry_after};
@@ -541,7 +543,8 @@ fn act_on(page: &Page, ctx: &Ctx, typed: &Typed, act: &str) -> Response {
             StatusCode::CONFLICT,
         ),
         Err(ProtectError::Store(why)) => {
-            ctx.log(&format!("a protection could not be recorded: {why}"));
+            let _ = &why;
+            ctx.log(Line::warn(event::PROTECTION_NOT_RECORDED));
             outcome_page(page, ctx, &Outcome::Unavailable)
         }
     }

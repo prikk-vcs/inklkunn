@@ -125,7 +125,14 @@ async fn a_real_repository_is_browsed_and_verified_through_the_whole_path() {
         let (status, missing) = get(&site, "/fixture/Nothing%20Here").await;
         assert_eq!(status, 404);
         assert!(missing.contains("This page does not exist yet"));
-        assert!(log.lock().unwrap().is_empty(), "{:?}", log.lock().unwrap());
+        let faults: Vec<String> = log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| !inklkunn_web::logline::is_request_line(l))
+            .cloned()
+            .collect();
+        assert!(faults.is_empty(), "{faults:?}");
 
         // A real `verify` through the verification page: recorded, and the badge on the pages follows.
         let res = site
@@ -263,5 +270,12 @@ async fn changes_feeds_search_health_and_the_raw_source_over_a_real_repository()
     );
     let (status, _, _) = on("localhost:8080", "/fixture/-/raw/Home").await;
     assert_eq!(status, 404);
-    assert!(log.lock().unwrap().is_empty(), "{:?}", log.lock().unwrap());
+    let faults: Vec<String> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|l| !inklkunn_web::logline::is_request_line(l))
+        .cloned()
+        .collect();
+    assert!(faults.is_empty(), "{faults:?}");
 }

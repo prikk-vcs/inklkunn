@@ -27,6 +27,8 @@ use inklkunn_store::WikiRecord;
 
 use super::paths;
 use crate::catalog::{Key, T};
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::services::Services;
 
 /// The most characters of a paragraph's beginning that name its link.
@@ -56,10 +58,10 @@ pub(crate) fn for_page(
         Ok(index) => offered(&index, id),
         Err(e) => {
             // The page is served all the same, without the links; the operator hears why.
-            (services.log)(&format!(
-                "the claims of a page of wiki `{}` could not be read now: {e}",
-                wiki.slug
-            ));
+            Line::warn(event::KNOWLEDGE_CLAIMS_UNREADABLE)
+                .wiki(&wiki.id)
+                .kind(e.log_kind())
+                .emit(&*services.log);
             Vec::new()
         }
     }

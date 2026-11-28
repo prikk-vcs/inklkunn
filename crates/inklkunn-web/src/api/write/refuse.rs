@@ -17,6 +17,8 @@ use super::Request;
 use super::base::{ProposalTag, stale};
 use crate::api::problem::{Code, Problem};
 use crate::catalog::Key;
+use crate::logline::Line;
+use crate::logline::vocabulary::{event, field, kind};
 use crate::proposals::words;
 
 /// How long a caller is told to wait for a queue that moves: a lease is given in turn and takes seconds.
@@ -147,12 +149,12 @@ impl Request {
                 _ => Problem::new(Code::Failed),
             },
             ProposalError::NoSuchView(view) => Problem::new(Code::NoSuchView).named("view", view),
-            ProposalError::BaseUnavailable(cause) => {
-                self.log(&format!("a proposal's base could not be read now: {cause}"));
+            ProposalError::BaseUnavailable(_) => {
+                self.log(Line::warn(event::PROPOSAL_BASE_UNREADABLE));
                 Problem::new(Code::Unavailable)
             }
             ProposalError::Store(cause) => {
-                self.log(&format!("the proposal records could not be used: {cause}"));
+                self.log(Line::warn(event::PROPOSAL_RECORDS_UNUSABLE).kind(cause.log_kind()));
                 Problem::new(Code::Unavailable)
             }
         }
@@ -228,7 +230,7 @@ pub(crate) fn quota_problem(q: &QuotaRefusal, now: i64) -> Problem {
 /// proposal service's own refusals and quotas, told by [`Request::refusal`] and [`quota_problem`] (they are
 /// failures of the service, here only because the acceptance wraps them); the cause of anything that is the
 /// operator's business goes to `log`.
-pub(crate) fn acceptance_problem(failure: AcceptFailure, log: &dyn Fn(&str)) -> Problem {
+pub(crate) fn acceptance_problem(failure: AcceptFailure, log: &dyn Fn(Line)) -> Problem {
     match failure {
         AcceptFailure::NotAllowed => Problem::new(Code::Forbidden),
         // Told by the caller that holds the language (`Request::refused_acceptance`); here, the plain fact.
@@ -254,10 +256,9 @@ pub(crate) fn acceptance_problem(failure: AcceptFailure, log: &dyn Fn(&str)) -> 
             .said("waiting", busy.depth)
             .retry_after(busy.estimate.as_secs().max(1)),
         AcceptFailure::NeedsRecovery(flag) => {
-            log(&format!(
-                "an acceptance was refused: the wiki needs recovery ({})",
-                flag.reason.as_str()
-            ));
+            log(Line::warn(event::ACCEPTANCE_REFUSED)
+                .kind(kind::NEEDS_RECOVERY)
+                .word(field::REASON, flag.reason.as_str()));
             Problem::new(Code::NeedsRecovery).retry_after(RECOVERY_RETRY)
         }
         AcceptFailure::InProgress { .. } => Problem::new(Code::AcceptanceInProgress),
@@ -268,15 +269,9 @@ pub(crate) fn acceptance_problem(failure: AcceptFailure, log: &dyn Fn(&str)) -> 
         // Refused before the signer was asked (RFC 006 D-4): what the caller needs to correct the file is the file's fixed
         // name, the rule's stable name, the schema's field and the line, **never what the file said**.
         AcceptFailure::GovernanceInvalid(faults) => {
-            log(&format!(
-                "an acceptance was refused before signing: {} governance file(s): {}",
-                faults.len(),
-                faults
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            ));
+            log(Line::info(event::ACCEPTANCE_REFUSED)
+                .kind(kind::GOVERNANCE_INVALID)
+                .size(field::FILES, faults.len()));
             governance_problem(&faults)
         }
         AcceptFailure::GovernanceRung(rung) => Problem::new(Code::Forbidden)
@@ -293,59 +288,43 @@ pub(crate) fn acceptance_problem(failure: AcceptFailure, log: &dyn Fn(&str)) -> 
         }
         AcceptFailure::Protected { notices, lack } => protected_problem(&notices, lack),
         AcceptFailure::RulesUnreadable(fault) => {
-            log(&format!(
-                "an acceptance was refused, the rules of the wiki cannot be read: {fault}"
-            ));
+            log(Line::warn(event::ACCEPTANCE_REFUSED).kind(kind::RULES_UNREADABLE));
             rules_unreadable_problem(&fault)
         }
         // Refused before the signer was asked (RFC 005 part 2 D-5): the files and rules are the operator's, in the
         // log; the caller is told the word, as for any acceptance that did not put its change in the history.
         AcceptFailure::KnowledgeInvalid(refusals) => {
-            log(&format!(
-                "an acceptance was refused before signing: {} knowledge file(s): {}",
-                refusals.len(),
-                refusals
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            ));
+            log(Line::info(event::ACCEPTANCE_REFUSED)
+                .kind(kind::KNOWLEDGE_INVALID)
+                .size(field::FILES, refusals.len()));
             Problem::new(Code::AcceptanceFailed).named("word", "knowledge-invalid")
         }
         // The signer pauses every new seal while a key retirement is unfinished (W1): a problem of its own, because the
         // person who runs the wiki is the one who can end it, and the proposal is kept.
-        AcceptFailure::Failed { word, detail, .. }
+        AcceptFailure::Failed { word, .. }
             if word == inklkunn_core::acceptance::words::RETIREMENT_UNFINISHED =>
         {
-            log(&format!(
-                "an acceptance was refused, a key retirement is unfinished: {detail}"
-            ));
+            log(Line::warn(event::ACCEPTANCE_REFUSED).kind(kind::RETIREMENT_UNFINISHED));
             Problem::new(Code::RetirementUnfinished)
         }
-        AcceptFailure::Failed { word, detail, .. } => {
-            log(&format!("an acceptance failed ({word}): {detail}"));
+        AcceptFailure::Failed { word, .. } => {
+            log(Line::warn(event::ACCEPTANCE_FAILED).word(field::WORD, word));
             Problem::new(Code::AcceptanceFailed).named("word", word)
         }
         AcceptFailure::Incomplete {
-            reason,
-            flagged,
-            detail,
-            ..
+            reason, flagged, ..
         } => {
-            log(&format!(
-                "an acceptance is incomplete ({}; flagged: {flagged}): {detail}",
-                reason.as_str()
-            ));
+            log(Line::warn(event::ACCEPTANCE_INCOMPLETE)
+                .word(field::REASON, reason.as_str())
+                .word(field::FLAGGED, if flagged { field::YES } else { field::NO }));
             Problem::new(Code::NeedsRecovery).retry_after(RECOVERY_RETRY)
         }
-        AcceptFailure::Unavailable(cause) => {
-            log(&format!("an acceptance could not be made now: {cause}"));
+        AcceptFailure::Unavailable(_) => {
+            log(Line::warn(event::ACCEPTANCE_UNAVAILABLE));
             Problem::new(Code::Unavailable)
         }
         AcceptFailure::Store(cause) => {
-            log(&format!(
-                "the acceptance records could not be used: {cause}"
-            ));
+            log(Line::warn(event::ACCEPTANCE_RECORDS_UNUSABLE).kind(cause.log_kind()));
             Problem::new(Code::Unavailable)
         }
         // Told by the caller that holds the service's own words; here, the plain fact.

@@ -31,6 +31,8 @@ use super::{
 use crate::catalog::{Key, T};
 use crate::csrf::Decided;
 use crate::knowledge::curate::{is_form_refusal, sentence_key};
+use crate::logline::Line;
+use crate::logline::vocabulary::{event, field, kind, sentence};
 use crate::pages::{Page, PageState};
 use crate::wiki::{Choice, generic_not_found, notice, services_of, with_retry_after};
 
@@ -162,27 +164,23 @@ pub enum AcceptOutcome {
 /// reaches the page.
 pub(crate) fn outcome_of(
     result: Result<Accepted, AcceptFailure>,
-    log: &dyn Fn(&str),
+    log: &dyn Fn(Line),
 ) -> AcceptOutcome {
     match result {
         Ok(Accepted::Signed(signed)) => {
-            if let Some(why) = &signed.unconfirmed {
-                log(&format!(
-                    "acceptance {} is sealed but the seal could not be confirmed: {why:?}",
-                    signed.acceptance
-                ));
+            if signed.unconfirmed.is_some() {
+                log(Line::warn(event::ACCEPTANCE_SEAL_UNCONFIRMED));
             }
             if signed.seeds_left {
-                log("a temporary directory of decrypted seeds was left behind; remove it");
+                log(Line::warn(event::ACCEPTANCE_SEEDS_LEFT).says(sentence::SEEDS_LEFT));
             }
             match &signed.reconciliation {
-                Reconciled::Findings(findings) => log(&format!(
-                    "the reconciliation after acceptance {} found {} disagreement(s)",
-                    signed.acceptance,
-                    findings.len()
-                )),
-                Reconciled::NotRun(why) => {
-                    log(&format!("the reconciliation could not run now: {why}"));
+                Reconciled::Findings(findings) => {
+                    log(Line::warn(event::ACCEPTANCE_RECONCILIATION_DISAGREES)
+                        .size(field::FINDINGS, findings.len()))
+                }
+                Reconciled::NotRun(_) => {
+                    log(Line::warn(event::ACCEPTANCE_RECONCILIATION_NOT_RUN));
                 }
                 Reconciled::Clean | Reconciled::Skipped => {}
             }
@@ -207,43 +205,36 @@ pub(crate) fn outcome_of(
         },
         Err(AcceptFailure::Refused(refusal)) => AcceptOutcome::Refused(refusal),
         Err(AcceptFailure::NeedsRecovery(flag)) => {
-            log(&format!(
-                "the wiki needs recovery ({}); writes are refused until it has been looked at",
-                flag.reason.as_str()
-            ));
+            log(Line::warn(event::ACCEPTANCE_REFUSED)
+                .kind(kind::NEEDS_RECOVERY)
+                .word(field::REASON, flag.reason.as_str()));
             AcceptOutcome::NeedsRecovery
         }
         Err(AcceptFailure::Incomplete {
-            acceptance,
-            reason,
-            flagged,
-            detail,
+            reason, flagged, ..
         }) => {
-            log(&format!(
-                "acceptance {acceptance} is incomplete ({}; flag recorded: {flagged}): {detail}",
-                reason.as_str()
-            ));
+            log(Line::warn(event::ACCEPTANCE_INCOMPLETE)
+                .word(field::REASON, reason.as_str())
+                .word(field::FLAGGED, if flagged { field::YES } else { field::NO }));
             AcceptOutcome::NeedsRecovery
         }
-        Err(AcceptFailure::InProgress { acceptance }) => {
-            log(&format!(
-                "acceptance {acceptance} of this revision is pending"
-            ));
+        Err(AcceptFailure::InProgress { .. }) => {
+            log(Line::info(event::ACCEPTANCE_PENDING));
             AcceptOutcome::InProgress
         }
         Err(AcceptFailure::Overlap { .. }) => AcceptOutcome::Overlap,
         Err(AcceptFailure::NothingToChange) => AcceptOutcome::NothingToChange,
-        Err(ref failure @ AcceptFailure::KnowledgeInvalid(ref refusals)) => {
-            log(&format!(
-                "an acceptance was refused before signing: {failure}"
-            ));
-            AcceptOutcome::Unchanged(Unchanged::KnowledgeInvalid(refusals.clone()))
+        Err(AcceptFailure::KnowledgeInvalid(refusals)) => {
+            log(Line::info(event::ACCEPTANCE_REFUSED)
+                .kind(kind::KNOWLEDGE_INVALID)
+                .size(field::FILES, refusals.len()));
+            AcceptOutcome::Unchanged(Unchanged::KnowledgeInvalid(refusals))
         }
-        Err(ref failure @ AcceptFailure::GovernanceInvalid(ref faults)) => {
-            log(&format!(
-                "an acceptance was refused before signing: {failure}"
-            ));
-            AcceptOutcome::Unchanged(Unchanged::GovernanceInvalid(faults.clone()))
+        Err(AcceptFailure::GovernanceInvalid(faults)) => {
+            log(Line::info(event::ACCEPTANCE_REFUSED)
+                .kind(kind::GOVERNANCE_INVALID)
+                .size(field::FILES, faults.len()));
+            AcceptOutcome::Unchanged(Unchanged::GovernanceInvalid(faults))
         }
         Err(AcceptFailure::GovernanceRung(rung)) => AcceptOutcome::GovernanceRung(rung),
         Err(AcceptFailure::ApprovalsMissing { needed, have }) => {
@@ -253,20 +244,12 @@ pub(crate) fn outcome_of(
         Err(AcceptFailure::Protected { notices, lack }) => {
             AcceptOutcome::Protected { notices, lack }
         }
-        Err(ref failure @ AcceptFailure::RulesUnreadable(ref fault)) => {
-            log(&format!(
-                "an acceptance was refused, the rules of the wiki cannot be read: {failure}"
-            ));
-            AcceptOutcome::RulesUnreadable(fault.clone())
+        Err(AcceptFailure::RulesUnreadable(fault)) => {
+            log(Line::warn(event::ACCEPTANCE_REFUSED).kind(kind::RULES_UNREADABLE));
+            AcceptOutcome::RulesUnreadable(fault)
         }
-        Err(AcceptFailure::Failed {
-            acceptance,
-            word,
-            detail,
-        }) => {
-            log(&format!(
-                "acceptance {acceptance} failed ({word}): {detail}"
-            ));
+        Err(AcceptFailure::Failed { word, .. }) => {
+            log(Line::warn(event::ACCEPTANCE_FAILED).word(field::WORD, word));
             match word {
                 accept_words::REFUSED => AcceptOutcome::Unchanged(Unchanged::Refused),
                 accept_words::MEMORY_LIMIT => AcceptOutcome::Unchanged(Unchanged::TooLarge),
@@ -277,12 +260,12 @@ pub(crate) fn outcome_of(
                 _ => AcceptOutcome::Unavailable,
             }
         }
-        Err(AcceptFailure::Unavailable(why)) => {
-            log(&format!("an acceptance could not be done now: {why}"));
+        Err(AcceptFailure::Unavailable(_)) => {
+            log(Line::warn(event::ACCEPTANCE_UNAVAILABLE));
             AcceptOutcome::Unavailable
         }
         Err(AcceptFailure::Store(error)) => {
-            log(&format!("the records failed during an acceptance: {error}"));
+            log(Line::warn(event::ACCEPTANCE_RECORDS_UNUSABLE).kind(error.log_kind()));
             AcceptOutcome::Uncertain
         }
     }

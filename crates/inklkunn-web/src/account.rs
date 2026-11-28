@@ -28,6 +28,8 @@ use inklkunn_store::{AccountId, Scope, TokenId};
 
 use crate::catalog::Key;
 use crate::csrf::Decided;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer, render_form_refused};
 use crate::services::Services;
 use crate::signin::{Peer, client_of, with_cookie};
@@ -246,10 +248,9 @@ async fn holdings(
                     let contests = services.appeals.standing_contests(&principal, &wiki);
                     found.push((wiki, holding, contests));
                 }
-                Err(error) => (services.log)(&format!(
-                    "what an account holds in wiki `{}` could not be read now: {error}",
-                    wiki.slug
-                )),
+                Err(_) => Line::warn(event::ACCOUNT_HOLDING_UNREADABLE)
+                    .wiki(&wiki.id)
+                    .emit(&*services.log),
             }
         }
         found
@@ -279,7 +280,8 @@ async fn draw(page: Page, acting: Acting, shown: Shown) -> Response {
     let (sessions, tokens, has_password) = match loaded {
         Some(Ok(found)) => found,
         Some(Err(e)) => {
-            (acting.services.log)(&format!("an account's records could not be read: {e}"));
+            let _ = e;
+            Line::warn(event::ACCOUNT_RECORDS_UNREADABLE).emit(&*acting.services.log);
             return render_failed(&page);
         }
         None => return render_failed(&page),
@@ -540,7 +542,8 @@ pub(crate) async fn save_name(
         Some(Ok(())) => redirect(&account_done(DONE_NAME)),
         Some(Err(error)) => {
             let problem = account_problem(&page, &error).unwrap_or_else(|| {
-                (acting.services.log)(&format!("a name could not be saved: {error}"));
+                let _ = &error;
+                Line::warn(event::ACCOUNT_NAME_NOT_SAVED).emit(&*acting.services.log);
                 page.get(Key::ProblemUnavailable)
             });
             draw(
@@ -592,7 +595,9 @@ pub(crate) async fn end_session(
     match done {
         None => render_failed(&page),
         Some(Err(e)) => {
-            (acting.services.log)(&format!("a session could not be ended: {e}"));
+            Line::warn(event::SIGNIN_SESSION_NOT_ENDED)
+                .kind(e.log_kind())
+                .emit(&*acting.services.log);
             render_failed(&page)
         }
         Some(Ok((true, true))) => {
@@ -695,7 +700,9 @@ pub(crate) async fn make_token(
             Some(now + 5),
         )),
         Some(Err(other)) => {
-            (acting.services.log)(&format!("a token could not be confirmed: {other}"));
+            Line::warn(event::ACCOUNT_TOKEN_NOT_CONFIRMED)
+                .kind(other.log_kind())
+                .emit(&*acting.services.log);
             Some((
                 refuse(
                     StatusCode::SERVICE_UNAVAILABLE,
@@ -752,7 +759,8 @@ pub(crate) async fn make_token(
             draw(page, acting, shown).await
         }
         Some(Err(error)) => {
-            (acting.services.log)(&format!("a token could not be made: {error}"));
+            let _ = &error;
+            Line::warn(event::ACCOUNT_TOKEN_NOT_MADE).emit(&*acting.services.log);
             let shown = again(Key::ProblemUnavailable);
             draw(page, acting, shown).await
         }
@@ -835,7 +843,8 @@ pub(crate) async fn change_password(
             (problem(StatusCode::UNPROCESSABLE_ENTITY, text), None)
         }
         Some(Err(other)) => {
-            (acting.services.log)(&format!("a password could not be changed: {other}"));
+            let _ = &other;
+            Line::warn(event::ACCOUNT_PASSWORD_NOT_CHANGED).emit(&*acting.services.log);
             (
                 problem(
                     StatusCode::SERVICE_UNAVAILABLE,
@@ -872,7 +881,9 @@ pub(crate) async fn revoke_token(
     match done {
         None => render_failed(&page),
         Some(Err(e)) => {
-            (acting.services.log)(&format!("a token could not be revoked: {e}"));
+            Line::warn(event::ACCOUNT_TOKEN_NOT_REVOKED)
+                .kind(e.log_kind())
+                .emit(&*acting.services.log);
             render_failed(&page)
         }
         Some(Ok(true)) => redirect(&account_done(DONE_TOKEN)),

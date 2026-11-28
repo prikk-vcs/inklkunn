@@ -23,6 +23,8 @@ use super::reply::{self, Reply};
 use super::request::{Params, from_api, from_read, language, serve};
 use super::{Endpoint, OPENAPI_MEDIA_TYPE, openapi, shape};
 use super::{decide, propose};
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::PageState;
 use crate::present::WikiLinks;
 use crate::services::Services;
@@ -295,10 +297,10 @@ fn page_of(
         Ok(PageOutcome::Ambiguous { candidates }) => Err(ambiguous(&candidates)),
         Ok(PageOutcome::BrokenRedirect { .. }) => Err(Problem::new(Code::RedirectBroken)),
         Err(inklkunn_core::ReadError::CouldNotBeReadNow(cause)) => {
-            (services.log)(&format!(
-                "the API could not read a page of wiki `{}` now: {cause}",
-                wiki.slug
-            ));
+            Line::warn(event::API_PAGE_UNREADABLE)
+                .wiki(&wiki.id)
+                .kind(cause.log_kind())
+                .emit(&*services.log);
             services
                 .read
                 .stale_page(wiki, view.full.as_deref(), &title, &links)

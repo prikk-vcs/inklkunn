@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use inklkunn_core::{AfterSeal, ReadService, Verifier};
 use inklkunn_store::WikiRecord;
+use inklkunn_web::logline::Line;
 
 /// The most jobs that wait at once, over all wikis.
 pub(crate) const QUEUE_BOUND: usize = 16;
@@ -70,19 +71,18 @@ impl FollowUp {
             move |job: &Job| match job.kind {
                 Kind::WarmTitleIndex => {
                     if let Err(e) = read.title_index(&job.wiki, None) {
-                        log(&format!(
-                            "the title index of wiki {} could not be warmed after a change ({e}); the next page builds it",
-                            job.wiki.slug
-                        ));
+                        Line::warn("followup.title_index_not_warmed")
+                            .wiki(&job.wiki.id)
+                            .kind(e.log_kind())
+                            .emit(&*log);
                     }
                 }
                 Kind::Verify => {
                     let checked = verifier.check(&job.wiki);
-                    if let Some(why) = checked.operator {
-                        log(&format!(
-                            "the verification of wiki {} after a change did not complete: {why}",
-                            job.wiki.slug
-                        ));
+                    if checked.operator.is_some() {
+                        Line::warn("followup.verification_not_completed")
+                            .wiki(&job.wiki.id)
+                            .emit(&*log);
                     }
                 }
             },
@@ -151,11 +151,13 @@ impl FollowUp {
     /// Say, once, that the queue is closed: from here on nothing is warmed or re-verified after a change.
     fn note_closed(&self) {
         if !self.closed_noted.swap(true, Ordering::Relaxed) {
-            (self.log)(
-                "the follow-up worker has stopped, so after a change the title index is not warmed and the wiki is \
-                 not verified again until the server is restarted (pages build what they need; the badge is the \
-                 last check's)",
-            );
+            Line::error("followup.worker_stopped")
+                .says(
+                    "the follow-up worker has stopped, so after a change the title index is not warmed and the wiki is \
+                     not verified again until the server is restarted (pages build what they need; the badge is the \
+                     last check's)",
+                )
+                .emit(&*self.log);
         }
     }
 

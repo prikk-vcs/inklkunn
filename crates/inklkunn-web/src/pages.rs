@@ -252,9 +252,8 @@ impl FromRequestParts<PageState> for Page {
             // could have a session at all.
             if services.identity.may_be_signed_in(&parts.headers) {
                 let (services, headers) = (services.clone(), parts.headers.clone());
-                page.who = tokio::task::spawn_blocking(move || services.identity.session(&headers))
+                page.who = crate::logline::blocking(move || services.identity.session(&headers))
                     .await
-                    .ok()
                     .flatten();
             }
         }

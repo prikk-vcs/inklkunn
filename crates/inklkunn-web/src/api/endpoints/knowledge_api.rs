@@ -24,6 +24,8 @@ use crate::api::problem::{Code, Problem};
 use crate::api::reply::Reply;
 use crate::api::request::{from_read, serve};
 use crate::api::shape;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::PageState;
 use crate::services::Services;
 use crate::url::{decode, view_ref};
@@ -206,10 +208,10 @@ pub(super) async fn provenance(
                     .read
                     .knowledge_at(wiki, &page.tip)
                     .map_err(|e| {
-                        (services.log)(&format!(
-                            "the claims of a page of wiki `{}` could not be read now: {e}",
-                            wiki.slug
-                        ));
+                        Line::warn(event::API_CLAIMS_UNREADABLE)
+                            .wiki(&wiki.id)
+                            .kind(e.log_kind())
+                            .emit(&*services.log);
                     })
                     .ok()
             });

@@ -35,6 +35,8 @@ use super::thread;
 use super::{paths, words};
 use crate::catalog::{Key, Rich, T, code};
 use crate::discover::Subject;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer};
 use crate::present::WikiLinks;
 use crate::services::Services;
@@ -160,10 +162,10 @@ fn load(
             });
         }
         Err(e) => {
-            (services.log)(&format!(
-                "the claims of wiki `{}` could not be read now: {e}",
-                wiki.slug
-            ));
+            Line::warn(event::KNOWLEDGE_CLAIMS_UNREADABLE)
+                .wiki(&wiki.id)
+                .kind(e.log_kind())
+                .emit(&*services.log);
             return Loaded::Shown(Shown::Unavailable {
                 wiki: Box::new(wiki),
             });

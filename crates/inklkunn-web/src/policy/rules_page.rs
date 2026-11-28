@@ -25,6 +25,8 @@ use super::rules_paths as paths;
 use super::rules_phrases::{self as phrases, Fact};
 use crate::catalog::{Key, Rich, T};
 use crate::discover::Subject;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer};
 use crate::proposals::governance::{fault_text, unreadable_paragraphs};
 use crate::proposals::{Ctx, serve};
@@ -483,7 +485,8 @@ pub(crate) async fn policy_page(
         match gather(&services, &ctx.wiki, &ctx.principal, true) {
             Ok(data) => render(page, &ctx, &data),
             Err(error) => {
-                ctx.log(&format!("the rules could not be read now: {error}"));
+                let _ = &error;
+                ctx.log(Line::warn(event::RULES_UNREADABLE));
                 crate::wiki::with_retry_after(crate::wiki::notice(
                     page,
                     &ctx.wiki,

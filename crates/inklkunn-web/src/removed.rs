@@ -27,6 +27,8 @@ use inklkunn_core::{Action, Resource};
 use inklkunn_store::WikiRecord;
 
 use crate::catalog::{Key, T};
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::Page;
 use crate::proposals::paths as proposal_paths;
 use crate::services::Services;
@@ -73,10 +75,10 @@ pub(crate) fn look(
         Ok(Some(removed)) => removed,
         Ok(None) => return Look::Never,
         Err(ReadError::CouldNotBeReadNow(cause)) => {
-            (services.log)(&format!(
-                "the history of a missing page of wiki `{}` could not be read now: {cause}",
-                wiki.slug
-            ));
+            Line::warn(event::REMOVED_HISTORY_UNREADABLE)
+                .wiki(&wiki.id)
+                .kind(cause.log_kind())
+                .emit(&*services.log);
             return Look::Unavailable;
         }
         // A title, a view or a page the read refuses is no removed page.

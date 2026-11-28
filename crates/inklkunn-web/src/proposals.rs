@@ -32,6 +32,8 @@ use inklkunn_core::{Action, Principal, Resource};
 use inklkunn_store::{AccountId, ProposalId, WikiRecord};
 
 use crate::catalog::{Key, T};
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::Page;
 use crate::services::Services;
 use crate::wiki::{Choice, notice};
@@ -181,9 +183,9 @@ impl Ctx {
         }
     }
 
-    /// The operator's log.
-    pub(crate) fn log(&self, line: &str) {
-        (self.services.log)(&format!("wiki `{}`: {line}", self.wiki.slug));
+    /// The operator's log: the line, with this wiki's id.
+    pub(crate) fn log(&self, line: Line) {
+        line.wiki(&self.wiki.id).emit(&*self.services.log);
     }
 }
 
@@ -236,10 +238,11 @@ pub(crate) fn refused_offering(
 ) -> Response {
     use inklkunn_core::proposal::ProposalError;
     if let ProposalError::BaseUnavailable(cause) = error {
-        ctx.log(&format!("a proposal's base could not be read now: {cause}"));
+        let _ = cause;
+        ctx.log(Line::warn(event::PROPOSAL_BASE_UNREADABLE));
     }
     if let ProposalError::Store(cause) = error {
-        ctx.log(&format!("the proposal records could not be used: {cause}"));
+        ctx.log(Line::warn(event::PROPOSAL_RECORDS_UNUSABLE).kind(cause.log_kind()));
     }
     match words::refusal(page.t(), error) {
         None => crate::wiki::generic_not_found(page),

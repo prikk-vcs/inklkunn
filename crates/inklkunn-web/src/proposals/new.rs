@@ -35,6 +35,8 @@ use super::render::{ChangesView, LinkView};
 use super::{Ctx, fields, needs_account, paths, refused, see, serve};
 use crate::catalog::{Key, T};
 use crate::discover::Subject;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer};
 use crate::present::WikiLinks;
 use crate::url::view_ref;
@@ -597,7 +599,7 @@ pub(super) fn read_failure(page: &Page, ctx: &Ctx, error: ReadError) -> Response
         ReadError::PageUnreadable(problem) => Shown::Unreadable { wiki, problem },
         ReadError::NotCheckedYet => Shown::NotChecked { wiki },
         ReadError::CouldNotBeReadNow(cause) => {
-            ctx.log(&format!("a page could not be read for a proposal: {cause}"));
+            ctx.log(Line::warn(event::PROPOSAL_PAGE_UNREADABLE).kind(cause.log_kind()));
             Shown::Unavailable { wiki }
         }
     };

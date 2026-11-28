@@ -27,6 +27,8 @@ use crate::catalog::{Key, T};
 use crate::csrf::Decided;
 use crate::discover::Subject;
 use crate::history::LinkView;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer};
 use crate::proposals::{Ctx, SMALL_FORM_LIMIT, from_this_site, needs_account, see, serve};
 use crate::time::utc_minutes;
@@ -452,8 +454,8 @@ pub(crate) fn refused(page: &Page, ctx: &Ctx, error: &ModerationError) -> Respon
         ModerationError::NotAllowed | ModerationError::Restricted(_) => {
             outcome_page(page, ctx, &Outcome::NotAllowed)
         }
-        other => {
-            ctx.log(&format!("moderation could not be done: {other}"));
+        _ => {
+            ctx.log(Line::warn(event::MODERATION_UNAVAILABLE));
             outcome_page(page, ctx, &Outcome::Unavailable)
         }
     }

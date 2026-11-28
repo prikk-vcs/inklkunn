@@ -48,6 +48,8 @@ use super::paths;
 use crate::catalog::{Key, Rich, T};
 use crate::discover::Subject;
 use crate::history::{flags, people};
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer};
 use crate::present::WikiLinks;
 use crate::services::Services;
@@ -704,10 +706,10 @@ fn prepare(
     let index = match services.read.knowledge_index(&wiki, full.as_deref()) {
         Ok(index) => Some(index),
         Err(e) => {
-            (services.log)(&format!(
-                "the claims of a page of wiki `{}` could not be read now: {e}",
-                wiki.slug
-            ));
+            Line::warn(event::KNOWLEDGE_CLAIMS_UNREADABLE)
+                .wiki(&wiki.id)
+                .kind(e.log_kind())
+                .emit(&*services.log);
             None
         }
     };

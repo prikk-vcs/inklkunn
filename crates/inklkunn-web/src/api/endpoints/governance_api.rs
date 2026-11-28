@@ -26,6 +26,8 @@ use crate::api::problem::{Code, Problem};
 use crate::api::reply::Reply;
 use crate::api::request::serve;
 use crate::api::write::refuse::rules_unreadable_problem;
+use crate::logline::Line;
+use crate::logline::vocabulary::{event, field};
 use crate::pages::PageState;
 use crate::policy::rules_data::gather;
 use crate::services::Services;
@@ -33,11 +35,15 @@ use crate::services::Services;
 /// How many rows a page of the moderation log holds when `limit` is not given.
 const LOG_DEFAULT: usize = 50;
 
-fn problem_of(services: &Services, wiki: &inklkunn_store::WikiRecord, error: &str) -> Problem {
-    (services.log)(&format!(
-        "the API could not read the rules of wiki `{}` now: {error}",
-        wiki.slug
-    ));
+fn problem_of(
+    services: &Services,
+    wiki: &inklkunn_store::WikiRecord,
+    what: &'static str,
+) -> Problem {
+    Line::warn(event::API_UNREADABLE)
+        .wiki(&wiki.id)
+        .word(field::WHAT, what)
+        .emit(&*services.log);
     Problem::new(Code::Unavailable)
 }
 
@@ -153,7 +159,7 @@ pub(super) async fn policy(
         &describe::POLICY,
         |services, wiki, _, ctx| {
             let data = gather(services, wiki, &ctx.principal, false)
-                .map_err(|e| problem_of(services, wiki, &e))?;
+                .map_err(|_| problem_of(services, wiki, "the rules"))?;
             let rules = &data.rules;
             Reply::json(&json!({
                 "block": rules.block(),
@@ -214,7 +220,7 @@ pub(super) async fn protections(
             let notices = services
                 .authorizer
                 .protections_in_force(&ctx.principal, &wiki.id)
-                .ok_or_else(|| problem_of(services, wiki, "the protections could not be read"))?;
+                .ok_or_else(|| problem_of(services, wiki, "the protections"))?;
             Reply::json(&json!({
                 "items": notices.iter().map(notice_json).collect::<Vec<_>>(),
             }))
@@ -304,7 +310,7 @@ pub(super) async fn moderation_log(
                     inklkunn_core::tombstone::ModerationError::NoSuchHiding => {
                         Problem::new(Code::InvalidCursor)
                     }
-                    other => problem_of(services, wiki, &other.to_string()),
+                    _ => problem_of(services, wiki, "the moderation log"),
                 })?;
             let more = rows.len() > limit;
             let shown: Vec<&LogRow> = rows.iter().take(limit).collect();
@@ -373,7 +379,7 @@ pub(super) async fn my_appeals(
                         }
                         AppealError::NotAllowed => Problem::new(Code::Forbidden),
                         AppealError::RulesUnreadable(fault) => rules_unreadable_problem(&fault),
-                        other => problem_of(services, wiki, &format!("{other:?}")),
+                        _ => problem_of(services, wiki, "the appeals"),
                     })?;
             Reply::json(&json!({
                 "items": view.appeals.iter().map(appeal_json).collect::<Vec<_>>(),

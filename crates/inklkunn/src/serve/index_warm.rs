@@ -37,6 +37,7 @@ use std::time::{Duration, Instant};
 
 use inklkunn_core::read::{AskedFor, BackgroundStep, ReadService, WritesBackground};
 use inklkunn_store::{WikiId, WikiRecord};
+use inklkunn_web::logline::Line;
 
 /// What the worker builds with: the core's step and the count of the readers' own builds.
 pub(crate) trait Build: Send + Sync {
@@ -137,11 +138,10 @@ impl IndexWarmer {
             .spawn(move || worker.run());
         let queue = match started {
             Ok(_) => Some(queue),
-            Err(e) => {
-                log(&format!(
-                    "the writes index cannot be built in the background ({}): requests build what they need",
-                    e.kind()
-                ));
+            Err(_) => {
+                Line::warn("index.worker_not_started")
+                    .says("the writes index cannot be built in the background: requests build what they need")
+                    .emit(&*log);
                 None
             }
         };
@@ -241,7 +241,8 @@ struct Worker {
 enum Outcome {
     Idle,
     Progress,
-    Failed(String),
+    /// Failed, for the reason of this kind (a word of the program's own, never the failure's text).
+    Failed(&'static str),
 }
 
 impl Worker {
@@ -311,7 +312,7 @@ impl Worker {
                     // (A failing wiki is a failing wiki until the look after the task, `finish`, succeeds too.)
                     next_turn = self.finish(task, &mut failing);
                 }
-                Outcome::Failed(why) => self.failed(&task.wiki, &why, &mut failing),
+                Outcome::Failed(why) => self.failed(&task.wiki, why, &mut failing),
             }
             while let Ok(wiki) = self.jobs.try_recv() {
                 active.push_back(Task { wiki, steps: 0 });
@@ -336,14 +337,14 @@ impl Worker {
         match catch_unwind(AssertUnwindSafe(|| builder.step(wiki))) {
             Ok(BackgroundStep::Idle) => Outcome::Idle,
             Ok(BackgroundStep::Progress) => Outcome::Progress,
-            Ok(BackgroundStep::Failed(e)) => Outcome::Failed(e.to_string()),
-            Err(_) => Outcome::Failed("the step panicked".to_owned()),
+            Ok(BackgroundStep::Failed(e)) => Outcome::Failed(e.log_kind()),
+            Err(_) => Outcome::Failed("index.step-panicked"),
         }
     }
 
     /// A step failed: the wiki's task ends, a reader's ask is not heard until [`Pacing::retry_after`] has passed (a hide's always is),
     /// and the operator is told **once** (until a step of that wiki succeeds again).
-    fn failed(&self, wiki: &WikiRecord, why: &str, failing: &mut HashSet<WikiId>) {
+    fn failed(&self, wiki: &WikiRecord, why: &'static str, failing: &mut HashSet<WikiId>) {
         {
             let mut shared = self.shared();
             shared.queued.remove(&wiki.id);
@@ -352,10 +353,13 @@ impl Worker {
                 .insert(wiki.id.clone(), Instant::now() + self.pacing.retry_after);
         }
         if failing.insert(wiki.id.clone()) {
-            (self.log)(&format!(
-                "the writes index of wiki {} could not be built in the background ({why}); it is tried again at the next hide, the next start, or when a reader needs it",
-                wiki.slug
-            ));
+            Line::warn("index.build_failed")
+                .wiki(&wiki.id)
+                .kind(why)
+                .says(
+                    "it is tried again at the next hide, the next start, or when a reader needs it",
+                )
+                .emit(&*self.log);
         }
     }
 
@@ -384,7 +388,7 @@ impl Worker {
                 return None;
             }
             Outcome::Failed(why) => {
-                self.failed(&task.wiki, &why, failing);
+                self.failed(&task.wiki, why, failing);
                 return None;
             }
         }

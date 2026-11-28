@@ -18,6 +18,8 @@ use super::problem::{Code, Problem};
 use super::reply::{self, Reply};
 use crate::catalog::T;
 use crate::lang;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::PageState;
 use crate::services::Services;
 use crate::url::decode;
@@ -267,10 +269,10 @@ pub(crate) fn from_read(services: &Services, wiki: &WikiRecord, error: ReadError
         ReadError::PageUnreadable(_) => Problem::new(Code::PageUnreadable),
         ReadError::NotCheckedYet => super::problem::not_checked_yet(),
         ReadError::CouldNotBeReadNow(cause) => {
-            (services.log)(&format!(
-                "the API could not read wiki `{}` now: {cause}",
-                wiki.slug
-            ));
+            Line::warn(event::API_WIKI_UNREADABLE)
+                .wiki(&wiki.id)
+                .kind(cause.log_kind())
+                .emit(&*services.log);
             Problem::new(Code::Unavailable)
         }
     }

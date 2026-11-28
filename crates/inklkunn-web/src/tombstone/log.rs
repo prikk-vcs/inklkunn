@@ -19,6 +19,8 @@ use super::{category_word, part_words};
 use crate::catalog::{Key, Rich, T};
 use crate::discover::Subject;
 use crate::history::LinkView;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer};
 use crate::proposals::{Ctx, serve};
 use crate::protections::rung_word;
@@ -210,8 +212,8 @@ pub(crate) async fn moderation_log(
                 | Err(inklkunn_core::tombstone::ModerationError::NoSuchHiding) => {
                     return generic_not_found(page);
                 }
-                Err(other) => {
-                    ctx.log(&format!("the moderation log could not be read: {other}"));
+                Err(_) => {
+                    ctx.log(Line::warn(event::MODERATION_LOG_UNREADABLE));
                     return with_retry_after(notice(
                         page,
                         &ctx.wiki,

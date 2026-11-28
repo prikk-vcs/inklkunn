@@ -143,6 +143,13 @@ async fn the_paragraphs_of_a_real_page_are_followed_back_through_a_real_history(
         assert_eq!(status, 404, "{none}");
         assert!(none.contains("This page does not exist yet"));
 
-        assert!(log.lock().unwrap().is_empty(), "{:?}", log.lock().unwrap());
+        let faults: Vec<String> = log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| !inklkunn_web::logline::is_request_line(l))
+            .cloned()
+            .collect();
+        assert!(faults.is_empty(), "{faults:?}");
     }
 }

@@ -38,6 +38,8 @@ use inklkunn_core::read::{ReadError, RemovedPage, Restore, RollbackOutcome};
 use crate::catalog::{Key, T};
 use crate::csrf::Decided;
 use crate::discover::Subject;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer};
 use crate::present::WikiLinks;
 use crate::proposals::{
@@ -98,7 +100,7 @@ fn find(ctx: &Ctx, t: T, title: &str, view: Option<&str>) -> Result<Found, Box<R
             ));
         }
         Err(ReadError::CouldNotBeReadNow(cause)) => {
-            ctx.log(&format!("a page could not be read now: {cause}"));
+            ctx.log(Line::warn(event::RESTORE_PAGE_UNREADABLE).kind(cause.log_kind()));
             return Ok(Found::Unavailable);
         }
         Err(_) => return Ok(Found::Never),
@@ -107,7 +109,7 @@ fn find(ctx: &Ctx, t: T, title: &str, view: Option<&str>) -> Result<Found, Box<R
         Ok(Some(removed)) => removed,
         Ok(None) => return Ok(Found::Never),
         Err(ReadError::CouldNotBeReadNow(cause)) => {
-            ctx.log(&format!("a history could not be read now: {cause}"));
+            ctx.log(Line::warn(event::RESTORE_HISTORY_UNREADABLE).kind(cause.log_kind()));
             return Ok(Found::Unavailable);
         }
         Err(_) => return Ok(Found::Never),
@@ -120,7 +122,7 @@ fn find(ctx: &Ctx, t: T, title: &str, view: Option<&str>) -> Result<Found, Box<R
             restore,
         }))),
         Err(ReadError::CouldNotBeReadNow(cause)) => {
-            ctx.log(&format!("a history could not be read now: {cause}"));
+            ctx.log(Line::warn(event::RESTORE_HISTORY_UNREADABLE).kind(cause.log_kind()));
             Ok(Found::Unavailable)
         }
         Err(ReadError::NotCheckedYet) => Ok(Found::NotChecked),
@@ -410,8 +412,8 @@ fn make(page: &Page, ctx: &Ctx, subject: &Subject_, summary: &str) -> Response {
     let removed = &subject.removed;
     let view = subject.view_full.as_deref();
     let services = &ctx.services;
-    let unavailable = |cause: String| {
-        ctx.log(&format!("a restoring proposal could not be made: {cause}"));
+    let unavailable = |_cause: String| {
+        ctx.log(Line::warn(event::RESTORE_PROPOSAL_NOT_MADE));
         with_retry_after(notice(
             page,
             &ctx.wiki,

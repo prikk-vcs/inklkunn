@@ -673,7 +673,7 @@ async fn the_health_lists_have_validators_and_say_so_when_prikk_cannot_be_asked(
         assert_eq!(a.status, StatusCode::SERVICE_UNAVAILABLE, "{tail}");
         assert_eq!(a.header("retry-after"), Some("30"));
     }
-    assert!(w.logged().iter().any(|l| l.contains("handbook")));
+    assert!(w.logged().iter().any(|l| w.names_the_wiki(l)));
 }
 
 // ------------------------------------------------------------------------------------ backlinks

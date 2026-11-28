@@ -183,6 +183,13 @@ async fn a_real_repositorys_history_changes_differences_and_permalinks_are_read_
         let (status, _) = get(&site, "/fixture/-/change/--all").await;
         assert_eq!(status, 404);
 
-        assert!(log.lock().unwrap().is_empty(), "{:?}", log.lock().unwrap());
+        let faults: Vec<String> = log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| !inklkunn_web::logline::is_request_line(l))
+            .cloned()
+            .collect();
+        assert!(faults.is_empty(), "{faults:?}");
     }
 }

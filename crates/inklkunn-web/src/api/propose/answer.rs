@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use crate::api::problem::Problem;
 use crate::api::reply::Reply;
 use crate::api::write::base::ProposalTag;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::services::Services;
 
 /// The proposal as JSON. `viewer` is the account that asks: `yours` says whether it is the proposer, which is
@@ -76,10 +78,10 @@ pub(crate) fn reply_for(
         .proposals
         .hidden_of(principal, wiki, &record.id)
         .map_err(|e| {
-            (services.log)(&format!(
-                "wiki `{}`: what is hidden of a proposal could not be read: {e}",
-                wiki.slug
-            ));
+            Line::warn(event::API_HIDDEN_UNREADABLE)
+                .wiki(&wiki.id)
+                .kind(e.log_kind())
+                .emit(&*services.log);
             Problem::new(crate::api::problem::Code::Unavailable)
         })?;
     reply(record, revision, principal.account_id(), &hidden)

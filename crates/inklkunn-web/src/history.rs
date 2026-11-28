@@ -33,6 +33,8 @@ use inklkunn_markup::path::path_to_title;
 use inklkunn_store::{AcceptanceOutcome, ProposalId, Role, WikiRecord};
 
 use crate::catalog::{Key, Rich, T};
+use crate::logline::Line;
+use crate::logline::vocabulary::{event, field};
 use crate::pages::{Page, PageState, answer};
 use crate::present::WikiLinks;
 use crate::services::Services;
@@ -97,7 +99,7 @@ fn start(
 }
 
 /// What went wrong in a read, as the page that says so. The cause goes to the operator's log.
-fn failed(services: &Services, wiki: Box<WikiRecord>, what: &str, e: ReadError) -> Early {
+fn failed(services: &Services, wiki: Box<WikiRecord>, what: &'static str, e: ReadError) -> Early {
     Early::Shown(shown_for(services, wiki, what, e))
 }
 
@@ -105,7 +107,7 @@ fn failed(services: &Services, wiki: Box<WikiRecord>, what: &str, e: ReadError) 
 pub(crate) fn shown_for(
     services: &Services,
     wiki: Box<WikiRecord>,
-    what: &str,
+    what: &'static str,
     e: ReadError,
 ) -> Shown {
     match e {
@@ -117,10 +119,11 @@ pub(crate) fn shown_for(
         ReadError::PageUnreadable(problem) => Shown::Unreadable { wiki, problem },
         ReadError::NotCheckedYet => Shown::NotChecked { wiki },
         ReadError::CouldNotBeReadNow(cause) => {
-            (services.log)(&format!(
-                "{what} of wiki `{}` could not be read now: {cause}",
-                wiki.slug
-            ));
+            Line::warn(event::HISTORY_READ_FAILED)
+                .wiki(&wiki.id)
+                .word(field::WHAT, what)
+                .kind(cause.log_kind())
+                .emit(&*services.log);
             Shown::Unavailable { wiki }
         }
     }

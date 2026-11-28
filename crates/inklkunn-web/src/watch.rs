@@ -21,6 +21,8 @@ use inklkunn_store::WatchTarget;
 
 use crate::catalog::Key;
 use crate::csrf::Decided;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::pages::{Page, PageState, answer, render_form_refused};
 use crate::url::encode_title;
 use crate::wiki::{Choice, blocking, generic_not_found, notice, open_as, render_failed};
@@ -104,7 +106,9 @@ pub(crate) async fn watch(
             Err(InboxError::TooManyWatches) => Done::Full,
             Err(InboxError::NotAllowed | InboxError::BadTitle(_)) => Done::NotFound,
             Err(InboxError::Store(e)) => {
-                (for_work.log)(&format!("a watch could not be recorded: {e}"));
+                Line::warn(event::WATCH_NOT_RECORDED)
+                    .kind(e.log_kind())
+                    .emit(&*for_work.log);
                 Done::NotFound
             }
         }

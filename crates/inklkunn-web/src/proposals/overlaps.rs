@@ -7,6 +7,8 @@ use inklkunn_store::{OverlapRecord, OverlapText, ProposalRecord, ProposalState};
 
 use super::Ctx;
 use crate::catalog::{Key, T};
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 
 /// One overlapping place: where, and the text on each side.
 pub(crate) struct OverlapRow {
@@ -39,9 +41,7 @@ pub(crate) fn view(
     let found = match ctx.services.acts.overlaps_of(&record.id) {
         Ok(found) => found,
         Err(error) => {
-            ctx.log(&format!(
-                "the overlaps of a proposal could not be read: {error}"
-            ));
+            ctx.log(Line::warn(event::PROPOSAL_OVERLAPS_UNREADABLE).kind(error.log_kind()));
             return None;
         }
     };

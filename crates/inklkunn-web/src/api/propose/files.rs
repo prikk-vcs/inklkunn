@@ -25,6 +25,8 @@ use crate::api::problem::Problem;
 use crate::api::write::Request;
 use crate::api::write::body::Fields;
 use crate::catalog::Key;
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::proposals::form::{Front, MAX_FORM_PAGES, MAX_FORM_RENAMES, Markup, check_owned_keys};
 use crate::proposals::parts::excerpt;
 
@@ -399,7 +401,7 @@ fn read_failure(req: &Request, error: inklkunn_core::read::ReadError) -> Problem
         }
         ReadError::NotCheckedYet => crate::api::problem::not_checked_yet(),
         ReadError::CouldNotBeReadNow(cause) => {
-            req.log(&format!("a proposal's base could not be read now: {cause}"));
+            req.log(Line::warn(event::PROPOSAL_BASE_UNREADABLE).kind(cause.log_kind()));
             Problem::new(crate::api::problem::Code::Unavailable)
         }
     }

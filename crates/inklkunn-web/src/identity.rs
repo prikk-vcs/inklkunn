@@ -23,6 +23,8 @@ use inklkunn_auth::{AuthError, Authenticator, SessionCheck};
 use inklkunn_core::Principal;
 use inklkunn_store::AccountStore;
 
+use crate::logline::Line;
+use crate::logline::vocabulary::event;
 use crate::services::{Identify, SessionView, WriteIdentity};
 use crate::signin::names::BEARER;
 
@@ -124,7 +126,9 @@ impl AuthIdentity {
             Ok(v) => Some(v),
             Err(AuthError::BadCredentials) => None,
             Err(e) => {
-                (self.log)(&format!("a credential could not be checked: {e}"));
+                Line::warn(event::IDENTITY_CREDENTIAL_UNCHECKED)
+                    .kind(e.log_kind())
+                    .emit(&*self.log);
                 None
             }
         }
@@ -192,7 +196,9 @@ impl Identify for AuthIdentity {
                     Ok(SessionCheck::CsrfMismatch) => WriteIdentity::CsrfMismatch,
                     Ok(SessionCheck::SignedOut) => WriteIdentity::Principal(Principal::Anonymous),
                     Err(e) => {
-                        (self.log)(&format!("a session could not be checked: {e}"));
+                        Line::warn(event::IDENTITY_SESSION_UNCHECKED)
+                            .kind(e.log_kind())
+                            .emit(&*self.log);
                         // Closed: an outage is not a licence to act.
                         WriteIdentity::CsrfMismatch
                     }
