@@ -109,7 +109,8 @@ use crate::governance::Interwiki;
 use crate::knowledge::index::{self as knowledge_index, KnowledgeIndex};
 
 pub use attachment::{
-    ATTACHMENTS_DIR, AttachmentFile, AttachmentOutcome, DEFAULT_FILE_SHARE_BYTES, SIDECAR_SUFFIX,
+    ATTACHMENTS_DIR, AttachmentFile, AttachmentFiles, AttachmentOutcome, AttachmentPage,
+    DEFAULT_FILE_SHARE_BYTES, HeldAttachment, SIDECAR_SUFFIX, Sidecar,
     Validators, attachment_path, attachment_rel,
 };
 pub use changes::{

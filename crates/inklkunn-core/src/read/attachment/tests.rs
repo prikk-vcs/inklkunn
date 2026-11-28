@@ -733,6 +733,126 @@ fn a_file_hide_does_not_hide_the_content_of_the_change_in_what_a_surface_says_of
     );
 }
 
+fn page_of(r: &Rig, rel: &str) -> Result<AttachmentPage, ReadError> {
+    r.service.attachment_page(&r.w.wiki, rel)
+}
+
+#[test]
+fn the_page_about_a_file_is_decided_by_the_one_reader_and_reads_no_byte_of_the_file() {
+    let r = rig_with_import();
+    let before = r.w.counting.calls();
+    let AttachmentPage::Held(held) = page_of(&r, "tray.png").unwrap() else {
+        panic!("held");
+    };
+    assert_eq!(held.path, "attachments/tray.png");
+    assert_eq!(held.size, PNG.len() as u64);
+    assert_eq!(held.sidecar, Sidecar::Text("license: CC0\n".to_owned()));
+    assert_eq!(held.written_by.as_deref(), Some(block_id(1).as_str()));
+    let after = r.w.counting.calls();
+    assert_eq!(
+        after.read - before.read,
+        1,
+        "the sidecar's text, and none of the file's bytes"
+    );
+    // A file with no sidecar, one that is not there, and names no file has.
+    let AttachmentPage::Held(plain) = page_of(&r, "seed.png").unwrap() else {
+        panic!("held");
+    };
+    assert_eq!(plain.sidecar, Sidecar::Absent);
+    for rel in ["nothing.png", "tray.png.meta.yaml", "../pages/Home.md", ""] {
+        assert_eq!(page_of(&r, rel).unwrap(), AttachmentPage::NotThere, "{rel}");
+    }
+}
+
+#[test]
+fn the_page_about_a_hidden_file_is_its_tombstone_and_a_hidden_sidecar_is_not_given() {
+    let r = rig_with_import();
+    let hide = r.hide_path(1, "attachments/tray.png");
+    let before = r.w.counting.calls();
+    let AttachmentPage::Hidden(mark) = page_of(&r, "tray.png").unwrap() else {
+        panic!("hidden");
+    };
+    assert_eq!(mark.event, hide);
+    assert_eq!(
+        r.w.counting.calls().read,
+        before.read,
+        "nothing of a hidden file, and nothing of its sidecar, is read"
+    );
+    r.unhide_path(&hide, 1, "attachments/tray.png");
+    // The sidecar hidden alone: the file is shown, the sidecar is said to be hidden and none of it is given.
+    r.hide_path(1, "attachments/tray.png.meta.yaml");
+    let AttachmentPage::Held(held) = page_of(&r, "tray.png").unwrap() else {
+        panic!("held");
+    };
+    assert!(matches!(held.sidecar, Sidecar::Hidden(_)), "{held:?}");
+}
+
+#[test]
+fn a_file_nobody_is_recorded_as_having_written_has_no_page_yet_and_a_page_without_a_writer_has_no_link() {
+    let r = rig(&[
+        ("pages/Home.md", &home("Hi.")),
+        ("attachments/tray.png", PNG),
+    ]);
+    r.w.fake()
+        .show(1, shows(vec![op("create-file", &["pages/Home.md"])]));
+    r.w.fake().set("pages/Home.md", &home("Edited.")); // 2
+    r.hide(2);
+    assert!(matches!(page_of(&r, "tray.png"), Err(ReadError::NotCheckedYet)));
+    // Where nothing is hidden the file is shown and the page has no change to name.
+    let plain = rig(&[
+        ("pages/Home.md", &home("Hi.")),
+        ("attachments/tray.png", PNG),
+    ]);
+    plain
+        .w
+        .fake()
+        .show(1, shows(vec![op("create-file", &["pages/Home.md"])]));
+    let AttachmentPage::Held(held) = page_of(&plain, "tray.png").unwrap() else {
+        panic!("held");
+    };
+    assert_eq!(held.written_by, None);
+}
+
+#[test]
+fn the_files_a_removal_takes_are_the_file_and_its_sidecar_against_the_tip() {
+    let r = rig_with_import();
+    let files = r
+        .service
+        .attachment_files(&r.w.wiki, "tray.png")
+        .unwrap()
+        .expect("held");
+    assert_eq!(
+        files.paths,
+        ["attachments/tray.png", "attachments/tray.png.meta.yaml"]
+    );
+    let tip = r.service.tip(&r.w.wiki, None).unwrap();
+    assert_eq!(files.block_id, tip.block_id());
+    assert_eq!(files.state_id, tip.state_id());
+    let seed = r
+        .service
+        .attachment_files(&r.w.wiki, "seed.png")
+        .unwrap()
+        .expect("held");
+    assert_eq!(seed.paths, ["attachments/seed.png"]);
+    // A hidden file can be proposed for removal too.
+    r.hide_path(1, "attachments/seed.png");
+    assert!(
+        r.service
+            .attachment_files(&r.w.wiki, "seed.png")
+            .unwrap()
+            .is_some()
+    );
+    for rel in ["nothing.png", "tray.png.meta.yaml", ""] {
+        assert!(
+            r.service
+                .attachment_files(&r.w.wiki, rel)
+                .unwrap()
+                .is_none(),
+            "{rel}"
+        );
+    }
+}
+
 #[test]
 fn a_link_to_a_file_that_is_no_image_leads_to_its_page_and_never_to_its_bytes() {
     let r = rig(&[

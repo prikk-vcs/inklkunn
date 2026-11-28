@@ -38,7 +38,7 @@ use inklkunn_prikk::{Point, StorageError};
 use inklkunn_store::{WikiId, WikiRecord};
 
 use super::raw::path_tag;
-use super::text::FileAt;
+use super::text::{BlockText, FileAt};
 use super::writes::RequestBudget;
 use super::{Cause, ReadError, ReadService, Tip};
 use crate::tombstone::Mark;
@@ -90,6 +90,56 @@ pub struct Validators {
     pub etag: String,
     /// When this service first saw the tip's block, in Unix seconds.
     pub last_modified: i64,
+}
+
+/// What the page about an attachment is made of (RFC 011 D-5; handoff A-T4): decided by the one reader, **and no byte of the file read**.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttachmentPage {
+    /// There is no such file at the tip, or no file can have that name: one answer for both.
+    NotThere,
+    /// Moderation hid the file: its tombstone is the page. **Nothing of the file, and nothing of its sidecar, is given.**
+    Hidden(Box<Mark>),
+    /// The file, shown.
+    Held(Box<HeldAttachment>),
+}
+
+/// An attachment the tip holds and moderation does not hide.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldAttachment {
+    /// The file's repository path (`attachments/…`).
+    pub path: String,
+    /// Its size in bytes, as the tip's listing has it.
+    pub size: u64,
+    /// What its sidecar says.
+    pub sidecar: Sidecar,
+    /// The block of the change that last wrote the file, when the writes index names it now. **Never guessed**: `None` says only that
+    /// the index does not name it yet, and the page then has no link to a change.
+    pub written_by: Option<String>,
+}
+
+/// What a file's sidecar (`{path}.meta.yaml`) comes to at the tip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Sidecar {
+    /// The tip has none.
+    Absent,
+    /// Its text, read through the one reader as the text of a file at the tip (**as written; a surface escapes it**).
+    Text(String),
+    /// Moderation hid the sidecar (without the file): the page says so and gives none of it.
+    Hidden(Box<Mark>),
+    /// There is one, and it cannot be read as text within a page's bound.
+    Unreadable,
+}
+
+/// The files a removal of an attachment takes (RFC 011 D-6): the file and its sidecar, when the tip has one, against the tip they are
+/// removed from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachmentFiles {
+    /// The file's repository path, then its sidecar's when there is one.
+    pub paths: Vec<String>,
+    /// The tip's state id: the base a proposal that removes them is written against.
+    pub state_id: String,
+    /// The tip's block id.
+    pub block_id: String,
 }
 
 /// An attachment as the tip holds it.
@@ -302,6 +352,77 @@ impl ReadService {
             // The size was asked and passed a moment ago: the file changed under the read, or the storage cannot say. Not served.
             Ok(FileAt::TooLarge(refused)) => return Err(self.storage_error(wiki, refused)),
         })
+    }
+
+    /// **The page about the attachment `rel` at the default view's tip** (RFC 011 D-5): hidden (its tombstone), or what it is made of. A
+    /// hidden file is asked of the one reader and nothing else of it is read; a file nobody is recorded as having written is
+    /// [`ReadError::NotCheckedYet`], as the file route says it. The sidecar is read as the text of a file at the tip, through the same
+    /// reader, so what is hidden of it stays hidden. **No byte of the file is read.**
+    pub fn attachment_page(
+        &self,
+        wiki: &WikiRecord,
+        rel: &str,
+    ) -> Result<AttachmentPage, ReadError> {
+        let Some(path) = attachment_path(rel) else {
+            return Ok(AttachmentPage::NotThere);
+        };
+        let tip = self.tip(wiki, None)?;
+        let listing = self.attachments_at(wiki, &tip)?;
+        let Some(size) = listing.get(&path).copied() else {
+            return Ok(AttachmentPage::NotThere);
+        };
+        if let Some(mark) = self.hidden_text(wiki, Some(tip.view()), tip.block_id(), &path)? {
+            return Ok(AttachmentPage::Hidden(Box::new(mark)));
+        }
+        let sidecar_path = format!("{path}{SIDECAR_SUFFIX}");
+        let sidecar = if listing.contains_key(&sidecar_path) {
+            match self.text_at(wiki, Some(tip.view()), tip.block_id(), &sidecar_path)? {
+                BlockText::Text(text) => Sidecar::Text(text),
+                BlockText::Hidden(mark) => Sidecar::Hidden(mark),
+                BlockText::Missing => Sidecar::Absent,
+                BlockText::NotText | BlockText::TooLarge => Sidecar::Unreadable,
+            }
+        } else {
+            Sidecar::Absent
+        };
+        // Who wrote it: the index's word when it has one, and no link when it has not (the page does not wait for it).
+        let written_by = match self.file_writer(wiki, &path) {
+            Ok(super::writes::FileWriter::Change { block, .. }) => Some(block),
+            _ => None,
+        };
+        Ok(AttachmentPage::Held(Box::new(HeldAttachment {
+            path,
+            size,
+            sidecar,
+            written_by,
+        })))
+    }
+
+    /// **The files a removal of the attachment `rel` takes**, and the tip they are removed from (RFC 011 D-6): the file and its sidecar when
+    /// the tip has one. `None` when the tip has no such file. Hidden or not, a file the tip holds can be proposed for removal.
+    pub fn attachment_files(
+        &self,
+        wiki: &WikiRecord,
+        rel: &str,
+    ) -> Result<Option<AttachmentFiles>, ReadError> {
+        let Some(path) = attachment_path(rel) else {
+            return Ok(None);
+        };
+        let tip = self.tip(wiki, None)?;
+        let listing = self.attachments_at(wiki, &tip)?;
+        if !listing.contains_key(&path) {
+            return Ok(None);
+        }
+        let sidecar = format!("{path}{SIDECAR_SUFFIX}");
+        let mut paths = vec![path];
+        if listing.contains_key(&sidecar) {
+            paths.push(sidecar);
+        }
+        Ok(Some(AttachmentFiles {
+            paths,
+            state_id: tip.state_id().to_owned(),
+            block_id: tip.block_id().to_owned(),
+        }))
     }
 
     /// When this service first saw the tip's block, in Unix seconds (now, when the store cannot say).

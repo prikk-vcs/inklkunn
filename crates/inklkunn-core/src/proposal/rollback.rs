@@ -84,6 +84,45 @@ pub fn rollback_edit(plan: &RollbackPlan) -> ProposalEdit {
     }
 }
 
+/// The edit that **removes an attachment** (RFC 011 D-6; handoff A-T4): the file and its sidecar when there is one, written against the tip they
+/// are removed from. The summary is the one given (the caller's, in the person's language), cleaned as [`restore_edit`]'s is. Nothing is
+/// minor and nothing is machine-assisted: a person asked for it. `None` when the tip is not a base a proposal can name.
+pub fn attachment_removal_edit(
+    summary: &str,
+    files: &crate::read::AttachmentFiles,
+) -> Option<ProposalEdit> {
+    let mut summary: String = summary
+        .chars()
+        .map(|c| {
+            if inklkunn_store::record::is_line_or_control(c) {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    if summary.chars().count() > SUMMARY_MAX_CHARS {
+        summary = summary.chars().take(SUMMARY_MAX_CHARS - 1).collect();
+        summary.push('…');
+    }
+    Some(ProposalEdit {
+        summary,
+        sources: Vec::new(),
+        files: files
+            .paths
+            .iter()
+            .map(|path| FileChange {
+                path: path.clone(),
+                text: None,
+            })
+            .collect(),
+        renames: Vec::new(),
+        minor: false,
+        automated: false,
+        base: Some(Base::new(&files.state_id, &files.block_id)?),
+    })
+}
+
 /// The edit that restores a removed page when later changes block a rollback (RFC 006 D-10; handoff G-T6): the page written
 /// again, at the path its title spells, with the text it had last (`text`, read at the removing change's parent). It is written
 /// against the tip it was asked at (`tip`): a path the base does not have is a new page, so nothing of what later changes did
