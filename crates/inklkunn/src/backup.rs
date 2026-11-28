@@ -9,7 +9,7 @@
 //! 1. *Free space.* The repositories' and the store's sizes against the data directory's free space; too little refuses, naming
 //!    both. Nothing is held yet.
 //! 2. *The creations are paused* (`inklkunn_core::CreationsPaused`, a lock in the wikis' root that every creation holds shared), so
-//!    that no wiki is made while the wikis are listed and copied. It is held for the whole command.
+//!    that no wiki is made while the wikis are listed and copied. It is let go once the copies are made: nothing after them needs it.
 //! 3. *Every wiki's lease, in a fixed order* (the wiki id's byte order), **each within what is left of 30 seconds**. A lease
 //!    that is not free in time releases every lease taken and refuses, naming the wiki and what holds it. The lease is the wiki's
 //!    write lock, and its record says that its holder is a backup, so a write that meets it is refused with *this wiki is being
@@ -782,7 +782,7 @@ fn backup(
     }
     observe(Step::SpaceChecked);
 
-    // 2. The creations are paused, for the whole command. The 30 seconds of the leases begin here.
+    // 2. The creations are paused, until the copies are made. The 30 seconds of the leases begin here.
     let deadline = Instant::now() + run.lease_bound;
     let paused = CreationsPaused::begin(&layout, run.lease_bound).map_err(|e| e.to_string())?;
     observe(Step::CreationsPaused);

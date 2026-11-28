@@ -233,10 +233,7 @@ impl Stage {
         }
         let meta = fs::symlink_metadata(from).map_err(io_fault("a directory could not be read"))?;
         if !meta.is_dir() {
-            return Err(CopyFault::not_plain(
-                rel.to_owned(),
-                what_is(meta.file_type()),
-            ));
+            return Err(CopyFault::not_plain(rel, what_is(meta.file_type())));
         }
         self.make_dir(rel, meta.mode(), meta.mtime())
     }
@@ -268,10 +265,7 @@ impl Stage {
     pub(crate) fn copy_file(&mut self, from: &Path, rel: &str) -> Result<(), CopyFault> {
         let linked = fs::symlink_metadata(from).map_err(io_fault("a file could not be read"))?;
         if !linked.is_file() {
-            return Err(CopyFault::not_plain(
-                rel.to_owned(),
-                what_is(linked.file_type()),
-            ));
+            return Err(CopyFault::not_plain(rel, what_is(linked.file_type())));
         }
         // Opened without following a link: a file swapped for one between the check and here is refused too.
         let mut source = open_nofollow(from).map_err(io_fault("a file could not be read"))?;
@@ -279,10 +273,7 @@ impl Stage {
             .metadata()
             .map_err(io_fault("a file could not be read"))?;
         if !meta.is_file() {
-            return Err(CopyFault::not_plain(
-                rel.to_owned(),
-                what_is(meta.file_type()),
-            ));
+            return Err(CopyFault::not_plain(rel, what_is(meta.file_type())));
         }
         let mut target = OpenOptions::new()
             .write(true)
@@ -317,7 +308,7 @@ impl Stage {
     fn copy_tree_at(&mut self, from: &Path, rel: &str, depth: usize) -> Result<(), CopyFault> {
         if depth > archive::MAX_DEPTH {
             return Err(CopyFault::not_plain(
-                rel.to_owned(),
+                rel,
                 "nested deeper than a backup keeps",
             ));
         }

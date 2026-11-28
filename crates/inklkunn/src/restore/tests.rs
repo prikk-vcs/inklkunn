@@ -16,6 +16,7 @@ use crate::backup::testing::{
     SECRET, World, ids, key_records, now, read_tar, repositories, tree, write_tar,
 };
 
+mod hardening;
 mod kill;
 mod pipe;
 mod tampering;
@@ -476,10 +477,7 @@ fn only_an_empty_or_absent_destination_is_restored_into_and_whatever_is_there_is
     same.key_dir = same.data_dir.clone();
     let (status, _, err) = restore_file(&same, &archive);
     assert_eq!(status, 1);
-    assert!(
-        err.contains("is the data directory itself"),
-        "{err}"
-    );
+    assert!(err.contains("is the data directory itself"), "{err}");
 }
 
 trait InoAndDev {

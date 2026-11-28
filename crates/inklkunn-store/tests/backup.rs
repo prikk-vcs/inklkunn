@@ -332,3 +332,102 @@ fn the_lease_record_names_what_holds_a_wiki() {
     );
     assert_eq!(lease_record(&live, &wikis.broken.id).unwrap(), None);
 }
+
+#[test]
+fn a_store_that_came_out_of_an_archive_is_checked_before_it_is_cleaned_and_refused_for_what_it_holds_that_it_should_not()
+ {
+    use inklkunn_store::backup::check_untrusted;
+    let d = dir("untrusted");
+    let (live, _store, _wikis, _) = live_store(&d);
+    // The store a server makes, at its own version: passes (the indexes made at opening are among what it may hold).
+    let copy = d.0.join("copy.sqlite");
+    empty_file(&copy);
+    snapshot(&live, &copy).unwrap();
+    check_untrusted(&copy).unwrap();
+    // A store of an older schema, with the objects of its version: passes.
+    let old = d.0.join("old.sqlite");
+    {
+        let conn = Connection::open(&old).unwrap();
+        for (version, sql) in inklkunn_store::sqlite::MIGRATIONS {
+            if *version <= 12 {
+                conn.execute_batch(sql).unwrap();
+            }
+        }
+        conn.execute(
+            "INSERT INTO schema_meta (key, value) VALUES ('schema_version', '12')",
+            [],
+        )
+        .unwrap();
+    }
+    check_untrusted(&old).unwrap();
+    // What the migrations do not make, refused naming the kind: a trigger, a view, a table, an index.
+    for (what, sql) in [
+        (
+            "trigger",
+            "CREATE TRIGGER evil AFTER INSERT ON accounts BEGIN SELECT 1; END",
+        ),
+        (
+            "view",
+            "CREATE VIEW sessions_seen AS SELECT id_hash FROM sessions",
+        ),
+        ("table", "CREATE TABLE smuggled (x TEXT)"),
+        ("index", "CREATE INDEX extra_idx ON accounts(display_name)"),
+    ] {
+        let bad = d.0.join(format!("bad-{what}.sqlite"));
+        std::fs::copy(&copy, &bad).unwrap();
+        Connection::open(&bad).unwrap().execute_batch(sql).unwrap();
+        let refused = check_untrusted(&bad).unwrap_err().to_string();
+        assert!(
+            refused.contains(&format!("holds a {what}")),
+            "{what}: {refused}"
+        );
+        assert!(refused.contains("schema 19"), "{refused}");
+    }
+    // The same objects in a store of an older version are not what that version has either.
+    Connection::open(&old)
+        .unwrap()
+        .execute_batch("CREATE TRIGGER evil AFTER INSERT ON accounts BEGIN SELECT 1; END")
+        .unwrap();
+    assert!(check_untrusted(&old).is_err());
+    // A file SQLite finds damaged (pages overwritten in the middle), and one that is not a store, and a newer one.
+    let torn = d.0.join("torn.sqlite");
+    let mut bytes = std::fs::read(&copy).unwrap();
+    let from = bytes.len() / 2;
+    for b in bytes.iter_mut().skip(from).take(4096) {
+        *b = 0xA5;
+    }
+    std::fs::write(&torn, bytes).unwrap();
+    assert!(check_untrusted(&torn).is_err());
+    set_version(&copy, 99);
+    assert!(matches!(
+        check_untrusted(&copy),
+        Err(StoreError::SchemaVersion { .. })
+    ));
+}
+
+#[test]
+fn a_store_from_before_sessions_and_tokens_existed_has_none_to_clear() {
+    let d = dir("ancient");
+    let path = d.0.join("ancient.sqlite");
+    {
+        let conn = Connection::open(&path).unwrap();
+        for (version, sql) in inklkunn_store::sqlite::MIGRATIONS {
+            if *version <= 3 {
+                conn.execute_batch(sql).unwrap();
+            }
+        }
+        conn.execute(
+            "INSERT INTO schema_meta (key, value) VALUES ('schema_version', '3')",
+            [],
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        clear_access(&path, 7).unwrap(),
+        AccessCleared {
+            sessions: 0,
+            tokens: 0,
+            leases: 0
+        }
+    );
+}
