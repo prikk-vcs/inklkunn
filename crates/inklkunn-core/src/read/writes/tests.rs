@@ -150,6 +150,65 @@ impl Rig {
         id
     }
 
+    /// The moderator hid the content of **one file** the change numbered `n` wrote (the per-file hide: the record of a page revision
+    /// whose reference is the file's repository path).
+    pub(in crate::read) fn hide_path(&self, n: u64, path: &str) -> TombstoneEventId {
+        let id = TombstoneEventId::new();
+        self.w
+            .store
+            .record_tombstone_event(&TombstoneEvent {
+                id: id.clone(),
+                act_id: TombstoneActId::new(),
+                wiki: self.w.wiki.id.clone(),
+                at: 1_700_000_000,
+                act: TombstoneAct::Hide,
+                item: HiddenItem {
+                    kind: HiddenItemKind::PageRevision,
+                    id: block_id(n),
+                    reference: Some(path.to_owned()),
+                },
+                parts: CONTENT,
+                category: Some(ReasonCategory::Copyright),
+                note: None,
+                affected: None,
+                by: moderator(),
+                policy_block: None,
+                of_event: None,
+                appeal: None,
+                declined_transition: None,
+            })
+            .unwrap();
+        id
+    }
+
+    /// The moderator restored what the per-file hide `hide` of `path` hid.
+    pub(in crate::read) fn unhide_path(&self, hide: &TombstoneEventId, n: u64, path: &str) {
+        self.w
+            .store
+            .record_tombstone_event(&TombstoneEvent {
+                id: TombstoneEventId::new(),
+                act_id: TombstoneActId::new(),
+                wiki: self.w.wiki.id.clone(),
+                at: 1_700_000_100,
+                act: TombstoneAct::Unhide,
+                item: HiddenItem {
+                    kind: HiddenItemKind::PageRevision,
+                    id: block_id(n),
+                    reference: Some(path.to_owned()),
+                },
+                parts: CONTENT,
+                category: None,
+                note: None,
+                affected: None,
+                by: moderator(),
+                policy_block: None,
+                of_event: Some(hide.clone()),
+                appeal: None,
+                declined_transition: None,
+            })
+            .unwrap();
+    }
+
     /// The moderator restored what the hide `hide` hid.
     pub(in crate::read) fn unhide(&self, hide: &TombstoneEventId, n: u64) {
         self.w
@@ -198,6 +257,11 @@ impl Rig {
 
     fn shows(&self, n: u64, path: &str) -> bool {
         matches!(self.text(n, path), BlockText::Text(_))
+    }
+
+    /// The text of `path` at the change numbered `n` is shown (not hidden, not unchecked).
+    pub(in crate::read) fn shows_text(&self, n: u64, path: &str) -> bool {
+        self.shows(n, path)
     }
 
     /// Put `blocks` and `state` in the default view's index as they are, under the generation it has now (an index made by hand).

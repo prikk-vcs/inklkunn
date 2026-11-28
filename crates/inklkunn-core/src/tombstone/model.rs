@@ -53,9 +53,18 @@ impl Hidden {
 
     /// What is hidden of an item, from every event of its chain (oldest first, as the store gives them).
     pub fn of_events(events: &[TombstoneEvent]) -> Hidden {
+        Hidden::of_events_where(events, |_| true)
+    }
+
+    /// What is hidden by **the hides `counts` admits**, from every event of the chain: an unhide ends the hide it names, and a hide that
+    /// is not admitted is not a hide here (so an unhide of it ends nothing).
+    pub fn of_events_where(
+        events: &[TombstoneEvent],
+        counts: impl Fn(&TombstoneEvent) -> bool,
+    ) -> Hidden {
         let marks = events
             .iter()
-            .filter(|hide| hide.act == TombstoneAct::Hide)
+            .filter(|hide| hide.act == TombstoneAct::Hide && counts(hide))
             .filter(|hide| {
                 !events
                     .iter()

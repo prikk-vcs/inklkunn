@@ -336,8 +336,10 @@ pub(super) struct Ready {
     state: WritesState,
     /// The index's generation when the reader began: the reader gives no answer if it is not this at the end.
     generation: u64,
-    /// What each change asked about is hidden by, by number, kept for the paths of one read.
-    hidden: RefCell<HashMap<u64, Option<Mark>>>,
+    /// What each change asked about is hidden by, by number, kept for the paths of one read. **For a file under `attachments/` the answer
+    /// is the file's own** (a hide of one file hides that file and nothing else its change wrote), so it is kept by the file's path; for
+    /// every other path it is the change's, kept under the empty one.
+    hidden: RefCell<HashMap<(u64, String), Option<Mark>>>,
 }
 
 /// A later change that wrote a path: what the moderation form lists beside the sentence about a tip (J-4).
@@ -622,6 +624,12 @@ impl ReadService {
             ..
         } = ready;
         let view = view.as_str();
+        // The question put to each change: its own content's, or one file's when the path is a file's (see `Ready::hidden`).
+        let asked = if crate::tombstone::is_file_path(path) {
+            path.to_owned()
+        } else {
+            String::new()
+        };
         let mut candidates: Vec<u64> = Vec::new();
         let (mut path, mut number) = (path.to_owned(), at.number);
         let mut written = false;
@@ -685,7 +693,7 @@ impl ReadService {
         candidates.dedup();
         for number in candidates {
             // What a change's hiding is, asked once for a reader of many paths (a hide cannot change within one read's account).
-            let held = hidden.borrow().get(&number).cloned();
+            let held = hidden.borrow().get(&(number, asked.clone())).cloned();
             let verdict = match held {
                 Some(verdict) => verdict,
                 None => {
@@ -697,9 +705,14 @@ impl ReadService {
                         return Err(ReadError::NotCheckedYet);
                     };
                     let verdict = tombstones
-                        .content_hidden(&wiki.id, &block.block, block.proposal.as_deref())
+                        .content_hidden_at(
+                            &wiki.id,
+                            &block.block,
+                            block.proposal.as_deref(),
+                            &asked,
+                        )
                         .map_err(|e| self.tombstone_failed(e))?;
-                    hidden.borrow_mut().insert(number, verdict.clone());
+                    hidden.borrow_mut().insert((number, asked.clone()), verdict.clone());
                     verdict
                 }
             };

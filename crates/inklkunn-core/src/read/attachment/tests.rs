@@ -618,6 +618,121 @@ fn an_older_version_that_the_index_cannot_decide_for_says_changed_since_and_is_n
     assert_eq!(decided.w.counting.calls().read, reads, "held");
 }
 
+// ------------------------------------------------------------------------------------ the per-file hide (A-T4)
+
+/// Block 1 wrote the page, two files and a sidecar: what an import's single change is.
+fn rig_with_import() -> Rig {
+    let r = rig(&[
+        (
+            "pages/Home.md",
+            &home("See ![[tray.png]] and ![[seed.png]] here."),
+        ),
+        ("attachments/tray.png", PNG),
+        ("attachments/tray.png.meta.yaml", "license: CC0\n"),
+        ("attachments/seed.png", PNG),
+    ]);
+    r.w.fake().show(
+        1,
+        shows(vec![
+            op("create-file", &["pages/Home.md"]),
+            op("create-file", &["attachments/tray.png"]),
+            op("create-file", &["attachments/tray.png.meta.yaml"]),
+            op("create-file", &["attachments/seed.png"]),
+        ]),
+    );
+    r
+}
+
+#[test]
+fn a_per_file_hide_hides_that_file_through_the_one_reader_and_not_the_pages_its_change_wrote() {
+    let r = rig_with_import();
+    let before = r.w.counting.calls();
+    r.hide_path(1, "attachments/tray.png");
+    let AttachmentOutcome::Hidden(mark) = served(&r, "tray.png").unwrap() else {
+        panic!("the file is hidden");
+    };
+    assert!(mark.parts.content);
+    assert_eq!(
+        r.w.counting.calls().read,
+        before.read,
+        "no byte of a hidden file is read"
+    );
+    // The change that wrote it wrote a page and another file too: they are still shown.
+    assert!(
+        matches!(served(&r, "seed.png").unwrap(), AttachmentOutcome::Found(_)),
+        "another file of the same change"
+    );
+    assert!(
+        r.shows_text(1, "pages/Home.md"),
+        "the page of the same change"
+    );
+    // And the page says what its image is.
+    let html = html_of(&r);
+    assert!(html.contains("TOMBSTONE Copyright"), "{html}");
+    assert!(html.contains("<img"), "the other image is shown: {html}");
+}
+
+#[test]
+fn a_per_file_hide_ends_with_its_unhide_and_a_change_wide_hide_still_hides_every_file_of_it() {
+    let r = rig_with_import();
+    let hide = r.hide_path(1, "attachments/tray.png");
+    assert!(matches!(
+        served(&r, "tray.png").unwrap(),
+        AttachmentOutcome::Hidden(_)
+    ));
+    r.unhide_path(&hide, 1, "attachments/tray.png");
+    assert!(matches!(
+        served(&r, "tray.png").unwrap(),
+        AttachmentOutcome::Found(_)
+    ));
+    // A hide of the change as a whole (no reference) covers every path it wrote, files included, as it always did.
+    r.hide(1);
+    assert!(matches!(
+        served(&r, "tray.png").unwrap(),
+        AttachmentOutcome::Hidden(_)
+    ));
+    assert!(matches!(
+        served(&r, "seed.png").unwrap(),
+        AttachmentOutcome::Hidden(_)
+    ));
+    assert!(!r.shows_text(1, "pages/Home.md"));
+}
+
+#[test]
+fn a_page_hide_still_hides_what_its_change_wrote_and_a_file_hide_names_only_its_path() {
+    let r = rig_with_import();
+    // The page's own hide (a page path as the reference) is the old rule: any page's hide hides the change's content.
+    r.hide_path(1, "pages/Home.md");
+    assert!(!r.shows_text(1, "pages/Home.md"));
+    assert!(matches!(
+        served(&r, "seed.png").unwrap(),
+        AttachmentOutcome::Hidden(_)
+    ));
+    // A hide of the sidecar names the sidecar and no file.
+    let r = rig_with_import();
+    r.hide_path(1, "attachments/tray.png.meta.yaml");
+    assert!(matches!(
+        served(&r, "tray.png").unwrap(),
+        AttachmentOutcome::Found(_)
+    ));
+    assert!(!r.shows_text(1, "attachments/tray.png.meta.yaml"));
+    assert!(r.shows_text(1, "pages/Home.md"));
+}
+
+#[test]
+fn a_file_hide_does_not_hide_the_content_of_the_change_in_what_a_surface_says_of_the_change() {
+    let r = rig_with_import();
+    r.hide_path(1, "attachments/tray.png");
+    let hidden = r
+        .service
+        .hidden_block(&r.w.wiki.id, &block_id(1), None)
+        .unwrap();
+    assert!(
+        hidden.content().is_none(),
+        "the import's diff and its pages are not blanked by one image's hide: {hidden:?}"
+    );
+}
+
 // ------------------------------------------------------------------------------------ the sanitizer
 
 #[test]

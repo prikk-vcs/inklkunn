@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use inklkunn_store::{
     AcceptanceOutcome, AcceptanceStore, CommentId, GovernanceStore, HiddenItem, HiddenItemKind,
-    HiddenPart, HiddenParts, ProposalId, StoreError, WikiId,
+    HiddenPart, HiddenParts, ProposalId, StoreError, TombstoneEvent, WikiId,
 };
 
 use super::model::{Hidden, Mark, ProposalHidden};
@@ -35,6 +35,20 @@ impl From<StoreError> for Unreadable {
     fn from(e: StoreError) -> Self {
         Unreadable(e.to_string())
     }
+}
+
+/// Is `path` a file of the wiki's attachments (`attachments/…`, a file or a sidecar)? What a hide of **one file** is about (RFC 011 D-6): a
+/// record of a page revision whose reference is such a path hides that path and nothing else the change wrote.
+pub fn is_file_path(path: &str) -> bool {
+    path.strip_prefix(crate::read::ATTACHMENTS_DIR)
+        .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// What a change's records hide of the change as a whole: every hide in force but the hides of single files ([`Tombstones::of_change`]).
+fn change_hidden(events: &[TombstoneEvent]) -> Hidden {
+    Hidden::of_events_where(events, |hide| {
+        !hide.item.reference.as_deref().is_some_and(is_file_path)
+    })
 }
 
 /// The item a page revision is: the change, by its block id.
@@ -137,15 +151,46 @@ impl Tombstones {
         self.of_change(wiki, block)
     }
 
-    /// Every hiding of the change, **whatever its reference**: the content is hidden per page (the reference is the page's
-    /// repository path, which the export reads), the summary and the author for the change as a whole. A hiding of any page's
-    /// content hides the change's content from every surface (a surface cannot tell the pages apart without reading them).
+    /// Every hiding of the change **but the hides of single files**, whatever its reference: the content is hidden per page (the
+    /// reference is the page's repository path, which the export reads), the summary and the author for the change as a whole. A hiding
+    /// of any page's content hides the change's content from every surface (a surface cannot tell the pages apart without reading them).
+    ///
+    /// **A hide of one file** (a record whose reference is under `attachments/`, RFC 011 D-6) **is not the change's content**: an import
+    /// is one change holding every page and every file, and one image's takedown must not blank the pages and the diffs of the rest. It is
+    /// asked of its own path ([`Tombstones::content_hidden_at`]).
     pub fn of_change(&self, wiki: &WikiId, block: &str) -> Result<Hidden, Unreadable> {
-        let events =
-            self.governance
-                .tombstone_events_of_id(wiki, HiddenItemKind::PageRevision, block)?;
+        let events = self.change_events(wiki, block)?;
         // An unhide follows its hide in the same item (same reference); the chains are read together.
-        Ok(Hidden::of_events(&events))
+        Ok(change_hidden(&events))
+    }
+
+    /// Every record of the change's hides and unhides, of every reference, oldest first.
+    fn change_events(&self, wiki: &WikiId, block: &str) -> Result<Vec<TombstoneEvent>, Unreadable> {
+        Ok(self
+            .governance
+            .tombstone_events_of_id(wiki, HiddenItemKind::PageRevision, block)?)
+    }
+
+    /// **Is the content of the file at `path` of the change `block` hidden now, and by which hiding?** What the one reader of a file asks
+    /// ([`crate::read::ReadService::file_at_checked`]'s authorship): [`Tombstones::content_hidden`] for a path that is not under
+    /// `attachments/` (for which the hides of single files are no hide); for a path under it, that **and** the hides whose reference is
+    /// this very path. So a hide of one file hides that file and nothing else the change wrote, and a hide of the change, or of a page of
+    /// it, hides every file it wrote, as it always did.
+    pub fn content_hidden_at(
+        &self,
+        wiki: &WikiId,
+        block: &str,
+        proposal: Option<&str>,
+        path: &str,
+    ) -> Result<Option<Mark>, Unreadable> {
+        let events = self.change_events(wiki, block)?;
+        let mut hidden = self.of_change_from_events(wiki, block, proposal, &events)?;
+        if is_file_path(path) {
+            hidden = hidden.with(Hidden::of_events_where(&events, |hide| {
+                hide.item.reference.as_deref() == Some(path)
+            }));
+        }
+        Ok(hidden.content().cloned())
     }
 
     /// **Is the content of the change `block` hidden now, and by which hiding?** The one place that says it (handoff G-T4,
@@ -204,7 +249,19 @@ impl Tombstones {
         block: &str,
         proposal: Option<&str>,
     ) -> Result<Hidden, Unreadable> {
-        let mut hidden = self.of_change(wiki, block)?;
+        let events = self.change_events(wiki, block)?;
+        self.of_change_from_events(wiki, block, proposal, &events)
+    }
+
+    /// [`Tombstones::of_change_from`] over the change's own records, already read.
+    fn of_change_from_events(
+        &self,
+        wiki: &WikiId,
+        block: &str,
+        proposal: Option<&str>,
+        change: &[TombstoneEvent],
+    ) -> Result<Hidden, Unreadable> {
+        let mut hidden = change_hidden(change);
         let Some(proposal) = proposal.and_then(ProposalId::parse) else {
             return Ok(hidden);
         };
