@@ -21,6 +21,7 @@
 
 // The modules stay private: the key-reachability gate keeps every other crate from naming them.
 mod backup_mac;
+mod content_address;
 mod cost;
 mod key_store;
 mod keys;
@@ -54,6 +55,11 @@ pub use accept::{
 pub use backup_mac::{BackupAuthenticator, TAG_LEN as BACKUP_TAG_LEN};
 #[cfg(feature = "bootstrap")]
 pub use bootstrap::BootstrapSigner;
+pub use content_address::{
+    ContentAddressKey, ContentRoute, ContentStanding,
+    LIFETIME_SECS as CONTENT_ADDRESS_LIFETIME_SECS, MOST_AHEAD as CONTENT_ADDRESS_MOST_AHEAD,
+    ROUND_SECS as CONTENT_ADDRESS_ROUND_SECS, expiry_at as content_address_expiry,
+};
 pub use creation::{CreationMark, CreationsPaused, Unfinished, find_unfinished};
 pub use keys::KeyIds;
 pub use lease::{LeaseRefusal, LeaseScope, WriteLease, WriteLeases};
