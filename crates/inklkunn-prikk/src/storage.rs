@@ -783,6 +783,58 @@ pub fn unsupported_format_version(message: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
+/// `stderr` without the **waiting lines** prikk 0.59.0 prints when a writer waits for a lock, or a ref publication in
+/// flight, whose holder appears to be running (after one second, one line for each it waits for; maintenance M69 (c)):
+/// `waiting for the <what> held by pid <N> (it appears to be running); giving up after <B> s (PRIKK_LOCK_WAIT_SECONDS
+/// sets this)`. They come before the refusal, say nothing about it, and are not part of it: the sentences read from
+/// stderr (the format marker's, `unknown command`, `integrity error`) are matched whole or at their start, so a line
+/// in front would hide them. Only the leading lines of exactly that shape go; the same words later, or inside a longer
+/// line, are the refusal's own and stay. (The signer sets the wait to zero on every call and the read driver's verbs
+/// never wait, so this is for the day a line comes all the same.)
+///
+/// The two suffixes a refusal may carry after the wait, `(waited 5 s: pid <N> still appears to be running)` and `(not
+/// waited: PRIKK_LOCK_WAIT_SECONDS must be a whole number of seconds from 0 to 300, got "<value>")`, are part of a
+/// lock refusal's own sentence: nothing here parses that sentence, and none of the sentences that are parsed ends with
+/// either, so they are kept for the operator as they are.
+pub fn without_lock_wait_lines(stderr: &str) -> &str {
+    let mut rest = stderr;
+    loop {
+        let (line, tail) = match rest.split_once('\n') {
+            Some((line, tail)) => (line, tail),
+            None => (rest, ""),
+        };
+        if !is_lock_wait_line(line) {
+            return rest;
+        }
+        rest = tail;
+    }
+}
+
+/// One waiting line, whole (see [`without_lock_wait_lines`]).
+fn is_lock_wait_line(line: &str) -> bool {
+    let Some(rest) = line.trim_end().strip_prefix("waiting for the ") else {
+        return false;
+    };
+    let Some((what, rest)) = rest.split_once(" held by pid ") else {
+        return false;
+    };
+    let what_ok = !what.is_empty()
+        && what.len() <= 64
+        && what.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b' ' | b'-' | b':')
+        });
+    let Some((pid, rest)) = rest.split_once(" (it appears to be running); giving up after ") else {
+        return false;
+    };
+    let Some(bound) = rest.strip_suffix(" s (PRIKK_LOCK_WAIT_SECONDS sets this)") else {
+        return false;
+    };
+    let number = |n: &str, most: usize| {
+        !n.is_empty() && n.len() <= most && n.bytes().all(|b| b.is_ascii_digit())
+    };
+    what_ok && number(pid, 10) && number(bound, 3)
+}
+
 /// Is `message` (prikk's stderr, with or without the `error:` prefix) **exactly** one of prikk's sentences for a format
 /// marker it cannot use, none of which names a format number? Three are known, and each is a damaged marker on every
 /// prikk:

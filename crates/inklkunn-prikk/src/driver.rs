@@ -19,7 +19,7 @@ use crate::sandbox::{
 };
 use crate::storage::{
     Change, Diff, ExtractBounds, FileMeta, History, Materialized, Point, RepoStatus, Result,
-    Storage, StorageError, Tree, Unavailable, Verification, Views,
+    Storage, StorageError, Tree, Unavailable, Verification, Views, without_lock_wait_lines,
 };
 
 /// The pinned report schemas (RFC 001 D-3): one name per verb. A report naming anything else is refused.
@@ -323,7 +323,10 @@ impl PrikkCli {
                 },
             };
         }
-        let stderr = String::from_utf8_lossy(&run.stderr).trim().to_owned();
+        // Without the lines prikk 0.59.0 prints while it waits for a lock: they come first and are not the refusal.
+        let stderr = without_lock_wait_lines(String::from_utf8_lossy(&run.stderr).trim())
+            .trim()
+            .to_owned();
         // A death by signal: on the direct child as a signal, through bwrap (pid 1 of its namespace) as exit
         // 128 + n. Rust's allocator abort is SIGABRT (134).
         let signal = run

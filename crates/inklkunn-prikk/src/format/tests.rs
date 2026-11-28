@@ -214,6 +214,68 @@ fn the_sentence_for_a_marker_that_is_not_a_number_names_the_file_and_claims_noth
     assert!(!said.chars().any(|c| c.is_ascii_digit()), "{said}");
 }
 
+#[test]
+fn only_the_leading_lines_of_exactly_the_waiting_shape_are_taken_out_of_stderr() {
+    use crate::without_lock_wait_lines as strip;
+    let waiting = "waiting for the active lock held by pid 4242 (it appears to be running); giving up after 5 s (PRIKK_LOCK_WAIT_SECONDS sets this)";
+    let refusal = "error: precondition not met: x";
+    // One, several, the other locks prikk names, a bound of a different size, and a last line with no newline.
+    assert_eq!(strip(&format!("{waiting}\n{refusal}")), refusal);
+    assert_eq!(strip(&format!("{waiting}\n{waiting}\n{refusal}")), refusal);
+    assert_eq!(strip(&format!("{waiting}\r\n{refusal}")), refusal);
+    for what in [
+        "ref lock",
+        "container:ref-log lock",
+        "ref publication in flight",
+    ] {
+        let line = waiting.replace("active lock", what);
+        assert_eq!(strip(&format!("{line}\n{refusal}")), refusal, "{what}");
+    }
+    assert_eq!(
+        strip(&format!("{}\n{refusal}", waiting.replace("5 s", "300 s"))),
+        refusal
+    );
+    assert_eq!(strip(waiting), "");
+    assert_eq!(strip(refusal), refusal);
+    assert_eq!(strip(""), "");
+    // Nothing but the leading lines: the same words after the refusal, or inside a longer line, are the refusal's.
+    let later = format!("{refusal}\n{waiting}");
+    assert_eq!(strip(&later), later);
+    for (what, line) in [
+        ("a longer line", format!("x {waiting}")),
+        ("a trailing word", format!("{waiting} and more")),
+        (
+            "a pid that is not a number",
+            waiting.replace("4242", "42x2"),
+        ),
+        ("no pid", waiting.replace("4242", "")),
+        (
+            "a bound that is not a number",
+            waiting.replace("5 s", "five s"),
+        ),
+        ("a bound of four digits", waiting.replace("5 s", "1000 s")),
+        (
+            "another variable",
+            waiting.replace("PRIKK_LOCK_WAIT_SECONDS", "PRIKK_OTHER"),
+        ),
+        (
+            "an upper-case holder",
+            waiting.replace("active lock", "Active Lock"),
+        ),
+        (
+            "a path as the holder",
+            waiting.replace("active lock", "lock /etc/x"),
+        ),
+        (
+            "no liveness",
+            waiting.replace("(it appears to be running)", "(it is dead)"),
+        ),
+    ] {
+        let said = format!("{line}\n{refusal}");
+        assert_eq!(strip(&said), said, "{what}");
+    }
+}
+
 /// prikk 0.59.0's integrity error for a lost marker, as the published binary printed it (maintenance M69; ledger
 /// PK-51): `reason` is `absent` or `empty`.
 fn lost_marker(reason: &str) -> String {

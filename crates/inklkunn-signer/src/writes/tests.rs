@@ -878,6 +878,42 @@ fn a_repository_of_a_format_prikk_does_not_read_is_the_operators_mismatch_and_ne
 }
 
 #[test]
+fn prikk_0_59_0s_waiting_line_and_lost_marker_are_read_as_they_are_and_its_suffixes_are_kept() {
+    // M69 (b), (c): the line prikk prints after a second of waiting for a lock is not part of the refusal behind it; a
+    // lost marker, or what a killed `init` leaves, is a damaged marker that names no number, on any version; and the two
+    // suffixes of a lock refusal stay in its words.
+    let waiting = "waiting for the active lock held by pid 4242 (it appears to be running); giving up after 5 s (PRIKK_LOCK_WAIT_SECONDS sets this)\n";
+    let lost = "error: precondition not met: the format marker .prikk/FORMAT is absent: an `init` did not finish here: `prikk init` finishes it\n";
+    let new = VersionOnly::new("lost", "0.59.0");
+    for said in [lost.to_owned(), format!("{waiting}{lost}")] {
+        let e = outcome(&new.binary(), "commit", run_of(1 << 8, &said), 1 << 30).unwrap_err();
+        assert!(
+            matches!(e, SignerError::FormatMarker { version: None }),
+            "{said}: {e:?}"
+        );
+    }
+    let e = outcome(
+        no_binary(),
+        "seal",
+        run_of(
+            1 << 8,
+            &format!(
+                "{waiting}error: precondition not met: the active lock is held by pid 4242 (waited 5 s: pid 4242 still appears to be running)\n"
+            ),
+        ),
+        1 << 30,
+    )
+    .unwrap_err();
+    assert_eq!(
+        e,
+        SignerError::Refused(
+            "precondition not met: the active lock is held by pid 4242 (waited 5 s: pid 4242 still appears to be running)"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
 fn the_same_sentence_from_a_prikk_that_reads_the_format_is_a_damaged_or_unknown_marker() {
     // M17 (finding R-a): `.prikk/FORMAT` written as `8` without its newline makes prikk 0.57.0 itself say
     // `unsupported format version: 8`; `9` is a number no table knows. Neither is "nothing is damaged".

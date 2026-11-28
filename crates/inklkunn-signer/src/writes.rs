@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use inklkunn_prikk::sandbox::{CallLimits, Mounts, Run, Sandbox};
 use inklkunn_prikk::storage::{Change, History, HistoryBlock, RepoStatus, Verification};
-use inklkunn_prikk::{FormatError, classify_format_error, parse_report, parse_status, schema};
+use inklkunn_prikk::{
+    FormatError, classify_format_error, parse_report, parse_status, schema, without_lock_wait_lines,
+};
 use serde::Deserialize;
 
 use crate::cost::{self, WriteVerb};
@@ -390,7 +392,9 @@ fn outcome(
         });
     }
     if !run.status.success() {
-        let stderr = scrub(String::from_utf8_lossy(&run.stderr).trim());
+        // Without the lines prikk 0.59.0 prints while it waits for a lock: they come first and are not the refusal.
+        let stderr =
+            scrub(without_lock_wait_lines(String::from_utf8_lossy(&run.stderr).trim()).trim());
         if let Some(first) = stderr.lines().next()
             && (first.starts_with("bwrap:") || first.starts_with("prlimit:"))
         {

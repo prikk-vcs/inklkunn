@@ -467,6 +467,66 @@ fn format_failure(stderr: &str, prikk: Option<(u64, u64, u64)>) -> StorageError 
     )
 }
 
+/// prikk 0.59.0's line while a writer waits for a lock, as the release letter gives it (maintenance M69 (c)).
+const WAITING: &str = "waiting for the active lock held by pid 4242 (it appears to be running); giving up after 5 s (PRIKK_LOCK_WAIT_SECONDS sets this)\n";
+
+#[test]
+fn prikk_0_59_0s_waiting_line_is_not_part_of_a_refusal_and_its_suffixes_are_the_refusals_own() {
+    // The line comes first. Behind it the refusal is read as if it stood alone: a format marker is still a format
+    // marker, a mismatch is still a mismatch, and an ordinary refusal carries its own words and nothing of the line.
+    let lost = "error: precondition not met: the format marker .prikk/FORMAT is absent: an `init` did not finish here: `prikk init` finishes it\n";
+    for stderr in [
+        format!("{WAITING}{lost}"),
+        format!("{WAITING}{WAITING}{lost}"),
+    ] {
+        let e = format_failure(&stderr, Some((0, 59, 0)));
+        assert!(
+            matches!(
+                e,
+                StorageError::FormatMarker {
+                    verb: "tree",
+                    version: None
+                }
+            ),
+            "{e:?}"
+        );
+    }
+    let e = format_failure(
+        &format!("{WAITING}error: unsupported format version: 8\n"),
+        V055,
+    );
+    assert!(
+        matches!(e, StorageError::UnsupportedFormat { version: 8, .. }),
+        "{e:?}"
+    );
+    // The two suffixes, after the sentence a lock refusal already had, are kept as they are, and the refusal is not
+    // read as anything it is not.
+    for suffix in [
+        "(waited 5 s: pid 4242 still appears to be running)",
+        "(not waited: PRIKK_LOCK_WAIT_SECONDS must be a whole number of seconds from 0 to 300, got \"x\")",
+    ] {
+        let refusal =
+            format!("error: precondition not met: the active lock is held by pid 4242 {suffix}\n");
+        for stderr in [refusal.clone(), format!("{WAITING}{refusal}")] {
+            let e = format_failure(&stderr, Some((0, 59, 0)));
+            match e {
+                StorageError::Refused { message, .. } => assert_eq!(
+                    message,
+                    format!("precondition not met: the active lock is held by pid 4242 {suffix}")
+                ),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+    // A line that only looks like the waiting line is not taken out: it is the refusal's, and says so.
+    let almost = WAITING.replace("pid 4242", "pid 42x2");
+    let e = format_failure(
+        &format!("{almost}error: unsupported format version: 8\n"),
+        V055,
+    );
+    assert!(matches!(e, StorageError::Refused { .. }), "{e:?}");
+}
+
 #[test]
 fn prikks_unsupported_format_sentence_is_a_mismatch_only_where_the_running_prikk_is_known_not_to_read_it()
  {
