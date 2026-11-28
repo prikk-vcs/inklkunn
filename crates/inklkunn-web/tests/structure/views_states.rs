@@ -542,6 +542,7 @@ const OUTCOMES: &[(&str, &str, &str)] = &[
         "propose-not-allowed",
     ),
     ("views-outcome-busy", "busy", "accept-busy"),
+    ("views-outcome-backed-up", "backed-up", "accept-backed-up"),
     ("views-outcome-recovery", "recovery", "accept-recovery"),
     (
         "views-outcome-too-many",
@@ -572,6 +573,7 @@ fn outcome(name: &str) -> ViewOutcome {
     match name {
         "not-allowed" => ViewOutcome::NotAllowed,
         "busy" => ViewOutcome::Busy,
+        "backed-up" => ViewOutcome::BackedUp,
         "recovery" => ViewOutcome::NeedsRecovery,
         "too-many" => ViewOutcome::TooMany { bound: 100 },
         "retirement" => ViewOutcome::RetirementUnfinished,

@@ -20,7 +20,7 @@ use axum::response::Response;
 use inklkunn_core::views::{
     NameFault, ViewKind, ViewList, list as list_views, new_name, short_name,
 };
-use inklkunn_core::{Action, Resource, ViewFailure};
+use inklkunn_core::{Action, BusyWhy, Resource, ViewFailure};
 use inklkunn_store::WikiRecord;
 
 use super::{fields, named, paths};
@@ -59,6 +59,8 @@ pub enum ViewOutcome {
         /// The bound.
         bound: usize,
     },
+    /// A backup holds the wiki (RFC 012 D-1): *this wiki is being backed up; try again in a moment*. Never the general busy.
+    BackedUp,
     /// A change to the wiki's keys is not finished.
     RetirementUnfinished,
     /// The history did not accept the view; nothing was changed.
@@ -98,6 +100,11 @@ pub fn render_view_outcome(page: &Page, wiki: &WikiRecord, outcome: &ViewOutcome
             StatusCode::SERVICE_UNAVAILABLE,
             Key::OutcomeBusy,
             vec![t.get(Key::ViewsNewBusy)],
+        ),
+        ViewOutcome::BackedUp => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Key::OutcomeBackup,
+            vec![t.get(Key::OutcomeNoteBackup)],
         ),
         ViewOutcome::NeedsRecovery => (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -145,6 +152,7 @@ pub fn render_view_outcome(page: &Page, wiki: &WikiRecord, outcome: &ViewOutcome
     let response = notice(page, wiki, status, heading, paragraphs, choices, None);
     match outcome {
         ViewOutcome::Busy
+        | ViewOutcome::BackedUp
         | ViewOutcome::NeedsRecovery
         | ViewOutcome::Unavailable
         | ViewOutcome::SigningNotConfigured => with_retry_after(response),
@@ -537,6 +545,9 @@ fn ended(
         ViewFailure::Restricted(notice) => outcome(ViewOutcome::Restricted(notice.clone())),
         ViewFailure::NotKept => outcome(ViewOutcome::NotKept),
         ViewFailure::TooMany { bound } => outcome(ViewOutcome::TooMany { bound: *bound }),
+        ViewFailure::Busy(busy) if matches!(busy.why, BusyWhy::BackedUp { .. }) => {
+            outcome(ViewOutcome::BackedUp)
+        }
         ViewFailure::Busy(_) => outcome(ViewOutcome::Busy),
         ViewFailure::NeedsRecovery(flag) => {
             ctx.log(&format!(

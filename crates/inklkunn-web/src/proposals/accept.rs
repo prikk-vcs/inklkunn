@@ -21,7 +21,7 @@ use inklkunn_core::acceptance::{Reconciled, words as accept_words};
 use inklkunn_core::governance::{Fault, ReadFault};
 use inklkunn_core::knowledge::check::Refusal;
 use inklkunn_core::proposal::{ProposalError, QuotaRefusal};
-use inklkunn_core::{AcceptFailure, Accepted, Action};
+use inklkunn_core::{AcceptFailure, Accepted, Action, BusyWhy};
 use inklkunn_store::{ProposalId, Role, WikiRecord};
 
 use super::{
@@ -112,6 +112,12 @@ pub enum AcceptOutcome {
         /// What `Retry-After` says.
         retry_after: u64,
     },
+    /// *This wiki is being backed up; try again in a moment* (RFC 012 D-1): a backup holds the wiki's write lease for the time it takes
+    /// to copy the wiki locally. Never the general busy.
+    BackedUp {
+        /// What `Retry-After` says.
+        retry_after: u64,
+    },
     /// *The wiki needs recovery.*
     NeedsRecovery,
     /// *Refused: the named limit.*
@@ -190,6 +196,11 @@ pub(crate) fn outcome_of(
             AcceptOutcome::AuthorNotAllowed { restricted }
         }
         Err(AcceptFailure::Proposal(error)) => AcceptOutcome::Proposal(error),
+        Err(AcceptFailure::Busy(busy)) if matches!(busy.why, BusyWhy::BackedUp { .. }) => {
+            AcceptOutcome::BackedUp {
+                retry_after: busy.estimate.as_secs().clamp(1, LONGEST_WAIT),
+            }
+        }
         Err(AcceptFailure::Busy(busy)) => AcceptOutcome::Busy {
             waiting: busy.depth,
             retry_after: busy.estimate.as_secs().clamp(1, LONGEST_WAIT),
@@ -336,6 +347,11 @@ pub fn render_accept_outcome(
                 paragraphs,
             )
         }
+        AcceptOutcome::BackedUp { .. } => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Key::OutcomeBackup,
+            vec![t.get(Key::OutcomeNoteBackup)],
+        ),
         AcceptOutcome::NeedsRecovery => (
             StatusCode::SERVICE_UNAVAILABLE,
             Key::OutcomeRecovery,
@@ -445,7 +461,9 @@ pub fn render_accept_outcome(
     }
     let response = notice(page, wiki, status, heading, paragraphs, choices, None);
     match outcome {
-        AcceptOutcome::Busy { retry_after, .. } => retry_after_secs(response, *retry_after),
+        AcceptOutcome::Busy { retry_after, .. } | AcceptOutcome::BackedUp { retry_after } => {
+            retry_after_secs(response, *retry_after)
+        }
         AcceptOutcome::NeedsRecovery
         | AcceptOutcome::Unchanged(Unchanged::Busy)
         | AcceptOutcome::InProgress

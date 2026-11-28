@@ -1118,6 +1118,10 @@ pub const CATALOG: &[Entry] = &[
         "problem.busy.hint",
         "Retry-After が示す時間のあとで、もう一度送ってください。",
     ),
+    msg(
+        "problem.backup.detail",
+        "この Wiki はバックアップ中です。しばらくしてからもう一度お試しください。何も行われていません。",
+    ),
     msg("problem.needs_recovery.title", "Wiki の復旧が必要です"),
     msg(
         "problem.needs_recovery.detail",
@@ -1375,6 +1379,7 @@ pub const CATALOG: &[Entry] = &[
     msg("outcome.overlap", "停止: 変更が重なっています"),
     msg("outcome.not_allowed", "許可されていません"),
     msg("outcome.busy", "Wiki は混み合っています"),
+    msg("outcome.backup", "この Wiki はバックアップ中です"),
     msg("outcome.recovery", "Wiki の復旧が必要です"),
     msg("outcome.refused", "拒否: {limit}"),
     msg("outcome.refused_heading", "拒否されました"),
@@ -1394,6 +1399,10 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "outcome_note.busy_depth",
         "あなたの前に {count} 件の受け入れが待っています。",
+    ),
+    msg(
+        "outcome_note.backup",
+        "何も変更していません。バックアップは短時間で終わります。終わってから、もう一度送信してください。",
     ),
     msg(
         "outcome_note.recovery",

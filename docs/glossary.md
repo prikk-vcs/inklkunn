@@ -578,6 +578,7 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `problem.busy.title` | the API's problem detail `busy`: the title | "The wiki is busy" | "Wiki は混み合っています" |
 | `problem.busy.detail` | the API's problem detail `busy`: the detail | "Another act on this wiki is running or waiting. Acts ahead of this one: {waiting}. Nothing was done." | "この Wiki では別の操作が実行中または待機中で、この操作の前に {waiting} 件あります。何も行われていません。" |
 | `problem.busy.hint` | the API's problem detail `busy`: the hint | "Send it again after the time Retry-After gives." | "Retry-After が示す時間のあとで、もう一度送ってください。" |
+| `problem.backup.detail` | the API's problem detail `busy` with the reason `backed-up`: the detail, in place of the general one | "This wiki is being backed up; try again in a moment. Nothing was done." | "この Wiki はバックアップ中です。しばらくしてからもう一度お試しください。何も行われていません。" |
 | `problem.needs_recovery.title` | the API's problem detail `needs-recovery`: the title | "The wiki needs recovery" | "Wiki の復旧が必要です" |
 | `problem.needs_recovery.detail` | the API's problem detail `needs-recovery`: the detail | "A write to this wiki did not finish. The wiki accepts no more changes until recovery has looked at it, and reading still works." | "この Wiki への書き込みが完了しませんでした。復旧処理で確認されるまで、Wiki は新しい変更を受け付けません。読み取りはできます。" |
 | `problem.needs_recovery.hint` | the API's problem detail `needs-recovery`: the hint | "Tell the person who runs this server. This request did nothing." | "このサーバーの管理者にお知らせください。このリクエストでは何も行われていません。" |
@@ -671,6 +672,7 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `outcome.overlap` | the outcome of an acceptance that stopped because the same text was changed twice | "Stopped: changes overlap" | "停止: 変更が重なっています" |
 | `outcome.not_allowed` | the outcome of an act the visitor's role does not include; also the heading of that refusal | "Not allowed" | "許可されていません" |
 | `outcome.busy` | the outcome of an acceptance that found the wiki busy | "The wiki is busy" | "Wiki は混み合っています" |
+| `outcome.backup` | the outcome of an act that found the wiki being backed up (RFC 012 D-1: the wiki's write lease is held by a backup, for the time it takes to copy the wiki locally); also the heading of that refusal | "This wiki is being backed up; try again in a moment" | "この Wiki はバックアップ中です" |
 | `outcome.recovery` | the outcome of an acceptance on a wiki that is being checked after an interruption | "The wiki needs recovery" | "Wiki の復旧が必要です" |
 | `outcome.refused` | the outcome of an act a limit refused; `{limit}` names the limit | "Refused: {limit}" | "拒否: {limit}" |
 | `outcome.refused_heading` | the heading of the page that says a limit refused an act | "Refused" | "拒否されました" |
@@ -679,6 +681,7 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `outcome_note.not_allowed` | under the outcome not allowed, for an acceptance | "Your role in this wiki does not include accepting proposals. Nothing was changed." | "この Wiki でのあなたの役割には、提案を受け入れる権限がありません。何も変更していません。" |
 | `outcome_note.busy` | under the outcome the wiki is busy | "Another change is being signed into the history. Nothing was changed; try again in a moment." | "別の変更を履歴に記録している最中です。何も変更していません。しばらくしてからもう一度お試しください。" |
 | `outcome_note.busy_depth` | under that: how many acceptances wait before this one; `{count}` is the number | "One acceptance is waiting ahead of yours." / "{count} acceptances are waiting ahead of yours." | "あなたの前に {count} 件の受け入れが待っています。" |
+| `outcome_note.backup` | under the outcome the wiki is being backed up | "Nothing was changed. The backup takes a moment; send the change again when it is done." | "何も変更していません。バックアップは短時間で終わります。終わってから、もう一度送信してください。" |
 | `outcome_note.recovery` | under the outcome the wiki needs recovery | "The wiki is being checked after an interruption. It can be read, but nothing can be changed until the check is done." | "Wiki は中断後の確認を行っています。読むことはできますが、確認が終わるまで変更はできません。" |
 | `outcome.unchanged_refused` | the outcome of an acceptance the history refused as it was prepared; nothing was changed | "Not signed: the history refused it" | "署名されませんでした: 履歴が受け付けませんでした" |
 | `outcome_note.unchanged_refused` | under the outcome not signed: the history refused it | "The history did not accept this change as it was prepared. Nothing was changed, and the proposal is still held for review." | "履歴は、用意された変更をそのままでは受け付けませんでした。何も変更しておらず、提案はレビュー待ちで保持されたままです。" |

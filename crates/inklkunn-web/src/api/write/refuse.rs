@@ -6,16 +6,17 @@
 //! `unavailable` with `Retry-After`. `NotFound` is the same answer for a proposal that is absent and one the
 //! caller may not see (a draft is its author's alone).
 
-use inklkunn_core::RestrictionNotice;
 use inklkunn_core::acceptance::AcceptFailure;
 use inklkunn_core::governance::{Fault, ReadFault, Require, Target};
 use inklkunn_core::proposal::{Invalid, ProposalError, QuotaRefusal, Reset};
 use inklkunn_core::protection::{Lack, Notice};
+use inklkunn_core::{BusyWhy, RestrictionNotice};
 use serde_json::json;
 
 use super::Request;
 use super::base::{ProposalTag, stale};
 use crate::api::problem::{Code, Problem};
+use crate::catalog::Key;
 use crate::proposals::words;
 
 /// How long a caller is told to wait for a queue that moves: a lease is given in turn and takes seconds.
@@ -240,6 +241,14 @@ pub(crate) fn acceptance_problem(failure: AcceptFailure, log: &dyn Fn(&str)) -> 
             .named("reason", "author-not-allowed")
             .member("author_restricted", json!(restricted)),
         AcceptFailure::NotFound => Problem::new(Code::NotFound),
+        // A backup holds the wiki (RFC 012 D-1): the code is still `busy` (a client that waits and asks again does so), and the
+        // `reason` and the sentence say it is a backup.
+        AcceptFailure::Busy(busy) if matches!(busy.why, BusyWhy::BackedUp { .. }) => {
+            Problem::new(Code::Busy)
+                .named("reason", "backed-up")
+                .detailed(Key::ProblemBackupDetail)
+                .retry_after(busy.estimate.as_secs().max(1))
+        }
         AcceptFailure::Busy(busy) => Problem::new(Code::Busy)
             .member("waiting", json!(busy.depth))
             .said("waiting", busy.depth)

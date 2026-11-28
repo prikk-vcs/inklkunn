@@ -453,3 +453,67 @@ fn protected_failure() -> AcceptFailure {
         lack: Lack::Rung(inklkunn_store::Role::Admin),
     }
 }
+
+// An acceptance that meets a backup's lease (RFC 012 D-1, D-7): the API says so, with its own reason and sentence, and the code stays
+// `busy` so that a script that waits and asks again does so.
+fn problem_for(why: BusyWhy) -> Problem {
+    acceptance_problem(
+        AcceptFailure::Busy(Busy {
+            depth: 1,
+            estimate: Duration::from_secs(4),
+            why,
+        }),
+        &|_| {},
+    )
+}
+
+#[test]
+fn a_wiki_being_backed_up_is_busy_with_its_own_reason_and_sentence_and_the_general_busy_is_not_changed()
+ {
+    let backed_up = problem_for(BusyWhy::BackedUp { holder: Some(4242) });
+    assert_eq!(backed_up.code, Code::Busy);
+    assert_eq!(backed_up.retry_after_secs(), Some(4));
+    let body = backed_up.body(T::new(EN));
+    assert_eq!(
+        body.get("reason").and_then(|v| v.as_str()),
+        Some("backed-up")
+    );
+    assert_eq!(body.get("status").and_then(|v| v.as_u64()), Some(503));
+    let detail = body.get("detail").and_then(|v| v.as_str()).unwrap();
+    assert!(
+        detail.starts_with("This wiki is being backed up; try again in a moment."),
+        "{detail}"
+    );
+    assert!(
+        !detail.contains("ahead of this one"),
+        "never the general busy: {detail}"
+    );
+    // No process id, no holder: a backup's process is the operator's.
+    assert!(!body.to_string().contains("4242"), "{body}");
+    // In Japanese, in the catalog's words.
+    let ja = backed_up.body(T::new(crate::catalog::Lang::from_tag("ja").unwrap()));
+    assert!(
+        ja.get("detail")
+            .and_then(|v| v.as_str())
+            .unwrap()
+            .starts_with("この Wiki はバックアップ中です"),
+        "{ja}"
+    );
+    // Every other busy is as it was: no reason, and how many acts are ahead.
+    for why in [
+        BusyWhy::Waited,
+        BusyWhy::OtherProcess { holder: Some(1) },
+        BusyWhy::OtherProcess { holder: None },
+    ] {
+        let general = problem_for(why).body(T::new(EN));
+        assert_eq!(general.get("reason"), None, "{general}");
+        assert!(
+            general
+                .get("detail")
+                .and_then(|v| v.as_str())
+                .unwrap()
+                .contains("ahead of this one: 1"),
+            "{general}"
+        );
+    }
+}

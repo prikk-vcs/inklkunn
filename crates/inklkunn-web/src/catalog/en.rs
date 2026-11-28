@@ -1041,6 +1041,10 @@ pub const CATALOG: &[Entry] = &[
         "problem.busy.hint",
         "Send it again after the time Retry-After gives.",
     ),
+    msg(
+        "problem.backup.detail",
+        "This wiki is being backed up; try again in a moment. Nothing was done.",
+    ),
     msg("problem.needs_recovery.title", "The wiki needs recovery"),
     msg(
         "problem.needs_recovery.detail",
@@ -1289,6 +1293,10 @@ pub const CATALOG: &[Entry] = &[
     msg("outcome.overlap", "Stopped: changes overlap"),
     msg("outcome.not_allowed", "Not allowed"),
     msg("outcome.busy", "The wiki is busy"),
+    msg(
+        "outcome.backup",
+        "This wiki is being backed up; try again in a moment",
+    ),
     msg("outcome.recovery", "The wiki needs recovery"),
     msg("outcome.refused", "Refused: {limit}"),
     msg("outcome.refused_heading", "Refused"),
@@ -1312,6 +1320,10 @@ pub const CATALOG: &[Entry] = &[
         "outcome_note.busy_depth",
         "One acceptance is waiting ahead of yours.",
         "{count} acceptances are waiting ahead of yours.",
+    ),
+    msg(
+        "outcome_note.backup",
+        "Nothing was changed. The backup takes a moment; send the change again when it is done.",
     ),
     msg(
         "outcome_note.recovery",
