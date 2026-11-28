@@ -81,6 +81,61 @@ async fn the_page_about_a_file_says_what_the_sidecar_says_as_text_and_nothing_el
     );
 }
 
+/// L-2: the wiki's licence is said for a file whose note says none, never for a note that is hidden or cannot be read (it may state one).
+#[tokio::test]
+async fn the_wikis_licence_is_not_said_for_a_note_that_is_hidden() {
+    use inklkunn_store::{
+        Actor, GovernanceStore, HiddenItem, HiddenItemKind, HiddenParts, ReasonCategory, Role,
+        TombstoneAct, TombstoneActId, TombstoneEvent, TombstoneEventId,
+    };
+    let e = with_attachment().await;
+    let plain = get_as(&e.w, PAGE, None).await;
+    assert!(plain.body().contains("License: ZEBRA-licence"));
+    // The sidecar alone is hidden (the file is not): its page says the note is hidden and does not say the wiki's licence in its place.
+    e.w.store
+        .record_tombstone_event(&TombstoneEvent {
+            id: TombstoneEventId::new(),
+            act_id: TombstoneActId::new(),
+            wiki: e.w.wiki.id.clone(),
+            at: common::NOW,
+            act: TombstoneAct::Hide,
+            item: HiddenItem {
+                kind: HiddenItemKind::PageRevision,
+                id: change(4),
+                reference: Some("attachments/tray.png.meta.yaml".to_owned()),
+            },
+            parts: HiddenParts {
+                content: true,
+                summary: false,
+                author: false,
+            },
+            category: Some(ReasonCategory::PersonalData),
+            note: None,
+            affected: None,
+            by: Actor {
+                account: e.maintainer.clone(),
+                rung: Role::Maintainer,
+            },
+            policy_block: None,
+            of_event: None,
+            appeal: None,
+            declined_transition: None,
+        })
+        .expect("a hide");
+    let a = get_as(&e.w, PAGE, None).await;
+    let body = a.body();
+    assert_eq!(a.status, StatusCode::OK, "{body}");
+    assert!(
+        body.contains("is hidden by moderation") && !body.contains("ZEBRA"),
+        "{body}"
+    );
+    assert!(
+        !body.contains("The wiki&#39;s license applies")
+            && !body.contains("The wiki's license applies"),
+        "no licence is said where the note that may state one is hidden: {body}"
+    );
+}
+
 #[tokio::test]
 async fn a_file_that_is_no_image_says_it_is_a_download_and_offers_it_as_one_step() {
     let e = with_attachment().await;

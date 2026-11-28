@@ -60,6 +60,16 @@ fn a_value_is_one_line_of_bounded_length_with_no_control_character() {
     assert!(attribution.ends_with('…'));
 }
 
+/// L-1: a value is a line a reader reads left to right: a bidirectional control or any other invisible format character is no part of it.
+#[test]
+fn a_value_has_no_bidirectional_control_and_no_other_invisible_format_character() {
+    let facts = sidecar_facts(
+        "license: \"CC0\\u202E 1.0 \\u200Bgnp\\u2066x\\u2069\\u200E\\u200F\\u061C\\u2060\\uFEFF\\u00AD end\"\n",
+    )
+    .unwrap();
+    assert_eq!(facts.license.as_deref(), Some("CC0 1.0 gnpx end"));
+}
+
 #[test]
 fn the_addresses_encode_the_path_and_keep_its_folders() {
     assert_eq!(

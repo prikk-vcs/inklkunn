@@ -106,11 +106,32 @@ pub(crate) struct SidecarFacts {
     pub(crate) source: Option<String>,
 }
 
-/// A value of a sidecar as one line: control characters taken out, cut at [`MAX_VALUE_CHARS`]. `None` for what is not text or is empty.
+/// A character with no shape of its own that changes how the text around it is drawn or read: the bidirectional controls and isolates, the
+/// zero-width and joining marks, the word joiner and the invisible operators, the byte-order mark, the soft hyphen, the Arabic letter mark.
+/// (Unicode's *format* characters, the ones a sidecar's licence and attribution have no use for and an attacker has: `<bdi>` would only
+/// keep their effect inside the line, so they are **taken out**.)
+fn is_invisible_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+    )
+}
+
+/// A value of a sidecar as one line: control characters made spaces, invisible format characters taken out ([`is_invisible_format`]), cut
+/// at [`MAX_VALUE_CHARS`]. `None` for what is not text or is empty.
 fn line_of(value: &Value) -> Option<String> {
     let text: String = value
         .as_str()?
         .chars()
+        .filter(|c| !is_invisible_format(*c))
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -299,16 +320,21 @@ fn draw(
                 ),
             };
             // An image always leads to its licence: the file's own, or the wiki's.
-            tpl.notes.push(match facts.license {
-                Some(license) => t
-                    .msg(Key::AttachmentLicense)
-                    .with("license", license)
-                    .text(),
-                None => t
-                    .msg(Key::AttachmentLicenseWiki)
-                    .with("license", ctx.wiki.default_license.as_str())
-                    .text(),
-            });
+            // The wiki's licence is said for a file whose note says none, **never in place of a note that is hidden or cannot be read**: that
+            // note may state one, and what is said instead would be a claim about a file whose own words are not given.
+            match facts.license {
+                Some(license) => tpl.notes.push(
+                    t.msg(Key::AttachmentLicense)
+                        .with("license", license)
+                        .text(),
+                ),
+                None if note.is_none() => tpl.notes.push(
+                    t.msg(Key::AttachmentLicenseWiki)
+                        .with("license", ctx.wiki.default_license.as_str())
+                        .text(),
+                ),
+                None => {}
+            }
             if let Some(attribution) = facts.attribution {
                 tpl.notes.push(
                     t.msg(Key::AttachmentAttribution)
