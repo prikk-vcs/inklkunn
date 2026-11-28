@@ -1230,6 +1230,48 @@ fn a_hidden_file_and_its_sidecar_are_left_out_and_listed_in_the_manifest_and_an_
 }
 
 #[test]
+fn a_sidecar_written_after_its_files_hide_is_left_out_with_the_file() {
+    let r = extended("files-late-sidecar");
+    // The file is hidden; a later change (B5) rewrote its sidecar, which a hide of the file's change does not name.
+    plant(
+        &r,
+        HiddenItemKind::PageRevision,
+        B4,
+        Some("attachments/tray.png"),
+        &["content"],
+        ReasonCategory::Copyright,
+    );
+    let mut stand = stand_with_files();
+    stand.files.insert(
+        "attachments/tray.png.meta.yaml".to_owned(),
+        "license: CC0-1.0\nattribution: Jo Passport\n".to_owned(),
+    );
+    let later = Message::import(
+        summary("Rewrite the licence note"),
+        SystemLabel::inklkunn(),
+        inklkunn_core::message::ImportSource::new("folder sha256:00bb").expect("a source"),
+    );
+    stand.blocks.push(block(
+        B5,
+        6,
+        "a5",
+        &later,
+        &[("modify", "attachments/tray.png.meta.yaml")],
+    ));
+    let files = export_as(&r, &stand, "bundle");
+    assert_eq!(attachments_of(&files), ["attachments/seed.png"]);
+    assert!(
+        !everything(&files).contains("Jo Passport"),
+        "nothing of the sidecar of a hidden file is in the bundle"
+    );
+    let manifest = text(&files, "wiki-bundle.yaml");
+    assert!(
+        manifest.contains("      - path: \"attachments/tray.png.meta.yaml\""),
+        "{manifest}"
+    );
+}
+
+#[test]
 fn a_hide_of_the_change_that_wrote_the_files_leaves_out_every_file_it_wrote() {
     let r = extended("files-change");
     page_hide(&r, B4, &["content"]);
