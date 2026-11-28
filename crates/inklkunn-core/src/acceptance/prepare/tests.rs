@@ -383,7 +383,8 @@ fn an_attachment_the_tip_has_as_the_base_had_it_is_removed_with_its_sidecar_besi
 }
 
 #[test]
-fn an_attachment_the_tip_has_changed_or_given_a_sidecar_since_is_an_overlap_and_one_it_no_longer_has_is_no_change() {
+fn an_attachment_the_tip_has_changed_or_given_a_sidecar_since_is_an_overlap_and_one_it_no_longer_has_is_no_change()
+ {
     // Made against version 1 of each fake, which `revision` names.
     let removal = |_: &Fake| revision(&[("attachments/tray.png", None)], &[]);
     // Changed since (another size): the people who approved the removal read another file.

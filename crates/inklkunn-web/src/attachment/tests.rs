@@ -31,8 +31,9 @@ fn the_author_stands_in_for_an_attribution_the_sidecar_does_not_state() {
 #[test]
 fn what_is_not_text_or_is_not_there_says_nothing_and_a_sidecar_the_wiki_cannot_read_is_none() {
     // The BookStack converter writes no licence: the sidecar says none, and the page says the wiki's.
-    let bookstack = sidecar_facts("filename: tray.png\nmedia_type: image/png\nsize: 69\nalt: A seed tray\n")
-        .unwrap();
+    let bookstack =
+        sidecar_facts("filename: tray.png\nmedia_type: image/png\nsize: 69\nalt: A seed tray\n")
+            .unwrap();
     assert_eq!(bookstack, SidecarFacts::default());
     // A value that is a number, a list or empty is no line.
     let odd = sidecar_facts("license: 42\nattribution: [a, b]\nsource:\n").unwrap();

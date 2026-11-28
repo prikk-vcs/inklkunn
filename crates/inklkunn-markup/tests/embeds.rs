@@ -187,7 +187,7 @@ fn an_included_pages_markdown_images_are_not_decided_with_the_including_pages_pa
 
 #[test]
 fn a_markdown_link_to_a_file_leads_to_the_page_about_it_and_other_links_are_as_the_parser_wrote_them()
-{
+ {
     struct Files(RefCell<Vec<String>>);
     impl RenderLinks for Files {
         fn link(&self, _: &Link) -> LinkHref {

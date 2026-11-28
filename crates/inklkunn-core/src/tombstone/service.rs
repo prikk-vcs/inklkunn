@@ -768,7 +768,10 @@ impl ModerationService {
         let path = crate::read::attachment_path(rel).ok_or(ModerationError::NoSuchItem)?;
         // The file and its sidecar, each with the change that last wrote it and whether it is hidden already.
         let mut targets: Vec<FileTarget> = Vec::new();
-        for target in [path.clone(), format!("{path}{}", crate::read::SIDECAR_SUFFIX)] {
+        for target in [
+            path.clone(),
+            format!("{path}{}", crate::read::SIDECAR_SUFFIX),
+        ] {
             let crate::read::FileWriter::Change { block, proposal } =
                 self.read.file_writer(wiki, &target).map_err(read_failure)?
             else {

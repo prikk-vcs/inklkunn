@@ -275,8 +275,8 @@ impl LinkGraph {
                     Via::Interwiki | Via::SamePage => {}
                     Via::Dangling => {
                         // A file the tip holds is no page that is missing: it is linked, and the file's backlink is this page.
-                        if let Some(file) = attachment_path(&target)
-                            .filter(|path| attachments.contains_key(path))
+                        if let Some(file) =
+                            attachment_path(&target).filter(|path| attachments.contains_key(path))
                         {
                             let slot = attached.entry(file).or_default();
                             if slot.len() < MAX_BACKLINKS {

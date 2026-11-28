@@ -788,7 +788,8 @@ fn the_page_about_a_hidden_file_is_its_tombstone_and_a_hidden_sidecar_is_not_giv
 }
 
 #[test]
-fn a_file_nobody_is_recorded_as_having_written_has_no_page_yet_and_a_page_without_a_writer_has_no_link() {
+fn a_file_nobody_is_recorded_as_having_written_has_no_page_yet_and_a_page_without_a_writer_has_no_link()
+ {
     let r = rig(&[
         ("pages/Home.md", &home("Hi.")),
         ("attachments/tray.png", PNG),
@@ -797,7 +798,10 @@ fn a_file_nobody_is_recorded_as_having_written_has_no_page_yet_and_a_page_withou
         .show(1, shows(vec![op("create-file", &["pages/Home.md"])]));
     r.w.fake().set("pages/Home.md", &home("Edited.")); // 2
     r.hide(2);
-    assert!(matches!(page_of(&r, "tray.png"), Err(ReadError::NotCheckedYet)));
+    assert!(matches!(
+        page_of(&r, "tray.png"),
+        Err(ReadError::NotCheckedYet)
+    ));
     // Where nothing is hidden the file is shown and the page has no change to name.
     let plain = rig(&[
         ("pages/Home.md", &home("Hi.")),
@@ -858,7 +862,9 @@ fn a_link_to_a_file_that_is_no_image_leads_to_its_page_and_never_to_its_bytes() 
     let r = rig(&[
         (
             "pages/Home.md",
-            &home("A [[plan.pdf]], [the notes](../attachments/sub/notes.txt), [[gone.pdf]] and [a page](Other)."),
+            &home(
+                "A [[plan.pdf]], [the notes](../attachments/sub/notes.txt), [[gone.pdf]] and [a page](Other).",
+            ),
         ),
         ("pages/Other.md", "---\ntitle: Other\n---\n\nx\n"),
         ("attachments/plan.pdf", "%PDF"),
@@ -874,7 +880,10 @@ fn a_link_to_a_file_that_is_no_image_leads_to_its_page_and_never_to_its_bytes() 
         ]),
     );
     let html = html_of(&r);
-    assert!(html.contains(r#"href="/w/-/attachment/plan.pdf""#), "{html}");
+    assert!(
+        html.contains(r#"href="/w/-/attachment/plan.pdf""#),
+        "{html}"
+    );
     assert!(
         html.contains(r#"href="/w/-/attachment/sub/notes.txt""#),
         "{html}"
@@ -895,8 +904,14 @@ fn a_link_to_a_file_that_is_no_image_leads_to_its_page_and_never_to_its_bytes() 
         ("pages/Home.md", &home("A [[plan.pdf]].")),
         ("attachments/plan.pdf", "%PDF"),
     ]);
-    match plain.service.page(&plain.w.wiki, None, "Home", &Plain).unwrap() {
-        PageOutcome::Found(view) => assert!(!view.html.as_str().contains("attachment"), "{}", view.html),
+    match plain
+        .service
+        .page(&plain.w.wiki, None, "Home", &Plain)
+        .unwrap()
+    {
+        PageOutcome::Found(view) => {
+            assert!(!view.html.as_str().contains("attachment"), "{}", view.html)
+        }
         other => panic!("{other:?}"),
     }
 }

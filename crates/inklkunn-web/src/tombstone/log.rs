@@ -71,7 +71,10 @@ struct LogTpl<'a> {
 /// reference is under `attachments/`. A sidecar's row is about the file it belongs to.
 fn file_of(row: &LogRow) -> Option<&str> {
     let rel = inklkunn_core::read::attachment_rel(row.item.reference.as_deref()?)?;
-    Some(rel.strip_suffix(inklkunn_core::read::SIDECAR_SUFFIX).unwrap_or(rel))
+    Some(
+        rel.strip_suffix(inklkunn_core::read::SIDECAR_SUFFIX)
+            .unwrap_or(rel),
+    )
 }
 
 /// What a row is about, in the reader's words: the kind and the start of the identifier. No content.
@@ -81,7 +84,12 @@ fn item_head(t: T, row: &LogRow) -> String {
         // One file's hide is a record of a page revision whose reference is the file's path: the screen says *the file*, never the kind.
         HiddenItemKind::PageRevision if file_of(row).is_some() => t
             .msg(Key::ModerateItemFile)
-            .with("name", file_of(row).map(|rel| rel.rsplit('/').next().unwrap_or(rel)).unwrap_or_default())
+            .with(
+                "name",
+                file_of(row)
+                    .map(|rel| rel.rsplit('/').next().unwrap_or(rel))
+                    .unwrap_or_default(),
+            )
             .text(),
         HiddenItemKind::PageRevision => t
             .msg(Key::ModerateItemPageRevision)

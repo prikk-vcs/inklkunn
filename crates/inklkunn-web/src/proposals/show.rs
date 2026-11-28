@@ -172,37 +172,35 @@ fn files_removed_of(ctx: &Ctx, t: T, files: &[inklkunn_store::FileChange]) -> Ve
         };
         let name = rel.rsplit('/').next().unwrap_or(rel);
         let with_note = removed.contains(&[*path, SIDECAR_SUFFIX].concat().as_str());
-        let (pages_intro, pages) =
-            match ctx
-                .services
-                .read
-                .attachment_backlinks(&ctx.wiki, None, path)
-            {
-                Ok(backlinks) => {
-                    let pages: Vec<LinkView> =
-                        crate::attachment::pages_of(t, ctx.slug(), &backlinks)
-                            .into_iter()
-                            .map(|l| LinkView {
-                                href: l.href,
-                                label: l.label,
-                            })
-                            .collect();
-                    (
-                        t.get(if pages.is_empty() {
-                            Key::AttachmentPagesNone
-                        } else {
-                            Key::AttachmentPagesIntro
-                        }),
-                        pages,
-                    )
-                }
-                Err(e) => {
-                    ctx.log(&format!(
-                        "the pages that show a file a proposal removes could not be listed: {e}"
-                    ));
-                    (t.get(Key::AttachmentPagesUnknown), Vec::new())
-                }
-            };
+        let (pages_intro, pages) = match ctx
+            .services
+            .read
+            .attachment_backlinks(&ctx.wiki, None, path)
+        {
+            Ok(backlinks) => {
+                let pages: Vec<LinkView> = crate::attachment::pages_of(t, ctx.slug(), &backlinks)
+                    .into_iter()
+                    .map(|l| LinkView {
+                        href: l.href,
+                        label: l.label,
+                    })
+                    .collect();
+                (
+                    t.get(if pages.is_empty() {
+                        Key::AttachmentPagesNone
+                    } else {
+                        Key::AttachmentPagesIntro
+                    }),
+                    pages,
+                )
+            }
+            Err(e) => {
+                ctx.log(&format!(
+                    "the pages that show a file a proposal removes could not be listed: {e}"
+                ));
+                (t.get(Key::AttachmentPagesUnknown), Vec::new())
+            }
+        };
         // The page about the file is there while the tip holds the file.
         let held = matches!(
             ctx.services.read.attachment_files(&ctx.wiki, rel),

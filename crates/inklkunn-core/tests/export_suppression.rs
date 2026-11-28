@@ -1169,7 +1169,8 @@ fn attachments_of(files: &BTreeMap<String, Vec<u8>>) -> Vec<String> {
 }
 
 #[test]
-fn a_hidden_file_and_its_sidecar_are_left_out_and_listed_in_the_manifest_and_an_unhide_brings_them_back() {
+fn a_hidden_file_and_its_sidecar_are_left_out_and_listed_in_the_manifest_and_an_unhide_brings_them_back()
+ {
     let plain = export_as(&extended("files-plain"), &stand_with_files(), "bundle");
     assert_eq!(
         attachments_of(&plain),
@@ -1219,10 +1220,7 @@ fn a_hidden_file_and_its_sidecar_are_left_out_and_listed_in_the_manifest_and_an_
     );
     assert!(manifest.contains("  attachments: 1\n"), "{manifest}");
     // The pages of the same wiki are what they were, and the bundle is whole (no checksum for what is not there).
-    assert_eq!(
-        text(&files, "pages/One.md"),
-        text(&plain, "pages/One.md")
-    );
+    assert_eq!(text(&files, "pages/One.md"), text(&plain, "pages/One.md"));
     assert!(!text(&files, "sha256sums.txt").contains("tray.png"));
     the_bundle_is_whole(&files);
     // An unhide of both restores exactly: the export after it is the export before the hide.
@@ -1236,7 +1234,11 @@ fn a_hide_of_the_change_that_wrote_the_files_leaves_out_every_file_it_wrote() {
     let r = extended("files-change");
     page_hide(&r, B4, &["content"]);
     let files = export_as(&r, &stand_with_files(), "bundle");
-    assert!(attachments_of(&files).is_empty(), "{:?}", attachments_of(&files));
+    assert!(
+        attachments_of(&files).is_empty(),
+        "{:?}",
+        attachments_of(&files)
+    );
     let manifest = text(&files, "wiki-bundle.yaml");
     assert!(manifest.contains("  attachments: 0\n"), "{manifest}");
     the_bundle_is_whole(&files);

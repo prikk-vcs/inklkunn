@@ -231,11 +231,21 @@ fn a_store_this_tree_wrote_after_a_per_file_hide_is_opened_served_and_exported_b
         "license: CC0-1.0\nattribution: the gardener\n",
     )
     .unwrap();
-    let (status, out, err) =
-        world.cli(&["wiki", "import-folder", "handbook", folder.to_str().unwrap()]);
+    let (status, out, err) = world.cli(&[
+        "wiki",
+        "import-folder",
+        "handbook",
+        folder.to_str().unwrap(),
+    ]);
     assert_eq!(status, 0, "{out}\n{err}");
     let running = Running::start(&world);
-    let mut maya = join(&world, &running, "maya", "Maya Maintainer", Role::Maintainer);
+    let mut maya = join(
+        &world,
+        &running,
+        "maya",
+        "Maya Maintainer",
+        Role::Maintainer,
+    );
     let action = "/handbook/-/attachment-hide/garden.png";
     let page = maya.browser.get(action);
     assert_eq!(page.status, 200, "{}", page.body);
@@ -265,7 +275,11 @@ fn a_store_this_tree_wrote_after_a_per_file_hide_is_opened_served_and_exported_b
         on_content.head, on_content.body
     );
     let here_log = running.stop();
-    assert_eq!(schema_of(&store_file), 19, "a per-file hide is no migration");
+    assert_eq!(
+        schema_of(&store_file),
+        19,
+        "a per-file hide is no migration"
+    );
     let rows = tombstone_rows(&store_file);
     assert_eq!(
         rows,

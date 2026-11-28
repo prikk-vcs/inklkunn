@@ -228,7 +228,10 @@ fn draw(
     let shell = Shell::of(&ctx.wiki);
     let slug = ctx.slug();
     let name = name_of(rel);
-    let may_moderate = ctx.services.moderation.may_moderate(&ctx.principal, &ctx.wiki);
+    let may_moderate = ctx
+        .services
+        .moderation
+        .may_moderate(&ctx.principal, &ctx.wiki);
     let links = WikiLinks::new(t, slug, None).with_files(origins);
     let (media, image) = media_type_of_name(name);
     let mut actions: Vec<Choice> = Vec::new();
@@ -294,7 +297,10 @@ fn draw(
             };
             // An image always leads to its licence: the file's own, or the wiki's.
             tpl.notes.push(match facts.license {
-                Some(license) => t.msg(Key::AttachmentLicense).with("license", license).text(),
+                Some(license) => t
+                    .msg(Key::AttachmentLicense)
+                    .with("license", license)
+                    .text(),
                 None => t
                     .msg(Key::AttachmentLicenseWiki)
                     .with("license", ctx.wiki.default_license.as_str())
@@ -590,7 +596,11 @@ struct RemoveTpl<'a> {
 /// The pages at the tip that embed the file or link to it, as links, and the sentence over them: the list, the sentence for an empty one, or
 /// the sentence that it could not be made.
 fn embedding_pages(ctx: &Ctx, t: T, path: &str) -> (String, Vec<LinkView>) {
-    match ctx.services.read.attachment_backlinks(&ctx.wiki, None, path) {
+    match ctx
+        .services
+        .read
+        .attachment_backlinks(&ctx.wiki, None, path)
+    {
         Ok(backlinks) => {
             let links = pages_of(t, ctx.slug(), &backlinks);
             if links.is_empty() {

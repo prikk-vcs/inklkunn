@@ -84,7 +84,8 @@ async fn the_page_about_a_file_says_what_the_sidecar_says_as_text_and_nothing_el
 #[tokio::test]
 async fn a_file_that_is_no_image_says_it_is_a_download_and_offers_it_as_one_step() {
     let e = with_attachment().await;
-    e.w.fake.set_bytes("attachments/plan.pdf", b"%PDF-1.4 ZEBRA");
+    e.w.fake
+        .set_bytes("attachments/plan.pdf", b"%PDF-1.4 ZEBRA");
     let a = get_as(&e.w, "/handbook/-/attachment/plan.pdf", None).await;
     let body = a.body();
     assert_eq!(a.status, StatusCode::OK, "{body}");
@@ -273,7 +274,11 @@ async fn an_unhide_from_either_row_of_the_act_takes_the_whole_act_back() {
     );
     assert_eq!(file_as(&e, None).await.status, StatusCode::OK);
     let page = read(&e, PAGE, None).await;
-    assert!(page.body().contains("License: ZEBRA-licence"), "{}", page.body());
+    assert!(
+        page.body().contains("License: ZEBRA-licence"),
+        "{}",
+        page.body()
+    );
     // And once taken back it can be hidden again, the same act again.
     let again = hide_file(&e).await;
     assert_eq!(again.status, StatusCode::OK, "{}", again.body());
@@ -387,8 +392,9 @@ async fn the_removal_form_names_the_pages_that_show_the_file_and_sends_a_proposa
     assert_eq!(form.status, StatusCode::OK, "{}", form.body());
     let body = form.body();
     assert!(
-        body.contains("This sends a proposal that removes tray.png and its license note for review.")
-            && body.contains("Pages at the tip that show or link to this file:")
+        body.contains(
+            "This sends a proposal that removes tray.png and its license note for review."
+        ) && body.contains("Pages at the tip that show or link to this file:")
             && body.contains("<a href=\"/handbook/Notes\">Notes</a>")
             && body.contains("<a href=\"/handbook/Tray\">Tray</a>")
             && body.contains("value=\"Remove the file tray.png\""),
@@ -408,14 +414,13 @@ async fn the_removal_form_names_the_pages_that_show_the_file_and_sends_a_proposa
     use inklkunn_store::ProposalStore;
     let proposal = inklkunn_store::ProposalId::parse(id.split(['/', '?']).next().unwrap())
         .expect("a proposal id");
-    let revision = e
-        .w
-        .store
-        .revisions(&proposal, Some(&e.author))
-        .unwrap()
-        .into_iter()
-        .next()
-        .expect("a revision");
+    let revision =
+        e.w.store
+            .revisions(&proposal, Some(&e.author))
+            .unwrap()
+            .into_iter()
+            .next()
+            .expect("a revision");
     let files: Vec<(String, bool)> = revision
         .content
         .files
@@ -430,12 +435,11 @@ async fn the_removal_form_names_the_pages_that_show_the_file_and_sends_a_proposa
         ],
         "both removed, nothing written"
     );
-    let record = e
-        .w
-        .store
-        .proposal(&proposal, Some(&e.author))
-        .unwrap()
-        .expect("record");
+    let record =
+        e.w.store
+            .proposal(&proposal, Some(&e.author))
+            .unwrap()
+            .expect("record");
     assert_eq!(record.summary, "Remove the file tray.png");
     // The proposal's page says what it removes and names the pages that show it, as links.
     let page = get_as(&e.w, &at, Some(&e.author)).await;

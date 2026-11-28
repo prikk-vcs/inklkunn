@@ -589,7 +589,9 @@ async fn surface_attachment() {
             "{who:?} does not see why: {body}"
         );
         assert!(
-            !body.contains("attachment-preview") && !body.contains("Size:") && !body.contains("License:"),
+            !body.contains("attachment-preview")
+                && !body.contains("Size:")
+                && !body.contains("License:"),
             "{who:?}: nothing of the file or its sidecar is on its page: {body}"
         );
     }

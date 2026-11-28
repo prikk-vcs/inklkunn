@@ -21,9 +21,8 @@ use crate::pages::{self, LANGUAGE_PATH, PageState};
 use crate::services::Services;
 use crate::{
     account, api, appeals, attachment, changes, csrf, discover, file, health, history, inbox,
-    knowledge,
-    people, policy, probe, proposals, protections, raw, restore, search, signin, style, tombstone,
-    views, watch, web_only, wiki,
+    knowledge, people, policy, probe, proposals, protections, raw, restore, search, signin, style,
+    tombstone, views, watch, web_only, wiki,
 };
 
 /// One declared entry point and the handler that serves it.

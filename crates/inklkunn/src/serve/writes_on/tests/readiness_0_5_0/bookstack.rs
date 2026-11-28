@@ -228,7 +228,8 @@ impl Proof {
             )
         };
         let mut allie = self.join_in("allotment", "allie", "Allie Maintainer", Role::Maintainer);
-        self.t.did("Allie, a maintainer of `allotment`, comes by invitation and signs in");
+        self.t
+            .did("Allie, a maintainer of `allotment`, comes by invitation and signs in");
 
         // Criterion 6: the page about the image, and what an image leads to.
         let page = self.anonymous.get("/allotment/-/attachment/tray.png");
@@ -347,7 +348,8 @@ impl Proof {
         );
         let log = allie.browser.get("/allotment/-/moderation");
         self.t.saw(
-            plain(main_of(&log)).contains("The file tray.png") && !log.body.contains("page-revision"),
+            plain(main_of(&log)).contains("The file tray.png")
+                && !log.body.contains("page-revision"),
             "the moderation log says the file, never the record's kind",
             &plain(main_of(&log)),
         );
@@ -355,7 +357,8 @@ impl Proof {
         // Criterion 8: the export leaves the hidden file and its sidecar out, and says so.
         let hidden_export = self.export("allotment", "export-allotment-hidden");
         let manifest = std::fs::read_to_string(hidden_export.join("wiki-bundle.yaml")).unwrap();
-        self.t.did("the operator exports the wiki while the image is hidden");
+        self.t
+            .did("the operator exports the wiki while the image is hidden");
         self.t.saw(
             !hidden_export.join("attachments/tray.png").exists()
                 && !hidden_export.join("attachments/tray.png.meta.yaml").exists()
@@ -393,14 +396,17 @@ impl Proof {
         self.t.saw(
             form_page.status == 200
                 && said.contains("Pages at the tip that show or link to this file:")
-                && form_page.body.contains("<a href=\"/allotment/Seed%20trays\">Seed trays</a>"),
+                && form_page
+                    .body
+                    .contains("<a href=\"/allotment/Seed%20trays\">Seed trays</a>"),
             "the form that proposes removing the image names the page that shows it",
             &said,
         );
         let form = form_to(&form_page, "/allotment/-/attachment-remove/tray.png");
         let sent = allie.browser.submit(&form, None);
         let id = proposal_id(&sent.location());
-        self.t.did("Allie sends the proposal that removes the image and its sidecar");
+        self.t
+            .did("Allie sends the proposal that removes the image and its sidecar");
         let proposal = allie.browser.get(&proposal_path("allotment", &id));
         let said = plain(main_of(&proposal));
         self.t.saw(

@@ -1751,11 +1751,8 @@ impl Story {
         ]);
         self.t
             .did("the operator brings an image and its sidecar into the wiki with `wiki import-folder`, with the server running");
-        self.t.saw(
-            status == 0,
-            "the import is done",
-            &format!("{out}\n{err}"),
-        );
+        self.t
+            .saw(status == 0, "the import is done", &format!("{out}\n{err}"));
         self.file = Some(file);
         // A page that shows it.
         self.t
@@ -1777,12 +1774,14 @@ impl Story {
             .did("the row of the table that speaks of a file: its bytes and its page, as a reader and as Maya");
         self.check_table(&[Item::File], false, &rows);
 
-        self.t.did("Maya hides that one file through the form that says so");
+        self.t
+            .did("Maya hides that one file through the form that says so");
         let action = format!("/handbook/-/attachment-hide/{file}");
         let page = self.maya.browser.get(&action);
         assert_eq!(page.status, 200, "{}", page.body);
         self.t.saw(
-            plain(main_of(&page)).contains("Hiding garden.png takes the file and its license note out")
+            plain(main_of(&page))
+                .contains("Hiding garden.png takes the file and its license note out")
                 && !page.body.contains("page-revision"),
             "the screen says to hide this file, in words, and not the record's kind",
             &plain(main_of(&page)),
@@ -1808,7 +1807,8 @@ impl Story {
         );
         let log = self.maya.browser.get(LOG);
         self.t.saw(
-            plain(main_of(&log)).contains("The file garden.png") && !log.body.contains("page-revision"),
+            plain(main_of(&log)).contains("The file garden.png")
+                && !log.body.contains("page-revision"),
             "the moderation log says the file, never the record's kind",
             &plain(main_of(&log)),
         );
@@ -1818,7 +1818,8 @@ impl Story {
             "one unhide takes back the file and its sidecar, which one act hid",
             &format!("{undone}"),
         );
-        self.t.did("Maya restores it from the log; the row again, shown");
+        self.t
+            .did("Maya restores it from the log; the row again, shown");
         self.check_table(&[Item::File], false, &rows);
         let help = self.anonymous.get(HELP);
         self.t.saw(

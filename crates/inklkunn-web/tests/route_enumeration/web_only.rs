@@ -194,9 +194,12 @@ fn stand() -> Stand {
     add_person(&s.w, &s.maintainer, "Mika Ito", Some(Role::Maintainer));
     add_person(&s.w, &s.contributor, "Aiko Tanaka", Some(Role::Contributor));
     // A file of the wiki's attachments, written by the second change, for the forms that hide it and propose removing it (RFC 011 D-6).
-    s.w.fake.set_bytes("attachments/tray.png", b"\x89PNG\r\n\x1a\n");
     s.w.fake
-        .show(1, common::shown(vec![common::op("create-file", &["pages/Home.md"])]));
+        .set_bytes("attachments/tray.png", b"\x89PNG\r\n\x1a\n");
+    s.w.fake.show(
+        1,
+        common::shown(vec![common::op("create-file", &["pages/Home.md"])]),
+    );
     s.w.fake.show(
         2,
         common::shown(vec![common::op("create-file", &["attachments/tray.png"])]),
@@ -424,7 +427,9 @@ async fn prepare(route: &str, s: &Stand) -> Vec<(String, String)> {
 }
 
 fn address(route: &str) -> String {
-    route.replace("{slug}", "handbook").replace("{*path}", "tray.png")
+    route
+        .replace("{slug}", "handbook")
+        .replace("{*path}", "tray.png")
 }
 
 /// A token of `scope` for `account`, as the test identity reads it.

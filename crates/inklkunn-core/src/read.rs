@@ -110,8 +110,8 @@ use crate::knowledge::index::{self as knowledge_index, KnowledgeIndex};
 
 pub use attachment::{
     ATTACHMENTS_DIR, AttachmentFile, AttachmentFiles, AttachmentOutcome, AttachmentPage,
-    DEFAULT_FILE_SHARE_BYTES, HeldAttachment, SIDECAR_SUFFIX, Sidecar,
-    Validators, attachment_path, attachment_rel,
+    DEFAULT_FILE_SHARE_BYTES, HeldAttachment, SIDECAR_SUFFIX, Sidecar, Validators, attachment_path,
+    attachment_rel,
 };
 pub use changes::{
     ChangeFilter, ChangeKind, ChangeList, ChangeRow, ChangedPage, Person, SCAN_WINDOW, StaleList,
@@ -163,9 +163,8 @@ pub use why::{
 };
 pub use writes::{
     AskedFor, BACKGROUND_STEP_SHOWS, BACKGROUND_STEP_TIME, BackgroundStep, DEFAULT_REQUEST_BUDGET,
-    FileWriter,
-    LaterWriter, LaterWriters, MAX_BACKGROUND_VIEWS, MAX_FOLLOWED_MOVES, MAX_INDEXED_SHOWS,
-    MAX_RENAME_HOPS, Monotonic, Unattributable, Warmed, WritesBackground,
+    FileWriter, LaterWriter, LaterWriters, MAX_BACKGROUND_VIEWS, MAX_FOLLOWED_MOVES,
+    MAX_INDEXED_SHOWS, MAX_RENAME_HOPS, Monotonic, Unattributable, Warmed, WritesBackground,
 };
 
 // The read API's reads (handoff 003 T8).

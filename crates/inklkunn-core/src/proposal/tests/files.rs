@@ -1540,7 +1540,8 @@ fn a_file_is_removed_with_its_sidecar_and_nothing_else_under_attachments_is_prop
     on_both(|e| {
         e.bases.put_page("pages/Home.md", "home\n");
         e.bases.put_page("attachments/tray.png", "png");
-        e.bases.put_page("attachments/tray.png.meta.yaml", "license: CC0\n");
+        e.bases
+            .put_page("attachments/tray.png.meta.yaml", "license: CC0\n");
         e.bases.put_page("attachments/seed.png", "png");
         let removal = |files: Vec<FileChange>| create(e, &e.author, proposal(files, vec![]));
         // The file and its sidecar: accepted (a file with no sidecar at the base goes alone).

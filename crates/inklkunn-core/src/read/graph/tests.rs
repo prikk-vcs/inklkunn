@@ -212,7 +212,8 @@ fn files(paths: &[&str]) -> std::collections::BTreeMap<String, u64> {
 }
 
 #[test]
-fn a_page_that_embeds_or_links_to_a_file_the_tip_holds_is_a_backlink_of_the_file_and_names_no_wanted_page() {
+fn a_page_that_embeds_or_links_to_a_file_the_tip_holds_is_a_backlink_of_the_file_and_names_no_wanted_page()
+ {
     let tmp = TempDir::new("graph-files");
     let r = &tmp.0;
     write(
@@ -264,9 +265,11 @@ fn a_page_that_embeds_or_links_to_a_file_the_tip_holds_is_a_backlink_of_the_file
     let wanted: Vec<String> = g.wanted().into_iter().map(|w| w.title).collect();
     assert_eq!(wanted, ["gone.pdf"]);
     // The context is the line of the page's source.
-    assert!(g.attachment_backlinks("attachments/plan.pdf")[0]
-        .context
-        .contains("[[plan.pdf]]"));
+    assert!(
+        g.attachment_backlinks("attachments/plan.pdf")[0]
+            .context
+            .contains("[[plan.pdf]]")
+    );
 }
 
 #[test]
