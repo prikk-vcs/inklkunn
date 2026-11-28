@@ -23,8 +23,8 @@ pub mod surfaces;
 
 pub use model::{Hidden, Mark, ProposalHidden};
 pub use reader::{
-    Tombstones, Unreadable, claim_comment_item, comment_item, is_file_path, page_item,
-    revision_item,
+    ChangeRecords, Tombstones, Unreadable, claim_comment_item, comment_item, is_file_path,
+    page_item, revision_item,
 };
 pub use service::{
     HideMade, Item, LogRow, MAX_NOTE_CHARS, MAX_REVEALED_FILES, ModerationDecline, ModerationError,

@@ -116,6 +116,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -127,7 +128,7 @@ use inklkunn_store::{
 
 use super::history::{Hold, MAX_WINDOW, Touch, TouchKind, Touches};
 use super::{Cause, ReadError, ReadService};
-use crate::tombstone::Mark;
+use crate::tombstone::{ChangeRecords, Mark};
 
 /// **The backstop** of a request's part in building the index: the most blocks that cost a `show` (a process) each that one request
 /// indexes, over every view it asks. What bounds a request is [`DEFAULT_REQUEST_BUDGET`] (time); this bounds it when time does not
@@ -360,10 +361,10 @@ pub(super) struct Ready {
     state: WritesState,
     /// The index's generation when the reader began: the reader gives no answer if it is not this at the end.
     generation: u64,
-    /// What each change asked about is hidden by, by number, kept for the paths of one read. **For a file under `attachments/` the answer
-    /// is the file's own** (a hide of one file hides that file and nothing else its change wrote), so it is kept by the file's path; for
-    /// every other path it is the change's, kept under the empty one.
-    hidden: RefCell<HashMap<(u64, String), Option<Mark>>>,
+    /// What moderation records of each change asked about, by number, **read once** for the paths of one read: each path is then judged in
+    /// memory (for a file under `attachments/` the answer is the file's own: a hide of one file hides that file and nothing else its
+    /// change wrote).
+    hidden: RefCell<HashMap<u64, Rc<ChangeRecords>>>,
 }
 
 /// A later change that wrote a path: what the moderation form lists beside the sentence about a tip (J-4).
@@ -684,7 +685,29 @@ impl ReadService {
         Ok(outcome)
     }
 
+    /// [`ReadService::authorship_own`], and **a sidecar is hidden whenever its file is**: a sidecar written after the file's hide has a
+    /// writer the hide does not name, and it states the licence and the attribution of a file that is gone from every surface (RFC 011 D-6).
     fn authorship_of(
+        &self,
+        wiki: &WikiRecord,
+        ready: &Ready,
+        path: &str,
+    ) -> Result<Authorship, ReadError> {
+        let own = self.authorship_own(wiki, ready, path)?;
+        if matches!(own, Authorship::Hidden(_)) {
+            return Ok(own);
+        }
+        if let Some(file) = path
+            .strip_suffix(crate::read::SIDECAR_SUFFIX)
+            .filter(|file| crate::tombstone::is_file_path(file))
+            && let Authorship::Hidden(mark) = self.authorship_own(wiki, ready, file)?
+        {
+            return Ok(Authorship::Hidden(mark));
+        }
+        Ok(own)
+    }
+
+    fn authorship_own(
         &self,
         wiki: &WikiRecord,
         ready: &Ready,
@@ -695,12 +718,6 @@ impl ReadService {
         };
         let Ready { view, hidden, .. } = ready;
         let view = view.as_str();
-        // The question put to each change: its own content's, or one file's when the path is a file's (see `Ready::hidden`).
-        let asked = if crate::tombstone::is_file_path(path) {
-            path.to_owned()
-        } else {
-            String::new()
-        };
         let Writers {
             candidates,
             last_wrote,
@@ -708,9 +725,9 @@ impl ReadService {
         let written = last_wrote.is_some();
         for number in candidates {
             // What a change's hiding is, asked once for a reader of many paths (a hide cannot change within one read's account).
-            let held = hidden.borrow().get(&(number, asked.clone())).cloned();
-            let verdict = match held {
-                Some(verdict) => verdict,
+            let held = hidden.borrow().get(&number).cloned();
+            let records = match held {
+                Some(records) => records,
                 None => {
                     let Some(block) = self
                         .derived
@@ -719,21 +736,16 @@ impl ReadService {
                     else {
                         return Err(ReadError::NotCheckedYet);
                     };
-                    let verdict = tombstones
-                        .content_hidden_at(
-                            &wiki.id,
-                            &block.block,
-                            block.proposal.as_deref(),
-                            &asked,
-                        )
-                        .map_err(|e| self.tombstone_failed(e))?;
-                    hidden
-                        .borrow_mut()
-                        .insert((number, asked.clone()), verdict.clone());
-                    verdict
+                    let records = Rc::new(
+                        tombstones
+                            .change_records(&wiki.id, &block.block, block.proposal.as_deref())
+                            .map_err(|e| self.tombstone_failed(e))?,
+                    );
+                    hidden.borrow_mut().insert(number, Rc::clone(&records));
+                    records
                 }
             };
-            if let Some(mark) = verdict {
+            if let Some(mark) = records.content_hidden(path) {
                 return Ok(Authorship::Hidden(Box::new(mark)));
             }
         }

@@ -44,6 +44,30 @@ pub fn is_file_path(path: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
+/// The records of one change's hides and unhide, and what they say of the change as a whole ([`Tombstones::change_records`]).
+#[derive(Debug, Clone)]
+pub struct ChangeRecords {
+    events: Vec<TombstoneEvent>,
+    whole: Hidden,
+}
+
+impl ChangeRecords {
+    /// Is the content of the file or page at `path` hidden, and by which hiding? For a path that is not under `attachments/` it is the
+    /// change's; for one under it, that **and** the hides whose reference is this very path ([`Tombstones::content_hidden_at`]).
+    pub fn content_hidden(&self, path: &str) -> Option<Mark> {
+        if !is_file_path(path) {
+            return self.whole.content().cloned();
+        }
+        self.whole
+            .clone()
+            .with(Hidden::of_events_where(&self.events, |hide| {
+                hide.item.reference.as_deref() == Some(path)
+            }))
+            .content()
+            .cloned()
+    }
+}
+
 /// What a change's records hide of the change as a whole: every hide in force but the hides of single files ([`Tombstones::of_change`]).
 fn change_hidden(events: &[TombstoneEvent]) -> Hidden {
     Hidden::of_events_where(events, |hide| {
@@ -183,14 +207,23 @@ impl Tombstones {
         proposal: Option<&str>,
         path: &str,
     ) -> Result<Option<Mark>, Unreadable> {
+        Ok(self
+            .change_records(wiki, block, proposal)?
+            .content_hidden(path))
+    }
+
+    /// **Everything moderation records of one change, read once**: the records of its hides and unhides, and what they say of the change
+    /// as a whole ([`Tombstones::of_change_from`]). A reader of many paths of the change asks it once and then each path in memory
+    /// ([`ChangeRecords::content_hidden`]), instead of one query for each path.
+    pub fn change_records(
+        &self,
+        wiki: &WikiId,
+        block: &str,
+        proposal: Option<&str>,
+    ) -> Result<ChangeRecords, Unreadable> {
         let events = self.change_events(wiki, block)?;
-        let mut hidden = self.of_change_from_events(wiki, block, proposal, &events)?;
-        if is_file_path(path) {
-            hidden = hidden.with(Hidden::of_events_where(&events, |hide| {
-                hide.item.reference.as_deref() == Some(path)
-            }));
-        }
-        Ok(hidden.content().cloned())
+        let whole = self.of_change_from_events(wiki, block, proposal, &events)?;
+        Ok(ChangeRecords { events, whole })
     }
 
     /// **Is the content of the change `block` hidden now, and by which hiding?** The one place that says it (handoff G-T4,

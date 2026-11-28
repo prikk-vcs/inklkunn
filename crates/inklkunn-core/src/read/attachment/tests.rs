@@ -855,6 +855,79 @@ fn a_file_nobody_is_recorded_as_having_written_has_no_page_yet_and_a_page_withou
 }
 
 #[test]
+fn a_sidecar_written_after_its_files_hide_is_hidden_with_the_file_wherever_it_is_read() {
+    let r = rig_with_import();
+    r.hide_path(1, "attachments/tray.png");
+    // A later change rewrites the sidecar (a licence note with a name in it): its writer is not the hidden change.
+    r.w.fake().set(
+        "attachments/tray.png.meta.yaml",
+        "license: CC0\nattribution: Jo Passport\n",
+    );
+    r.w.fake().show(
+        2,
+        shows(vec![op("edit-text", &["attachments/tray.png.meta.yaml"])]),
+    );
+    let side = "attachments/tray.png.meta.yaml";
+    assert!(
+        matches!(
+            r.service.hidden_text(&r.w.wiki, None, &block_id(2), side),
+            Ok(Some(_))
+        ),
+        "the one reader says the sidecar is hidden while its file is"
+    );
+    assert!(matches!(
+        r.service.text_at(&r.w.wiki, None, &block_id(2), side),
+        Ok(crate::read::BlockText::Hidden(_))
+    ));
+    // The file's own page is its tombstone, so nothing of the sidecar is given there either.
+    assert!(matches!(
+        page_of(&r, "tray.png").unwrap(),
+        AttachmentPage::Hidden(_)
+    ));
+    // Restored with the file: the sidecar is shown again.
+    let hide = r.hide_path(1, "attachments/seed.png");
+    r.unhide_path(&hide, 1, "attachments/seed.png");
+    assert!(
+        r.service
+            .hidden_text(
+                &r.w.wiki,
+                None,
+                &block_id(2),
+                "attachments/seed.png.meta.yaml"
+            )
+            .unwrap()
+            .is_none(),
+        "a file's sidecar that is not there is no hidden thing"
+    );
+}
+
+/// L-5: the records of one change are read once and each path is judged in memory, with the same answer as the one-path question.
+#[test]
+fn the_records_of_a_change_read_once_answer_for_every_path_as_the_one_path_question_does() {
+    let r = rig_with_import();
+    r.hide_path(1, "attachments/tray.png");
+    let tombstones = crate::tombstone::Tombstones::new(r.w.store.clone(), r.w.store.clone());
+    let wiki = &r.w.wiki.id;
+    let records = tombstones.change_records(wiki, &block_id(1), None).unwrap();
+    for (path, hidden) in [
+        ("attachments/tray.png", true),
+        ("attachments/seed.png", false),
+        ("pages/Home.md", false),
+        ("attachments/tray.png.meta.yaml", false),
+    ] {
+        assert_eq!(records.content_hidden(path).is_some(), hidden, "{path}");
+        assert_eq!(
+            tombstones
+                .content_hidden_at(wiki, &block_id(1), None, path)
+                .unwrap()
+                .is_some(),
+            hidden,
+            "{path}"
+        );
+    }
+}
+
+#[test]
 fn the_files_a_removal_takes_are_the_file_and_its_sidecar_against_the_tip() {
     let r = rig_with_import();
     let files = r
