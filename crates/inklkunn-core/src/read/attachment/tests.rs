@@ -55,8 +55,9 @@ impl Presentation for Att {
     }
 }
 
-/// [`Att`] with addresses that are good only for a while (a signed address): the key says so, and the pages it writes are not kept.
-struct Short;
+/// [`Att`] with addresses that are good only for a while (a signed address): the key says so, and a page that carries one is not kept.
+#[derive(Default)]
+struct Short(std::sync::atomic::AtomicBool);
 
 impl Presentation for Short {
     fn lang(&self) -> &str {
@@ -81,9 +82,10 @@ impl Presentation for Short {
         true
     }
     fn keeps_pages(&self) -> bool {
-        false
+        !self.0.load(std::sync::atomic::Ordering::SeqCst)
     }
     fn attachment_src(&self, rel: &str) -> Option<String> {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
         Some(format!(
             "https://files.example/w/-/file/{rel}?sig=S&exp=900"
         ))
@@ -994,7 +996,11 @@ fn an_image_keeps_an_address_on_the_content_origin_and_no_other_absolute_one() {
 #[test]
 fn a_page_written_with_addresses_that_expire_is_shown_and_never_kept_beside_one_that_is() {
     let r = rig_with_image();
-    let short = |r: &Rig| match r.service.page(&r.w.wiki, None, "Home", &Short).unwrap() {
+    let short = |r: &Rig| match r
+        .service
+        .page(&r.w.wiki, None, "Home", &Short::default())
+        .unwrap()
+    {
         PageOutcome::Found(view) => view,
         other => panic!("{other:?}"),
     };
@@ -1019,7 +1025,7 @@ fn a_page_written_with_addresses_that_expire_is_shown_and_never_kept_beside_one_
     // The same holds for a version of the page.
     let at = |r: &Rig| match r
         .service
-        .page_at(&r.w.wiki, None, &block_id(1), "Home", &Short)
+        .page_at(&r.w.wiki, None, &block_id(1), "Home", &Short::default())
         .unwrap()
     {
         crate::read::AtOutcome::Found { view, .. } => view,
@@ -1034,4 +1040,38 @@ fn a_page_written_with_addresses_that_expire_is_shown_and_never_kept_beside_one_
         1,
         "the version is rendered again"
     );
+}
+
+#[test]
+fn a_page_with_no_signed_address_is_kept_though_it_is_written_for_a_presentation_that_signs() {
+    let r = rig(&[
+        ("pages/Home.md", &home("See ![[tray.png]] here.")),
+        (
+            "pages/Plain.md",
+            "---\ntitle: Plain\n---\n\nNo image here.\n",
+        ),
+        ("attachments/tray.png", PNG),
+    ]);
+    r.w.fake().show(
+        1,
+        shows(vec![
+            op("create-file", &["pages/Home.md"]),
+            op("create-file", &["pages/Plain.md"]),
+            op("create-file", &["attachments/tray.png"]),
+        ]),
+    );
+    let plain = |r: &Rig| match r
+        .service
+        .page(&r.w.wiki, None, "Plain", &Short::default())
+        .unwrap()
+    {
+        PageOutcome::Found(view) => view,
+        other => panic!("{other:?}"),
+    };
+    let first = plain(&r);
+    assert!(!first.cached);
+    let reads = r.w.counting.calls().read;
+    let second = plain(&r);
+    assert!(second.cached, "kept: it carries no address");
+    assert_eq!(r.w.counting.calls().read, reads);
 }

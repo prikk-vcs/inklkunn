@@ -731,3 +731,34 @@ async fn the_content_origin_writes_no_query_string_in_any_line_the_operator_read
         assert!(!line.contains("exp="), "{line}");
     }
 }
+
+#[tokio::test]
+async fn a_page_of_a_restricted_wiki_with_no_image_carries_no_address_and_is_kept_as_ever() {
+    let owned = vec![
+        ("pages/Home.md".to_owned(), home()),
+        (
+            "pages/Plain.md".to_owned(),
+            page(&["title: Plain"], "No image here.\n"),
+        ),
+    ];
+    let borrowed: Vec<(&str, &str)> = owned
+        .iter()
+        .map(|(p, t)| (p.as_str(), t.as_str()))
+        .collect();
+    let w = World::with_visibility("vault", "The Vault", Visibility::Restricted, &borrowed);
+    let (w, _key) = with_content_addresses(w);
+    let w = with_accounts(w);
+    let reader = person(13);
+    let_read(&w, &reader);
+    let first = get_as(&w, "/vault/Plain", Some(&reader)).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body());
+    let before = w.fake.asked();
+    let second = get_as(&w, "/vault/Plain", Some(&reader)).await;
+    assert_eq!(second.status, StatusCode::OK);
+    let after = w.fake.asked();
+    assert_eq!(
+        after.since(before).cats,
+        0,
+        "a page with no address is served from what was kept"
+    );
+}

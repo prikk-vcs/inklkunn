@@ -2,6 +2,9 @@
 //! (RFC 003 D-1, D-6). One value per request; its [`Presentation::key`] is part of the cache key, so two
 //! requests that would write different links never share a cached page.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use inklkunn_core::ContentRoute;
 use inklkunn_core::read::TransclusionRefusal;
 use inklkunn_core::read::{EmbedNote, Presentation};
@@ -28,6 +31,9 @@ pub(crate) struct WikiLinks {
     /// What signs those addresses, for a wiki that anonymous may not read (RFC 011 D-4): each address of a file then carries `?sig` and
     /// `?exp`, and the page it is written into is **never kept** (an address is good only for ten to fifteen minutes).
     signing: Option<Signing>,
+    /// Has this value written a signed address into a page? Then that page is not kept ([`Presentation::keeps_pages`]); a page with no
+    /// image carries none and is kept as ever. One flag for the value, which one request writes one page with.
+    wrote_signed: Arc<AtomicBool>,
 }
 
 impl WikiLinks {
@@ -38,6 +44,7 @@ impl WikiLinks {
             view: view.map(str::to_owned),
             files: None,
             signing: None,
+            wrote_signed: Arc::default(),
         }
     }
 
@@ -80,7 +87,7 @@ impl Presentation for WikiLinks {
     }
 
     fn keeps_pages(&self) -> bool {
-        self.signing.is_none()
+        !self.wrote_signed.load(Ordering::SeqCst)
     }
 
     fn attachment_src(&self, rel: &str) -> Option<String> {
@@ -90,6 +97,7 @@ impl Presentation for WikiLinks {
             .signing
             .as_ref()
             .and_then(|signing| signing.query(ContentRoute::File, rel))
+            .inspect(|_| self.wrote_signed.store(true, Ordering::SeqCst))
             .unwrap_or_default();
         Some(format!(
             "{origin}/{}/-/file/{}{query}",

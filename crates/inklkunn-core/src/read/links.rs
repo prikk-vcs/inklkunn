@@ -68,10 +68,11 @@ pub trait Presentation: Send + Sync {
     fn attachment_src(&self, _rel: &str) -> Option<String> {
         None
     }
-    /// May a page written with this presentation be kept (in the derived store, or held for a permalink)? **No** for one whose
-    /// addresses are good only for a while (RFC 011 D-4: a signed address): the page is written for each view, and a row kept would show
-    /// the next reader an address that is over. A presentation that does not keep also differs in its [`Presentation::key`], so it
-    /// reads no row that another kind wrote.
+    /// May the page **just written** with this presentation be kept (in the derived store, or held for a permalink)? Asked after the page
+    /// was written. **No** for a page that carries addresses good only for a while (RFC 011 D-4: a signed address): the next view
+    /// writes it again, and a row kept would show the next reader an address that is over. A page that carries none (no image) is the same
+    /// page either way and is kept. A presentation whose pages are of that kind also differs in its [`Presentation::key`], so it reads no
+    /// row that another kind wrote.
     fn keeps_pages(&self) -> bool {
         true
     }
