@@ -148,6 +148,12 @@ impl std::fmt::Debug for Secret {
 }
 
 impl Secret {
+    /// The secret's bytes, for the one other derivation that is made from it: the backup's authentication key
+    /// ([`crate::backup_mac`]), which is a one-way function of them under a label of its own.
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+
     /// Read the secret from `path` (absolute; a symbolic link is followed, since secret mounts are often
     /// links; the file must be a regular file).
     pub(crate) fn from_file(path: &Path) -> Result<Self, KeyStoreError> {

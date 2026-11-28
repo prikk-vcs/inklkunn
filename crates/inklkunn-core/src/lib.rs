@@ -99,10 +99,11 @@ pub use governance::{
 };
 pub use inbox::Inbox;
 pub use inklkunn_signer::{
-    ACTION_FINISH_RETIREMENT, ACTION_RETIRE, ACTION_ROTATE, ArchiveExported, KeyAuthority,
-    KeyStatus, LateSeal, Maintenance, OldKey, OldKeyOutcome, Recover, RecoverError, RecoveryFacts,
-    RecoveryOp, RecoveryToken, RetirementAbandoned, RetirementFinished, Rotation, Signer,
-    SignerConfig, SignerError, SupersededKey, UNTRACEABLE_SENTENCE, Witnesses, WorktreeState,
+    ACTION_FINISH_RETIREMENT, ACTION_RETIRE, ACTION_ROTATE, ArchiveExported, BACKUP_TAG_LEN,
+    BackupAuthenticator, CreationsPaused, KeyAuthority, KeyStatus, LateSeal, LeaseRefusal,
+    Maintenance, OldKey, OldKeyOutcome, Recover, RecoverError, RecoveryFacts, RecoveryOp,
+    RecoveryToken, RetirementAbandoned, RetirementFinished, Rotation, Signer, SignerConfig,
+    SignerError, SupersededKey, UNTRACEABLE_SENTENCE, Witnesses, WorktreeState, WriteLease,
     WriteLeases, abandon_retirement_command, finish_retirement_command, recorded_detail,
     retire_command, retirement_finished_in,
 };

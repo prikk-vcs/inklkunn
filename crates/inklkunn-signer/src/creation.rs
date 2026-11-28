@@ -15,6 +15,7 @@
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use inklkunn_store::{RootLayout, WikiId};
 
@@ -29,6 +30,39 @@ pub struct CreationMark {
     id: WikiId,
     path: PathBuf,
     lock: FileLock,
+    /// The shared hold on the creations' pause (RFC 012 D-1) while the creation runs: a backup cannot take the pause, and so cannot
+    /// begin, while this is held. `None` for a mark a sweep holds (it creates nothing).
+    _unpaused: Option<FileLock>,
+}
+
+/// The creation of wikis, **paused** (RFC 012 D-1): held by a backup for the whole backup, so that no wiki is made while the
+/// wikis are listed and copied. A creation that begins meanwhile is refused with a sentence and made nothing; a creation that is
+/// running when the backup asks is waited for, within the bound the backup was given. Dropping it ends the pause (or the
+/// process dying does: the kernel drops the lock).
+#[derive(Debug)]
+pub struct CreationsPaused {
+    _lock: FileLock,
+}
+
+impl CreationsPaused {
+    /// Pause the creations of wikis under `layout`, waiting at most `wait` for a creation that is running. The root is made if it
+    /// does not exist yet (a server with no wiki has none). Refused, saying why, when a creation is still running at the bound or
+    /// another backup holds the pause.
+    pub fn begin(layout: &RootLayout, wait: Duration) -> Result<CreationsPaused, SignerError> {
+        std::fs::create_dir_all(layout.root())
+            .map_err(|e| io_error("the wikis' root could not be made", &e))?;
+        match flock::exclusive_within_labelled(
+            &layout.creation_pause_file(),
+            wait,
+            Some(flock::BACKUP_LABEL),
+        ) {
+            Ok(Acquired::Held(lock)) => Ok(CreationsPaused { _lock: lock }),
+            Ok(Acquired::Busy { .. }) => Err(SignerError::Unavailable(
+                "a wiki is being created, or another backup is running; try again when it is finished".to_owned(),
+            )),
+            Err(e) => Err(io_error("the creations could not be paused", &e)),
+        }
+    }
 }
 
 /// What a start-up sweep found.
@@ -55,6 +89,19 @@ impl CreationMark {
     /// wiki may exist yet**; the caller makes its first directory only after this returns. Refused (and
     /// nothing is made) when another creation of the same id holds the mark.
     pub fn begin(layout: &RootLayout, id: &WikiId) -> Result<CreationMark, SignerError> {
+        // A backup pauses the creations (RFC 012 D-1): no mark is made, and nothing else, while it holds the pause.
+        std::fs::create_dir_all(layout.root())
+            .map_err(|e| io_error("the wikis' root could not be made", &e))?;
+        let unpaused = match flock::shared_within(&layout.creation_pause_file(), LOCK_GRACE) {
+            Ok(Acquired::Held(lock)) => lock,
+            Ok(Acquired::Busy { .. }) => {
+                return Err(SignerError::Unavailable(
+                    "a backup is running, and no wiki is made while it runs; nothing was made, try again when it is finished"
+                        .to_owned(),
+                ));
+            }
+            Err(e) => return Err(io_error("the creations' pause could not be read", &e)),
+        };
         let path = layout.creation_mark(id);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
@@ -79,6 +126,7 @@ impl CreationMark {
             id: id.clone(),
             path,
             lock,
+            _unpaused: Some(unpaused),
         })
     }
 
@@ -90,7 +138,12 @@ impl CreationMark {
     /// The creation is over (the record is stored, or everything it made is removed): remove the mark. The
     /// lock is released after the file is gone.
     pub fn finish(self) -> Result<(), SignerError> {
-        let CreationMark { path, lock, .. } = self;
+        let CreationMark {
+            path,
+            lock,
+            _unpaused,
+            ..
+        } = self;
         match std::fs::remove_file(&path) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -116,7 +169,12 @@ pub fn find_unfinished(layout: &RootLayout) -> Result<Unfinished, SignerError> {
         // A short grace, not a wait: it rides out the moment a sibling thread's `fork` holds a copy of a
         // descriptor just released (see `LOCK_GRACE`). A live creation costs the sweep that much, once.
         match flock::exclusive_within(&path, LOCK_GRACE) {
-            Ok(Acquired::Held(lock)) => found.dead.push(CreationMark { id, path, lock }),
+            Ok(Acquired::Held(lock)) => found.dead.push(CreationMark {
+                id,
+                path,
+                lock,
+                _unpaused: None,
+            }),
             Ok(Acquired::Busy { .. }) => found.live.push(id),
             Err(e) => return Err(io_error("a creation mark could not be examined", &e)),
         }
@@ -124,5 +182,7 @@ pub fn find_unfinished(layout: &RootLayout) -> Result<Unfinished, SignerError> {
     Ok(found)
 }
 
+#[cfg(test)]
+mod pause_tests;
 #[cfg(test)]
 mod tests;

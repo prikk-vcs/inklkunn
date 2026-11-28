@@ -20,6 +20,7 @@
 //! the `bootstrap` cargo feature**, for tests; a product binary never enables it (the gate checks).
 
 // The modules stay private: the key-reachability gate keeps every other crate from naming them.
+mod backup_mac;
 mod cost;
 mod key_store;
 mod keys;
@@ -50,9 +51,10 @@ pub use accept::{
     LedgerError, PreparedChange, PreparedFile, SealedChange, Unconfirmed, ViewCreationAct,
     ViewCreationFacts,
 };
+pub use backup_mac::{BackupAuthenticator, TAG_LEN as BACKUP_TAG_LEN};
 #[cfg(feature = "bootstrap")]
 pub use bootstrap::BootstrapSigner;
-pub use creation::{CreationMark, Unfinished, find_unfinished};
+pub use creation::{CreationMark, CreationsPaused, Unfinished, find_unfinished};
 pub use keys::KeyIds;
 pub use lease::{LeaseRefusal, LeaseScope, WriteLease, WriteLeases};
 pub use maintenance::{ArchiveExported, Maintenance};

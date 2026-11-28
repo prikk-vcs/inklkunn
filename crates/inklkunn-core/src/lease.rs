@@ -168,6 +168,21 @@ pub enum BusyWhy {
         /// The recorded holder.
         holder: Option<u32>,
     },
+    /// **A backup holds the wiki** (RFC 012 D-1): its lock's record says so. The act is refused with *this wiki is being backed up;
+    /// try again in a moment*, never a general busy; a backup holds a wiki for the time it takes to copy it locally and no longer.
+    BackedUp {
+        /// The recorded holder (the backup's process id).
+        holder: Option<u32>,
+    },
+}
+
+/// Who the lock was last found held by, in another process.
+#[derive(Clone, Copy)]
+enum Holder {
+    /// An act of another process.
+    Process(Option<u32>),
+    /// A backup.
+    Backup(Option<u32>),
 }
 
 /// *The wiki is busy*, with what a person needs to decide whether to wait: how many acts stand between them
@@ -352,7 +367,7 @@ impl WikiLeases {
             line.waiting.push_back(ticket);
             ticket
         };
-        let mut other_process: Option<Option<u32>> = None;
+        let mut other_process: Option<Holder> = None;
         loop {
             let mut lines = self.lines();
             let head = lines
@@ -368,7 +383,12 @@ impl WikiLeases {
                         self.leave(wiki, ticket);
                         return Err(LeaseError::Unavailable(why));
                     }
-                    Err(LeaseRefusal::OtherProcess { holder }) => other_process = Some(holder),
+                    Err(LeaseRefusal::OtherProcess { holder }) => {
+                        other_process = Some(Holder::Process(holder));
+                    }
+                    Err(LeaseRefusal::BackedUp { holder }) => {
+                        other_process = Some(Holder::Backup(holder));
+                    }
                     // An act of this process that took the lock without the queue (a key act).
                     Err(LeaseRefusal::ThisProcess) => other_process = None,
                 }
@@ -378,7 +398,8 @@ impl WikiLeases {
             if now >= deadline {
                 let error = lines.get(wiki).map(|line| {
                     let why = match other_process {
-                        Some(holder) => BusyWhy::OtherProcess { holder },
+                        Some(Holder::Process(holder)) => BusyWhy::OtherProcess { holder },
+                        Some(Holder::Backup(holder)) => BusyWhy::BackedUp { holder },
                         None => BusyWhy::Waited,
                     };
                     self.busy(line, Some(ticket), why)
@@ -431,6 +452,9 @@ impl WikiLeases {
                     LeaseRefusal::Unavailable(why) => LeaseError::Unavailable(why),
                     LeaseRefusal::OtherProcess { holder } => {
                         self.busy_now(wiki, BusyWhy::OtherProcess { holder })
+                    }
+                    LeaseRefusal::BackedUp { holder } => {
+                        self.busy_now(wiki, BusyWhy::BackedUp { holder })
                     }
                     LeaseRefusal::ThisProcess => self.busy_now(wiki, BusyWhy::Waited),
                 })

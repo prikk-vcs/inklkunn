@@ -48,6 +48,12 @@ pub enum LeaseRefusal {
         /// The recorded holder.
         holder: Option<u32>,
     },
+    /// Another process has it, **and that process is a backup** (its lock file's record says so, RFC 012 D-1): the refusal
+    /// says *this wiki is being backed up*, never a general busy. `holder` is the process id it recorded.
+    BackedUp {
+        /// The recorded holder.
+        holder: Option<u32>,
+    },
     /// The lock could not be taken at all (the lock file's directory is missing or unwritable). The text is
     /// for operators.
     Unavailable(String),
@@ -69,10 +75,29 @@ impl WriteLeases {
     /// Take the wiki's write lock for as long as the returned lease lives, **without waiting** for the one who
     /// has it (a short grace rides out a sibling thread's `fork`; a quarter of a second at most).
     pub fn try_acquire(self: &Arc<Self>, wiki: &WikiId) -> Result<WriteLease, LeaseRefusal> {
+        self.acquire_labelled(wiki, None)
+    }
+
+    /// [`WriteLeases::try_acquire`] for **a backup** (RFC 012 D-1): the same lock, and its record says that its holder is a backup
+    /// ([`flock::BACKUP_LABEL`]), so that a write that meets it, in this process or another, is refused with *this wiki is being
+    /// backed up* and not a general busy. Without waiting, as every lease here: the backup's own bounded retry is the caller's.
+    pub fn try_acquire_for_backup(
+        self: &Arc<Self>,
+        wiki: &WikiId,
+    ) -> Result<WriteLease, LeaseRefusal> {
+        self.acquire_labelled(wiki, Some(flock::BACKUP_LABEL))
+    }
+
+    fn acquire_labelled(
+        self: &Arc<Self>,
+        wiki: &WikiId,
+        label: Option<&str>,
+    ) -> Result<WriteLease, LeaseRefusal> {
         let Some(generation) = self.locks.try_enter(wiki) else {
             return Err(LeaseRefusal::ThisProcess);
         };
-        match flock::exclusive_within(&self.root.lock_file(wiki), LOCK_GRACE) {
+        let path = self.root.lock_file(wiki);
+        match flock::exclusive_within_labelled(&path, LOCK_GRACE, label) {
             Ok(Acquired::Held(file)) => Ok(WriteLease {
                 leases: Arc::clone(self),
                 wiki: wiki.clone(),
@@ -81,7 +106,11 @@ impl WriteLeases {
             }),
             Ok(Acquired::Busy { holder }) => {
                 self.locks.leave(wiki);
-                Err(LeaseRefusal::OtherProcess { holder })
+                if flock::recorded_label(&path).as_deref() == Some(flock::BACKUP_LABEL) {
+                    Err(LeaseRefusal::BackedUp { holder })
+                } else {
+                    Err(LeaseRefusal::OtherProcess { holder })
+                }
             }
             Err(e) => {
                 self.locks.leave(wiki);
@@ -153,5 +182,7 @@ impl Drop for LeaseScope<'_> {
     }
 }
 
+#[cfg(test)]
+mod backup_tests;
 #[cfg(test)]
 mod tests;
