@@ -363,7 +363,7 @@ fn a_call_told_not_to_wait_for_a_lock_sets_that_one_variable_to_zero_once_and_no
         let c = Sandbox::default().command_mounts(
             OsStr::new("prikk"),
             &told,
-            &["seal"],
+            &["log"],
             CallLimits::default(),
         );
         let a = args_of(&c);
@@ -382,7 +382,7 @@ fn a_call_told_not_to_wait_for_a_lock_sets_that_one_variable_to_zero_once_and_no
         let c = Sandbox::Unconfined.command_mounts(
             OsStr::new("prikk"),
             &told,
-            &["seal"],
+            &["log"],
             CallLimits::default(),
         );
         let said: Vec<_> = c
