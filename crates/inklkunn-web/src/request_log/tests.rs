@@ -5,12 +5,10 @@ use std::sync::Mutex;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use axum::middleware::from_fn;
-use axum::routing::get;
 use tower::ServiceExt;
 
 use super::*;
-use crate::logline::{Line, blocking, is_request_line};
+use crate::logline::is_request_line;
 
 type Captured = Arc<Mutex<Vec<String>>>;
 
@@ -27,31 +25,9 @@ fn sink() -> (Captured, Sink) {
     )
 }
 
-/// A router of two routes, built the way `routes.rs` builds the real ones: `named` on each route, `traced` outside.
+/// A router of two routes, built the way `routes.rs` builds the real ones (it is built there: a test may not register routes).
 fn router(sink: Sink) -> Router {
-    let write_a_line = {
-        let sink = sink.clone();
-        move || {
-            let sink = sink.clone();
-            async move {
-                // On the task, and on a blocking thread: both are the request's.
-                Line::warn("test.on_task").emit(&*sink);
-                let _ = blocking(move || Line::warn("test.on_thread").emit(&*sink)).await;
-                "done"
-            }
-        }
-    };
-    Router::new()
-        .route(
-            "/{slug}/-/thing/{id}",
-            get(write_a_line).layer(from_fn(|req, next| {
-                named("/{slug}/-/thing/{id}", req, next)
-            })),
-        )
-        .layer(from_fn(move |req, next| {
-            let sink = Some(sink.clone());
-            traced(sink, req, next)
-        }))
+    crate::routes::request_log_test_router(sink)
 }
 
 async fn get_at(router: Router, uri: &str) -> StatusCode {

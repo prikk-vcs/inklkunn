@@ -1067,3 +1067,35 @@ pub fn site_with_health(
 
 #[cfg(test)]
 mod tests;
+
+/// The router of `request_log`'s tests: two routes with `named` on each and `traced` outside, as the real table is built. It lives
+/// here because only this file registers routes (the boundary gate, ENF-3).
+#[cfg(test)]
+pub(crate) fn request_log_test_router(sink: crate::request_log::Sink) -> Router {
+    use crate::logline::{Line, blocking};
+    use crate::request_log::{named, traced};
+
+    let write_a_line = {
+        let sink = sink.clone();
+        move || {
+            let sink = sink.clone();
+            async move {
+                // On the task, and on a blocking thread: both are the request's.
+                Line::warn("test.on_task").emit(&*sink);
+                let _ = blocking(move || Line::warn("test.on_thread").emit(&*sink)).await;
+                "done"
+            }
+        }
+    };
+    Router::new()
+        .route(
+            "/{slug}/-/thing/{id}",
+            get(write_a_line).layer(from_fn(|req, next| {
+                named("/{slug}/-/thing/{id}", req, next)
+            })),
+        )
+        .layer(from_fn(move |req, next| {
+            let sink = Some(sink.clone());
+            traced(sink, req, next)
+        }))
+}

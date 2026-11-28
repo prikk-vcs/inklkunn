@@ -38,8 +38,17 @@ fn a_backup_says_so_in_the_lock_record_and_an_ordinary_holder_does_not() {
         Acquired::Held(_) => panic!("two holders at once"),
     }
     drop(held);
-    // The next holder that names none writes the id alone.
-    let _next = try_exclusive(&path).unwrap();
+    // The next holder that names none writes the id alone. (A test thread that spawns a process at this moment holds a copy of the
+    // dropped lock's descriptor until its `exec` closes it, so the lock can stay busy for a few milliseconds: wait for it.)
+    let _next = (0..200)
+        .find_map(|_| match try_exclusive(&path).unwrap() {
+            Acquired::Held(l) => Some(l),
+            Acquired::Busy { .. } => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                None
+            }
+        })
+        .expect("the lock is free once the dropped holder's descriptor is closed everywhere");
     assert_eq!(
         std::fs::read_to_string(&path).unwrap(),
         std::process::id().to_string()

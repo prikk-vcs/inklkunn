@@ -642,9 +642,6 @@ exact :: attachment.rs :: wiki :: a placeholder name of a catalog message
 exact :: attachment.rs :: type :: a placeholder name of a catalog message
 exact :: attachment.rs :: size :: a placeholder name of a catalog message
 exact :: attachment.rs :: limit :: a placeholder name of a catalog message
-exact :: attachment.rs :: an attachment's page could not be made: {cause} :: a line for the person who runs the server (English by decision: operator vocabulary); no response carries it
-exact :: attachment.rs :: the pages that show an attachment could not be listed: {e} :: a line for the person who runs the server (English by decision: operator vocabulary); no response carries it
-exact :: show.rs :: the pages that show a file a proposal removes could not be listed: {e} :: a line for the person who runs the server (English by decision: operator vocabulary); no response carries it
 exact :: log.rs :: name :: a placeholder name of a catalog message
 # --- 0.6.0, RFC 011 A-T3: signed addresses
 scope :: signed.rs :: * :: the names of the two query parameters of a signed content-origin address and the shape of that query: machine-readable data a link and the content origin agree on, no sentence a reader sees; the one sentence it leads to is a catalog message (`file.link_expired`)

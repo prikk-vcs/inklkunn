@@ -119,7 +119,7 @@ their account. Then start the server (below), with the proxy in front.
 ```ini
 # /etc/systemd/system/inklkunn.service
 [Unit]
-Description=inklkunn wiki server
+Description=A wiki server (inklkunn)
 After=network-online.target
 Wants=network-online.target
 
