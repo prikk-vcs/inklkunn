@@ -208,5 +208,285 @@ impl Proof {
             "the application origin's own paths for an attachment (`/allotment/attachments/tray.png`, `/allotment/-/raw/attachments/tray.png`) are not found: the bytes are on the content origin only",
             &format!("{} {}", tray.status, raw.status),
         );
+        self.an_image_is_taken_down_one_file_at_a_time();
     }
+
+    /// RFC 011 (0.6.0), D-5 and D-6; acceptance criteria 5, 6 and 8, **on the import's single change** (one change holds every page and
+    /// both files, so a hide of the change could never reach the image while a page is current): the page about the image and the licence it
+    /// leads to, one image hidden through its form while every imported page is current, the `410`, the tombstone in the page and on the
+    /// page about the image, the export that leaves it and its sidecar out and says so, the unhide, and a proposal that removes the image
+    /// and its sidecar (naming the page that shows it), accepted, after which the file is simply not there.
+    fn an_image_is_taken_down_one_file_at_a_time(&mut self) {
+        let content = format!("localhost:{}", self.running.content_port);
+        let on_content = |path: &str| {
+            wire(
+                self.running.port,
+                "GET",
+                path,
+                &[("Host".to_owned(), content.clone())],
+                b"",
+            )
+        };
+        let mut allie = self.join_in("allotment", "allie", "Allie Maintainer", Role::Maintainer);
+        self.t.did("Allie, a maintainer of `allotment`, comes by invitation and signs in");
+
+        // Criterion 6: the page about the image, and what an image leads to.
+        let page = self.anonymous.get("/allotment/-/attachment/tray.png");
+        let said = plain(main_of(&page));
+        self.t.saw(
+            page.status == 200
+                && said.contains("File tray.png")
+                && said.contains("Name: tray.png")
+                && said.contains("Size: 69 bytes")
+                && said.contains("Type: image/png")
+                && said.contains("No license is recorded for this file. The wiki's license applies: CC-BY-SA-4.0")
+                && said.contains("The change that last wrote this file")
+                && page.body.contains(&format!(
+                    "<img src=\"http://{content}/allotment/-/file/tray.png\" alt=\"Preview of tray.png\">"
+                )),
+            "the page about the image says its name, size and type, shows it from the content origin, says the licence it is under (the converter wrote none in the sidecar, so the wiki's), and links the change that last wrote it",
+            &said,
+        );
+        self.t.saw(
+            !said.contains("Hide this file") && !said.contains("Propose removing this file"),
+            "a reader is offered no way to take it down",
+            &said,
+        );
+        let seed = self.anonymous.get("/allotment/Seed%20trays");
+        self.t.saw(
+            seed.body.contains("href=\"/allotment/-/attachment/tray.png\"")
+                && seed.body.contains("href=\"/allotment/-/attachment/notes.txt\""),
+            "in the page, the image leads to the page about it, and so does the link to the notes file, which no longer leads to the bytes",
+            &seed.body,
+        );
+        let notes = self.anonymous.get("/allotment/-/attachment/notes.txt");
+        let said = plain(main_of(&notes));
+        self.t.saw(
+            notes.status == 200
+                && said.contains("Type: text/plain")
+                && said.contains("This file is a download: a browser saves it")
+                && notes.body.contains(&format!(
+                    "<a href=\"http://{content}/allotment/-/file/notes.txt\">Download notes.txt</a>"
+                )),
+            "a text file is a download, one deliberate step from its page",
+            &said,
+        );
+        let moderator = allie.browser.get("/allotment/-/attachment/tray.png");
+        self.t.saw(
+            moderator.body.contains("href=\"/allotment/-/attachment-hide/tray.png\">Hide this file</a>")
+                && moderator.body.contains(
+                    "href=\"/allotment/-/attachment-remove/tray.png\">Propose removing this file</a>",
+                ),
+            "the maintainer is offered the two ways down",
+            &plain(main_of(&moderator)),
+        );
+
+        // Criterion 5: one image hidden while every page is current.
+        let before = self.blocks_of("allotment");
+        let pages = [
+            "/allotment/Allotment%20Handbook/Sowing/Seed%20trays",
+            "/allotment/Calendar",
+            "/allotment/Index",
+        ];
+        let texts_before: Vec<String> = pages
+            .iter()
+            .map(|path| plain(main_of(&self.anonymous.get(path))))
+            .collect();
+        let form_page = allie.browser.get("/allotment/-/attachment-hide/tray.png");
+        let mut form = form_to(&form_page, "/allotment/-/attachment-hide/tray.png");
+        let category = form
+            .choices
+            .iter()
+            .find(|c| c.0 == "category")
+            .map(|c| c.1.clone())
+            .expect("a category");
+        form.check("category", &category);
+        let hid = allie.browser.submit(&form, None);
+        self.t.did("Allie hides the image through the form that says to hide this file, while every page of the import is current");
+        self.t.saw(
+            hid.status == 200 && self.blocks_of("allotment") == before,
+            "the act is recorded and no change is made to the history: a hide moves no tip",
+            &hid.body,
+        );
+        let gone = on_content("/allotment/-/file/tray.png");
+        self.t.saw(
+            gone.status == 410
+                && gone.body == "This file is hidden by moderation."
+                && !gone.head.to_ascii_lowercase().contains("image/png"),
+            "the file is `410 Gone` on the content origin with its sentence, and none of its bytes",
+            &format!("{}\n{}", gone.head, gone.body),
+        );
+        let still: Vec<String> = pages
+            .iter()
+            .map(|path| plain(main_of(&self.anonymous.get(path))))
+            .collect();
+        self.t.saw(
+            still[0].contains("Fill the tray, press the seed in")
+                && still[0].contains("A file is hidden by moderation.")
+                && !seed_has_image(&self.anonymous.get(pages[0]).body)
+                && still[1] == texts_before[1]
+                && still[2] == texts_before[2],
+            "every page of the import is still served as it was, and the page that showed the image says in its place that the file is hidden",
+            &still[0],
+        );
+        let notes = on_content("/allotment/-/file/notes.txt");
+        self.t.saw(
+            notes.status == 200,
+            "the other file of the same change is served",
+            &notes.head,
+        );
+        let tomb = self.anonymous.get("/allotment/-/attachment/tray.png");
+        let said = plain(main_of(&tomb));
+        self.t.saw(
+            tomb.status == 200
+                && said.contains("This file is hidden by moderation.")
+                && !said.contains("Size:")
+                && !tomb.body.contains("attachment-preview"),
+            "the page about the image is its tombstone, with no size and no preview",
+            &said,
+        );
+        let log = allie.browser.get("/allotment/-/moderation");
+        self.t.saw(
+            plain(main_of(&log)).contains("The file tray.png") && !log.body.contains("page-revision"),
+            "the moderation log says the file, never the record's kind",
+            &plain(main_of(&log)),
+        );
+
+        // Criterion 8: the export leaves the hidden file and its sidecar out, and says so.
+        let hidden_export = self.export("allotment", "export-allotment-hidden");
+        let manifest = std::fs::read_to_string(hidden_export.join("wiki-bundle.yaml")).unwrap();
+        self.t.did("the operator exports the wiki while the image is hidden");
+        self.t.saw(
+            !hidden_export.join("attachments/tray.png").exists()
+                && !hidden_export.join("attachments/tray.png.meta.yaml").exists()
+                && hidden_export.join("attachments/notes.txt").exists()
+                && manifest.contains("      - path: \"attachments/tray.png\"")
+                && manifest.contains("      - path: \"attachments/tray.png.meta.yaml\""),
+            "the bundle holds neither the image nor its sidecar, holds the other file, and the manifest lists the two it left out",
+            &manifest,
+        );
+
+        // The unhide brings it back.
+        let log = allie.browser.get("/allotment/-/moderation");
+        let restore = forms_of(&log.body)
+            .into_iter()
+            .find(|f| f.action == "/allotment/-/moderate/unhide")
+            .expect("a restore form");
+        let restored = allie.browser.submit(&restore, None);
+        self.t.did("Allie restores it from the log");
+        let back = on_content("/allotment/-/file/tray.png");
+        let seed = self.anonymous.get(pages[0]);
+        self.t.saw(
+            restored.status == 303
+                && back.status == 200
+                && seed_has_image(&seed.body)
+                && forms_of(&allie.browser.get("/allotment/-/moderation").body)
+                    .iter()
+                    .all(|f| f.action != "/allotment/-/moderate/unhide"),
+            "one restore takes back the image and its sidecar: the file is served, the page shows it again, and nothing is left to restore",
+            &seed.body,
+        );
+
+        // The way down that is a proposal: reviewed and accepted under the rules in force, the file is not at the tip.
+        let form_page = allie.browser.get("/allotment/-/attachment-remove/tray.png");
+        let said = plain(main_of(&form_page));
+        self.t.saw(
+            form_page.status == 200
+                && said.contains("Pages at the tip that show or link to this file:")
+                && form_page.body.contains("<a href=\"/allotment/Seed%20trays\">Seed trays</a>"),
+            "the form that proposes removing the image names the page that shows it",
+            &said,
+        );
+        let form = form_to(&form_page, "/allotment/-/attachment-remove/tray.png");
+        let sent = allie.browser.submit(&form, None);
+        let id = proposal_id(&sent.location());
+        self.t.did("Allie sends the proposal that removes the image and its sidecar");
+        let proposal = allie.browser.get(&proposal_path("allotment", &id));
+        let said = plain(main_of(&proposal));
+        self.t.saw(
+            sent.status == 303
+                && said.contains("Removes the file tray.png and its license note.")
+                && said.contains("Pages at the tip that show or link to this file:")
+                && proposal.body.contains("<a href=\"/allotment/Seed%20trays\">Seed trays</a>"),
+            "the proposal's page says what it removes and names the page that would be left without its image",
+            &said,
+        );
+        let blocks = self.blocks_of("allotment").len();
+        let accepted = accept_in("allotment", &mut allie, &id);
+        self.t.saw(
+            accepted.status == 200
+                && accepted.body.contains("Signed into the history")
+                && self.blocks_of("allotment").len() == blocks + 1,
+            "accepted at the rung the policy names, it is one block more",
+            &accepted.body,
+        );
+        let gone = on_content("/allotment/-/file/tray.png");
+        let page = self.anonymous.get("/allotment/-/attachment/tray.png");
+        let side = on_content("/allotment/-/file/tray.png.meta.yaml");
+        self.t.saw(
+            gone.status == 404 && page.status == 404 && side.status == 404,
+            "the file is simply not there: no bytes, no page about it, and no sidecar",
+            &format!("{} {} {}", gone.status, page.status, side.status),
+        );
+        let removed_export = self.export("allotment", "export-allotment-removed");
+        let manifest = std::fs::read_to_string(removed_export.join("wiki-bundle.yaml")).unwrap();
+        self.t.saw(
+            !removed_export.join("attachments/tray.png").exists()
+                && !removed_export.join("attachments/tray.png.meta.yaml").exists()
+                && removed_export.join("attachments/notes.txt").exists()
+                && !manifest.contains("tray.png"),
+            "the export of the wiki without it holds neither file and says nothing of them: a removal is not a hide",
+            &manifest,
+        );
+
+        // Refused: a sidecar alone, and a write under `attachments/` (the API's proposals are the same rules).
+        let token = self.token("allie", Scope::Propose);
+        let info = api(
+            &self.running,
+            "GET",
+            "/allotment/-/api/v1/raw/Index",
+            None,
+            None,
+            None,
+        );
+        let tip = format!("\"{}\"", json_field(&info.body, "state_id").expect("a tip"));
+        for (what, files) in [
+            (
+                "a sidecar alone",
+                "{\"path\":\"attachments/notes.txt.meta.yaml\",\"text\":null}",
+            ),
+            (
+                "a write under attachments/",
+                "{\"path\":\"attachments/new.png\",\"text\":\"x\"}",
+            ),
+        ] {
+            let body = format!(
+                "{{\"summary\":{},\"submit\":true,\"files\":[{files}]}}",
+                json_quote("Not a thing a proposal may do")
+            );
+            let refused = api(
+                &self.running,
+                "POST",
+                "/allotment/-/api/v1/proposals",
+                Some(&token),
+                Some(&tip),
+                Some(&body),
+            );
+            self.t.saw(
+                refused.status == 422 && refused.body.contains("path-outside-pages"),
+                &format!("a proposal that is {what} is refused by name, and nothing is written"),
+                &format!("{}\n{}", refused.head, refused.body),
+            );
+        }
+        self.t.saw(
+            self.blocks_of("allotment").len() == blocks + 1,
+            "nothing was written by the refusals",
+            &format!("{:?}", self.blocks_of("allotment")),
+        );
+    }
+}
+
+/// Does the page draw the image of `tray.png` as an `<img>`?
+fn seed_has_image(body: &str) -> bool {
+    body.contains("/allotment/-/file/tray.png\"")
 }
