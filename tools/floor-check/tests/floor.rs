@@ -100,7 +100,7 @@ fn the_test_only_prikk_is_one_value_in_both_workflows_and_is_never_a_floor() {
 
 #[test]
 fn the_test_only_prikk_shape_rules_catch_planted_failures() {
-    let ok = "env:\n  PRIKK_TEST_VERSION: \"0.58.0\"\n  PRIKK_TEST_SHA256_X86_64: \"0462b9a590d0b945bb6266ce09983055768cb564415837bdb8ed462b5aa10dfe\"\nsteps:\n  curl \"releases/download/${PRIKK_TEST_VERSION}/prikk\"\n  echo \"${PRIKK_TEST_SHA256_X86_64}  x\" | sha256sum -c -\n  curl \"releases/download/${PRIKK_VERSION}/prikk\"\n  cargo test --workspace --locked --no-fail-fast -- --nocapture 2>&1 | tee with-prikk.log\n  if grep -n -E 'skipping(: (prikk 0\\.57\\.0 or newer not found|no prikk older than 0\\.57\\.0|PID namespaces unavailable|prikk not on PATH|bubblewrap cannot confine|bwrap or curl not available|inklkunn 0\\.2\\.0 not found|inklkunn 0\\.3\\.0 not found|inklkunn 0\\.4\\.0 not found)| the confined policy)' with-prikk.log; then\n    echo \"skipped\" >&2\n    exit 1\n  fi\n  SYSTEM_PATH=\"$(echo \"$PATH\" | grep -v -x -e \"$HOME/.local/bin\" -e \"$HOME/.local/prikk-test/bin\")\"\n  cargo test --workspace --locked --no-fail-fast -- --nocapture 2>&1 | tee shimmed.log\n";
+    let ok = "env:\n  PRIKK_TEST_VERSION: \"0.58.0\"\n  PRIKK_TEST_SHA256_X86_64: \"0462b9a590d0b945bb6266ce09983055768cb564415837bdb8ed462b5aa10dfe\"\nsteps:\n  curl \"releases/download/${PRIKK_TEST_VERSION}/prikk\"\n  echo \"${PRIKK_TEST_SHA256_X86_64}  x\" | sha256sum -c -\n  curl \"releases/download/${PRIKK_VERSION}/prikk\"\n  cargo test --workspace --locked --no-fail-fast -- --nocapture 2>&1 | tee with-prikk.log\n  if grep -n -E 'skipping(: (prikk 0\\.57\\.0 or newer not found|no prikk older than 0\\.57\\.0|PID namespaces unavailable|prikk not on PATH|bubblewrap cannot confine|bwrap or curl not available|inklkunn 0\\.2\\.0 not found|inklkunn 0\\.3\\.0 not found|inklkunn 0\\.4\\.0 not found|inklkunn 0\\.5\\.0 not found)| the confined policy)' with-prikk.log; then\n    echo \"skipped\" >&2\n    exit 1\n  fi\n  SYSTEM_PATH=\"$(echo \"$PATH\" | grep -v -x -e \"$HOME/.local/bin\" -e \"$HOME/.local/prikk-test/bin\")\"\n  cargo test --workspace --locked --no-fail-fast -- --nocapture 2>&1 | tee shimmed.log\n";
     assert!(test_prikk_shape_violations(ok).is_empty());
     assert_eq!(
         test_prikk(ok),
@@ -186,6 +186,10 @@ fn the_test_only_prikk_shape_rules_catch_planted_failures() {
             "the 0.4.0 upgrade test's skip line is not looked for",
             broken("|inklkunn 0\\.4\\.0 not found", ""),
         ),
+        (
+            "the 0.5.0 upgrade test's skip line is not looked for",
+            broken("|inklkunn 0\\.5\\.0 not found", ""),
+        ),
         ("a skip does not fail", broken("exit 1", "true")),
         (
             "the shim keeps the test-only directory",
@@ -211,10 +215,10 @@ fn the_releases_the_upgrade_tests_start_from_are_pinned_assets_held_equal_in_bot
         upgrade_from(&release),
         "the upgrade-from releases or their checksums differ between ci.yml and release.yml"
     );
-    // The tests look for the 0.2.0, the 0.3.0 and the 0.4.0 releases (each by the commit it was built from); the workflows
-    // install those three, in this order, and no other.
+    // The tests look for the 0.2.0, the 0.3.0, the 0.4.0 and the 0.5.0 releases (each by the commit it was built from); the
+    // workflows install those four, in this order, and no other.
     let versions: Vec<&str> = recorded.iter().map(|(v, _)| v.as_str()).collect();
-    assert_eq!(versions, ["0.2.0", "0.3.0", "0.4.0"]);
+    assert_eq!(versions, ["0.2.0", "0.3.0", "0.4.0", "0.5.0"]);
     // The 0.3.0 asset is the one the release recorded (GitHub's digest of `inklkunn-x86_64-unknown-linux-gnu.tar.gz`).
     assert_eq!(
         recorded.get(1).map(|(_, sum)| sum.as_str()),
@@ -225,11 +229,19 @@ fn the_releases_the_upgrade_tests_start_from_are_pinned_assets_held_equal_in_bot
         recorded.get(2).map(|(_, sum)| sum.as_str()),
         Some("277e7962612fe07ec380ba414ea3f8521397f6eb54499aaeed38eba3fd5b01f6")
     );
+    // The 0.5.0 asset is the digest GitHub records for it (built from commit 0229025).
+    assert_eq!(
+        recorded.get(3).map(|(_, sum)| sum.as_str()),
+        Some("81f581bcdd702651fce3008599d2e8c253eee3d564c2219090a010dfc6e2043f")
+    );
     // They are inklkunn releases: not a prikk, not recorded as one's checksum anywhere, and not each other's.
     let sums: Vec<&str> = recorded.iter().map(|(_, s)| s.as_str()).collect();
     assert_ne!(sums.first(), sums.get(1), "two releases, one checksum");
     assert_ne!(sums.get(1), sums.get(2), "two releases, one checksum");
     assert_ne!(sums.first(), sums.get(2), "two releases, one checksum");
+    for earlier in 0..3 {
+        assert_ne!(sums.get(earlier), sums.get(3), "two releases, one checksum");
+    }
     for (name, yaml) in [("ci.yml", &ci), ("release.yml", &release)] {
         for sum in &sums {
             assert!(
@@ -284,27 +296,35 @@ fn upgrade_workflow(versions: &[(&str, &str)]) -> String {
 const SUM_A: &str = "e29814e026390ee8b46b744f862977efca53e5ec025af7ef8e11255b043bff86";
 const SUM_B: &str = "b6f6726c2d2fd21c6b420dedab5b7ffb301afcf2f50946a5aed221c2feb84acb";
 const SUM_C: &str = "277e7962612fe07ec380ba414ea3f8521397f6eb54499aaeed38eba3fd5b01f6";
+const SUM_D: &str = "81f581bcdd702651fce3008599d2e8c253eee3d564c2219090a010dfc6e2043f";
 
 #[test]
 fn the_upgrade_from_shape_rules_catch_planted_failures() {
-    let ok = upgrade_workflow(&[("0.2.0", SUM_A), ("0.3.0", SUM_B), ("0.4.0", SUM_C)]);
+    let ok = upgrade_workflow(&[
+        ("0.2.0", SUM_A),
+        ("0.3.0", SUM_B),
+        ("0.4.0", SUM_C),
+        ("0.5.0", SUM_D),
+    ]);
     assert!(upgrade_from_shape_violations(&ok).is_empty());
     assert_eq!(
         upgrade_from(&ok),
         [
             ("0.2.0".to_owned(), SUM_A.to_owned()),
             ("0.3.0".to_owned(), SUM_B.to_owned()),
-            ("0.4.0".to_owned(), SUM_C.to_owned())
+            ("0.4.0".to_owned(), SUM_C.to_owned()),
+            ("0.5.0".to_owned(), SUM_D.to_owned())
         ]
     );
     // A later release is held to the same rules without a rule being written for it.
-    let four = upgrade_workflow(&[
+    let five = upgrade_workflow(&[
         ("0.2.0", SUM_A),
         ("0.3.0", SUM_B),
         ("0.4.0", SUM_C),
-        ("0.5.0", SUM_A),
+        ("0.5.0", SUM_D),
+        ("0.6.0", SUM_A),
     ]);
-    assert!(upgrade_from_shape_violations(&four).is_empty());
+    assert!(upgrade_from_shape_violations(&five).is_empty());
     // The name carries the version, exactly: the old single pair, a name that is not a version and a part that is not a
     // number are not releases.
     assert!(
@@ -317,9 +337,9 @@ fn the_upgrade_from_shape_rules_catch_planted_failures() {
         assert!(ok.contains(from), "{from}");
         ok.replacen(from, to, 1)
     };
-    // Each is planted against each of the two later releases in turn (the 0.3.0 one, which the rules were first written
-    // for, and the 0.4.0 one), then the rules are run on the whole; the first release stands for "another release".
-    for (second, sum) in [("0.3.0", SUM_B), ("0.4.0", SUM_C)] {
+    // Each is planted against each of the three later releases in turn (the 0.3.0 one, which the rules were first written
+    // for, the 0.4.0 one and the 0.5.0 one), then the rules are run on the whole; the first release stands for "another release".
+    for (second, sum) in [("0.3.0", SUM_B), ("0.4.0", SUM_C), ("0.5.0", SUM_D)] {
         let variable = upgrade_from_variable(second);
         let other = upgrade_from_variable("0.2.0");
         let dir = format!("\"$HOME/.local/inklkunn-{second}/bin\"");
