@@ -58,7 +58,7 @@
 //! imported. The manifest's `directory:` for the extension says where the exporting service kept that data; the import
 //! reads `knowledge/` and nothing under `extensions/`, whatever the manifest names.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::Read as _;
@@ -313,6 +313,9 @@ pub struct Existing {
     page_ids: HashMap<String, String>,
     /// [`collision_key`] → the path that took it.
     keys: HashMap<String, String>,
+    /// The files under `attachments/` with a hide of one file in force (RFC 011 D-6), file or sidecar, **whether the file is there now or
+    /// not**: a path with one is not written by an import (see [`Existing::with_hidden_files`]).
+    hidden_files: HashSet<String>,
 }
 
 impl Existing {
@@ -322,6 +325,26 @@ impl Existing {
             tip: tip.to_owned(),
             ..Existing::default()
         }
+    }
+
+    /// The same, knowing the files that have a hide of one file in force. **An import refuses, by name, a path that carries one** (and the
+    /// path of the sidecar or the file that goes with it), until it is unhidden: the hide is bound to the change that last wrote the file,
+    /// so a rewrite of the path would be a change no hide names, and the file would be served again without anyone having said so.
+    /// (Only the operator's `wiki import-folder` can write an attachment into an existing wiki: a proposal writes none, and
+    /// `import-bundle` makes a new wiki.) Each path is the file's repository path (`attachments/...`), sidecar or not.
+    #[must_use]
+    pub fn with_hidden_files(mut self, paths: impl IntoIterator<Item = String>) -> Self {
+        self.hidden_files.extend(paths);
+        self
+    }
+
+    /// Does `path` carry a hide of one file in force: its own, or that of the sidecar or the file it goes with?
+    fn carries_a_hide(&self, path: &str) -> bool {
+        let partner = match path.strip_suffix(crate::read::SIDECAR_SUFFIX) {
+            Some(file) => file.to_owned(),
+            None => format!("{path}{}", crate::read::SIDECAR_SUFFIX),
+        };
+        self.hidden_files.contains(path) || self.hidden_files.contains(&partner)
     }
 
     /// The same, with the file `path` holding `content` (a page's `id` is read from it).
@@ -901,6 +924,13 @@ impl Walk<'_> {
         // Then the signer's rule, which is the one that would refuse it at the end.
         if let Err(rule) = check_change_path(rel) {
             self.refuse(rel, rule);
+            return;
+        }
+        if self.existing.carries_a_hide(rel) {
+            self.refuse(
+                rel,
+                "has a hide of one file in force, which an import would undo without anyone saying so (unhide the file first)",
+            );
             return;
         }
         let is_page = rel.starts_with("pages/");

@@ -1805,6 +1805,25 @@ impl Story {
             "the page that showed it says in the image's place that the file is hidden, and its text is as it was",
             &plain(main_of(&help)),
         );
+        // M-1: the hide is bound to the change that wrote the file, so the operator's import refuses to write the path again.
+        let folder_arg = folder.to_str().unwrap();
+        let (status, out, err) = self.world.cli(&[
+            "wiki",
+            "import-folder",
+            "handbook",
+            folder_arg,
+            "--replace-existing",
+            "--dry-run",
+        ]);
+        self.t.did("the operator asks `wiki import-folder --replace-existing --dry-run` of the same folder while the file is hidden");
+        self.t.saw(
+            status != 0
+                && out.contains("attachments/garden.png")
+                && out.contains("has a hide of one file in force")
+                && out.contains("attachments/garden.png.meta.yaml"),
+            "it is refused by name, the file and its sidecar, until the file is unhidden",
+            &format!("{out}\n{err}"),
+        );
         let log = self.maya.browser.get(LOG);
         self.t.saw(
             plain(main_of(&log)).contains("The file garden.png")
@@ -1817,6 +1836,19 @@ impl Story {
             undone == 1,
             "one unhide takes back the file and its sidecar, which one act hid",
             &format!("{undone}"),
+        );
+        let (status, out, err) = self.world.cli(&[
+            "wiki",
+            "import-folder",
+            "handbook",
+            folder_arg,
+            "--replace-existing",
+            "--dry-run",
+        ]);
+        self.t.saw(
+            status == 0 && !out.contains("has a hide of one file in force"),
+            "once unhidden, the same import is no longer refused for it",
+            &format!("{out}\n{err}"),
         );
         self.t
             .did("Maya restores it from the log; the row again, shown");

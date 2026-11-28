@@ -212,6 +212,46 @@ impl Tombstones {
             .content_hidden(path))
     }
 
+    /// **The files (and sidecars) under `attachments/` that have a hide of one file in force now**, by repository path: what an import asks
+    /// before it writes into a wiki (RFC 011 D-6), because the hide is bound to the change that last wrote a path and a rewrite would undo
+    /// it. Asked of the records alone, whether the file is still there or not. A wiki with more changes hidden than
+    /// [`inklkunn_store::MAX_HIDDEN_IDS`] is an error, never a partial list.
+    pub fn hidden_file_paths(&self, wiki: &WikiId) -> Result<Vec<String>, Unreadable> {
+        let limit = inklkunn_store::MAX_HIDDEN_IDS;
+        let ids = self.governance.hidden_ids(
+            wiki,
+            HiddenItemKind::PageRevision,
+            HiddenPart::Content,
+            limit.saturating_add(1),
+        )?;
+        if ids.len() > limit {
+            return Err(Unreadable(format!(
+                "more than {limit} changes have had their content hidden"
+            )));
+        }
+        let mut paths: Vec<String> = Vec::new();
+        for id in ids {
+            let events = self.change_events(wiki, &id)?;
+            for reference in events
+                .iter()
+                .filter_map(|e| e.item.reference.as_deref())
+                .filter(|r| is_file_path(r))
+            {
+                if !paths.iter().any(|p| p == reference)
+                    && Hidden::of_events_where(&events, |hide| {
+                        hide.item.reference.as_deref() == Some(reference)
+                    })
+                    .content()
+                    .is_some()
+                {
+                    paths.push(reference.to_owned());
+                }
+            }
+        }
+        paths.sort();
+        Ok(paths)
+    }
+
     /// **Everything moderation records of one change, read once**: the records of its hides and unhides, and what they say of the change
     /// as a whole ([`Tombstones::of_change_from`]). A reader of many paths of the change asks it once and then each path in memory
     /// ([`ChangeRecords::content_hidden`]), instead of one query for each path.

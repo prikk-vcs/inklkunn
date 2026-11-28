@@ -907,7 +907,13 @@ fn import_folder(
         refresh_checkpoint(&store, &maintained, &env.storage, &record, now)?;
         have = wiki_state(&env.storage, &env.layout, &record, &read_config);
     }
-    let have = have.map_err(|e| e.to_string())?;
+    // A file with a hide in force is not written again: the hide is bound to the change that wrote it (RFC 011 D-6).
+    let hidden_files = inklkunn_core::tombstone::Tombstones::new(store.clone(), store.clone())
+        .hidden_file_paths(&record.id)
+        .map_err(|e| e.to_string())?;
+    let have = have
+        .map_err(|e| e.to_string())?
+        .with_hidden_files(hidden_files);
     let mut plan =
         plan_folder(&folder, &have, replace_existing, &read_config).map_err(|e| e.to_string())?;
     // The knowledge files of a bundle that declares the extension are judged as an acceptance judges them (RFC 005 part 2

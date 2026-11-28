@@ -299,6 +299,60 @@ fn a_component_over_255_bytes_and_a_path_over_1024_are_refused_by_prikks_caps_wi
     );
 }
 
+/// M-1 (RFC 011 D-6): a hide of one file is bound to the change that last wrote the file, so a rewrite of the path would undo it silently.
+/// An import refuses, by name, a path that carries a hide in force, the file's or its sidecar's, whether the file is there or not and
+/// however `--replace-existing` is set; a path with no hide is imported as ever.
+#[test]
+fn a_path_that_carries_a_hide_of_one_file_in_force_is_refused_whatever_replacing_is_asked_for() {
+    let d = dir("hidden-file");
+    put(&d.0, "attachments/tray.png", b"a new picture");
+    put(
+        &d.0,
+        "attachments/tray.png.meta.yaml",
+        b"license: CC0-1.0\n",
+    );
+    put(&d.0, "attachments/seed.png", b"a seed");
+    // The file is hidden and still there; its sidecar is the one the folder would rewrite (the hide names the file, the sidecar goes with it);
+    // another file of the folder is not hidden.
+    let has = nothing()
+        .with_file("attachments/tray.png", b"the picture")
+        .with_hidden_files(["attachments/tray.png".to_owned()]);
+    for replace in [false, true] {
+        let plan = plan_folder(&d.0, &has, replace, &ReadConfig::default()).unwrap();
+        assert!(!plan.is_importable(), "replace {replace}");
+        let named: Vec<(&str, bool)> = plan
+            .refused
+            .iter()
+            .filter(|r| r.reason.contains("hide"))
+            .map(|r| (r.name.as_str(), r.reason.contains("unhide")))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("attachments/tray.png", true),
+                ("attachments/tray.png.meta.yaml", true)
+            ],
+            "replace {replace}: {:?}",
+            plan.refused
+        );
+    }
+    // A hide whose file is gone (removed since) still holds the path: the file written again there is the file hidden, unhidden by accident.
+    let gone = nothing().with_hidden_files(["attachments/tray.png".to_owned()]);
+    let plan = plan_folder(&d.0, &gone, false, &ReadConfig::default()).unwrap();
+    assert_eq!(
+        plan.refused
+            .iter()
+            .filter(|r| r.reason.contains("hide"))
+            .count(),
+        2,
+        "{:?}",
+        plan.refused
+    );
+    // Nothing hidden: the folder is what it was.
+    let free = plan_folder(&d.0, &nothing(), false, &ReadConfig::default()).unwrap();
+    assert!(free.is_importable(), "{:?}", free.refused);
+}
+
 #[test]
 fn a_path_the_wiki_has_is_refused_unless_replacing_is_asked_for() {
     let d = dir("exists");
