@@ -1,0 +1,230 @@
+//! What a backup and a restore do to the service store (RFC 012 D-1, D-3; threat model C-19b, C-19e), and nothing else: **a consistent
+//! copy of the file, the facts a backup lists from it, and the one transaction that takes the access back out of a restored store.**
+//!
+//! **Nothing here migrates.** The store is opened by path, never by [`crate::SqliteStore::open`] (which brings an older schema
+//! forward and sets the journal mode): a store of an older schema is copied as it is, read as it is and restored as it is, and
+//! `serve` migrates it as it does after an upgrade. A store of a *newer* schema than this build is refused, by name, before
+//! anything is read from it or written to it.
+//!
+//! **Every connection here has `trusted_schema` off**: a restored file is read as the untrusted input it is until the archive's
+//! authentication and checksums have passed, and even afterwards no trigger, view or function in it runs with more rights than a
+//! query of this build's own.
+//!
+//! No text here holds a page, a name, an address or a comment; the errors are SQLite's own messages without content.
+
+use std::path::Path;
+
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+
+use crate::record::WikiId;
+use crate::sqlite::{SCHEMA_VERSION, backend, read_version};
+use crate::{Result, StoreError};
+
+/// One wiki as a store records it, for a backup's manifest and a restore's checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WikiFact {
+    /// The wiki's id (the name of its repository's directory).
+    pub id: WikiId,
+    /// The wiki's slug: what an operator calls it (a name for a message to the operator, never a path).
+    pub slug: String,
+    /// The wiki's default view, whose tip a backup records.
+    pub default_view: String,
+    /// The format of prikk's repository, as inklkunn last recorded it (information, never the source of truth).
+    pub format: Option<String>,
+    /// The recorded verification verdict: `unknown`, `verified` or `failed`.
+    pub verification: String,
+    /// Why the wiki is flagged as needing recovery, if it is (`wiki_flags`).
+    pub recovery_flag: Option<String>,
+}
+
+impl WikiFact {
+    /// Is the wiki flagged: its recorded verdict is a failure, or a recovery flag is set? A backup of a flagged wiki is made as it
+    /// is, and its restore leaves it flagged.
+    pub fn is_flagged(&self) -> bool {
+        self.verification == "failed" || self.recovery_flag.is_some()
+    }
+}
+
+/// What a store file holds that a backup lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Facts {
+    /// The schema version the file records.
+    pub schema_version: i64,
+    /// Every wiki, by id.
+    pub wikis: Vec<WikiFact>,
+}
+
+/// What a restore took the access out of a store with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccessCleared {
+    /// Sessions removed.
+    pub sessions: usize,
+    /// API tokens revoked at the restore's time (those that were not revoked already).
+    pub tokens: usize,
+    /// Write-lease records cleared.
+    pub leases: usize,
+}
+
+/// Open the store file at `path` without making it, without migrating it and with `trusted_schema` off. Read-write, because the
+/// consistent copy and the restore's transaction need it; nothing is changed by opening.
+fn open(path: &Path) -> Result<Connection> {
+    let conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(backend)?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(backend)?;
+    conn.pragma_update(None, "trusted_schema", "OFF")
+        .map_err(backend)?;
+    Ok(conn)
+}
+
+/// The schema version of `conn`'s database, refused when it is newer than this build knows (naming both) or not a version at all.
+fn checked_version(conn: &Connection) -> Result<i64> {
+    match read_version(conn)? {
+        Some(v) if (1..=SCHEMA_VERSION).contains(&v) => Ok(v),
+        Some(v) => Err(StoreError::SchemaVersion {
+            found: v.to_string(),
+            known: SCHEMA_VERSION,
+        }),
+        None => Err(StoreError::SchemaVersion {
+            found: "(none)".to_owned(),
+            known: SCHEMA_VERSION,
+        }),
+    }
+}
+
+fn has_table(conn: &Connection, name: &str) -> Result<bool> {
+    conn.query_row(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        params![name],
+        |_| Ok(()),
+    )
+    .optional()
+    .map(|found| found.is_some())
+    .map_err(backend)
+}
+
+/// The facts of the store file at `path`: its schema version (refused when newer than this build's) and its wikis, ordered by id.
+pub fn read_facts(path: &Path) -> Result<Facts> {
+    let conn = open(path)?;
+    let schema_version = checked_version(&conn)?;
+    let mut flags = std::collections::HashMap::new();
+    if has_table(&conn, "wiki_flags")? {
+        let mut statement = conn
+            .prepare("SELECT wiki_id, reason FROM wiki_flags")
+            .map_err(backend)?;
+        let rows = statement
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(backend)?;
+        for row in rows {
+            let (id, reason) = row.map_err(backend)?;
+            flags.insert(id, reason);
+        }
+    }
+    let mut statement = conn
+        .prepare(
+            "SELECT id, slug, default_view, prikk_format_version, verification_state FROM wikis ORDER BY id",
+        )
+        .map_err(backend)?;
+    let rows = statement
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })
+        .map_err(backend)?;
+    let mut wikis = Vec::new();
+    for row in rows {
+        let (id, slug, default_view, format, verification) = row.map_err(backend)?;
+        let id = WikiId::parse(&id)
+            .ok_or_else(|| StoreError::Backend("a wiki's id is not a wiki id".to_owned()))?;
+        let recovery_flag = flags.remove(id.as_str());
+        wikis.push(WikiFact {
+            id,
+            slug,
+            default_view,
+            format,
+            verification,
+            recovery_flag,
+        });
+    }
+    Ok(Facts {
+        schema_version,
+        wikis,
+    })
+}
+
+/// What the write-lease record of `wiki` says in the store at `path`, if there is one: the holder's name, what it holds the wiki for
+/// and since when (RFC 004's record: a witness, not the lock). For a refusal that names what holds a wiki; `None` when the store
+/// has no such table (an older schema) or no record.
+pub fn lease_record(path: &Path, wiki: &WikiId) -> Result<Option<(String, String, i64)>> {
+    let conn = open(path)?;
+    if !has_table(&conn, "lease_holders")? {
+        return Ok(None);
+    }
+    conn.query_row(
+        "SELECT holder, purpose, since FROM lease_holders WHERE wiki_id = ?1",
+        params![wiki.as_str()],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )
+    .optional()
+    .map_err(backend)
+}
+
+/// **One consistent snapshot** of the store at `source`, written to `destination` with SQLite's `VACUUM INTO`: no new dependency,
+/// no migration, and a store of an older schema is copied as it is. `destination` is an existing **empty** file (the caller made
+/// it, owner-only); the snapshot is made while a running server goes on writing (WAL), and is a single file with no side file.
+/// Returns the snapshot's schema version.
+pub fn snapshot(source: &Path, destination: &Path) -> Result<i64> {
+    let conn = open(source)?;
+    let schema_version = checked_version(&conn)?;
+    let to = destination
+        .to_str()
+        .ok_or_else(|| StoreError::Backend("the snapshot's path is not UTF-8".to_owned()))?;
+    conn.execute("VACUUM INTO ?1", params![to])
+        .map_err(backend)?;
+    Ok(schema_version)
+}
+
+/// **Take the access out of a restored store** (RFC 012 D-3, C-19e), in one transaction: every session is removed, every API token
+/// that is not revoked is revoked at `now`, and the write-lease records are cleared (a backup's own leases are in its snapshot, and
+/// no wiki may look interrupted). A store of a newer schema than this build is refused, naming both, before anything is changed.
+/// The store is left as a single file in the rollback journal mode `serve` takes it from (it sets WAL itself).
+pub fn clear_access(path: &Path, now: i64) -> Result<AccessCleared> {
+    let mut conn = open(path)?;
+    checked_version(&conn)?;
+    // The side files of a write-ahead log, if the snapshot had one, are folded in and gone before the store is moved.
+    conn.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get::<_, String>(0))
+        .map_err(backend)?;
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(backend)?;
+    let sessions = tx.execute("DELETE FROM sessions", []).map_err(backend)?;
+    let tokens = tx
+        .execute(
+            "UPDATE api_tokens SET revoked_at = ?1 WHERE revoked_at IS NULL",
+            params![now],
+        )
+        .map_err(backend)?;
+    let leases = if has_table(&tx, "lease_holders")? {
+        tx.execute("DELETE FROM lease_holders", [])
+            .map_err(backend)?
+    } else {
+        0
+    };
+    tx.commit().map_err(backend)?;
+    Ok(AccessCleared {
+        sessions,
+        tokens,
+        leases,
+    })
+}
+
+#[cfg(test)]
+mod tests;

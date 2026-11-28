@@ -1366,7 +1366,7 @@ pub struct SqliteStore {
 
 /// The schema version a database records: `None` for a fresh one (no `schema_meta` table), the version
 /// otherwise. A table without a readable version row is refused, never treated as fresh.
-fn read_version(conn: &Connection) -> Result<Option<i64>> {
+pub(crate) fn read_version(conn: &Connection) -> Result<Option<i64>> {
     let has_meta: bool = conn
         .query_row(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_meta'",
@@ -1471,7 +1471,7 @@ fn migrate(conn: &mut Connection) -> Result<()> {
     tx.commit().map_err(backend)
 }
 
-fn backend(e: rusqlite::Error) -> StoreError {
+pub(crate) fn backend(e: rusqlite::Error) -> StoreError {
     StoreError::Backend(e.to_string())
 }
 

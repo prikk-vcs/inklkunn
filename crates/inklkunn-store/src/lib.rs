@@ -32,6 +32,7 @@ pub mod acceptance;
 pub mod access;
 pub mod acts;
 pub mod audit;
+pub mod backup;
 pub mod claim_thread;
 pub mod derived;
 pub mod governance;
