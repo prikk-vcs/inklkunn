@@ -33,6 +33,10 @@ pub const BWRAP: &str = "bwrap";
 /// How long after stdout closes the runner waits for the exit before treating the call as hung.
 const EXIT_GRACE: Duration = Duration::from_secs(2);
 
+/// The variable prikk 0.59.0 reads for how long a writer waits for a lock whose holder appears to be running (a whole
+/// number of seconds from 0 to 300; the default is five). Named here once: [`Mounts::without_lock_wait`] sets it to `0`.
+pub const LOCK_WAIT_VARIABLE: &str = "PRIKK_LOCK_WAIT_SECONDS";
+
 /// Per-call limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CallLimits {
@@ -256,6 +260,20 @@ impl Mounts {
             key_dir: None,
             env: Vec::new(),
         }
+    }
+
+    /// The same mounts, with the one variable that tells prikk 0.59.0 and later **not to wait** for a lock or a
+    /// publication whose holder appears to be running ([`LOCK_WAIT_VARIABLE`] set to `0`: the old timing, a refusal at
+    /// once; maintenance M69 (c)). The signer's calls all run under inklkunn's write lease, which already serializes
+    /// inklkunn's writers, so a lock that is held then belongs to a dead or foreign holder, which recovery decides:
+    /// waiting would only delay that answer by five seconds each time. Older prikk ignore the variable. This is the one
+    /// variable that can be added to mounts after the constructors, and it can only be this one, set to this value.
+    #[must_use]
+    pub fn without_lock_wait(mut self) -> Self {
+        self.env.retain(|(name, _)| name != LOCK_WAIT_VARIABLE);
+        self.env
+            .push((LOCK_WAIT_VARIABLE.to_owned(), "0".to_owned()));
+        self
     }
 
     /// The working directory of the call (the repository, or the one directory).

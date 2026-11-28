@@ -834,11 +834,14 @@ impl Writes {
             ))
         })?;
         let ceiling = cost::ceiling_in(verb, size.repo, size.change_bytes)?;
+        // Every call the signer makes runs under the write lease: a lock that is held is a dead or foreign holder's, and
+        // recovery decides that, so prikk 0.59.0 is told not to wait for it (maintenance M69 (c)).
+        let mounts = mounts.clone().without_lock_wait();
         let run = self
             .sandbox
             .run_mounts(
                 self.binary.as_os_str(),
-                mounts,
+                &mounts,
                 args,
                 CallLimits {
                     data_ceiling: Some(ceiling),

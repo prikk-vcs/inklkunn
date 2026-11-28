@@ -47,7 +47,8 @@ fn fixture(tag: &str) -> Fixture {
         &format!(
             r#"#!/bin/sh
 echo "ARGS:$*" >> {log}
-env | grep -c '^PRIKK' >> {log}
+env | grep '^PRIKK' | grep -vc '^PRIKK_LOCK_WAIT_SECONDS=0$' >> {log}
+echo "LOCK-WAIT:$(printenv PRIKK_LOCK_WAIT_SECONDS)" >> {log}
 M=$(cat {mode} 2>/dev/null)
 case "$1" in
   archive)
@@ -149,8 +150,10 @@ fn an_archive_export_runs_the_pinned_verb_with_no_key_and_hands_over_a_private_f
         log.contains("ARGS:archive export ") && log.contains(" --format json"),
         "{log}"
     );
-    // The prikk process saw no PRIKK_* variable at all (the count of such variables printed by the stand-in).
+    // The prikk process saw no PRIKK_* variable but the one that tells it not to wait for a lock (M69 (c)): the count of
+    // the others is printed by the stand-in, and so is that one's value.
     assert!(log.lines().any(|l| l == "0"), "{log}");
+    assert!(log.lines().any(|l| l == "LOCK-WAIT:0"), "{log}");
     assert_eq!(
         std::fs::read(f.destination()).unwrap(),
         b"ARCHIVE-BYTES".to_vec()
@@ -168,7 +171,8 @@ fn an_archive_export_runs_the_pinned_verb_with_no_key_and_hands_over_a_private_f
 }
 
 #[test]
-fn the_keyless_mode_mounts_the_repository_and_one_output_directory_and_no_key_or_variable() {
+fn the_keyless_mode_mounts_the_repository_and_one_output_directory_and_no_key_or_variable_but_the_lock_wait_one()
+ {
     let f = fixture("mounts");
     f.confined()
         .archive_export(&f.wiki, &f.destination())
@@ -195,13 +199,17 @@ fn the_keyless_mode_mounts_the_repository_and_one_output_directory_and_no_key_or
             ro.iter().all(|p| *p == "/usr" || p.ends_with("/prikk")),
             "{call}: {ro:?}"
         );
-        // …and no variable but PATH is set.
+        // …and no variable but PATH and the one that tells prikk not to wait for a lock (M69 (c)) is set, that one to 0.
         let set: Vec<&str> = call
             .split("--setenv ")
             .skip(1)
             .filter_map(|s| s.split_whitespace().next())
             .collect();
-        assert_eq!(set, vec!["PATH"], "{call}");
+        assert_eq!(set, vec!["PATH", "PRIKK_LOCK_WAIT_SECONDS"], "{call}");
+        assert!(
+            call.contains("--setenv PRIKK_LOCK_WAIT_SECONDS 0 "),
+            "{call}"
+        );
     }
     // Only the export has the output directory; the refresh has the repository alone.
     assert!(calls.first().is_some_and(|c| c.contains(&format!(

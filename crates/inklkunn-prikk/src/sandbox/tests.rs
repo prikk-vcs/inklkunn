@@ -323,6 +323,80 @@ fn write_mounts_bind_the_repo_rw_the_keys_ro_and_set_the_variables() {
 }
 
 #[test]
+fn a_call_told_not_to_wait_for_a_lock_sets_that_one_variable_to_zero_once_and_nothing_else() {
+    // M69 (c): the variable is named once, whatever the mounts held before, and it is set in the bubblewrap vector and
+    // in the unconfined environment alike.
+    assert_eq!(LOCK_WAIT_VARIABLE, "PRIKK_LOCK_WAIT_SECONDS");
+    let seeds = vec![(
+        "PRIKK_AUTHOR_SEED_FILE".to_owned(),
+        "/keys/author.seed".to_owned(),
+    )];
+    for m in [
+        Mounts::write(Path::new("/repo"), Some(Path::new("/keys")), seeds.clone()),
+        Mounts::write(Path::new("/repo"), None, Vec::new()),
+        Mounts::read(Path::new("/repo"), None),
+        Mounts::write_keyless_with_output(Path::new("/repo"), Path::new("/out")),
+    ] {
+        let before: Vec<_> = m.env().to_vec();
+        assert!(before.iter().all(|(k, _)| k != LOCK_WAIT_VARIABLE));
+        let told = m.clone().without_lock_wait();
+        // Told twice, or told over a variable a caller had set to something else, it is still one and zero.
+        let twice = told.clone().without_lock_wait();
+        assert_eq!(twice, told);
+        let mut wrong = Mounts::write(
+            Path::new("/repo"),
+            None,
+            vec![(LOCK_WAIT_VARIABLE.to_owned(), "300".to_owned())],
+        );
+        wrong = wrong.without_lock_wait();
+        assert_eq!(
+            wrong.env(),
+            [(LOCK_WAIT_VARIABLE.to_owned(), "0".to_owned())]
+        );
+        // What was there stays, in its order, and this one comes last.
+        let (last, rest) = told.env().split_last().expect("a variable");
+        assert_eq!(last, &(LOCK_WAIT_VARIABLE.to_owned(), "0".to_owned()));
+        assert_eq!(rest, before.as_slice());
+        // Nothing else of the mounts changed.
+        assert_eq!(told.repo(), m.repo());
+        assert_eq!(told.is_writable(), m.is_writable());
+        let c = Sandbox::default().command_mounts(
+            OsStr::new("prikk"),
+            &told,
+            &["seal"],
+            CallLimits::default(),
+        );
+        let a = args_of(&c);
+        assert!(
+            a.windows(3)
+                .any(|w| w == ["--setenv", "PRIKK_LOCK_WAIT_SECONDS", "0"]),
+            "{a:?}"
+        );
+        assert_eq!(
+            a.iter()
+                .filter(|x| x.as_str() == "PRIKK_LOCK_WAIT_SECONDS")
+                .count(),
+            1,
+            "{a:?}"
+        );
+        let c = Sandbox::Unconfined.command_mounts(
+            OsStr::new("prikk"),
+            &told,
+            &["seal"],
+            CallLimits::default(),
+        );
+        let said: Vec<_> = c
+            .get_envs()
+            .filter(|(k, _)| *k == OsStr::new(LOCK_WAIT_VARIABLE))
+            .collect();
+        assert_eq!(
+            said,
+            [(OsStr::new(LOCK_WAIT_VARIABLE), Some(OsStr::new("0")))]
+        );
+    }
+}
+
+#[test]
 fn a_write_without_a_key_directory_mounts_no_keys_and_sets_no_variables() {
     let m = Mounts::write(Path::new("/repo"), None, Vec::new());
     let c = Sandbox::default().command_mounts(

@@ -144,8 +144,7 @@ impl Diagnostic {
             return None;
         }
         let recommendation = self.recommendation.as_deref()?;
-        let ref_name = if let Some(rest) = recommendation.strip_prefix("run `prikk ref complete ")
-        {
+        let ref_name = if let Some(rest) = recommendation.strip_prefix("run `prikk ref complete ") {
             let ref_name = rest.strip_suffix("`; doctor does not sign or append")?;
             self.message
                 .ends_with(&format!("; run `prikk ref complete {ref_name}`"))

@@ -144,6 +144,7 @@ if [ -e "$CTL/probe-$verb" ]; then
   {{
     echo "== $verb $2"
     echo "vars: $(env | sed -n 's/^\(PRIKK_[A-Z_]*\)=.*/\1/p' | sort | tr '\n' ' ')"
+    echo "lock-wait: $(printenv PRIKK_LOCK_WAIT_SECONDS || echo unset)"
     for v in PRIKK_AUTHOR_SEED_FILE PRIKK_MAINTAINER_SEED_FILE; do
       f="$(printenv "$v")"
       if [ -n "$f" ]; then
@@ -1400,13 +1401,23 @@ fn each_write_verb_sees_only_the_seed_it_signs_with_and_a_verb_that_signs_nothin
             .find(|b| b.starts_with(head))
             .unwrap_or_else(|| panic!("`{head}` was never probed: {probe}"))
     };
+    // Every call the signer makes is told not to wait for a lock (M69 (c)): that one variable, set to 0, is the only
+    // one a verb that signs nothing is handed.
+    let told_not_to_wait = |head: &str| {
+        let b = of(head);
+        assert!(
+            b.contains("lock-wait: 0\n"),
+            "{head} was not told to refuse a held lock at once: {b}"
+        );
+    };
     let no_seed = |head: &str| {
         let b = of(head);
         assert!(
-            b.contains("vars: \n"),
-            "{head} was handed key variables: {b}"
+            b.contains("vars: PRIKK_LOCK_WAIT_SECONDS \n"),
+            "{head} was handed key variables, or none of the lock-wait one: {b}"
         );
         assert!(!b.contains("dir holds"), "{head} saw a seed directory: {b}");
+        told_not_to_wait(head);
     };
     no_seed("init");
     no_seed("trust");
@@ -1415,18 +1426,22 @@ fn each_write_verb_sees_only_the_seed_it_signs_with_and_a_verb_that_signs_nothin
     let author_only = |head: &str| {
         let b = of(head);
         assert!(
-            b.contains("vars: PRIKK_AUTHOR_KEY_ID PRIKK_AUTHOR_SEED_FILE \n")
-                && b.contains("dir holds: author.seed \n"),
+            b.contains(
+                "vars: PRIKK_AUTHOR_KEY_ID PRIKK_AUTHOR_SEED_FILE PRIKK_LOCK_WAIT_SECONDS \n"
+            ) && b.contains("dir holds: author.seed \n"),
             "{head}: {b}"
         );
+        told_not_to_wait(head);
     };
     let maintainer_only = |head: &str| {
         let b = of(head);
         assert!(
-            b.contains("vars: PRIKK_MAINTAINER_KEY_ID PRIKK_MAINTAINER_SEED_FILE \n")
-                && b.contains("dir holds: maintainer.seed \n"),
+            b.contains(
+                "vars: PRIKK_LOCK_WAIT_SECONDS PRIKK_MAINTAINER_KEY_ID PRIKK_MAINTAINER_SEED_FILE \n"
+            ) && b.contains("dir holds: maintainer.seed \n"),
             "{head}: {b}"
         );
+        told_not_to_wait(head);
     };
     author_only("commit");
     maintainer_only("seal");
@@ -1462,15 +1477,17 @@ fn the_seeds_exist_only_while_prikk_runs_and_are_where_the_signer_says() {
     };
     let commit = block("commit");
     assert!(
-        commit.contains("vars: PRIKK_AUTHOR_KEY_ID PRIKK_AUTHOR_SEED_FILE \n")
-            && commit.contains("dir holds: author.seed \n")
+        commit.contains(
+            "vars: PRIKK_AUTHOR_KEY_ID PRIKK_AUTHOR_SEED_FILE PRIKK_LOCK_WAIT_SECONDS \n"
+        ) && commit.contains("dir holds: author.seed \n")
             && !commit.contains("maintainer"),
         "{commit}"
     );
     let seal = block("seal");
     assert!(
-        seal.contains("vars: PRIKK_MAINTAINER_KEY_ID PRIKK_MAINTAINER_SEED_FILE \n")
-            && seal.contains("dir holds: maintainer.seed \n")
+        seal.contains(
+            "vars: PRIKK_LOCK_WAIT_SECONDS PRIKK_MAINTAINER_KEY_ID PRIKK_MAINTAINER_SEED_FILE \n",
+        ) && seal.contains("dir holds: maintainer.seed \n")
             && !seal.contains("author"),
         "{seal}"
     );

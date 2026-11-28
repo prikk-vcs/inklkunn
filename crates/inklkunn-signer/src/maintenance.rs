@@ -11,7 +11,8 @@
 //! **No key is reachable from here.** This type is opened with the prikk binary, a sandbox and the root layout,
 //! and nothing else: it holds no key store, no secret and no seed directory, so it cannot be asked to sign, and
 //! the mounts it builds ([`Mounts::write_keyless_with_output`](inklkunn_prikk::sandbox::Mounts)) have no key
-//! directory and no variable. Every operation takes the **wiki's write lock** (the same lock the [`Signer`]
+//! directory and no key variable (the one variable it does set, like every call the signer makes, tells prikk 0.59.0
+//! not to wait for a lock: M69 (c)). Every operation takes the **wiki's write lock** (the same lock the [`Signer`]
 //! takes, a file in inklkunn's data directory), so an export never runs beside an acceptance, a key act, or
 //! another export, in this process or another: a second one is told the wiki is busy and nothing is done.
 //! Whether the acts are audited is the caller's (the binary writes the trail); this module has no store.

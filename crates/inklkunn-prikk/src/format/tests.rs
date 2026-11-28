@@ -272,10 +272,16 @@ fn the_lost_marker_sentences_are_matched_whole_and_under_the_same_conditions_as_
         // A name a contributor chose never makes some other refusal a format error.
         (
             "a page title",
-            format!("error: page \"{}\" not found", lost.trim_start_matches("error: ").trim()),
+            format!(
+                "error: page \"{}\" not found",
+                lost.trim_start_matches("error: ").trim()
+            ),
         ),
         ("another reason", lost.replace("is absent", "is unreadable")),
-        ("another file", lost.replace(".prikk/FORMAT", ".prikk/OTHER")),
+        (
+            "another file",
+            lost.replace(".prikk/FORMAT", ".prikk/OTHER"),
+        ),
         (
             "another word for the error",
             lost.replace("integrity error", "i/o error"),
@@ -291,7 +297,8 @@ fn the_lost_marker_sentences_are_matched_whole_and_under_the_same_conditions_as_
         ),
         (
             "no advice",
-            "error: integrity error: the format marker is lost (.prikk/FORMAT is absent)\n".to_owned(),
+            "error: integrity error: the format marker is lost (.prikk/FORMAT is absent)\n"
+                .to_owned(),
         ),
         (
             "a killed init that says more",
@@ -303,7 +310,10 @@ fn the_lost_marker_sentences_are_matched_whole_and_under_the_same_conditions_as_
         ),
         (
             "a killed init that is another refusal",
-            KILLED_INIT.replace("an `init` did not finish here", "a `seal` did not finish here"),
+            KILLED_INIT.replace(
+                "an `init` did not finish here",
+                "a `seal` did not finish here",
+            ),
         ),
         (
             "a killed init after other words",

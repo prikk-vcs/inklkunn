@@ -682,11 +682,23 @@ fn prikk_0_59_0s_words_for_an_interrupted_publication_name_the_same_ref_and_only
     for (from, to) in [
         ("needs the same key", "needs no key"),
         ("leaves the `seal` still due", "leaves nothing due"),
-        ("finishes the publication and the queue", "finishes the queue"),
+        (
+            "finishes the publication and the queue",
+            "finishes the queue",
+        ),
         ("prikk seal --allow-no-audit", "prikk seal"),
-        ("`prikk ref complete heads/draft` would", "`prikk ref complete heads/draft --force` would"),
-        ("`prikk ref complete heads/draft` would", "`prikk ref complete heads/x y` would"),
-        ("`prikk ref complete heads/draft` would", "`prikk ref complete ` would"),
+        (
+            "`prikk ref complete heads/draft` would",
+            "`prikk ref complete heads/draft --force` would",
+        ),
+        (
+            "`prikk ref complete heads/draft` would",
+            "`prikk ref complete heads/x y` would",
+        ),
+        (
+            "`prikk ref complete heads/draft` would",
+            "`prikk ref complete ` would",
+        ),
     ] {
         let changed = DOCTOR_LEAD_059.replace(from, to);
         assert_eq!(
@@ -699,10 +711,7 @@ fn prikk_0_59_0s_words_for_an_interrupted_publication_name_the_same_ref_and_only
     let weak = DOCTOR_LEAD_059
         .replace("error [PRIKK-VERIFY", "warning [PRIKK-VERIFY")
         .replace("errors=1, warnings=0", "errors=0, warnings=1");
-    assert_eq!(
-        parse_doctor_output(&weak).unwrap().only_ref_lead(),
-        None
-    );
+    assert_eq!(parse_doctor_output(&weak).unwrap().only_ref_lead(), None);
 }
 
 /// What `prikk ref complete heads/draft --plan-only` printed on prikk 0.55.0 for the state above.
