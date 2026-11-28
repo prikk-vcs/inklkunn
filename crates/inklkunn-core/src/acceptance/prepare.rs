@@ -34,7 +34,7 @@ use std::path::{Path, PathBuf};
 use inklkunn_markup::{BlockKind, blocks, frontmatter};
 use inklkunn_prikk::{Point, Storage, StorageError};
 use inklkunn_signer::PreparedFile;
-use inklkunn_store::{CommentRecord, OverlapText, RevisionContent};
+use inklkunn_store::{CommentRecord, FileChange, OverlapText, RevisionContent};
 
 use crate::governance::{GovernanceFile, is_governance_path};
 use crate::knowledge::{family_of, readability};
@@ -178,6 +178,9 @@ pub(crate) fn prepare(
     if let Some(done) = governance_change(storage, repo, content, tip_block)? {
         return Ok(done);
     }
+    if let Some(done) = attachment_removals(storage, repo, content, tip_block)? {
+        return Ok(done);
+    }
     let unchanged = unchanged_unreadable(storage, repo, content, tip_block)?;
     if !unchanged.is_empty() {
         return with_unchanged_unreadable(storage, repo, content, tip_block, &unchanged);
@@ -284,6 +287,100 @@ pub(crate) fn prepare(
             .collect(),
         reauthored: true,
     })
+}
+
+/// The removals of **attachments** a revision asks for, against a tip that is not its base (RFC 011 D-6; handoff A-T4): **never merged, and
+/// never read as pages** (a file is bytes, and a page's merge reads text). Each file the revision removes is removed from the tip when
+/// the tip still has it **as the base had it** (its size, which is what a stat tells without reading a byte): a file the tip has since
+/// changed is an overlap, since the people who approved the removal read another file. A file the tip no longer has is no change. **A
+/// file whose sidecar the tip has, and the revision does not remove, is an overlap too** (the base had none, and one was added since):
+/// a sidecar is never left without its file, nor a file served without its attribution. What else the revision holds (pages) is
+/// prepared as ever, and the removals are written beside it.
+///
+/// `None` when the revision removes no attachment.
+fn attachment_removals(
+    storage: &dyn Storage,
+    repo: &Path,
+    content: &RevisionContent,
+    tip_block: &str,
+) -> Result<Option<Prepared>, PrepareError> {
+    let (removals, rest): (Vec<&FileChange>, Vec<&FileChange>) = content
+        .files
+        .iter()
+        .partition(|f| crate::read::attachment_rel(&f.path).is_some());
+    if removals.is_empty() {
+        return Ok(None);
+    }
+    let size_at = |block: &str, path: &str| -> Result<Option<u64>, PrepareError> {
+        match storage.stat(repo, &Point::Block(block.to_owned()), path) {
+            Ok(meta) => Ok(Some(meta.size)),
+            Err(StorageError::Refused { .. }) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    };
+    let removed: BTreeSet<&str> = removals.iter().map(|f| f.path.as_str()).collect();
+    let overlap = |path: &str, place: &str| OverlapText {
+        page: path.to_owned(),
+        place: place.to_owned(),
+        base: None,
+        theirs: None,
+        ours: None,
+    };
+    let mut files: Vec<PreparedFile> = Vec::new();
+    let mut overlaps: Vec<OverlapText> = Vec::new();
+    for removal in &removals {
+        let path = removal.path.as_str();
+        // Gone already: the tip has what the revision asks for.
+        let Some(now) = size_at(tip_block, path)? else {
+            continue;
+        };
+        if size_at(&content.base.block_id, path)? != Some(now) {
+            overlaps.push(overlap(path, "attachment"));
+            continue;
+        }
+        let sidecar = format!("{path}{}", crate::read::SIDECAR_SUFFIX);
+        if !path.ends_with(crate::read::SIDECAR_SUFFIX)
+            && !removed.contains(sidecar.as_str())
+            && size_at(tip_block, &sidecar)?.is_some()
+        {
+            overlaps.push(overlap(&sidecar, "attachment sidecar"));
+            continue;
+        }
+        files.push(prepared_file(path, None));
+    }
+    if !overlaps.is_empty() {
+        return Ok(Some(Prepared::Overlaps(overlaps)));
+    }
+    let rest = RevisionContent {
+        files: rest.into_iter().cloned().collect(),
+        ..content.clone()
+    };
+    let rest = if rest.files.is_empty() && rest.renames.is_empty() {
+        Prepared::NothingToChange
+    } else {
+        prepare(storage, repo, &rest, tip_block)?
+    };
+    Ok(Some(match rest {
+        Prepared::Change {
+            files: mut written,
+            renames,
+            ..
+        } => {
+            written.extend(files);
+            Prepared::Change {
+                files: written,
+                renames,
+                reauthored: true,
+            }
+        }
+        Prepared::NothingToChange if files.is_empty() => Prepared::NothingToChange,
+        Prepared::NothingToChange => Prepared::Change {
+            files,
+            renames: Vec::new(),
+            reauthored: true,
+        },
+        overlaps @ Prepared::Overlaps(_) => overlaps,
+    }))
 }
 
 /// The raw bytes of the file at `path` at `block`, whatever they are: `None` when there is no such file, or when it is over

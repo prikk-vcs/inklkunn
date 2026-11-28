@@ -300,6 +300,30 @@ pub(super) enum Authorship {
     },
 }
 
+/// The changes that may have written a path's text at a block ([`ReadService::writers_of`]).
+struct Writers {
+    /// Their numbers in the view, oldest first, each once: the one that last wrote the text (when the index names one) and the ones that
+    /// may have.
+    candidates: Vec<u64>,
+    /// The number of the change the index settles as the last to have written the text, when it does (a path nobody is recorded as having
+    /// written, or one removed, has none).
+    last_wrote: Option<u64>,
+}
+
+/// Who last wrote a file at a view's tip, by the writes index: what a hide of one file is recorded against ([`ReadService::file_writer`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileWriter {
+    /// There is no such file at the tip.
+    NotThere,
+    /// The change that last wrote it.
+    Change {
+        /// Its block id.
+        block: String,
+        /// The proposal its message names, when it names one.
+        proposal: Option<String>,
+    },
+}
+
 /// What asking one view's index for a block found (correction L-1).
 enum Located {
     /// The block's place in the view's index, with the index's generation read **before** the block was looked for (L-9).
@@ -513,13 +537,27 @@ impl ReadService {
         block_id: &str,
         budget: &RequestBudget,
     ) -> Result<Reading, ReadError> {
+        self.reading_when(wiki, view, block_id, budget, false)
+    }
+
+    /// [`ReadService::reading`], with the index **whether or not anything is hidden** when `always`: what an act that is about to hide
+    /// something asks (it must know who wrote a file before there is a hide to ask about).
+    fn reading_when(
+        &self,
+        wiki: &WikiRecord,
+        view: Option<&str>,
+        block_id: &str,
+        budget: &RequestBudget,
+        always: bool,
+    ) -> Result<Reading, ReadError> {
         let Some(tombstones) = &self.tombstones else {
             return Err(ReadError::CouldNotBeReadNow(Cause::ModerationNotConfigured));
         };
-        if tombstones
-            .content_hide_in_force(&wiki.id)
-            .map_err(|e| self.tombstone_failed(e))?
-            .is_none()
+        if !always
+            && tombstones
+                .content_hide_in_force(&wiki.id)
+                .map_err(|e| self.tombstone_failed(e))?
+                .is_none()
         {
             return Ok(Reading::NothingHidden);
         }
@@ -587,6 +625,45 @@ impl ReadService {
         Err(ReadError::NotCheckedYet)
     }
 
+    /// **The change that last wrote the file at `path` (a repository path under `attachments/`) as the default view's tip holds it**, by
+    /// the writes index: what the per-file hide is recorded against (RFC 011 D-6). [`FileWriter::NotThere`] when the tip does not hold
+    /// the file. A file nobody is recorded as having written is [`ReadError::NotCheckedYet`], never *not there*: a hide cannot be
+    /// recorded against a change nobody can name. Where the index names writers that may have written the file as well, the answer is the
+    /// one it settles, and a reader asks all of them ([`ReadService::authorship`]).
+    pub fn file_writer(&self, wiki: &WikiRecord, path: &str) -> Result<FileWriter, ReadError> {
+        let tip = self.tip(wiki, None)?;
+        if !self.attachments_at(wiki, &tip)?.contains_key(path) {
+            return Ok(FileWriter::NotThere);
+        }
+        let budget = self.request_budget();
+        let Reading::Ready(ready) =
+            self.reading_when(wiki, Some(tip.view()), tip.block_id(), &budget, true)?
+        else {
+            return Err(ReadError::NotCheckedYet);
+        };
+        let Some(number) = self.writers_of(wiki, &ready, path)?.last_wrote else {
+            return Err(ReadError::NotCheckedYet);
+        };
+        let Some(block) = self
+            .derived
+            .indexed_block_at(&wiki.id, &ready.view, number)
+            .map_err(|e| self.writes_failed(e))?
+        else {
+            return Err(ReadError::NotCheckedYet);
+        };
+        let now = self
+            .derived
+            .writes_generation(&wiki.id, &ready.view)
+            .map_err(|e| self.writes_failed(e))?;
+        if now != ready.generation {
+            return Err(ReadError::NotCheckedYet);
+        }
+        Ok(FileWriter::Change {
+            block: block.block,
+            proposal: block.proposal,
+        })
+    }
+
     /// [`ReadService::authorship`] of one path of the block [`ReadService::reading`] settled. **Checked at its end** that the index
     /// it read is the one `ready` began with (the generation, see the module's account): an index dropped meanwhile is
     /// [`ReadError::NotCheckedYet`], whatever the rows said.
@@ -616,13 +693,7 @@ impl ReadService {
         let Some(tombstones) = &self.tombstones else {
             return Err(ReadError::CouldNotBeReadNow(Cause::ModerationNotConfigured));
         };
-        let Ready {
-            view,
-            at,
-            state,
-            hidden,
-            ..
-        } = ready;
+        let Ready { view, hidden, .. } = ready;
         let view = view.as_str();
         // The question put to each change: its own content's, or one file's when the path is a file's (see `Ready::hidden`).
         let asked = if crate::tombstone::is_file_path(path) {
@@ -630,9 +701,61 @@ impl ReadService {
         } else {
             String::new()
         };
+        let Writers {
+            candidates,
+            last_wrote,
+        } = self.writers_of(wiki, ready, path)?;
+        let written = last_wrote.is_some();
+        for number in candidates {
+            // What a change's hiding is, asked once for a reader of many paths (a hide cannot change within one read's account).
+            let held = hidden.borrow().get(&(number, asked.clone())).cloned();
+            let verdict = match held {
+                Some(verdict) => verdict,
+                None => {
+                    let Some(block) = self
+                        .derived
+                        .indexed_block_at(&wiki.id, view, number)
+                        .map_err(|e| self.writes_failed(e))?
+                    else {
+                        return Err(ReadError::NotCheckedYet);
+                    };
+                    let verdict = tombstones
+                        .content_hidden_at(
+                            &wiki.id,
+                            &block.block,
+                            block.proposal.as_deref(),
+                            &asked,
+                        )
+                        .map_err(|e| self.tombstone_failed(e))?;
+                    hidden
+                        .borrow_mut()
+                        .insert((number, asked.clone()), verdict.clone());
+                    verdict
+                }
+            };
+            if let Some(mark) = verdict {
+                return Ok(Authorship::Hidden(Box::new(mark)));
+            }
+        }
+        Ok(Authorship::Shown { written })
+    }
+
+    /// **The changes that may have written the text of `path` at the block `ready` is of**: the one the index settles as its last writer
+    /// (when it does) and every change that may have, by the rows that are no certain ones. Follows a move of the path through the
+    /// changes that only carried it, within [`MAX_RENAME_HOPS`]. A path the index cannot settle is [`ReadError::NotCheckedYet`].
+    fn writers_of(
+        &self,
+        wiki: &WikiRecord,
+        ready: &Ready,
+        path: &str,
+    ) -> Result<Writers, ReadError> {
+        let Ready {
+            view, at, state, ..
+        } = ready;
+        let view = view.as_str();
         let mut candidates: Vec<u64> = Vec::new();
+        let mut last_wrote: Option<u64> = None;
         let (mut path, mut number) = (path.to_owned(), at.number);
-        let mut written = false;
         let mut settled = false;
         for _ in 0..=MAX_RENAME_HOPS {
             let writers = self
@@ -649,7 +772,7 @@ impl ReadService {
                     kind: WriteKind::Wrote,
                 }) => {
                     candidates.push(wrote);
-                    written = true;
+                    last_wrote = Some(wrote);
                     settled = true;
                     break;
                 }
@@ -691,36 +814,10 @@ impl ReadService {
         }
         candidates.sort_unstable();
         candidates.dedup();
-        for number in candidates {
-            // What a change's hiding is, asked once for a reader of many paths (a hide cannot change within one read's account).
-            let held = hidden.borrow().get(&(number, asked.clone())).cloned();
-            let verdict = match held {
-                Some(verdict) => verdict,
-                None => {
-                    let Some(block) = self
-                        .derived
-                        .indexed_block_at(&wiki.id, view, number)
-                        .map_err(|e| self.writes_failed(e))?
-                    else {
-                        return Err(ReadError::NotCheckedYet);
-                    };
-                    let verdict = tombstones
-                        .content_hidden_at(
-                            &wiki.id,
-                            &block.block,
-                            block.proposal.as_deref(),
-                            &asked,
-                        )
-                        .map_err(|e| self.tombstone_failed(e))?;
-                    hidden.borrow_mut().insert((number, asked.clone()), verdict.clone());
-                    verdict
-                }
-            };
-            if let Some(mark) = verdict {
-                return Ok(Authorship::Hidden(Box::new(mark)));
-            }
-        }
-        Ok(Authorship::Shown { written })
+        Ok(Writers {
+            candidates,
+            last_wrote,
+        })
     }
 
     /// The block of `view`'s index that is `block_id`, built toward when it is not there yet (within what is left of the request's

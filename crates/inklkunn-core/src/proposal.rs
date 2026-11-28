@@ -91,6 +91,18 @@ pub trait BaseSource: Send + Sync {
         base: &Base,
     ) -> std::result::Result<BTreeSet<String>, BaseError>;
 
+    /// Is there a file at `path` at `base`, **whatever it holds**? What the removal of an attachment is judged against: its sidecar goes
+    /// with it when the base has one (RFC 011 D-6). **The default derives it from [`BaseSource::page_text`]**, right for a source that
+    /// answers with text (a double); [`ReadService`] asks the repository, which says it of a file that is not text as well.
+    fn file_exists(
+        &self,
+        wiki: &WikiRecord,
+        base: &Base,
+        path: &str,
+    ) -> std::result::Result<bool, BaseError> {
+        Ok(self.page_text(wiki, base, path)?.is_some())
+    }
+
     /// The text of the file at `path` at `base`; `None` when there was no such file then, or it is not text.
     /// What a changed, removed or renamed page is judged against (P5).
     fn page_text(
@@ -181,6 +193,16 @@ impl BaseSource for ReadService {
         path: &str,
     ) -> std::result::Result<Option<String>, BaseError> {
         self.source_at(wiki, &base.block_id, path)
+            .map_err(|e| BaseError::Unavailable(e.to_string()))
+    }
+
+    fn file_exists(
+        &self,
+        wiki: &WikiRecord,
+        base: &Base,
+        path: &str,
+    ) -> std::result::Result<bool, BaseError> {
+        self.file_exists_at(wiki, &base.block_id, path)
             .map_err(|e| BaseError::Unavailable(e.to_string()))
     }
 
@@ -638,6 +660,11 @@ fn validate(
             if GovernanceFile::of_path(&f.path).is_none() && !removal {
                 return Err(Invalid::GovernancePath);
             }
+        } else if files::is_attachment_path(&f.path) {
+            // An attachment is only ever **removed** (RFC 011 D-6: a write is the upload's, P-4), and the set of removals is judged below.
+            if f.text.is_some() {
+                return Err(Invalid::PathOutsidePages);
+            }
         } else if !files::is_page_path(&f.path) && crate::knowledge::family_of(&f.path).is_none() {
             return Err(Invalid::PathOutsidePages);
         }
@@ -648,6 +675,7 @@ fn validate(
             return Err(Invalid::PageTooLarge);
         }
     }
+    files::judge_attachment_removals(&content.files)?;
     let mut froms = BTreeSet::new();
     let mut tos = BTreeSet::new();
     for r in &content.renames {

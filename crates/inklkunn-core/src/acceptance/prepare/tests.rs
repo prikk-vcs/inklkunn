@@ -346,6 +346,71 @@ fn a_replacement_that_says_what_the_tip_has_is_no_change_and_a_readable_file_is_
     assert!(reauthored);
 }
 
+// --- RFC 011 D-6: the removal of an attachment against a tip that moved
+
+#[test]
+fn an_attachment_the_tip_has_as_the_base_had_it_is_removed_with_its_sidecar_beside_a_merged_page() {
+    let fake = Fake::new(&[
+        ("pages/A.md", &page("a", "One.\n\nTwo.\n")),
+        ("attachments/tray.png", "\u{89}PNG-bytes"),
+        ("attachments/tray.png.meta.yaml", "license: CC0\n"),
+    ]);
+    let base = Base::new(&fake.state_id(), &fake.block_id()).unwrap();
+    // The tip took the second paragraph of A, and left the files alone.
+    fake.set("pages/A.md", &page("a", "One.\n\nZwei.\n"));
+    let content = RevisionContent {
+        base,
+        ..revision(
+            &[
+                ("pages/A.md", Some(page("a", "Uno.\n\nTwo.\n"))),
+                ("attachments/tray.png", None),
+                ("attachments/tray.png.meta.yaml", None),
+            ],
+            &[],
+        )
+    };
+    let (files, renames, reauthored) = change(run(&fake, &content));
+    assert!(reauthored && renames.is_empty());
+    assert_eq!(
+        files,
+        vec![
+            ("pages/A.md".to_owned(), Some(page("a", "Uno.\n\nZwei.\n"))),
+            ("attachments/tray.png".to_owned(), None),
+            ("attachments/tray.png.meta.yaml".to_owned(), None),
+        ],
+        "the page as merged, and each file removed whatever its bytes are (never read as text)"
+    );
+}
+
+#[test]
+fn an_attachment_the_tip_has_changed_or_given_a_sidecar_since_is_an_overlap_and_one_it_no_longer_has_is_no_change() {
+    // Made against version 1 of each fake, which `revision` names.
+    let removal = |_: &Fake| revision(&[("attachments/tray.png", None)], &[]);
+    // Changed since (another size): the people who approved the removal read another file.
+    let fake = Fake::new(&[("pages/A.md", "x"), ("attachments/tray.png", "short")]);
+    fake.set("attachments/tray.png", "a much longer picture");
+    let Prepared::Overlaps(overlaps) = run(&fake, &removal(&fake)) else {
+        panic!("an overlap");
+    };
+    assert_eq!(overlaps.len(), 1);
+    assert_eq!(overlaps[0].page, "attachments/tray.png");
+    assert_eq!(overlaps[0].place, "attachment");
+    // A sidecar the tip has and the revision does not remove: a file is not served without its attribution, nor a sidecar kept alone.
+    let fake = Fake::new(&[("pages/A.md", "x"), ("attachments/tray.png", "short")]);
+    fake.set("attachments/tray.png.meta.yaml", "license: CC0\n");
+    let Prepared::Overlaps(overlaps) = run(&fake, &removal(&fake)) else {
+        panic!("an overlap");
+    };
+    assert_eq!(overlaps[0].page, "attachments/tray.png.meta.yaml");
+    // Gone already: nothing to do.
+    let fake = Fake::new(&[("pages/A.md", "x"), ("attachments/tray.png", "short")]);
+    fake.change_files(&[], &["attachments/tray.png"]);
+    assert!(matches!(
+        run(&fake, &removal(&fake)),
+        Prepared::NothingToChange
+    ));
+}
+
 // --- CM-5
 
 fn comment(page: &str, block_id: Option<&str>, quote: Option<&str>, ordinal: u32) -> CommentRecord {

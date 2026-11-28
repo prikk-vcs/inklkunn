@@ -32,7 +32,7 @@ use inklkunn_store::{
 };
 
 use super::model::{Hidden, Mark};
-use super::reader::{Tombstones, page_item};
+use super::reader::{Tombstones, is_file_path, page_item};
 use crate::appeal::AppealMark;
 use crate::authorize::{Action, Authorizer, Holding, Principal, Resource, RestrictionNotice};
 use crate::governance::{ReadFault, Rules, is_valid_reason};
@@ -148,6 +148,25 @@ impl std::fmt::Display for ModerationError {
 }
 
 impl std::error::Error for ModerationError {}
+
+/// A moderator's note, trimmed: none when empty, else one line within the bound.
+fn clean_note(note: &str) -> Result<Option<String>, ModerationError> {
+    let note = note.trim();
+    if note.is_empty() {
+        Ok(None)
+    } else if is_valid_reason(note) {
+        Ok(Some(note.to_owned()))
+    } else {
+        Err(ModerationError::Note)
+    }
+}
+
+/// One path a hide of a file records: the file or its sidecar, the change that last wrote it, and whether it is hidden already.
+struct FileTarget {
+    path: String,
+    block: String,
+    hidden: bool,
+}
 
 fn unavailable(e: impl std::fmt::Display) -> ModerationError {
     ModerationError::Unavailable(e.to_string())
@@ -617,14 +636,7 @@ impl ModerationService {
         if parts.is_empty() {
             return Err(ModerationError::NoPart);
         }
-        let note = note.trim();
-        let note = if note.is_empty() {
-            None
-        } else if is_valid_reason(note) {
-            Some(note.to_owned())
-        } else {
-            return Err(ModerationError::Note);
-        };
+        let note = clean_note(note)?;
         let found = self.find(wiki, item)?;
         if parts.summary
             && (found.comment
@@ -724,6 +736,199 @@ impl ModerationService {
                 Err(e)
             }
         }
+    }
+
+    /// **Hide one file** of the wiki's attachments, at the default view's tip (RFC 011 D-6; handoff A-T4), with a reason category and an
+    /// optional note (for the `moderate` rung only). `rel` is the file's path below `attachments/`, as the file route and the attachment
+    /// page name it.
+    ///
+    /// **One act hides the file and its sidecar** (`{rel}.meta.yaml`, when the tip has one): a record each, under one act, so an
+    /// overturn or an unhide takes both back. The record of each is the per-path hide (a page revision of the change that last wrote
+    /// the path, the path as its reference); **the tip rule of RFC 006 D-8 does not apply**, because an attachment is not a page, and
+    /// the act asks the writes index who wrote the file, never the tip check of a page's change. Only what the tip holds can be hidden
+    /// (anything else is [`ModerationError::NoSuchItem`]); a file nobody is recorded as having written cannot be hidden until the index
+    /// names its writer ([`ModerationError::Unavailable`]), as nothing can be hidden of a change nobody can name.
+    ///
+    /// A file hidden already but whose sidecar is not (an earlier act that did not finish) is completed; when nothing is left to hide it
+    /// is [`ModerationError::AlreadyHidden`].
+    pub fn hide_file(
+        &self,
+        principal: &Principal,
+        wiki: &WikiRecord,
+        rel: &str,
+        category: ReasonCategory,
+        note: &str,
+    ) -> Result<HideMade, ModerationError> {
+        let acting = self.begin(principal, wiki)?;
+        self.authorize(principal, wiki)?;
+        let Some(rung) = acting.rung() else {
+            return Err(ModerationError::NotAllowed);
+        };
+        let note = clean_note(note)?;
+        let path = crate::read::attachment_path(rel).ok_or(ModerationError::NoSuchItem)?;
+        // The file and its sidecar, each with the change that last wrote it and whether it is hidden already.
+        let mut targets: Vec<FileTarget> = Vec::new();
+        for target in [path.clone(), format!("{path}{}", crate::read::SIDECAR_SUFFIX)] {
+            let crate::read::FileWriter::Change { block, proposal } =
+                self.read.file_writer(wiki, &target).map_err(read_failure)?
+            else {
+                // The file must be there; a sidecar need not be.
+                if target == path {
+                    return Err(ModerationError::NoSuchItem);
+                }
+                continue;
+            };
+            let hidden = self
+                .tombstones
+                .content_hidden_at(&wiki.id, &block, proposal.as_deref(), &target)
+                .map_err(unavailable)?
+                .is_some();
+            targets.push(FileTarget {
+                path: target,
+                block,
+                hidden,
+            });
+        }
+        let fresh: Vec<&FileTarget> = targets.iter().filter(|t| !t.hidden).collect();
+        if fresh.is_empty() {
+            return Err(ModerationError::AlreadyHidden);
+        }
+        // The person the file is about: who proposed the change that wrote it, when it names a proposal of this wiki.
+        let affected = match targets.first() {
+            Some(file) => self
+                .read
+                .reveal_change(wiki, None, &file.block)
+                .map_err(read_failure)?
+                .and_then(|shown| self.proposer_of(wiki, &shown.info)),
+            None => None,
+        };
+        let id = TombstoneEventId::new();
+        let act = TombstoneActId::new();
+        let detail = format!(
+            "hide-file; item={}:{}; parts=content; category={}",
+            HiddenItemKind::PageRevision.as_str(),
+            fresh.first().map_or("", |t| t.block.as_str()),
+            category.as_str(),
+        );
+        self.audit_act(
+            principal,
+            wiki,
+            &acting,
+            "tombstone-hide",
+            &act,
+            AuditOutcome::Allowed,
+            &detail,
+        )?;
+        let at = self.authorizer.now();
+        let done = fresh.iter().enumerate().try_for_each(|(n, target)| {
+            self.governance
+                .record_tombstone_event(&TombstoneEvent {
+                    id: if n == 0 {
+                        id.clone()
+                    } else {
+                        TombstoneEventId::new()
+                    },
+                    act_id: act.clone(),
+                    wiki: wiki.id.clone(),
+                    at,
+                    act: TombstoneAct::Hide,
+                    item: HiddenItem {
+                        kind: HiddenItemKind::PageRevision,
+                        id: target.block.clone(),
+                        reference: Some(target.path.clone()),
+                    },
+                    parts: HiddenParts {
+                        content: true,
+                        summary: false,
+                        author: false,
+                    },
+                    category: Some(category),
+                    note: note.clone(),
+                    affected: affected.clone(),
+                    by: Actor {
+                        account: acting.account.clone(),
+                        rung,
+                    },
+                    policy_block: acting.rules.block().map(str::to_owned),
+                    of_event: None,
+                    appeal: None,
+                    declined_transition: None,
+                })
+                .map_err(store_failure)
+        });
+        match done {
+            Ok(()) => {
+                self.read.warm_writes_after_hide(wiki);
+                Ok(HideMade {
+                    id,
+                    act,
+                    declined: None,
+                })
+            }
+            Err(e) => {
+                let _ = self.audit_act(
+                    principal,
+                    wiki,
+                    &acting,
+                    "tombstone-hide",
+                    &act,
+                    AuditOutcome::Failed,
+                    &format!("{detail}; the record failed"),
+                );
+                Err(e)
+            }
+        }
+    }
+
+    /// The hides in force that **an unhide of `hide` takes back with it**: for a hide of one file, the hide of its sidecar made in the
+    /// same act ([`ModerationService::hide_file`]). The sidecar is looked for on the change of the file's hide and on the change that last
+    /// wrote the sidecar now; a hide of a sidecar, or of anything else, has none.
+    fn partners_of(
+        &self,
+        wiki: &WikiRecord,
+        hide: &TombstoneEvent,
+    ) -> Result<Vec<TombstoneEvent>, ModerationError> {
+        let Some(file) = hide
+            .item
+            .reference
+            .as_deref()
+            .filter(|r| hide.item.kind == HiddenItemKind::PageRevision && is_file_path(r))
+            .filter(|r| !r.ends_with(crate::read::SIDECAR_SUFFIX))
+        else {
+            return Ok(Vec::new());
+        };
+        let sidecar = format!("{file}{}", crate::read::SIDECAR_SUFFIX);
+        let mut blocks = vec![hide.item.id.clone()];
+        if let Ok(crate::read::FileWriter::Change { block, .. }) =
+            self.read.file_writer(wiki, &sidecar)
+            && !blocks.contains(&block)
+        {
+            blocks.push(block);
+        }
+        let mut found = Vec::new();
+        for block in blocks {
+            let item = HiddenItem {
+                kind: HiddenItemKind::PageRevision,
+                id: block,
+                reference: Some(sidecar.clone()),
+            };
+            let events = self
+                .governance
+                .tombstone_events_of(&wiki.id, &item)
+                .map_err(unavailable)?;
+            let in_force: Vec<TombstoneEventId> = Hidden::of_events(&events)
+                .marks()
+                .iter()
+                .map(|m| m.event.clone())
+                .collect();
+            found.extend(
+                events
+                    .into_iter()
+                    .filter(|e| e.act == TombstoneAct::Hide && e.act_id == hide.act_id)
+                    .filter(|e| in_force.contains(&e.id)),
+            );
+        }
+        Ok(found)
     }
 
     /// What is hidden of the item now, whichever way it was named.
@@ -920,6 +1125,8 @@ impl ModerationService {
             return Err(ModerationError::NotAllowed);
         };
         let hidden = self.in_force(wiki, hide)?;
+        // A hide of one file is taken back with the hide of its sidecar that the same act made.
+        let partners = self.partners_of(wiki, &hidden)?;
         let id = TombstoneEventId::new();
         let act = TombstoneActId::new();
         let detail = format!(
@@ -937,26 +1144,36 @@ impl ModerationService {
             AuditOutcome::Allowed,
             &detail,
         )?;
-        let done = self.governance.record_tombstone_event(&TombstoneEvent {
-            id: id.clone(),
+        let at = self.authorizer.now();
+        let unhide_of = |of: &TombstoneEvent, id: TombstoneEventId| TombstoneEvent {
+            id,
             act_id: act.clone(),
             wiki: wiki.id.clone(),
-            at: self.authorizer.now(),
+            at,
             act: TombstoneAct::Unhide,
-            item: hidden.item,
-            parts: hidden.parts,
+            item: of.item.clone(),
+            parts: of.parts,
             category: None,
             note: None,
-            affected: hidden.affected,
+            affected: of.affected.clone(),
             by: Actor {
                 account: acting.account.clone(),
                 rung,
             },
             policy_block: acting.rules.block().map(str::to_owned),
-            of_event: Some(hidden.id.clone()),
+            of_event: Some(of.id.clone()),
             appeal: None,
             declined_transition: None,
-        });
+        };
+        let done = self
+            .governance
+            .record_tombstone_event(&unhide_of(&hidden, id.clone()))
+            .and_then(|()| {
+                partners.iter().try_for_each(|partner| {
+                    self.governance
+                        .record_tombstone_event(&unhide_of(partner, TombstoneEventId::new()))
+                })
+            });
         match done {
             Ok(()) => Ok(UnhideMade {
                 id,

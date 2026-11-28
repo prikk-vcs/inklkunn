@@ -71,6 +71,46 @@ pub fn is_page_path(path: &str) -> bool {
     is_inside_pages(path) && path.ends_with(inklkunn_markup::path::EXTENSION)
 }
 
+/// Is `path` under `attachments/` (a file or a sidecar)? What a proposal may only **remove** (RFC 011 D-6).
+pub fn is_attachment_path(path: &str) -> bool {
+    crate::read::attachment_rel(path).is_some()
+}
+
+/// The attachment a sidecar belongs to, as a repository path: `attachments/a.png` for `attachments/a.png.meta.yaml`. `None` for any
+/// other path.
+fn file_of_sidecar(path: &str) -> Option<&str> {
+    path.strip_suffix(crate::read::SIDECAR_SUFFIX)
+        .filter(|file| is_attachment_path(file))
+}
+
+/// **What a proposal may do to the attachments** (RFC 011 D-6, the syntactic part, which needs no repository): remove the file at
+/// `attachments/{path}` together with its sidecar `{path}.meta.yaml`, and nothing else under `attachments/`. Every path is a name a
+/// file may have ([`crate::read::attachment_path`]: the one rule of the file route and of a link), a write is refused (by the caller),
+/// and **a sidecar is never removed alone**, so a file that is still served never loses its attribution (LIC-4). That a file's
+/// sidecar, **when the base has one**, goes with it is [`ProposalService::judge_attachments`]'s, which asks the base.
+pub(super) fn judge_attachment_removals(
+    files: &[inklkunn_store::FileChange],
+) -> std::result::Result<(), Invalid> {
+    let removed: BTreeSet<&str> = files
+        .iter()
+        .map(|f| f.path.as_str())
+        .filter(|p| is_attachment_path(p))
+        .collect();
+    for path in &removed {
+        let (file, sidecar) = match file_of_sidecar(path) {
+            Some(file) => (file, true),
+            None => (*path, false),
+        };
+        let named = crate::read::attachment_rel(file)
+            .and_then(crate::read::attachment_path)
+            .is_some_and(|checked| checked == file);
+        if !named || (sidecar && !removed.contains(file)) {
+            return Err(Invalid::PathOutsidePages);
+        }
+    }
+    Ok(())
+}
+
 /// Is `path` exactly what the title it spells gives?
 fn is_canonical(path: &str) -> bool {
     path_to_title(path)
@@ -272,6 +312,7 @@ impl ProposalService {
         if content.files.is_empty() && content.renames.is_empty() {
             return Ok(());
         }
+        self.judge_attachments(wiki, content)?;
         let present = self.bases.page_paths(wiki, &content.base)?;
         self.judge_paths(content, &present)?;
         self.judge_namespaces(wiki, content, &present)?;
@@ -380,6 +421,28 @@ impl ProposalService {
                 path_to_title(path).and_then(|title| map.takes_namespace_of(&title))
             {
                 return Err(ProposalError::NamespaceMapped(taken));
+            }
+        }
+        Ok(())
+    }
+
+    /// **A file is removed with its sidecar when the base has one** (RFC 011 D-6): the removal of `attachments/{path}` without its
+    /// existing `{path}.meta.yaml` is refused, as a sidecar alone is ([`judge_attachment_removals`]), so a file never outlives its
+    /// licence and attribution, and a sidecar never outlives its file. The base is asked of the sidecar only for a file the proposal
+    /// removes without it.
+    fn judge_attachments(&self, wiki: &WikiRecord, content: &RevisionContent) -> Result<()> {
+        let removed: BTreeSet<&str> = content
+            .files
+            .iter()
+            .map(|f| f.path.as_str())
+            .filter(|p| is_attachment_path(p))
+            .collect();
+        for file in removed.iter().filter(|p| file_of_sidecar(p).is_none()) {
+            let sidecar = format!("{file}{}", crate::read::SIDECAR_SUFFIX);
+            if !removed.contains(sidecar.as_str())
+                && self.bases.file_exists(wiki, &content.base, &sidecar)?
+            {
+                return Err(Invalid::PathOutsidePages.into());
             }
         }
         Ok(())

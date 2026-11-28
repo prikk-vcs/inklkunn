@@ -318,7 +318,7 @@ impl ReadService {
     }
 
     /// The attachments the tip holds and their sizes: one listing, held for the tip. **No file is read.**
-    fn attachments_at(&self, wiki: &WikiRecord, tip: &Tip) -> Result<Arc<Listing>, ReadError> {
+    pub(super) fn attachments_at(&self, wiki: &WikiRecord, tip: &Tip) -> Result<Arc<Listing>, ReadError> {
         let key = (wiki.id.clone(), tip.block_id().to_owned());
         if let Some(held) = self.listings.get(&key) {
             return Ok(held);

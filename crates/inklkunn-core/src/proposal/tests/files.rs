@@ -1532,3 +1532,121 @@ fn the_rule_is_made_again_at_each_revision_and_when_the_draft_is_sent() {
         );
     });
 }
+
+// ------------------------------------------------------------------------------------ attachments (RFC 011 D-6; handoff A-T4)
+
+#[test]
+fn a_file_is_removed_with_its_sidecar_and_nothing_else_under_attachments_is_proposed() {
+    on_both(|e| {
+        e.bases.put_page("pages/Home.md", "home\n");
+        e.bases.put_page("attachments/tray.png", "png");
+        e.bases.put_page("attachments/tray.png.meta.yaml", "license: CC0\n");
+        e.bases.put_page("attachments/seed.png", "png");
+        let removal = |files: Vec<FileChange>| create(e, &e.author, proposal(files, vec![]));
+        // The file and its sidecar: accepted (a file with no sidecar at the base goes alone).
+        assert_eq!(
+            removal(vec![
+                change("attachments/tray.png", None),
+                change("attachments/tray.png.meta.yaml", None)
+            ]),
+            Ok(())
+        );
+        assert_eq!(
+            removal(vec![change("attachments/seed.png", None)]),
+            Ok(()),
+            "a file with no sidecar"
+        );
+        // A sidecar alone, a file without the sidecar it has, a write, a rename, a name no file has.
+        for (files, why) in [
+            (
+                vec![change("attachments/tray.png.meta.yaml", None)],
+                "a sidecar alone",
+            ),
+            (
+                vec![change("attachments/tray.png", None)],
+                "a file without the sidecar the base has",
+            ),
+            (
+                vec![
+                    change("attachments/tray.png", Some("new")),
+                    change("attachments/tray.png.meta.yaml", None),
+                ],
+                "a write",
+            ),
+            (
+                vec![change("attachments/new.png", Some("x"))],
+                "a write of a new file",
+            ),
+            (
+                vec![change(
+                    "attachments/new.png.meta.yaml",
+                    Some("license: CC0\n"),
+                )],
+                "a write of a sidecar",
+            ),
+            (
+                vec![change("attachments/caf\u{e9}.png", None)],
+                "a name no file has",
+            ),
+            (
+                vec![change("attachments/.meta.yaml", None)],
+                "a sidecar of nothing",
+            ),
+        ] {
+            assert_eq!(removal(files), invalid(Invalid::PathOutsidePages), "{why}");
+        }
+        // A rename of a file, either end.
+        assert_eq!(
+            create(
+                e,
+                &e.author,
+                proposal(
+                    vec![],
+                    vec![rename("attachments/tray.png", "pages/Tray.md")]
+                )
+            ),
+            invalid(Invalid::PathOutsidePages)
+        );
+        // The same judgement when a draft is sent: a sidecar appeared since the draft was saved.
+        let draft = e
+            .service
+            .create(
+                &e.author.principal,
+                &e.wiki,
+                None,
+                proposal(vec![change("attachments/new.png", None)], vec![]),
+            )
+            .unwrap();
+        e.bases
+            .put_page("attachments/new.png.meta.yaml", "license: CC0\n");
+        assert_eq!(
+            e.service
+                .submit(&e.author.principal, &e.wiki, &draft.id)
+                .map(|_| ()),
+            invalid(Invalid::PathOutsidePages),
+            "the sidecar appeared since the draft was saved"
+        );
+    });
+}
+
+#[test]
+fn a_removal_beside_pages_is_one_ordinary_proposal() {
+    on_both(|e| {
+        e.bases.put_page("pages/Home.md", "home\n");
+        e.bases.put_page("attachments/tray.png", "png");
+        assert_eq!(
+            create(
+                e,
+                &e.author,
+                proposal(
+                    vec![
+                        change("pages/Home.md", Some("home, without the tray\n")),
+                        change("attachments/tray.png", None)
+                    ],
+                    vec![]
+                )
+            ),
+            Ok(())
+        );
+    });
+}
