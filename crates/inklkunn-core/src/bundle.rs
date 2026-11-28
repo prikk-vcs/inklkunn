@@ -78,6 +78,10 @@ pub struct ExportFacts {
     /// `suppressed` (RFC 006 D-13). Above zero, the manifest declares it ([`manifest_with`]); zero writes nothing of it, so a
     /// bundle with nothing hidden is the manifest it always was.
     pub suppressed_entries: usize,
+    /// The attachments (and sidecars) of the tip that moderation hides and the bundle **leaves out** (RFC 011 D-6; `inklkunn.tombstones.files`):
+    /// each file's path in the repository and the reason category it was hidden for, in path order. They count in
+    /// [`ExportFacts::suppressed_entries`] too.
+    pub suppressed_files: Vec<(String, String)>,
     /// History records whose text is **withheld** because no index can attribute it (`inklkunn.withheld`): the manifest counts them
     /// (`inklkunn.revisions_withheld`), always, zero included.
     pub revisions_withheld: usize,
@@ -271,6 +275,14 @@ pub fn manifest_with(record: &WikiRecord, inklkunn_version: &str, facts: &Manife
                 "    reasons_in: reasons".to_owned(),
                 "    hidden_content: omitted".to_owned(),
             ]);
+            // The files left out, by path, so that a reader of the bundle can tell a file that is not there from one that was hidden.
+            if !e.suppressed_files.is_empty() {
+                lines.push("    files:".to_owned());
+                for (path, reason) in &e.suppressed_files {
+                    lines.push(format!("      - path: {}", yaml_str(path)));
+                    lines.push(format!("        reason: {}", yaml_str(reason)));
+                }
+            }
         }
     }
     let mut out = lines.join("\n");

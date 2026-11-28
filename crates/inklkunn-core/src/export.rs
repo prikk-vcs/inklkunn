@@ -865,9 +865,21 @@ fn build(
     let mut checksums: Vec<(String, String)> = Vec::new();
     let (mut pages, mut attachments, mut knowledge_files) = (0, 0, 0);
     let mut page_ids: HashMap<String, Option<String>> = HashMap::new();
+    // The files left out because moderation hides them: only a bundle that is told what is hidden can tell.
+    let check_files = records.is_some() && !suppressions.is_empty();
+    let mut suppressed_files: Vec<(String, String)> = Vec::new();
     for rel in files {
         // The manifest is rewritten; everything else is the file as stored.
         if rel == bundle::MANIFEST {
+            continue;
+        }
+        // **A file that moderation hides is not in the bundle** (RFC 011 D-6; C-15e), nor is its sidecar: the one reader says it, as it says
+        // it of a page's text, and the manifest lists what was left out. Asked only when something is hidden at all.
+        if check_files
+            && rel.starts_with("attachments/")
+            && let Some(reason) = history::hidden_file(inputs, record, view, tip, &rel)?
+        {
+            suppressed_files.push((rel, reason.as_str().to_owned()));
             continue;
         }
         let from = extracted.join(&rel);
@@ -904,7 +916,8 @@ fn build(
         now,
         inputs,
     )?;
-    let mut suppressed_entries = 0;
+    // A file left out is an entry the bundle says is hidden, as a history line with a hidden part is.
+    let mut suppressed_entries = suppressed_files.len();
     let mut history_entries = 0;
     // Pages whose file was not written are counted in the manifest, never dropped silently.
     let histories_not_written = h.not_written;
@@ -1044,6 +1057,7 @@ fn build(
                     || views_written > 0,
                 records_read: records.is_some(),
                 suppressed_entries,
+                suppressed_files: suppressed_files.clone(),
                 revisions_withheld,
                 histories_after_untraced: after_untraced.clone(),
             }),

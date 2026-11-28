@@ -517,10 +517,58 @@ fn read_text(
     block: &str,
     path: &str,
 ) -> Result<Got, ExportError> {
+    Ok(
+        match asked_of_the_reader(inputs, wiki, view, block, path, |reads| {
+            reads.text_at(wiki, Some(view), block, path)
+        })? {
+            Answered::Read(text) => Got::Read(text),
+            Answered::Never(reason) => Got::Never(reason),
+        },
+    )
+}
+
+/// What the one reader answered, or why it never will.
+enum Answered<T> {
+    /// The reader's answer.
+    Read(T),
+    /// The reader cannot attribute the text and the index says it never will.
+    Never(Unattributable),
+}
+
+/// Whether the file at `path` at `block` (an attachment of the tip) is **hidden by moderation**, through the one reader
+/// ([`ReadService::hidden_text`]), waiting for the index as [`read_text`] does: the reason category when it is, `None` when it is
+/// shown. A file the index cannot attribute, ever, fails the export: it cannot be told from one that moderation hides, and a bundle is
+/// never written with a gap nor with what may be hidden.
+pub(super) fn hidden_file(
+    inputs: &mut HistoryInputs<'_>,
+    wiki: &WikiRecord,
+    view: &str,
+    block: &str,
+    path: &str,
+) -> Result<Option<ReasonCategory>, ExportError> {
+    match asked_of_the_reader(inputs, wiki, view, block, path, |reads| {
+        reads.hidden_text(wiki, Some(view), block, path)
+    })? {
+        Answered::Read(hidden) => Ok(hidden.map(|mark| mark.category)),
+        Answered::Never(_) => Err(ExportError::Io(format!(
+            "the file `{path}` cannot be told from one that moderation hides (the index of who wrote it cannot say), so it cannot be exported; nothing was written"
+        ))),
+    }
+}
+
+/// [`read_text`]'s loop for any question of the one reader.
+fn asked_of_the_reader<T>(
+    inputs: &mut HistoryInputs<'_>,
+    wiki: &WikiRecord,
+    view: &str,
+    block: &str,
+    path: &str,
+    ask: impl Fn(&ReadService) -> Result<T, ReadError>,
+) -> Result<Answered<T>, ExportError> {
     let (mut stalled, mut settled) = (0_usize, 0_usize);
     loop {
-        match inputs.reads.text_at(wiki, Some(view), block, path) {
-            Ok(text) => return Ok(Got::Read(text)),
+        match ask(inputs.reads) {
+            Ok(answer) => return Ok(Answered::Read(answer)),
             Err(ReadError::NotCheckedYet) => {}
             Err(e) => return Err(unreadable(path, block, &e.to_string())),
         }
@@ -529,7 +577,7 @@ fn read_text(
             .reads
             .unattributable_reason(wiki, Some(view), block, path)
         {
-            Ok(Some(reason)) => return Ok(Got::Never(reason)),
+            Ok(Some(reason)) => return Ok(Answered::Never(reason)),
             Ok(None) => {}
             Err(e) => {
                 return Err(unreadable(
@@ -549,7 +597,7 @@ fn read_text(
             Ok(Warmed::AtTip) => {
                 settled += 1;
                 if settled > SETTLED_RETRIES {
-                    return Ok(Got::Never(Unattributable::NoWriterKnown));
+                    return Ok(Answered::Never(Unattributable::NoWriterKnown));
                 }
             }
             Ok(Warmed::Short { advanced }) => {

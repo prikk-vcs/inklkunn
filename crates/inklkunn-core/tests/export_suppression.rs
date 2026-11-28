@@ -1130,6 +1130,118 @@ fn what_no_bundle_carries_changes_nothing_of_it_and_is_not_declared() {
     assert!(!manifest.contains("tombstones") && !manifest.contains("hidden by moderation"));
 }
 
+/// The tip's files and the history of [`history`] with one change more: an import's, that wrote two files and the sidecar of one of them.
+fn stand_with_files() -> Stand {
+    let mut files = files();
+    files.insert("attachments/tray.png".to_owned(), "TRAY-BYTES".to_owned());
+    files.insert(
+        "attachments/tray.png.meta.yaml".to_owned(),
+        "license: CC0-1.0\nattribution: Ann\n".to_owned(),
+    );
+    files.insert("attachments/seed.png".to_owned(), "SEED-BYTES".to_owned());
+    let mut blocks = history();
+    let import = Message::import(
+        summary("Import the pictures"),
+        SystemLabel::inklkunn(),
+        inklkunn_core::message::ImportSource::new("folder sha256:00aa").expect("a source"),
+    );
+    blocks.push(block(
+        B4,
+        5,
+        "a4",
+        &import,
+        &[
+            ("add", "attachments/tray.png"),
+            ("add", "attachments/tray.png.meta.yaml"),
+            ("add", "attachments/seed.png"),
+        ],
+    ));
+    Stand::new(files, blocks).identified("pages/Gone.md", "gone-1")
+}
+
+/// What an export of [`stand_with_files`] says about its attachments: the files it holds, and the manifest.
+fn attachments_of(files: &BTreeMap<String, Vec<u8>>) -> Vec<String> {
+    files
+        .keys()
+        .filter(|p| p.starts_with("attachments/"))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn a_hidden_file_and_its_sidecar_are_left_out_and_listed_in_the_manifest_and_an_unhide_brings_them_back() {
+    let plain = export_as(&extended("files-plain"), &stand_with_files(), "bundle");
+    assert_eq!(
+        attachments_of(&plain),
+        [
+            "attachments/seed.png",
+            "attachments/tray.png",
+            "attachments/tray.png.meta.yaml"
+        ]
+    );
+    assert!(text(&plain, "wiki-bundle.yaml").contains("  attachments: 2\n"));
+    let r = extended("files");
+    // The one file and its sidecar, hidden by two records of one act, as the moderator's act makes them.
+    let hide = plant(
+        &r,
+        HiddenItemKind::PageRevision,
+        B4,
+        Some("attachments/tray.png"),
+        &["content"],
+        ReasonCategory::Copyright,
+    );
+    let side = plant(
+        &r,
+        HiddenItemKind::PageRevision,
+        B4,
+        Some("attachments/tray.png.meta.yaml"),
+        &["content"],
+        ReasonCategory::Copyright,
+    );
+    let files = export_as(&r, &stand_with_files(), "bundle");
+    assert_eq!(attachments_of(&files), ["attachments/seed.png"]);
+    let all = everything(&files);
+    assert!(
+        !all.contains("TRAY-BYTES") && !all.contains("attribution: Ann"),
+        "nothing of what is hidden is in the bundle"
+    );
+    assert!(
+        all.contains("SEED-BYTES"),
+        "a file of the same change that is not hidden is"
+    );
+    let manifest = text(&files, "wiki-bundle.yaml");
+    assert!(
+        manifest.contains("  tombstones:\n    entries: 2\n")
+            && manifest.contains(
+                "    files:\n      - path: \"attachments/tray.png\"\n        reason: \"copyright\"\n      - path: \"attachments/tray.png.meta.yaml\"\n        reason: \"copyright\"\n"
+            ),
+        "{manifest}"
+    );
+    assert!(manifest.contains("  attachments: 1\n"), "{manifest}");
+    // The pages of the same wiki are what they were, and the bundle is whole (no checksum for what is not there).
+    assert_eq!(
+        text(&files, "pages/One.md"),
+        text(&plain, "pages/One.md")
+    );
+    assert!(!text(&files, "sha256sums.txt").contains("tray.png"));
+    the_bundle_is_whole(&files);
+    // An unhide of both restores exactly: the export after it is the export before the hide.
+    unhide(&r, &hide);
+    unhide(&r, &side);
+    assert_eq!(export_as(&r, &stand_with_files(), "again"), plain);
+}
+
+#[test]
+fn a_hide_of_the_change_that_wrote_the_files_leaves_out_every_file_it_wrote() {
+    let r = extended("files-change");
+    page_hide(&r, B4, &["content"]);
+    let files = export_as(&r, &stand_with_files(), "bundle");
+    assert!(attachments_of(&files).is_empty(), "{:?}", attachments_of(&files));
+    let manifest = text(&files, "wiki-bundle.yaml");
+    assert!(manifest.contains("  attachments: 0\n"), "{manifest}");
+    the_bundle_is_whole(&files);
+}
+
 #[test]
 fn an_unhide_restores_exactly_and_the_export_after_it_is_the_export_before_the_hide() {
     let r = extended("roundtrip");
