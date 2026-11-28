@@ -2328,6 +2328,7 @@ keys! {
     ProposalRemovesFile => "proposal.removes_file",
     ProposalRemovesFileNote => "proposal.removes_file_note",
     ModerateItemFile => "moderate.item_file",
+    ModerateItemAFile => "moderate.item_a_file",
     FileLinkExpired => "file.link_expired",
 }
 

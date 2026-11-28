@@ -205,7 +205,21 @@ async fn one_file_is_hidden_with_its_sidecar_while_the_page_its_change_wrote_sta
     assert_eq!(gone.status, StatusCode::GONE);
     let page = read(&e, PAGE, None).await;
     assert!(page.body().contains("This file is hidden by moderation."));
-    let log = read(&e, "/handbook/-/moderation", None).await;
+    // M-3: the log is public, and a file's name may be what is to be hidden (a name that is a person's): only the people who moderate read it.
+    for who in [None, Some(e.reader.clone()), Some(e.author.clone())] {
+        let log = read(&e, "/handbook/-/moderation", who.as_ref()).await;
+        assert!(
+            log.body().contains("A file") && !log.body().contains("tray.png"),
+            "{who:?}: {}",
+            log.body()
+        );
+        assert!(
+            !log.body().contains("/-/attachment/"),
+            "no address that names the file: {}",
+            log.body()
+        );
+    }
+    let log = read(&e, "/handbook/-/moderation", Some(&e.maintainer)).await;
     assert!(log.body().contains("The file tray.png"), "{}", log.body());
     assert!(
         !log.body().contains("page-revision") && !log.body().contains("A change in the history"),

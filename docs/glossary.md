@@ -2102,6 +2102,7 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `proposal.removes_file` | on a proposal's page: a file it removes, with no note (`{name}`) | "Removes the file {name}." | "ファイル {name} を削除します。" |
 | `proposal.removes_file_note` | on a proposal's page: a file it removes together with its license note | "Removes the file {name} and its license note." | "ファイル {name} とそのライセンスのメモを削除します。" |
 | `moderate.item_file` | in the moderation log and on its forms: what a hide or a restore of one file is about (`{name}`); the record's own kind is a storage token and is never shown | "The file {name}" | "ファイル {name}" |
+| `moderate.item_a_file` | in the moderation log, to everyone but the people who moderate: what a hide or a restore of one file is about, **without the file's name** (a name can be what is hidden; the people who moderate read it in `moderate.item_file`) | "A file" | "ファイル" |
 | `file.link_expired` | the plain-text answer (status 403) of the content origin to a request for a file or a page's source of a restricted wiki whose signed address is genuine and is over: it says only that, since only someone once given the address holds one (RFC 011 D-4) | "This link has expired; reload the page." | "このリンクの有効期限が切れました。ページを再読み込みしてください。" |
 
 ## 3. Words the interface does not say

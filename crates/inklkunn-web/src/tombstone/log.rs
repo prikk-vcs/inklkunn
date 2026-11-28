@@ -80,10 +80,14 @@ fn file_of(row: &LogRow) -> Option<&str> {
 }
 
 /// What a row is about, in the reader's words: the kind and the start of the identifier. No content.
-fn item_head(t: T, row: &LogRow) -> String {
+fn item_head(t: T, row: &LogRow, may_name: bool) -> String {
     let short: String = row.item.id.chars().take(12).collect();
     let item = match row.item.kind {
         // One file's hide is a record of a page revision whose reference is the file's path: the screen says *the file*, never the kind.
+        // **The name is for the people who moderate** (as the note is): the log is public, and a file's name can be what a hide is for.
+        HiddenItemKind::PageRevision if file_of(row).is_some() && !may_name => {
+            t.get(Key::ModerateItemAFile)
+        }
         HiddenItemKind::PageRevision if file_of(row).is_some() => t
             .msg(Key::ModerateItemFile)
             .with(
@@ -140,13 +144,13 @@ fn row_view(t: T, slug: &str, row: &LogRow, may_restore: bool) -> RowView {
     let link = (row.item.kind == HiddenItemKind::PageRevision).then(|| LinkView {
         // A file's row leads to the page about the file; every other row to the change.
         href: match file_of(row) {
-            Some(rel) => crate::attachment::page_path(slug, rel),
-            None => change_path(slug, None, &row.item.id),
+            Some(rel) if may_restore => crate::attachment::page_path(slug, rel),
+            _ => change_path(slug, None, &row.item.id),
         },
         label: String::new(),
     });
     RowView {
-        head: item_head(t, row),
+        head: item_head(t, row, may_restore),
         link,
         facts,
         authority: t
