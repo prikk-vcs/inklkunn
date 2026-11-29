@@ -3507,6 +3507,26 @@ pub const CATALOG: &[Entry] = &[
         "A change to the rules of this wiki is proposed on its own: a proposal that changes constitution.yaml, policy.yaml or interwiki.yaml cannot change a page or anything else.",
     ),
     msg(
+        "invalid.attachment_write",
+        "Files cannot be added or changed by a proposal yet. A proposal can only remove a file.",
+    ),
+    msg(
+        "invalid.attachment_sidecar_alone",
+        "A file's license note is removed only with its file.",
+    ),
+    msg(
+        "invalid.attachment_sidecar_left",
+        "A file is removed together with its license note, and this file has one that the proposal does not remove.",
+    ),
+    msg(
+        "invalid.attachment_not_there",
+        "This file is not in the wiki as the proposal was written, so there is nothing to remove.",
+    ),
+    msg(
+        "invalid.attachment_name",
+        "This is not the name of a file of the wiki, so it cannot be removed.",
+    ),
+    msg(
         "invalid.namespace_mapped",
         "{prefix} is a prefix of this wiki's interwiki map and leads to {host}. A page whose title begins with it (as {prefix}/ or {prefix}:) could not be reached by its own title, so choose another title.",
     ),

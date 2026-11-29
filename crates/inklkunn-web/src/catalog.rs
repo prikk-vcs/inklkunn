@@ -1775,6 +1775,11 @@ keys! {
     GovernanceFoundMore => "governance.found_more",
     InvalidGovernancePath => "invalid.governance_path",
     InvalidGovernanceMixed => "invalid.governance_mixed",
+    InvalidAttachmentWrite => "invalid.attachment_write",
+    InvalidAttachmentSidecarAlone => "invalid.attachment_sidecar_alone",
+    InvalidAttachmentSidecarLeft => "invalid.attachment_sidecar_left",
+    InvalidAttachmentNotThere => "invalid.attachment_not_there",
+    InvalidAttachmentName => "invalid.attachment_name",
     InvalidNamespaceMapped => "invalid.namespace_mapped",
     ProposalApprovalsUnreachable => "proposal.approvals_unreachable",
     // governance: the refusals of acceptance and the approvals warning (RFC 006 D-1, D-4; handoff G-T1 part C): end

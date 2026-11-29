@@ -615,6 +615,7 @@ fn every_reason_a_write_is_refused_with_is_described_by_the_operations_that_can_
             | I::DuplicatePath
             | I::RenameToSelf
             | I::PathOutsidePages
+            | I::AttachmentWrite
             | I::PathNotCanonical
             | I::PathCollides
             | I::FrontUnreadable
@@ -630,8 +631,13 @@ fn every_reason_a_write_is_refused_with_is_described_by_the_operations_that_can_
             I::CommentEmpty | I::CommentNul | I::BadAnchor => vec![Where::Comment],
             I::CommentTooLong => vec![Where::Comment, Where::Decision],
             I::ReasonMissing | I::ReasonTooLong => vec![Where::Reason],
-            // Setting one proposal aside for another is a form's act: the API has no endpoint for it.
-            I::SupersedeSelf => vec![Where::NoEndpoint],
+            // Setting one proposal aside for another is a form's act: the API has no endpoint for it. Nor has it the removal of a file
+            // (N-7): the form of the page about a file sends it, and the API only says that a write under `attachments/` is none.
+            I::SupersedeSelf
+            | I::AttachmentSidecarAlone
+            | I::AttachmentSidecarLeft
+            | I::AttachmentNotThere
+            | I::AttachmentName => vec![Where::NoEndpoint],
         }
     }
     let document = document(&real_table(), &docs()).unwrap();
@@ -648,6 +654,11 @@ fn every_reason_a_write_is_refused_with_is_described_by_the_operations_that_can_
         I::DuplicatePath,
         I::RenameToSelf,
         I::PathOutsidePages,
+        I::AttachmentWrite,
+        I::AttachmentSidecarAlone,
+        I::AttachmentSidecarLeft,
+        I::AttachmentNotThere,
+        I::AttachmentName,
         I::PathNotCanonical,
         I::PathCollides,
         I::FrontUnreadable,

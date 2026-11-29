@@ -3561,6 +3561,26 @@ pub const CATALOG: &[Entry] = &[
         "この Wiki のルールの変更は、それだけで提案します。constitution.yaml、policy.yaml、interwiki.yaml を変更する提案では、ページなどほかのものを変更できません。",
     ),
     msg(
+        "invalid.attachment_write",
+        "ファイルの追加や変更は、まだ提案ではできません。提案でできるのはファイルの削除だけです。",
+    ),
+    msg(
+        "invalid.attachment_sidecar_alone",
+        "ファイルのライセンスのメモは、そのファイルと一緒でなければ削除できません。",
+    ),
+    msg(
+        "invalid.attachment_sidecar_left",
+        "ファイルはライセンスのメモと一緒に削除します。このファイルにはメモがありますが、提案にはそのメモの削除が含まれていません。",
+    ),
+    msg(
+        "invalid.attachment_not_there",
+        "提案を書いた時点の Wiki にこのファイルはないため、削除するものがありません。",
+    ),
+    msg(
+        "invalid.attachment_name",
+        "これは Wiki のファイルの名前ではないため、削除できません。",
+    ),
+    msg(
         "invalid.namespace_mapped",
         "{prefix} は、この Wiki の Wiki 間リンクの対応表で {host} につながる接頭辞です。この接頭辞で始まるタイトルのページは、そのタイトルでは開けなくなるため、別のタイトルにしてください。",
     ),

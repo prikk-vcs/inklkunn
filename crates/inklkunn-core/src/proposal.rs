@@ -349,6 +349,18 @@ pub enum Invalid {
     /// together is one change to the rules and is allowed. Refused when a draft is saved, when it is sent, at each revision,
     /// and again when the proposal is accepted.
     GovernanceMixed,
+    /// **An attachment is written by a proposal** (the 0.6.0 build's N-7; RFC 011 D-6): a proposal only ever *removes* a file, and a file
+    /// is added or changed by no proposal yet.
+    AttachmentWrite,
+    /// **A sidecar is removed alone** (N-7): a file's license note goes only with its file.
+    AttachmentSidecarAlone,
+    /// **A file is removed without the sidecar the base has for it** (N-7): the note goes with its file.
+    AttachmentSidecarLeft,
+    /// **A file the base does not have is removed** (N-7): the proposal would change nothing (or, on a tip that moved, the wrong thing).
+    AttachmentNotThere,
+    /// **A path under `attachments/` that is not the name of a file** (N-7): a name a file may have is the one rule of the file route and of
+    /// a link ([`crate::read::attachment_path`]).
+    AttachmentName,
     /// A page that is not at the base has a path other than the one its title gives (P4).
     PathNotCanonical,
     /// A new path collides, on a case-insensitive file system, with a page that stays or with another new path;
@@ -692,7 +704,7 @@ fn validate(
         } else if files::is_attachment_path(&f.path) {
             // An attachment is only ever **removed** (RFC 011 D-6: a write is the upload's, P-4), and the set of removals is judged below.
             if f.text.is_some() {
-                return Err(Invalid::PathOutsidePages);
+                return Err(Invalid::AttachmentWrite);
             }
         } else if !files::is_page_path(&f.path) && crate::knowledge::family_of(&f.path).is_none() {
             return Err(Invalid::PathOutsidePages);

@@ -206,6 +206,11 @@ pub(super) fn prepare(
                     if GovernanceFile::of_path(path).is_none() && !removal {
                         return Err(req.unacceptable(Invalid::GovernancePath));
                     }
+                } else if inklkunn_core::proposal::files::is_attachment_path(path)
+                    && file.text.is_some()
+                {
+                    // A write under `attachments/` says what is wrong in its own sentence (N-7).
+                    return Err(req.unacceptable(Invalid::AttachmentWrite));
                 } else if !is_inside_pages(path) {
                     return Err(
                         req.unacceptable_with("path-outside-pages", t.get(Key::InvalidIncomplete))

@@ -154,6 +154,11 @@ pub(crate) fn invalid_text(t: T, why: Invalid) -> String {
         Invalid::FrontUnreadable => t.get(Key::ProposeFrontUnreadable),
         Invalid::GovernancePath => t.get(Key::InvalidGovernancePath),
         Invalid::GovernanceMixed => t.get(Key::InvalidGovernanceMixed),
+        Invalid::AttachmentWrite => t.get(Key::InvalidAttachmentWrite),
+        Invalid::AttachmentSidecarAlone => t.get(Key::InvalidAttachmentSidecarAlone),
+        Invalid::AttachmentSidecarLeft => t.get(Key::InvalidAttachmentSidecarLeft),
+        Invalid::AttachmentNotThere => t.get(Key::InvalidAttachmentNotThere),
+        Invalid::AttachmentName => t.get(Key::InvalidAttachmentName),
         Invalid::BadPath
         | Invalid::PathOutsidePages
         | Invalid::PathNotCanonical

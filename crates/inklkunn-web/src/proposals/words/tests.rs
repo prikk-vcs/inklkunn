@@ -40,3 +40,58 @@ fn a_governance_file_in_another_view_is_refused_as_a_page_in_both_languages_with
         );
     }
 }
+
+/// N-7: each refusal of the admission of a file's removal says what is wrong in its own sentence, in both languages, and none is the
+/// generic *the form was not complete*.
+#[test]
+fn each_refusal_of_a_files_removal_says_what_is_wrong_in_its_own_sentence_and_never_the_generic_one()
+ {
+    use inklkunn_core::proposal::Invalid;
+    let cases = [
+        (
+            Invalid::AttachmentSidecarAlone,
+            "A file's license note is removed only with its file.",
+        ),
+        (
+            Invalid::AttachmentSidecarLeft,
+            "A file is removed together with its license note, and this file has one that the proposal does not remove.",
+        ),
+        (
+            Invalid::AttachmentWrite,
+            "Files cannot be added or changed by a proposal yet. A proposal can only remove a file.",
+        ),
+        (
+            Invalid::AttachmentNotThere,
+            "This file is not in the wiki as the proposal was written, so there is nothing to remove.",
+        ),
+        (
+            Invalid::AttachmentName,
+            "This is not the name of a file of the wiki, so it cannot be removed.",
+        ),
+    ];
+    let mut japanese = Vec::new();
+    for (why, english) in cases {
+        let en = T::new(EN);
+        let page = refusal(en, &ProposalError::Invalid(why)).expect("a page of its own");
+        assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY, "{why:?}");
+        assert!(
+            page.paragraphs.iter().any(|p| p == english),
+            "{why:?}: {:?}",
+            page.paragraphs
+        );
+        let ja = T::new(Lang::from_def(&JA_DEF));
+        let page = refusal(ja, &ProposalError::Invalid(why)).expect("a page of its own");
+        assert!(
+            page.paragraphs
+                .iter()
+                .all(|p| *p != ja.get(Key::InvalidIncomplete)),
+            "{why:?}: {:?}",
+            page.paragraphs
+        );
+        japanese.push(page.paragraphs);
+    }
+    // Five refusals, five sentences.
+    japanese.sort();
+    japanese.dedup();
+    assert_eq!(japanese.len(), 5);
+}

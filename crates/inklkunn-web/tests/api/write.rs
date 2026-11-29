@@ -2153,11 +2153,27 @@ async fn the_three_governance_files_are_what_the_api_writes_under_governance_and
     let a = propose_files_at_one(
         &c,
         &c.contributor,
-        json!([{"path": "attachments/x.md", "text": "x"}]),
+        json!([{"path": "elsewhere/x.md", "text": "x"}]),
         json!([]),
     )
     .await;
     assert_eq!(a.json().at("/reason"), "path-outside-pages", "{}", a.text());
+    // A write under `attachments/` says what is wrong in its own word and sentence (N-7), never the generic one.
+    let a = propose_files_at_one(
+        &c,
+        &c.contributor,
+        json!([{"path": "attachments/x.md", "text": "x"}]),
+        json!([]),
+    )
+    .await;
+    assert_eq!(a.status, 422, "{}", a.text());
+    assert_eq!(a.json().at("/reason"), "attachment-write", "{}", a.text());
+    assert!(
+        a.text()
+            .contains("Files cannot be added or changed by a proposal yet."),
+        "{}",
+        a.text()
+    );
 }
 
 #[tokio::test]

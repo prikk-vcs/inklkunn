@@ -104,8 +104,11 @@ pub(super) fn judge_attachment_removals(
         let named = crate::read::attachment_rel(file)
             .and_then(crate::read::attachment_path)
             .is_some_and(|checked| checked == file);
-        if !named || (sidecar && !removed.contains(file)) {
-            return Err(Invalid::PathOutsidePages);
+        if !named {
+            return Err(Invalid::AttachmentName);
+        }
+        if sidecar && !removed.contains(file) {
+            return Err(Invalid::AttachmentSidecarAlone);
         }
     }
     Ok(())
@@ -441,7 +444,7 @@ impl ProposalService {
         // refused when it is made, not left for the acceptance to find nothing to do (or, on a moved tip, the wrong thing).
         for path in &removed {
             if !self.bases.file_exists(wiki, &content.base, path)? {
-                return Err(Invalid::PathOutsidePages.into());
+                return Err(Invalid::AttachmentNotThere.into());
             }
         }
         for file in removed.iter().filter(|p| file_of_sidecar(p).is_none()) {
@@ -449,7 +452,7 @@ impl ProposalService {
             if !removed.contains(sidecar.as_str())
                 && self.bases.file_exists(wiki, &content.base, &sidecar)?
             {
-                return Err(Invalid::PathOutsidePages.into());
+                return Err(Invalid::AttachmentSidecarLeft.into());
             }
         }
         Ok(())

@@ -70,6 +70,9 @@ fn every_file_and_both_ends_of_a_rename_must_be_a_page_inside_pages() {
                 ),
                 invalid(if path == "pages/" {
                     Invalid::BadPath
+                } else if path.starts_with("attachments/") {
+                    // A write under `attachments/` says so, in its own refusal (N-7).
+                    Invalid::AttachmentWrite
                 } else {
                     Invalid::PathOutsidePages
                 }),
@@ -283,7 +286,7 @@ fn the_path_rules_hold_on_every_way_a_proposal_is_written_and_sent() {
                     proposal(vec![change("attachments/x.md", Some("x\n"))], vec![]),
                 )
                 .map(|_| ()),
-            invalid(Invalid::PathOutsidePages)
+            invalid(Invalid::AttachmentWrite)
         );
         assert_eq!(
             e.service
@@ -354,7 +357,7 @@ fn a_rollback_plan_is_judged_like_any_other_edit() {
         };
         assert_eq!(
             refused(vec![change("attachments/rules.md", Some("x\n"))]),
-            ProposalError::Invalid(Invalid::PathOutsidePages)
+            ProposalError::Invalid(Invalid::AttachmentWrite)
         );
         assert_eq!(
             refused(vec![change("pages/home.md", Some("x\n"))]),
@@ -1557,14 +1560,17 @@ fn a_file_is_removed_with_its_sidecar_and_nothing_else_under_attachments_is_prop
             Ok(()),
             "a file with no sidecar"
         );
-        // A sidecar alone, a file without the sidecar it has, a write, a rename, a name no file has.
-        for (files, why) in [
+        // A sidecar alone, a file without the sidecar it has, a write, a rename, a name no file has: **each says what is wrong in its own
+        // refusal** (N-7), never the generic one.
+        for (files, refusal, why) in [
             (
                 vec![change("attachments/tray.png.meta.yaml", None)],
+                Invalid::AttachmentSidecarAlone,
                 "a sidecar alone",
             ),
             (
                 vec![change("attachments/tray.png", None)],
+                Invalid::AttachmentSidecarLeft,
                 "a file without the sidecar the base has",
             ),
             (
@@ -1572,10 +1578,12 @@ fn a_file_is_removed_with_its_sidecar_and_nothing_else_under_attachments_is_prop
                     change("attachments/tray.png", Some("new")),
                     change("attachments/tray.png.meta.yaml", None),
                 ],
+                Invalid::AttachmentWrite,
                 "a write",
             ),
             (
                 vec![change("attachments/new.png", Some("x"))],
+                Invalid::AttachmentWrite,
                 "a write of a new file",
             ),
             (
@@ -1583,24 +1591,27 @@ fn a_file_is_removed_with_its_sidecar_and_nothing_else_under_attachments_is_prop
                     "attachments/new.png.meta.yaml",
                     Some("license: CC0\n"),
                 )],
+                Invalid::AttachmentWrite,
                 "a write of a sidecar",
             ),
             (
                 vec![change("attachments/caf\u{e9}.png", None)],
+                Invalid::AttachmentName,
                 "a name no file has",
             ),
             (
                 vec![change("attachments/.meta.yaml", None)],
+                Invalid::AttachmentName,
                 "a sidecar of nothing",
             ),
         ] {
-            assert_eq!(removal(files), invalid(Invalid::PathOutsidePages), "{why}");
+            assert_eq!(removal(files), invalid(refusal), "{why}");
         }
         // L-8: the removal of a file the base does not have (or whose sidecar it does not have) is refused when it is made, not left to the
         // acceptance to find nothing to do.
         assert_eq!(
             removal(vec![change("attachments/gone.png", None)]),
-            invalid(Invalid::PathOutsidePages),
+            invalid(Invalid::AttachmentNotThere),
             "a file the base does not have"
         );
         assert_eq!(
@@ -1608,7 +1619,7 @@ fn a_file_is_removed_with_its_sidecar_and_nothing_else_under_attachments_is_prop
                 change("attachments/seed.png", None),
                 change("attachments/seed.png.meta.yaml", None)
             ]),
-            invalid(Invalid::PathOutsidePages),
+            invalid(Invalid::AttachmentNotThere),
             "a sidecar the base does not have"
         );
         // A rename of a file, either end.
@@ -1640,7 +1651,7 @@ fn a_file_is_removed_with_its_sidecar_and_nothing_else_under_attachments_is_prop
             e.service
                 .submit(&e.author.principal, &e.wiki, &draft.id)
                 .map(|_| ()),
-            invalid(Invalid::PathOutsidePages),
+            invalid(Invalid::AttachmentSidecarLeft),
             "the sidecar appeared since the draft was saved"
         );
     });
