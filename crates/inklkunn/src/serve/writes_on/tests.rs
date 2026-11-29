@@ -418,7 +418,13 @@ fn wire(port: u16, method: &str, path: &str, headers: &[(String, String)], body:
     s.write_all(head.as_bytes()).unwrap();
     s.write_all(body).unwrap();
     let mut raw = Vec::new();
-    s.read_to_end(&mut raw).unwrap();
+    // A failure to read names the request and the port: a reset here is a server's or a helper's, and the message says whose request it was.
+    s.read_to_end(&mut raw).unwrap_or_else(|e| {
+        panic!(
+            "reading the answer to {method} {path} from port {port}: {e}{}",
+            upgrade::old_log_of(port)
+        )
+    });
     let split = raw
         .windows(4)
         .position(|w| w == b"\r\n\r\n")

@@ -1955,8 +1955,11 @@ fn a_start_recovers_every_wiki_that_needs_it_before_it_serves_and_says_so() {
         ),
         "{notes:?}"
     );
+    // A wiki that needed nothing has no word about recovery (its checkpoint record is refreshed, which is another line).
     assert!(
-        !said_now.iter().any(|n| n.contains(&format!("wiki={fine}"))),
+        !said_now
+            .iter()
+            .any(|n| n.contains("event=start.recovery") && n.contains(&format!("wiki={fine}"))),
         "{notes:?}"
     );
     assert!(

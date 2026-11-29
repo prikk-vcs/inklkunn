@@ -125,6 +125,46 @@ pub(super) fn old_cli(bin: &Path, world: &World, args: &[&str]) -> (i32, String,
     )
 }
 
+/// Has a server answered a request on `port`? **An accepted connection is not an answer** (N-18): a socket that is listening takes a
+/// connection into its queue before anything reads from it, and a connection that is taken and then dropped (a listener that is closed
+/// again, a server that is not yet serving) is reset when the request is sent and read. The old release's server is *started* when it has
+/// answered one request, with whatever status; the tests' own requests come after that, to a server that is serving.
+fn answers(port: u16) -> bool {
+    let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let request = format!("GET / HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: close\r\n\r\n");
+    if stream.write_all(request.as_bytes()).is_err() {
+        return false;
+    }
+    let mut raw = Vec::new();
+    // A reset after the answer has arrived is no matter here: what was read is looked at.
+    let _ = stream.read_to_end(&mut raw);
+    raw.starts_with(b"HTTP/1.1 ")
+}
+
+/// The ports of the old releases' servers this process started and where each one's output is: so that a request that fails on such
+/// a port says what that server had printed (N-18: a reset there is the old release's, and its own log is the only witness).
+static OLD_LOGS: std::sync::Mutex<Vec<(u16, PathBuf)>> = std::sync::Mutex::new(Vec::new());
+
+/// What the old release's server on `port` has printed so far, or nothing when `port` is not one of theirs.
+pub(super) fn old_log_of(port: u16) -> String {
+    let logs = OLD_LOGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    logs.iter()
+        .rev()
+        .find(|(p, _)| *p == port)
+        .map(|(_, log)| {
+            format!(
+                "\nthe old release's server on port {port} had printed:\n{}",
+                std::fs::read_to_string(log).unwrap_or_default()
+            )
+        })
+        .unwrap_or_default()
+}
+
 /// An earlier release's server (0.2.0, 0.3.0), a process of its own, its output in a file.
 pub(super) struct OldServer {
     child: Option<Child>,
@@ -140,6 +180,10 @@ impl OldServer {
         let (port, content_port) = crate::serve::test_ports::two_free_ports();
         let log = world.tmp.0.join("old-serve.log");
         let out = File::create(&log).unwrap();
+        OLD_LOGS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((port, log.clone()));
         let mut child = Command::new(bin)
             .arg("--dev-unconfined")
             .arg("serve")
@@ -163,7 +207,7 @@ impl OldServer {
                     std::fs::read_to_string(&log).unwrap_or_default()
                 );
             }
-            TcpStream::connect(("127.0.0.1", port)).is_ok()
+            answers(port)
         });
         OldServer {
             child: Some(child),
@@ -506,6 +550,43 @@ pub(super) fn settled(reader: &mut Browser, since: i64) {
             ))
         }
     });
+}
+
+/// N-18: a server is started when it has *answered*, not when a connection to its port was taken. A listener that takes a connection and
+/// drops it (what a closed listener, or a server that is not serving yet, does to a connection in its queue) has answered nothing; one
+/// that reads the request and writes a status line has.
+#[test]
+fn a_connection_that_is_taken_and_dropped_is_no_answer_and_a_status_line_is() {
+    use std::net::TcpListener;
+    let taken_and_dropped = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken_and_dropped.local_addr().unwrap().port();
+    let dropper = std::thread::spawn(move || {
+        let (stream, _) = taken_and_dropped.accept().unwrap();
+        drop(stream);
+    });
+    assert!(!answers(port), "a dropped connection is no answer");
+    dropper.join().unwrap();
+
+    let serving = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = serving.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = serving.accept().unwrap();
+        let mut buffer = [0_u8; 1024];
+        let _ = stream.read(&mut buffer).unwrap();
+        stream
+            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .unwrap();
+    });
+    assert!(
+        answers(port),
+        "a status line, whatever it says, is an answer"
+    );
+    server.join().unwrap();
+    // Nothing listening is no answer either.
+    let free = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    assert!(!answers(port));
 }
 
 /// A deployment that has no wiki yet, with the settings an operator keeps in both halves of an upgrade (the earlier release
