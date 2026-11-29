@@ -41,7 +41,11 @@ released from M0; this document exists so that the first release is a rehearsed 
    re-reads every `partial` and `no` in it (and every `yes`) against what the release now does.
 6. **Dry run**: `release.yml` in rehearsal mode (`workflow_dispatch`, `mode: rehearsal`) on the candidate
    commit; it builds everything, attests under a rehearsal label and pushes only the throwaway image
-   package; the real image name is never touched (the `pin-check` test proves the guard).
+   package; the real image name is never touched (the `pin-check` test proves the guard). In the `image` job's
+   rehearsal steps (amd64) it also runs **`scripts/rehearse-operations.sh` against the image it built**, with a pinned
+   `age` (`AGE_VERSION`, `AGE_SHA256_X86_64`): a backup piped through `age` into a fresh volume, a restore killed with
+   SIGKILL mid-way and run again, and `serve` on the restored volumes (N-12). The script runs on a machine too:
+   `INKLKUNN_BIN=<binary> INKLKUNN_FLAGS=--dev-unconfined bash scripts/rehearse-operations.sh`, with prikk and `age` on `PATH`.
 
 ## The tag (the architect, once the owner has authorized the release)
 

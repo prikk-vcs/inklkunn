@@ -59,6 +59,11 @@ env:
   UPGRADE_FROM_0_3_0_SHA256_X86_64: "b6f6726c2d2fd21c6b420dedab5b7ffb301afcf2f50946a5aed221c2feb84acb"
   UPGRADE_FROM_0_4_0_SHA256_X86_64: "277e7962612fe07ec380ba414ea3f8521397f6eb54499aaeed38eba3fd5b01f6"
   UPGRADE_FROM_0_5_0_SHA256_X86_64: "81f581bcdd702651fce3008599d2e8c253eee3d564c2219090a010dfc6e2043f"
+  # The age release the operations rehearsal (N-12, scripts/rehearse-operations.sh) pipes a backup through, in the `image` job's rehearsal
+  # steps (linux-amd64 only). The checksum is the sha256 of the release asset `age-v1.3.2-linux-amd64.tar.gz`: measured by downloading
+  # the asset and running sha256sum on it, and equal to the digest GitHub records for the asset (`gh api repos/FiloSottile/age/releases/tags/v1.3.2`).
+  AGE_VERSION: "1.3.2"
+  AGE_SHA256_X86_64: "cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10"
   EXPECTED_SKIPS: "470"
   RUST_TOOLCHAIN: "1.99.1"
 
@@ -267,7 +272,7 @@ jobs:
             arch: arm64
             target: aarch64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write
@@ -321,6 +326,27 @@ jobs:
             'set -eu; head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n" > /tmp/secret; chmod 600 /tmp/secret; exec /usr/local/bin/inklkunn wiki create confine-check --name "Confine check"' 2>&1)" || { echo "$OUT" >&2; echo "the built image could not confine prikk (bubblewrap's reason is above)" >&2; exit 1; }
           echo "$OUT"
           echo "$OUT" | grep -q '^created wiki confine-check ' || { echo "the built image did not create the wiki" >&2; exit 1; }
+      - name: "Install age (rehearsal: the pinned release, checked against its recorded checksum before it is unpacked; linux-amd64 only)"
+        if: inputs.mode == 'rehearsal' && matrix.arch == 'amd64'
+        run: |
+          set -euo pipefail
+          ASSET="age-v${AGE_VERSION}-linux-amd64.tar.gz"
+          curl -fsSL -o "${RUNNER_TEMP}/${ASSET}" "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/${ASSET}"
+          echo "${AGE_SHA256_X86_64}  ${RUNNER_TEMP}/${ASSET}" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/age"
+          tar -xzf "${RUNNER_TEMP}/${ASSET}" -C "${RUNNER_TEMP}/age" --strip-components=1 age/age age/age-keygen
+          echo "${RUNNER_TEMP}/age" >> "$GITHUB_PATH"
+      - name: "The operations rehearsal (rehearsal: real pipes and a real kill, in the built image; N-12, RFC 012 D-4)"
+        # `scripts/rehearse-operations.sh`, run against the image this job just built: a wiki is made; `serve` is started; `backup --to - |
+        # age | age -d | restore --from -` goes into a fresh volume; a second restore is killed with SIGKILL mid-way, `serve` refuses over
+        # `.restoring/`, and the restore is run again; `serve` is started on each restored volume and `/-/health` and a page are read. The
+        # image runs with the same three `--security-opt` settings the confinement check above uses (the script's own). Any failure fails
+        # the job, with the logs of the step that failed.
+        if: inputs.mode == 'rehearsal' && matrix.arch == 'amd64'
+        run: |
+          set -euo pipefail
+          age --version
+          INKLKUNN_IMAGE="inklkunn-built:${ARCH}" bash scripts/rehearse-operations.sh
       - name: Push the image (tag push)
         if: github.event_name == 'push'
         run: |
