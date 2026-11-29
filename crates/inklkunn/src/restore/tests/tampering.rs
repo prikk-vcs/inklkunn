@@ -291,14 +291,18 @@ fn a_changed_backup_id_is_refused_for_the_tag_that_covers_it_and_the_restore_say
     // had, is not authentic; and an authentic one with an id that is not 32 hex digits is not a manifest this program made.
     let original = read_tar(&good.archive).pop().unwrap().3;
     let mut json: serde_json::Value = serde_json::from_slice(&original).unwrap();
-    let id = json["manifest"]["backup_id"].as_str().unwrap().to_owned();
+    let id = json
+        .pointer("/manifest/backup_id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap()
+        .to_owned();
     assert!(archive::is_backup_id(&id), "{id}");
     let other = if id.starts_with('0') {
         format!("1{}", id.get(1..).unwrap())
     } else {
         format!("0{}", id.get(1..).unwrap())
     };
-    json["manifest"]["backup_id"] = serde_json::Value::String(other);
+    *json.pointer_mut("/manifest/backup_id").unwrap() = serde_json::Value::String(other);
     let changed = good.world.tmp.0.join("changed-id.tar");
     parts(&good.world, &good.archive)
         .write_with_manifest_bytes(&changed, serde_json::to_vec(&json).unwrap());
