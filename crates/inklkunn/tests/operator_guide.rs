@@ -421,3 +421,91 @@ fn the_sentences_a_deployment_must_not_lose_are_there() {
         );
     }
 }
+
+/// N-13 and N-16: the guide's account of the log is the program's. **Every `start.*` event the program has is in the guide's table
+/// and every one the table names is the program's**, and the request line the guide shows has the fields the program writes, in its
+/// order.
+#[test]
+fn the_log_the_guide_describes_is_the_programs() {
+    let vocabulary = read(root().join("../inklkunn-web/src/logline/vocabulary.rs"));
+    let logline = read(root().join("../inklkunn-web/src/logline.rs"));
+    let pages = pages();
+    let watching = collapse(
+        &pages
+            .iter()
+            .find(|(n, _)| n == "operator-watching.md")
+            .expect("the page")
+            .1,
+    );
+    // The events of the start, from the vocabulary: `pub const NAME: &str = "start.what";`.
+    let program: BTreeSet<String> = vocabulary
+        .lines()
+        .filter_map(|l| l.split("= \"start.").nth(1))
+        .filter_map(|rest| rest.split('"').next())
+        .map(|name| format!("start.{name}"))
+        .collect();
+    assert!(
+        program.len() >= 20,
+        "the vocabulary's start events: {program:?}"
+    );
+    for event in &program {
+        assert!(
+            watching.contains(&format!("`{event}`")),
+            "the guide's table lacks `{event}`"
+        );
+    }
+    // The guide names no event the program does not have.
+    for part in watching.split("`start.").skip(1) {
+        let name = part.split('`').next().unwrap_or_default();
+        assert!(
+            program.contains(&format!("start.{name}")),
+            "the guide names `start.{name}`, which the program does not say"
+        );
+    }
+    // The request line: the fields in the order `request_line` writes them.
+    assert!(
+        logline.contains(".word(vocabulary::field::METHOD, method)")
+            && logline.contains(".word(\"route\", route)")
+            && logline.contains(".count(\"status\", u64::from(status))")
+            && logline.contains(".count(\"ms\", millis)"),
+        "the request line's fields are not the ones the guide shows"
+    );
+    assert!(
+        watching.contains("event=request request=")
+            && watching.contains(" method=GET route=/{slug}/{title} status=200 ms=4"),
+        "the guide shows the request line"
+    );
+    for word in [
+        "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "other",
+    ] {
+        assert!(
+            vocabulary.contains(&format!("= \"{word}\";"))
+                && watching.contains(&format!("`{word}`")),
+            "the method word {word} is in the program and the guide"
+        );
+    }
+    // The first line a start writes has the fields the guide shows.
+    let serve = read(root().join("src/serve.rs"));
+    for field in [
+        "VERSION", "BIND", "CONFINED", "SIGNING", "FLOOR", "PRIKK", "WIKIS",
+    ] {
+        assert!(
+            serve.contains(&format!("field::{field}")),
+            "the start's line no longer has {field}"
+        );
+    }
+    for shown in [
+        "version=",
+        "bind=",
+        "confined=",
+        "signing=",
+        "floor=",
+        "prikk=",
+        "wikis=",
+    ] {
+        assert!(
+            watching.contains(shown),
+            "the guide's start line lacks {shown}"
+        );
+    }
+}

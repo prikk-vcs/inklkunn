@@ -637,7 +637,7 @@ fn a_directory_made_by_the_0_2_0_binary_is_opened_migrated_and_used_by_this_tree
         running
             .banner
             .iter()
-            .any(|l| l.contains("accepting proposals: the signer is open")),
+            .any(|l| l.contains("event=start.server") && l.contains("signing=yes")),
         "the signer did not open over the key store 0.2.0 made: {:?}",
         running.banner
     );

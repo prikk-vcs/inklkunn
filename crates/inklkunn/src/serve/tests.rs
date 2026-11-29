@@ -275,7 +275,10 @@ fn a_started_server_answers_over_a_socket_with_its_headers_and_stops_when_told()
     );
     let prepared = prepare(&s, &w, IdentityAuthority::for_tests()).unwrap();
     assert!(
-        prepared.banner.iter().any(|l| l.contains("UNCONFINED")),
+        prepared
+            .banner
+            .iter()
+            .any(|l| l.render_for(None).contains("confined=no")),
         "{:?}",
         prepared.banner
     );
@@ -338,9 +341,14 @@ fn a_started_server_answers_over_a_socket_with_its_headers_and_stops_when_told()
     let (result, banner) = server.join().unwrap();
     assert!(result.is_ok(), "{result:?}");
     assert!(
-        banner.contains("serving http://localhost:") && banner.contains("prikk 0.5"),
+        banner.contains("event=start.server")
+            && banner.contains(&format!("bind=127.0.0.1:{app}"))
+            && banner.contains("prikk=0.5")
+            && banner.contains("confined=no"),
         "{banner}"
     );
+    // The origins are settings the operator knows: the start's line does not repeat them (N-13).
+    assert!(!banner.contains("localhost"), "{banner}");
 }
 
 fn bind(text: &str) -> std::net::SocketAddr {
@@ -355,28 +363,37 @@ fn no_declared_proxy_is_warned_about_for_any_bind_and_declaring_one_ends_it() {
         "192.0.2.10:8080",
         "[2001:db8::1]:8080",
     ] {
-        let w = proxy_warning(bind(reachable), false).expect(reachable);
+        let w = proxy_warning(bind(reachable), false)
+            .expect(reachable)
+            .render_for(None);
         assert!(
-            w.starts_with("warning: ") && !w.contains('\n'),
+            w.starts_with("level=warn event=start.proxy_not_declared ") && !w.contains('\n'),
             "one line: {w}"
         );
         assert!(
             w.contains("INKLKUNN_TRUSTED_PROXIES"),
             "names the setting: {w}"
         );
-        assert!(w.contains(reachable), "names the address: {w}");
+        assert!(
+            w.contains(&format!("bind={reachable}"))
+                || w.contains(&format!("bind=\"{reachable}\"")),
+            "names the address: {w}"
+        );
+        assert!(w.contains("loopback=no"), "says it is not loopback: {w}");
         assert!(w.contains("lock everyone out"), "says what happens: {w}");
     }
     // G1: the default bind is a loopback one and the likeliest deployment is a TLS proxy on the same host.
     for loopback in ["127.0.0.1:8080", "[::1]:8080", "127.0.0.2:1"] {
-        let w = proxy_warning(bind(loopback), false).expect(loopback);
+        let w = proxy_warning(bind(loopback), false)
+            .expect(loopback)
+            .render_for(None);
         assert!(
-            w.starts_with("warning: ") && !w.contains('\n'),
+            w.starts_with("level=warn event=start.proxy_not_declared ") && !w.contains('\n'),
             "one line: {w}"
         );
         assert!(
             w.contains("INKLKUNN_TRUSTED_PROXIES")
-                && w.contains(loopback)
+                && w.contains("loopback=yes")
                 && w.contains("lock everyone out"),
             "{w}"
         );
@@ -389,21 +406,39 @@ fn no_declared_proxy_is_warned_about_for_any_bind_and_declaring_one_ends_it() {
 
 #[test]
 fn the_start_notes_put_the_banner_first_and_the_warning_after_it_whatever_the_bind() {
+    let banner = [Line::info(event::START_SERVER)];
     let notes = |addr: &str| {
         let web = WebConfig::new(addr, "https://wiki.example", "https://content.example").unwrap();
         let mut err = Vec::new();
-        write_start_notes(&mut err, &["the banner".to_owned()], &[], &web, false);
+        write_start_notes(&mut err, &banner, &[], &web, false);
         String::from_utf8(err).unwrap()
     };
     let open = notes("0.0.0.0:8080");
     let lines: Vec<&str> = open.lines().collect();
-    assert_eq!(lines.first(), Some(&"the banner"));
+    assert!(
+        lines
+            .first()
+            .is_some_and(|l| l.starts_with("level=info event=start.server")),
+        "{open}"
+    );
     assert_eq!(lines.len(), 2, "{open}");
-    assert!(lines.get(1).unwrap().starts_with("warning: "), "{open}");
+    assert!(
+        lines
+            .get(1)
+            .unwrap()
+            .starts_with("level=warn event=start.proxy_not_declared "),
+        "{open}"
+    );
     let loopback = notes("127.0.0.1:8080");
     let lines: Vec<&str> = loopback.lines().collect();
     assert_eq!(lines.len(), 2, "{loopback}");
-    assert!(lines.get(1).unwrap().starts_with("warning: "), "{loopback}");
+    assert!(
+        lines
+            .get(1)
+            .unwrap()
+            .starts_with("level=warn event=start.proxy_not_declared "),
+        "{loopback}"
+    );
 }
 
 #[test]
@@ -415,8 +450,17 @@ fn a_declared_trusted_proxy_ends_the_warning_and_a_typo_stops_the_start() {
     )
     .unwrap();
     let mut err = Vec::new();
-    write_start_notes(&mut err, &["the banner".to_owned()], &[], &web, true);
-    assert_eq!(String::from_utf8(err).unwrap(), "the banner\n");
+    write_start_notes(
+        &mut err,
+        &[Line::info(event::START_SERVER)],
+        &[],
+        &web,
+        true,
+    );
+    assert_eq!(
+        String::from_utf8(err).unwrap(),
+        "level=info event=start.server\n"
+    );
 
     let d = dir("proxies");
     let mut w = web_settings();
@@ -439,12 +483,17 @@ fn web_settings() -> WebSettings {
 fn an_open_door_is_said_at_every_start_and_a_closed_one_needs_no_word() {
     use inklkunn_auth::JoinPolicy;
     assert_eq!(join_note(JoinPolicy::Off), None);
-    let anyone = join_note(JoinPolicy::Anyone).unwrap();
+    let anyone = join_note(JoinPolicy::Anyone).unwrap().render_for(None);
     assert!(
-        anyone.contains("INKLKUNN_JOIN=anyone")
+        anyone.contains("event=start.join_open")
+            && anyone.contains("join=anyone")
+            && anyone.contains("INKLKUNN_JOIN=anyone")
             && anyone.contains("anyone who can reach this server"),
         "{anyone}"
     );
-    let provider = join_note(JoinPolicy::Provider).unwrap();
-    assert!(provider.contains("open registration"), "{provider}");
+    let provider = join_note(JoinPolicy::Provider).unwrap().render_for(None);
+    assert!(
+        provider.contains("join=provider") && provider.contains("open registration"),
+        "{provider}"
+    );
 }

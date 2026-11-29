@@ -516,43 +516,65 @@ fn a_second_look_that_fails_is_said_once_and_takes_the_retry_pause() {
 #[test]
 fn the_start_up_resume_says_a_store_error_in_a_line_and_goes_on() {
     let all = wikis(3);
+    let [id0, id1, id2]: [String; 3] = all
+        .iter()
+        .map(|w| w.id.to_string())
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
     let [s0, s1, _]: [String; 3] = all
         .iter()
         .map(|w| w.slug.to_string())
         .collect::<Vec<_>>()
         .try_into()
         .unwrap();
-    // The wiki list fails: one line, nothing else.
+    // The wiki list fails: one line, nothing else, and **nothing of the error's text** (N-13: it can name a path).
     let notes = resume_notes(Err::<Vec<WikiRecord>, _>("the store\nsaid no"), |_| {
         Ok::<bool, String>(true)
     });
     assert_eq!(notes.len(), 1, "{notes:?}");
-    assert!(notes.iter().all(|l| !l.contains('\n')), "{notes:?}");
+    let said: Vec<String> = notes.iter().map(|l| l.render_for(None)).collect();
+    assert!(said.iter().all(|l| !l.contains('\n')), "{said:?}");
     assert!(
-        notes.iter().all(|l| l.contains("the store said no")),
-        "{notes:?}"
+        said.iter()
+            .all(|l| l.contains("event=start.wikis_not_listed")
+                && l.contains("step=resume")
+                && !l.contains("the store")
+                && !l.contains("said no")),
+        "{said:?}"
     );
-    // One wiki's hide cannot be looked at: a line that names it; the others are resumed or not as they are.
+    // One wiki's hide cannot be looked at: a line that names it by id; the others are resumed or not as they are.
     let notes = resume_notes(Ok::<_, String>(all), |wiki| {
         let slug = wiki.slug.to_string();
         if slug == s0 {
             Ok(true)
         } else if slug == s1 {
-            Err("it\nfailed".to_owned())
+            Err("it\nfailed with /a/path".to_owned())
         } else {
             Ok(false)
         }
     });
     assert_eq!(notes.len(), 2, "{notes:?}");
-    let [resumed, unreadable]: [String; 2] = notes.try_into().unwrap();
+    let [resumed, unreadable]: [String; 2] = notes
+        .iter()
+        .map(|l| l.render_for(None))
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
     assert!(
-        resumed.contains(&s0) && resumed.contains("in force"),
+        resumed.contains(&format!("event=start.writes_index_resumed wiki={id0} "))
+            && resumed.contains("in force")
+            && !resumed.contains(&s0),
         "{resumed:?}"
     );
     assert!(
-        unreadable.contains(&s1) && unreadable.contains("it failed") && !unreadable.contains('\n'),
+        unreadable.contains(&format!("event=start.writes_index_not_resumed wiki={id1} "))
+            && !unreadable.contains("failed")
+            && !unreadable.contains("/a/path")
+            && !unreadable.contains('\n'),
         "{unreadable:?}"
     );
+    assert!(!unreadable.contains(&id2));
     // Nothing in force and nothing wrong: no line.
     assert!(resume_notes(Ok::<_, String>(wikis(2)), |_| Ok::<bool, String>(false)).is_empty());
 }

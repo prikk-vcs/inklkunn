@@ -60,6 +60,36 @@ end-to-end tests with a capture of the log and fails on any planted marker of th
 the query string that carries a signed address; what it keeps is your choice, and
 [the proxy page](operator-hosts-and-proxy.md#the-proxys-logs-hold-what-inklkunns-log-never-does) says what to leave out.
 
-Each start also says what it found and did: a staging directory a killed backup left, a creation a killed process
-left, how many seed directories it removed after an unclean stop, and the warnings the other pages name (no trusted
-proxy declared, a secret file others can read, an open `INKLKUNN_JOIN`).
+### What a start says
+
+**A start's lines are the same kind of line, and hold nothing you set.** The first is `event=start.server`:
+
+```
+level=info event=start.server version=0.6.0 bind=127.0.0.1:8080 confined=yes signing=yes floor=0.54.0 prikk=0.59.0 wikis=3
+```
+
+The address is the one the server binds, prikk's version is read as three numbers, `floor` is the oldest prikk this
+version runs with, and `wikis` is how many the store lists. **The origins, the data, key and seed directories, the
+secret file's path and the wikis' names are not in it, nor in any line below**: a wiki is named by its id (`wiki=…`;
+`inklkunn status` lists the wikis with their names), and what to do about it is a sentence the program carries (`msg=…`),
+never the text of an error. A line at `level=warn` is one to read:
+
+| `event=` | Said when |
+|---|---|
+| `start.server` | the server is up (at `warn` when prikk is not confined by bubblewrap: `confined=no`) |
+| `start.proxy_not_declared` | no trusted proxy is declared (`INKLKUNN_TRUSTED_PROXIES`); `loopback=yes` for a loopback bind |
+| `start.join_open` | `INKLKUNN_JOIN` is `anyone` or `provider` (`join=…`): an open door is said at every start |
+| `start.signer_off` | the server cannot sign (`kind=secret-file-missing`, `seed-directory-not-private` or `signer-not-opened`); it still reads, stores proposals and comments, and refuses every change to the history |
+| `start.secret_file_exposed` | the secret file can be read or changed by others (`problem=group-or-others`) or is owned by another user (`problem=foreign-owner`) |
+| `start.content_addresses_off` | the content origin has no key for signed addresses, so it serves no wiki anonymous may not read |
+| `start.key_directories_removed` | the signer removed leftover key directories of a killed call (`directories=…`) |
+| `start.creation_removed`, `start.creation_completed`, `start.creation_live`, `start.creation_left_behind`, `start.creation_audit_unwritten` | what the sweep of unfinished wiki creations did to a wiki (`wiki=…`); the last: the act was done and its outcome could not be written to the audit trail |
+| `start.creations_not_examined`, `start.creations_not_removed` | the sweep could not look at the creations, or could not remove them for want of the signer (`kind=…`); the next start tries again |
+| `start.recovery_done`, `start.recovery_nothing`, `start.recovery_stopped`, `start.recovery_busy`, `start.recovery_failed`, `start.recovery_not_begun`, `start.recovery_audit_unwritten`, `start.recovery_unavailable` | what the start's recovery of a wiki that needed it came to (`reason=…`, and `at=…` where a step stopped it); a wiki recovery did not mend refuses writes and serves reads until a person runs `inklkunn wiki recover` |
+| `start.checkpoint_refreshed`, `start.checkpoint_not_refreshed`, `start.checkpoints_not_refreshed` | prikk's checkpoint record for a wiki (`kind=…` says why not), or for all of them |
+| `start.wikis_not_listed` | the store could not list the wikis for a step (`step=recovery`, `checkpoint` or `resume`); the step is tried again at the next start |
+| `start.writes_index_resumed`, `start.writes_index_not_resumed` | a wiki's background build of who wrote each page |
+| `start.provider_on`, `start.provider_missing` | provider sign-in, and joining through one that is not configured |
+
+A staging directory a killed backup left is `event=backup.staging_removed`. A start that cannot go on says why on the
+terminal, in words that name the setting; that is a refusal and not a log line.

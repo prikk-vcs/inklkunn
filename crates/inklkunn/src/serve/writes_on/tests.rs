@@ -295,7 +295,10 @@ impl Running {
         )
         .unwrap();
         let services = prepared._services.clone();
-        let (notes, banner) = (prepared.notes.clone(), prepared.banner.clone());
+        let rendered = |lines: &[inklkunn_web::logline::Line]| -> Vec<String> {
+            lines.iter().map(|l| l.render_for(None)).collect()
+        };
+        let (notes, banner) = (rendered(&prepared.notes), rendered(&prepared.banner));
         let (shutdown, stop) = Shutdown::manual();
         let (tx, rx) = std::sync::mpsc::channel();
         let join = std::thread::spawn(move || {
@@ -971,7 +974,7 @@ fn an_invited_person_signs_in_proposes_is_reviewed_and_accepted_and_the_pages_sa
         running
             .banner
             .iter()
-            .any(|l| l.contains("accepting proposals: the signer is open")),
+            .any(|l| l.contains("event=start.server") && l.contains("signing=yes")),
         "{:?}",
         running.banner
     );

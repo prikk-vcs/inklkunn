@@ -83,15 +83,11 @@ pub(crate) fn lease_config() -> LeaseConfig {
 
 /// A server without the means to sign, and the one line that says why: the kind is one of the program's own words, never the
 /// error's text or a path (N-13).
-fn off(why: &'static str) -> Assembled {
+fn off(why: &'static str, says: &'static str) -> Assembled {
     Assembled {
         acceptor: Arc::new(NoSigner),
         signing: false,
-        notes: vec![
-            Line::warn(event::START_SIGNER_OFF)
-                .kind(why)
-                .says(sentence::SIGNER_OFF),
-        ],
+        notes: vec![Line::warn(event::START_SIGNER_OFF).kind(why).says(says)],
     }
 }
 
@@ -149,10 +145,16 @@ pub(crate) fn assemble(parts: Parts) -> Assembled {
 fn assemble_signer(parts: Parts) -> Assembled {
     let settings = &parts.settings;
     if secret_file_is_missing(&settings.secret_file) {
-        return off(kind::SECRET_FILE_MISSING);
+        return off(
+            kind::SECRET_FILE_MISSING,
+            sentence::SIGNER_OFF_NO_SECRET_FILE,
+        );
     }
     if make_private_directory(&settings.seed_dir).is_err() {
-        return off(kind::SEED_DIRECTORY_NOT_PRIVATE);
+        return off(
+            kind::SEED_DIRECTORY_NOT_PRIVATE,
+            sentence::SIGNER_OFF_SEED_DIRECTORY,
+        );
     }
     let write_leases = WriteLeases::new(parts.layout.clone());
     let ledger = Arc::new(StoreLedger::new(parts.store.clone(), parts.store.clone()));
@@ -166,7 +168,7 @@ fn assemble_signer(parts: Parts) -> Assembled {
     );
     let signer = match Signer::open(config, ledger) {
         Ok(signer) => signer.with_leases(&write_leases),
-        Err(_) => return off(kind::SIGNER_NOT_OPENED),
+        Err(_) => return off(kind::SIGNER_NOT_OPENED, sentence::SIGNER_OFF_NOT_OPENED),
     };
     let signer = Arc::new(signer);
     // The verification page says when a failed check is made of what a key retirement recorded (P2′); the badge is

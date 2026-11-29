@@ -374,8 +374,8 @@ impl Running {
         tweak(&mut services);
         let services = Arc::new(services);
         prepared.site = routes::site_with(&prepared.web, Some(services.clone())).unwrap();
-        let notes = prepared.notes.clone();
-        let banner = prepared.banner.clone();
+        let notes: Vec<String> = prepared.notes.iter().map(|l| l.render_for(None)).collect();
+        let banner: Vec<String> = prepared.banner.iter().map(|l| l.render_for(None)).collect();
         let (shutdown, stop) = Shutdown::manual();
         let (tx, rx) = std::sync::mpsc::channel();
         let join = std::thread::spawn(move || {
@@ -489,7 +489,7 @@ fn a_start_without_the_secret_file_serves_a_page_and_refuses_a_write_with_one_se
     };
     world.remove_the_secret();
     let running = Running::start(&world, |_| {});
-    // ONE operator line, naming the setting and the path, saying what the server does instead.
+    // ONE operator line, naming the setting (not the path: N-13), saying what the server does instead.
     let lines: Vec<&String> = running
         .notes
         .iter()
@@ -499,7 +499,8 @@ fn a_start_without_the_secret_file_serves_a_page_and_refuses_a_write_with_one_se
     let line = lines.first().unwrap();
     assert!(!line.contains('\n'));
     assert!(
-        line.contains(&world.settings.secret_file.display().to_string())
+        line.contains("event=start.signer_off kind=secret-file-missing")
+            && !line.contains(&world.settings.secret_file.display().to_string())
             && line.contains("does not exist")
             && line
                 .contains("stores proposals and comments, and refuses every change to the history")
@@ -510,7 +511,7 @@ fn a_start_without_the_secret_file_serves_a_page_and_refuses_a_write_with_one_se
         !running
             .banner
             .iter()
-            .any(|l| l.contains("accepting proposals")),
+            .any(|l| l.contains("event=start.server") && l.contains("signing=yes")),
         "{:?}",
         running.banner
     );
@@ -561,7 +562,7 @@ fn a_start_with_the_secret_accepts_a_proposal_end_to_end_and_no_secret_reaches_a
         running
             .banner
             .iter()
-            .any(|l| l.contains("accepting proposals: the signer is open")),
+            .any(|l| l.contains("event=start.server") && l.contains("signing=yes")),
         "{:?}",
         running.banner
     );
@@ -668,14 +669,16 @@ fn a_secret_file_that_others_can_read_is_a_warning_at_start_and_the_server_still
     let lines: Vec<&String> = running
         .notes
         .iter()
-        .filter(|l| l.contains("can be read or changed by group or others"))
+        .filter(|l| l.contains("event=start.secret_file_exposed"))
         .collect();
     assert_eq!(lines.len(), 1, "{:?}", running.notes);
     let line = lines.first().unwrap();
+    // The problem is a word and the setting is named; the path and the mode (settings and a file's facts) are not in the line (N-13).
     assert!(
-        line.contains(&world.settings.secret_file.display().to_string())
+        line.contains("problem=group-or-others")
             && line.contains("INKLKUNN_SECRET_FILE")
-            && line.contains("0644")
+            && !line.contains(&world.settings.secret_file.display().to_string())
+            && !line.contains("0644")
             && !line.contains(SECRET),
         "{line}"
     );
@@ -683,7 +686,7 @@ fn a_secret_file_that_others_can_read_is_a_warning_at_start_and_the_server_still
         running
             .banner
             .iter()
-            .any(|l| l.contains("accepting proposals: the signer is open")),
+            .any(|l| l.contains("event=start.server") && l.contains("signing=yes")),
         "it is a warning only: {:?}",
         running.banner
     );
@@ -701,7 +704,7 @@ fn a_secret_that_does_not_open_the_key_store_is_the_same_server_with_one_line_th
     let lines: Vec<&String> = running
         .notes
         .iter()
-        .filter(|l| l.contains("signer could not be opened"))
+        .filter(|l| l.contains("event=start.signer_off kind=signer-not-opened"))
         .collect();
     assert_eq!(lines.len(), 1, "{:?}", running.notes);
     assert!(
@@ -896,7 +899,7 @@ fn the_acceptor_is_built_after_the_start_up_work_has_recovered_a_flagged_wiki() 
         running
             .notes
             .iter()
-            .any(|l| l.contains("needed recovery") && l.contains("was recovered")),
+            .any(|l| l.contains("event=start.recovery_done") && l.contains("reason=")),
         "{:?}",
         running.notes
     );
@@ -916,4 +919,190 @@ fn the_acceptor_is_built_after_the_start_up_work_has_recovered_a_flagged_wiki() 
 /// Does the archive the export test waits for exist yet?
 fn archive_exists(world: &World) -> bool {
     world.tmp.0.join("busy.prikk").exists()
+}
+
+// ------------------------------------------------------------------------------------ N-13: the start's lines hold no setting
+
+/// What one start said, in every place the operator reads it.
+struct StartSaid {
+    /// The start's own lines (the banner and the notes), as rendered.
+    lines: Vec<String>,
+    /// What the running server wrote to its standard error at start.
+    printed: String,
+    /// What reached the operator's log while it was prepared.
+    logged: Vec<String>,
+}
+
+impl StartSaid {
+    fn everything(&self) -> String {
+        let mut all = self.lines.join("\n");
+        all.push('\n');
+        all.push_str(&self.printed);
+        all.push('\n');
+        all.push_str(&self.logged.join("\n"));
+        all
+    }
+
+    fn has(&self, wanted: &str) -> bool {
+        self.everything().contains(wanted)
+    }
+}
+
+/// Start the server on `settings` with `web` and say what it said at start; the server is stopped at once.
+fn start_and_listen(settings: &Settings, web: &WebSettings) -> StartSaid {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let sink = log.clone();
+    let prepared = prepare_with(
+        settings,
+        web,
+        IdentityAuthority::for_tests(),
+        Arc::new(move |line| sink.lock().unwrap().push(line.to_owned())),
+    )
+    .unwrap();
+    let lines: Vec<String> = prepared
+        .banner
+        .iter()
+        .chain(&prepared.notes)
+        .map(|l| l.render_for(None))
+        .collect();
+    let (shutdown, stop) = Shutdown::manual();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let join = std::thread::spawn(move || {
+        let mut err = Vec::new();
+        let result = run(prepared, shutdown, &mut err, move |addr| {
+            tx.send(addr).unwrap();
+        });
+        (result, String::from_utf8(err).unwrap())
+    });
+    rx.recv_timeout(Duration::from_secs(30))
+        .expect("the server bound");
+    stop.stop();
+    let (result, printed) = join.join().unwrap();
+    assert!(result.is_ok(), "{result:?}");
+    let logged = log.lock().unwrap().clone();
+    StartSaid {
+        lines,
+        printed,
+        logged,
+    }
+}
+
+/// N-13 (RFC 012 D-7): **the start's lines are the log's lines, and a marker planted in every place that can reach one is in none of
+/// them.** The directories, the secret file, the seed directory and the store are under a path that holds the marker; the origins
+/// are hosts that hold it; a second wiki's slug and name hold it; that wiki needs recovery and its checkpoint record is stale, so
+/// the start recovers it and refreshes it (the lines that named it, with its slug, before); the secret file is open to others
+/// (the warning that named its path and mode); a door is open (`INKLKUNN_JOIN=anyone`); no proxy is declared. A second start, with
+/// the secret file gone, says why it cannot sign (it named the path) and that the content origin's signed addresses have no key.
+/// Each scenario is shown to have happened (its line is there) so the search is not of nothing.
+#[test]
+fn a_marker_planted_in_every_place_that_can_reach_a_start_line_is_in_none_of_them() {
+    const MARK: &str = "planted";
+    let Some(world) = World::new("PLANTED-path", false) else {
+        return;
+    };
+    let (status, _, err) = world.cli(&[
+        "wiki",
+        "create",
+        "plantedslug",
+        "--name",
+        "PLANTED wiki name",
+        "--visibility",
+        "public",
+    ]);
+    assert_eq!(status, 0, "{err}");
+    let second = world
+        .store
+        .by_slug(&Slug::new("plantedslug").unwrap())
+        .unwrap();
+    // It needs recovery (it is flagged), and its checkpoint record is to be refreshed.
+    world
+        .store
+        .set_recovery_flag(&RecoveryFlag {
+            wiki: second.id.clone(),
+            reason: RecoveryReason::Queued,
+            act: None,
+            since: 1_800_000_000,
+        })
+        .unwrap();
+    world
+        .store
+        .request_checkpoint_refresh(&second.id, 1_800_000_001)
+        .unwrap();
+    std::fs::set_permissions(
+        &world.settings.secret_file,
+        std::fs::Permissions::from_mode(0o644),
+    )
+    .unwrap();
+    let (app, _) = crate::serve::test_ports::two_free_ports();
+    let web = WebSettings {
+        bind: format!("127.0.0.1:{app}"),
+        app_origin: "https://planted-app.example".to_owned(),
+        content_origin: "https://planted-content.example".to_owned(),
+        admission_budget_mib: 1024,
+        admission_wait_ms: 2000,
+        read: crate::config::ReadSettings::default(),
+        trusted_proxies: Vec::new(),
+        join: inklkunn_auth::JoinPolicy::Anyone,
+        oidc: None,
+        governance: inklkunn_core::governance::PlatformLimits::default(),
+        appeals: inklkunn_core::appeal::AppealLimits::default(),
+    };
+    let first = start_and_listen(&world.settings, &web);
+    for wanted in [
+        "event=start.server",
+        &format!("bind=127.0.0.1:{app}"),
+        "signing=yes",
+        "wikis=2",
+        &format!("event=start.recovery_done wiki={} ", second.id),
+        &format!("event=start.checkpoint_refreshed wiki={} ", second.id),
+        "event=start.secret_file_exposed",
+        "problem=group-or-others",
+        "event=start.join_open",
+        "join=anyone",
+        "event=start.proxy_not_declared",
+    ] {
+        assert!(
+            first.has(wanted),
+            "no `{wanted}` in:\n{}",
+            first.everything()
+        );
+    }
+    let seen = first.everything();
+    assert!(
+        !seen.to_lowercase().contains(MARK),
+        "the marker is in what the start said:\n{seen}"
+    );
+    for line in seen.lines().filter(|l| l.starts_with("level=")) {
+        assert!(
+            !line.contains("/tmp") && !line.contains("/dev/shm"),
+            "{line}"
+        );
+    }
+
+    // Without its secret file the server still starts; why it cannot sign is a word and a sentence, and names no path.
+    world.remove_the_secret();
+    let (app, _) = crate::serve::test_ports::two_free_ports();
+    let web = WebSettings {
+        bind: format!("127.0.0.1:{app}"),
+        app_origin: "https://planted-app.example".to_owned(),
+        content_origin: "https://planted-content.example".to_owned(),
+        ..web
+    };
+    let second_start = start_and_listen(&world.settings, &web);
+    for wanted in [
+        "event=start.signer_off",
+        "kind=secret-file-missing",
+        "event=start.content_addresses_off",
+    ] {
+        assert!(
+            second_start.has(wanted),
+            "no `{wanted}` in:\n{}",
+            second_start.everything()
+        );
+    }
+    let seen = second_start.everything();
+    assert!(
+        !seen.to_lowercase().contains(MARK),
+        "the marker is in what the start said:\n{seen}"
+    );
 }

@@ -208,7 +208,7 @@ pub(crate) fn resume_notes<E, F>(
             return vec![
                 Line::warn(event::START_WIKIS_NOT_LISTED)
                     .word(field::STEP, field::STEP_RESUME)
-                    .says(sentence::INDEX_BUILD_RETRY),
+                    .says(sentence::RESUME_NOT_LISTED),
             ];
         }
     };

@@ -353,26 +353,33 @@ fn the_start_says_a_provider_is_on_with_the_address_to_register_and_warns_of_joi
     web.join = inklkunn_auth::JoinPolicy::Provider;
     let notes = start_notes(&web);
     assert_eq!(notes.len(), 1);
+    let said = notes.first().unwrap().render_for(None);
     assert!(
-        notes.first().unwrap().contains("INKLKUNN_JOIN=provider")
-            && notes.first().unwrap().contains("INKLKUNN_OIDC_ISSUER"),
-        "{notes:?}"
+        said.contains("event=start.provider_missing")
+            && said.contains("INKLKUNN_JOIN=provider")
+            && said.contains("INKLKUNN_OIDC_ISSUER"),
+        "{said}"
     );
+    // Provider sign-in on: the line says it is, and where the address to register is made. **Neither the issuer nor the address
+    // (settings) is in it** (N-13); the path it names is the route's own.
     web.oidc = Some(oidc_settings(None));
     let notes = start_notes(&web);
     assert_eq!(notes.len(), 1);
+    let said = notes.first().unwrap().render_for(None);
     assert!(
-        notes
-            .first()
-            .unwrap()
-            .contains("https://accounts.example.org")
-            && notes
-                .first()
-                .unwrap()
-                .contains("https://wiki.example/-/sign-in/oidc/callback"),
-        "{notes:?}"
+        said.contains("event=start.provider_on")
+            && said.contains(inklkunn_web::OIDC_CALLBACK_PATH)
+            && !said.contains("accounts.example.org")
+            && !said.contains("wiki.example"),
+        "{said}"
     );
     // The secret is never in what the start prints: only its path is a setting, and it is not printed.
     web.oidc = Some(oidc_settings(Some(PathBuf::from("/run/secrets/oidc"))));
-    assert!(!start_notes(&web).first().unwrap().contains("/run/secrets"));
+    assert!(
+        !start_notes(&web)
+            .first()
+            .unwrap()
+            .render_for(None)
+            .contains("/run/secrets")
+    );
 }

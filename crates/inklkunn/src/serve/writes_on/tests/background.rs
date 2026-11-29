@@ -57,10 +57,12 @@ fn a_server_started_with_a_content_hide_in_force_builds_the_index_by_itself_with
     // The server starts again: it says that it builds the index, and builds it with no request at all.
     let running = Running::start(&world);
     assert!(
-        running
-            .notes
-            .iter()
-            .any(|n| n.contains("handbook") && n.contains("built in the background")),
+        running.notes.iter().any(|n| {
+            n.contains(&format!(
+                "event=start.writes_index_resumed wiki={}",
+                world.wiki.id
+            )) && n.contains("built in the background")
+        }),
         "{:?}",
         running.notes
     );

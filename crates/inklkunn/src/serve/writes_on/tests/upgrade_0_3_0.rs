@@ -282,7 +282,7 @@ fn a_directory_made_by_the_0_3_0_binary_is_migrated_to_schema_19_and_its_wikis_b
         running
             .banner
             .iter()
-            .any(|l| l.contains("accepting proposals: the signer is open")),
+            .any(|l| l.contains("event=start.server") && l.contains("signing=yes")),
         "the signer did not open over the key store 0.3.0 made: {:?}",
         running.banner
     );

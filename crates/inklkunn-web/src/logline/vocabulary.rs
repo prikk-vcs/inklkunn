@@ -302,8 +302,12 @@ pub mod sentence {
     pub const PROVIDER_ON: &str = "provider sign-in is on: register INKLKUNN_APP_ORIGIN followed by /-/sign-in/oidc/callback as the redirect address at the provider (a test holds the path to the route's)";
     /// Joining through a provider with none configured.
     pub const PROVIDER_MISSING: &str = "INKLKUNN_JOIN=provider, but no provider is configured (INKLKUNN_OIDC_ISSUER), so nobody can join that way";
-    /// The server has no means to sign: what it still does and what it refuses.
-    pub const SIGNER_OFF: &str = "this server reads pages and stores proposals and comments, and refuses every change to the history until that is fixed and the server is restarted; the kind says why";
+    /// The server has no means to sign because there is no secret file: the setting, what the server still does and what it refuses.
+    pub const SIGNER_OFF_NO_SECRET_FILE: &str = "the operator's secret file (INKLKUNN_SECRET_FILE) does not exist; this server reads pages and stores proposals and comments, and refuses every change to the history until that is fixed and the server is restarted";
+    /// The same, because the seed directory could not be made private.
+    pub const SIGNER_OFF_SEED_DIRECTORY: &str = "the seed directory (INKLKUNN_SEED_DIR) could not be made private; this server reads pages and stores proposals and comments, and refuses every change to the history until that is fixed and the server is restarted";
+    /// The same, because the signer could not be opened (a wrong secret, a key directory open to others, no keys made yet).
+    pub const SIGNER_OFF_NOT_OPENED: &str = "the signer could not be opened over the key directory (INKLKUNN_KEY_DIR) with the operator's secret file; this server reads pages and stores proposals and comments, and refuses every change to the history until that is fixed and the server is restarted";
     /// The secret file can be read or changed by others.
     pub const SECRET_FILE_EXPOSED: &str = "the operator's secret file (INKLKUNN_SECRET_FILE) is open to others, so anyone who can read it and the key records holds every wiki's keys: make it owned by the server's user with mode 0400 or 0600";
     /// The secret file is owned by a user who is neither the server's nor root.
@@ -344,6 +348,8 @@ pub mod sentence {
         "the checkpoint records were not refreshed; they are tried again at the next start";
     /// The writes index of a wiki is built in the background again.
     pub const WRITES_INDEX_RESUMED: &str = "a content hide is in force in this wiki: its index of who wrote each page is built in the background";
+    /// The wikis could not be listed to resume the background builds.
+    pub const RESUME_NOT_LISTED: &str = "the wikis could not be listed to resume the background build of the writes index; it is built when a hide or a reader asks for it";
     /// The writes index could not be looked at.
     pub const WRITES_INDEX_LATER: &str =
         "its writes index is built when a hide or a reader asks for it";

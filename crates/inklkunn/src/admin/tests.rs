@@ -6,6 +6,11 @@ use inklkunn_prikk::Storage;
 
 use super::*;
 
+/// What a start-up said, as the operator's log shows it: one rendered line each (N-13).
+fn said(notes: &[Line]) -> Vec<String> {
+    notes.iter().map(|n| n.render_for(None)).collect()
+}
+
 fn args(s: &[&str]) -> Vec<String> {
     s.iter().map(|x| (*x).to_owned()).collect()
 }
@@ -1048,9 +1053,9 @@ fn a_start_removes_a_killed_creation_whole_and_a_create_does_the_same_before_it_
         1_800_000_000,
     );
     assert!(
-        notes
+        said(&notes)
             .iter()
-            .any(|n| n.contains("removed the unfinished creation of wiki")),
+            .any(|n| n.contains("event=start.creation_removed wiki=")),
         "{notes:?}"
     );
     assert!(w.layout().creation_marks().unwrap().is_empty());
@@ -1146,10 +1151,11 @@ fn a_start_removes_nothing_from_a_repository_with_a_sealed_block_or_when_it_made
         false,
         1_800_000_000,
     );
+    // Left behind, named by its id; **the core's reason (which names a block) is not in the line**.
     assert!(
-        notes
-            .iter()
-            .any(|n| n.contains("could not be removed whole") && n.contains("sealed block")),
+        said(&notes).iter().any(|n| n
+            .contains(&format!("event=start.creation_left_behind wiki={sealed}"))
+            && !n.contains("sealed block")),
         "{notes:?}"
     );
     assert!(
@@ -1187,7 +1193,9 @@ fn a_start_removes_nothing_from_a_repository_with_a_sealed_block_or_when_it_made
         1_800_000_001,
     );
     assert!(
-        notes.iter().any(|n| n.contains("made the store")),
+        said(&notes)
+            .iter()
+            .any(|n| n.contains("event=start.creation_left_behind")),
         "{notes:?}"
     );
     assert!(w.layout().repo_dir(&early).is_dir());
@@ -1202,9 +1210,9 @@ fn a_start_removes_nothing_from_a_repository_with_a_sealed_block_or_when_it_made
         1_800_000_002,
     );
     assert!(
-        notes
+        said(&notes)
             .iter()
-            .any(|n| n.contains(&format!("removed the unfinished creation of wiki {early}"))),
+            .any(|n| n.contains(&format!("event=start.creation_removed wiki={early}"))),
         "{notes:?}"
     );
     assert!(!w.layout().repo_dir(&early).exists());
@@ -1233,9 +1241,10 @@ fn the_start_refreshes_the_checkpoint_where_the_prikk_version_changed_or_a_refre
         1_800_000_001,
     );
     assert!(
-        notes
-            .iter()
-            .any(|n| n.contains("refreshed prikk's checkpoint record for wiki notes")),
+        said(&notes).iter().any(|n| n.contains(&format!(
+            "event=start.checkpoint_refreshed wiki={} prikk=",
+            w.record("notes").id
+        ))),
         "{notes:?}"
     );
     assert_eq!(
@@ -1315,9 +1324,9 @@ fn a_refresh_that_fails_is_said_recorded_as_failed_and_leaves_the_request_standi
     );
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(
-        notes
+        said(&notes)
             .first()
-            .is_some_and(|n| n.contains("was not refreshed")),
+            .is_some_and(|n| n.contains("event=start.checkpoint_not_refreshed")),
         "{notes:?}"
     );
     let after = w.record("notes");
@@ -1341,9 +1350,10 @@ fn a_refresh_that_fails_is_said_recorded_as_failed_and_leaves_the_request_standi
         1_800_000_004,
     );
     assert!(
-        notes
+        said(&notes)
             .first()
-            .is_some_and(|n| n.contains("failed verification")),
+            .is_some_and(|n| n.contains("event=start.checkpoint_not_refreshed")
+                && n.contains("kind=refresh-failed")),
         "{notes:?}"
     );
     let after = w.record("notes");
@@ -1360,7 +1370,9 @@ fn a_refresh_that_fails_is_said_recorded_as_failed_and_leaves_the_request_standi
         1_800_000_005,
     );
     assert!(
-        notes.first().is_some_and(|n| n.contains("refreshed")),
+        said(&notes)
+            .first()
+            .is_some_and(|n| n.contains("event=start.checkpoint_refreshed")),
         "{notes:?}"
     );
     assert!(w.record("notes").checkpoint.refresh_requested_at.is_none());
@@ -1921,22 +1933,30 @@ fn a_start_recovers_every_wiki_that_needs_it_before_it_serves_and_says_so() {
         false,
         1_800_000_000,
     );
+    let (broken, stuck, fine) = (
+        w.record("broken").id,
+        w.record("stuck").id,
+        w.record("fine").id,
+    );
+    let said_now = said(&notes);
     assert!(
-        notes
-            .iter()
-            .any(|n| n.contains("wiki broken needed recovery") && n.contains("was recovered")),
+        said_now.iter().any(
+            |n| n.contains(&format!("event=start.recovery_done wiki={broken} "))
+                && n.contains("reason=")
+        ),
+        "{notes:?}"
+    );
+    // Said by id and by sentence: the wiki's name is in no line, and the way on is the sentence's.
+    assert!(
+        said_now.iter().any(
+            |n| n.contains(&format!("event=start.recovery_stopped wiki={stuck} "))
+                && n.contains("wiki recover")
+                && !n.contains("stuck ")
+        ),
         "{notes:?}"
     );
     assert!(
-        notes.iter().any(|n| n.contains("wiki stuck needs recovery")
-            && n.contains("recovery stopped")
-            && n.contains("wiki recover stuck --plan")),
-        "{notes:?}"
-    );
-    assert!(
-        !notes
-            .iter()
-            .any(|n| n.contains("wiki fine") && n.contains("recover")),
+        !said_now.iter().any(|n| n.contains(&format!("wiki={fine}"))),
         "{notes:?}"
     );
     assert!(
@@ -1966,11 +1986,16 @@ fn a_start_recovers_every_wiki_that_needs_it_before_it_serves_and_says_so() {
         false,
         1_800_000_001,
     );
-    assert!(notes.iter().all(|n| !n.contains("broken")), "{notes:?}");
-    assert_eq!(
-        notes
+    assert!(
+        said(&notes)
             .iter()
-            .filter(|n| n.contains("recovery stopped"))
+            .all(|n| !n.contains(&format!("wiki={broken}"))),
+        "{notes:?}"
+    );
+    assert_eq!(
+        said(&notes)
+            .iter()
+            .filter(|n| n.contains("event=start.recovery_stopped"))
             .count(),
         1,
         "{notes:?}"
@@ -2105,17 +2130,17 @@ fn the_start_up_refresh_skips_a_wiki_whose_recovery_stopped_and_refreshes_the_ot
         1_800_000_004,
     );
     assert!(
-        notes
-            .iter()
-            .any(|n| n.contains("wiki stuck was not refreshed")
-                && n.contains("needs recovery")
-                && n.contains("wiki recover stuck --plan")),
+        said(&notes).iter().any(|n| n.contains(&format!(
+            "event=start.checkpoint_not_refreshed wiki={} kind=needs-recovery",
+            stuck.id
+        )) && n.contains("wiki recover")),
         "{notes:?}"
     );
     assert!(
-        notes
-            .iter()
-            .any(|n| n.contains("refreshed prikk's checkpoint record for wiki fine")),
+        said(&notes).iter().any(|n| n.contains(&format!(
+            "event=start.checkpoint_refreshed wiki={}",
+            w.record("fine").id
+        ))),
         "{notes:?}"
     );
     let after = w.record("stuck");

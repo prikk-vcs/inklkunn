@@ -1,39 +1,41 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
-//! The warning about the secret file's mode and owner (corrections A2): no prikk needed.
+//! The warning about the secret file's mode and owner (corrections A2): no prikk needed. **The warning is the log's line** (N-13): the
+//! problem is one of two words, and no path, mode or user number is in it.
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
 
 use super::*;
 
-fn path() -> PathBuf {
-    PathBuf::from("/run/secrets/inklkunn")
+/// The warnings as the operator's log shows them.
+fn said(warnings: &[Line]) -> Vec<String> {
+    warnings.iter().map(|w| w.render_for(None)).collect()
 }
 
 #[test]
 fn a_file_only_its_owner_can_use_is_not_warned_about() {
     for mode in [0o400, 0o600, 0o100_600, 0o100_400] {
         assert!(
-            secret_file_warnings(&path(), mode, 1000, 1000).is_empty(),
+            secret_file_warnings(mode, 1000, 1000).is_empty(),
             "{mode:o}"
         );
     }
     // Owned by root is fine too (a secret mount).
-    assert!(secret_file_warnings(&path(), 0o400, 0, 1000).is_empty());
+    assert!(secret_file_warnings(0o400, 0, 1000).is_empty());
 }
 
 #[test]
-fn a_file_group_or_others_can_read_or_change_is_warned_about_with_its_mode_and_nothing_secret() {
+fn a_file_group_or_others_can_read_or_change_is_warned_about_with_the_setting_and_nothing_else() {
     for mode in [0o644, 0o640, 0o604, 0o660, 0o602, 0o100_644, 0o777] {
-        let warnings = secret_file_warnings(&path(), mode, 1000, 1000);
+        let warnings = said(&secret_file_warnings(mode, 1000, 1000));
         assert_eq!(warnings.len(), 1, "{mode:o}: {warnings:?}");
         let line = warnings.first().unwrap();
         assert!(
-            line.starts_with("inklkunn: warning: ")
+            line.starts_with("level=warn event=start.secret_file_exposed ")
+                && line.contains("problem=group-or-others")
                 && !line.contains('\n')
-                && line.contains("/run/secrets/inklkunn")
                 && line.contains("INKLKUNN_SECRET_FILE")
-                && line.contains(&format!("mode {:04o}", mode & 0o777)),
+                && !line.contains("/run/secrets")
+                && !line.contains(&format!("{:04o}", mode & 0o777)),
             "{mode:o}: {line}"
         );
     }
@@ -41,15 +43,15 @@ fn a_file_group_or_others_can_read_or_change_is_warned_about_with_its_mode_and_n
 
 #[test]
 fn a_file_owned_by_another_user_than_the_servers_or_roots_is_warned_about() {
-    let warnings = secret_file_warnings(&path(), 0o400, 1234, 1000);
+    let warnings = said(&secret_file_warnings(0o400, 1234, 1000));
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     let line = warnings.first().unwrap();
     assert!(
-        line.contains("owned by user 1234") && line.contains("(1000)"),
+        line.contains("problem=foreign-owner") && !line.contains("1234") && !line.contains("1000"),
         "{line}"
     );
     // Both at once are two lines.
-    assert_eq!(secret_file_warnings(&path(), 0o644, 1234, 1000).len(), 2);
+    assert_eq!(secret_file_warnings(0o644, 1234, 1000).len(), 2);
 }
 
 #[test]
