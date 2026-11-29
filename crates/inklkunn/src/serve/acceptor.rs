@@ -227,13 +227,17 @@ fn assemble_signer(parts: Parts) -> Assembled {
     .with_notifier(notifier)
     .with_audit(store.clone() as Arc<dyn AuditSink>)
     .with_reconciliation(true)
-    .with_follow_up(follow_up);
+    .with_follow_up(follow_up)
+    // Whether the wiki has its keys (RFC 012 D-6): asked by the acceptor after the act's authorization (N-14).
+    .with_keys_check(Arc::new({
+        let key_dir = settings.key_dir.clone();
+        move |wiki: &inklkunn_store::WikiRecord| {
+            crate::health::key_record_present(&key_dir, &wiki.id)
+        }
+    }));
     Assembled {
-        // Asked first whether the wiki has its keys, and counted (RFC 012 D-6, D-8).
-        acceptor: Arc::new(super::keyed::Keyed::new(
-            Arc::new(acceptor),
-            settings.key_dir.clone(),
-        )),
+        // Counted (RFC 012 D-8).
+        acceptor: Arc::new(super::counted::Counted::new(Arc::new(acceptor))),
         signing: true,
         notes,
     }

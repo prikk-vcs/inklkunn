@@ -78,9 +78,9 @@ pub use accept::{
     ViewCreationFacts,
 };
 pub use acceptance::{
-    AcceptFailure, AcceptStep, AcceptanceParts, Accepted, AfterSeal, NoFollowUp, NoLedger,
-    ProposalAcceptor, Reconciled, Signed, StoreActs, StoreLedger, SystemActFailure, SystemActs,
-    SystemRequest, SystemStep, ViewCreated, ViewFailure,
+    AcceptFailure, AcceptStep, AcceptanceParts, Accepted, AfterSeal, KeysCheck, NoFollowUp,
+    NoLedger, ProposalAcceptor, Reconciled, Signed, StoreActs, StoreLedger, SystemActFailure,
+    SystemActs, SystemRequest, SystemStep, ViewCreated, ViewFailure,
 };
 pub use assurance::Assurance;
 pub use authorize::{

@@ -58,13 +58,41 @@ async fn a_request_leaves_one_line_with_its_route_pattern_its_status_and_its_tim
         .find(|l| is_request_line(l))
         .unwrap_or_else(|| panic!("no request line in {lines:?}"));
     assert!(
-        end.contains("route=/{slug}/-/thing/{id} status=200 ms="),
+        end.contains(" method=GET route=/{slug}/-/thing/{id} status=200 ms="),
         "{end}"
     );
     for line in &lines {
         for planted in ["secret-wiki", "PLANTED"] {
             assert!(!line.contains(planted), "{planted} in {line}");
         }
+    }
+}
+
+/// N-16: the line names the method, as a word of the log's own; **a method the log has no word for is `other`, and the client's token
+/// is never written**.
+#[tokio::test]
+async fn the_line_names_the_method_and_a_method_of_the_clients_own_making_is_other() {
+    let (captured, sink) = sink();
+    for method in ["POST", "DELETE", "PLANTED-METHOD"] {
+        router(sink.clone())
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri("/w/-/thing/1")
+                    .body(Body::empty())
+                    .expect("a request"),
+            )
+            .await
+            .expect("an answer");
+    }
+    let lines = captured.lock().expect("lines").clone();
+    let ends: Vec<&String> = lines.iter().filter(|l| is_request_line(l)).collect();
+    assert_eq!(ends.len(), 3, "{lines:?}");
+    for (end, word) in ends.iter().zip(["POST", "DELETE", "other"]) {
+        assert!(end.contains(&format!(" method={word} route=")), "{end}");
+    }
+    for line in &lines {
+        assert!(!line.contains("PLANTED"), "{line}");
     }
 }
 
@@ -76,7 +104,10 @@ async fn a_request_no_route_took_is_unmatched_and_its_address_is_not_logged() {
     let lines = captured.lock().expect("lines").clone();
     assert_eq!(lines.len(), 1, "{lines:?}");
     let only = lines.first().expect("a line");
-    assert!(only.contains("route=unmatched status=404"), "{only}");
+    assert!(
+        only.contains("method=GET route=unmatched status=404"),
+        "{only}"
+    );
     assert!(!only.contains("PLANTED"), "{only}");
 }
 

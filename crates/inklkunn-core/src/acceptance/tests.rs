@@ -228,6 +228,42 @@ fn an_unauthorized_acceptor_is_refused_before_the_lease_is_taken() {
     assert!(rig.audit.events().iter().any(|e| e.action == "accept"));
 }
 
+/// N-14 (RFC 012 D-6): a wiki without its key records refuses an acceptance as *keys missing* **to the account that may accept, and
+/// to no one else**: an account that may not is told what a sound wiki would tell it (*not allowed*), so the refusal on a keyless
+/// wiki is no way to learn that it lost its keys. Nothing is recorded, the lease is not taken, the signer is never asked.
+#[test]
+fn a_wiki_without_keys_tells_so_only_to_an_account_that_may_accept() {
+    let (rig, maintainer, _mid, author, _aid, p) = rig_with_proposal();
+    let (_, bystander) = rig.person("Bea", Some(Role::Reviewer));
+    let without = || {
+        rig.acceptor()
+            .with_keys_check(Arc::new(|_: &WikiRecord| false))
+    };
+    for who in [&author, &bystander, &Principal::Anonymous] {
+        let sound = rig.acceptor().accept(who, &rig.wiki, &p.id, 1).unwrap_err();
+        assert_eq!(sound, AcceptFailure::NotAllowed);
+        assert_eq!(
+            without().accept(who, &rig.wiki, &p.id, 1).unwrap_err(),
+            sound,
+            "the same answer on a wiki without its keys"
+        );
+    }
+    assert_eq!(
+        without()
+            .accept(&maintainer, &rig.wiki, &p.id, 1)
+            .unwrap_err(),
+        AcceptFailure::KeysMissing
+    );
+    assert!(rig.double.calls().is_empty(), "the signer was never asked");
+    assert!(rig.store.acceptances_of(&p.id, 1).unwrap().is_empty());
+    assert_eq!(rig.leases.waiting(&rig.wiki.id), 0);
+    // With the records there, the account that may accept does.
+    let keys_back = rig
+        .acceptor()
+        .with_keys_check(Arc::new(|_: &WikiRecord| true));
+    assert!(keys_back.accept(&maintainer, &rig.wiki, &p.id, 1).is_ok());
+}
+
 #[test]
 fn a_retried_accept_of_the_same_revision_finds_the_record_and_signs_once() {
     let (rig, maintainer, _m, _a, _aid, p) = rig_with_proposal();

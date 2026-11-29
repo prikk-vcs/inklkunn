@@ -197,7 +197,9 @@ pub(crate) fn finish(
                 HeaderValue::from_static(PROBLEM_MEDIA_TYPE),
             );
             let waiting = problem.retry_after_secs().or_else(|| {
-                (problem.code == super::problem::Code::Unavailable).then_some(UNAVAILABLE_RETRY)
+                (problem.code == super::problem::Code::Unavailable
+                    && !problem.is_not_mended_by_waiting())
+                .then_some(UNAVAILABLE_RETRY)
             });
             if let Some(seconds) = waiting {
                 response

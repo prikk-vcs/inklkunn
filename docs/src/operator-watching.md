@@ -42,7 +42,15 @@ current. The file is not part of a backup.
 
 The server writes one structured line per event, to standard error (the service manager's journal, or the container's
 log): `logfmt`-shaped, with `level`, `event`, the wiki's id where there is one, and the request's id. A request is
-logged by its route's name (`page.view`), its status and its time.
+logged by its method, its route's declared pattern (the placeholders as declared, never the address asked for), its status
+and its time:
+
+```
+level=info event=request request=0123456789abcdef method=GET route=/{slug}/{title} status=200 ms=4
+```
+
+The method is one of `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS`, or `other` for any method outside
+those: a client may send any word as its method, and none of its words reaches the log.
 
 **A line never holds** page text, a comment or a name; an email or IP address; a request's path or query; an error's
 detail text (an error is logged by its kind: prikk's own messages can name paths); or a secret. A test runs the

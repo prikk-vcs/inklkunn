@@ -1,4 +1,4 @@
-//! **The line a request leaves** (RFC 012 D-7): its route's declared pattern, its status and its time, under the id the request
+//! **The line a request leaves** (RFC 012 D-7): its method, its route's declared pattern, its status and its time, under the id the request
 //! was given when it arrived. Two layers make it:
 //!
 //! - [`traced`] is the outermost layer of a router. It gives the request its id, runs it **as** that request (so that every line a
@@ -8,7 +8,8 @@
 //!   for it (`/{slug}/-/proposals/{id}`, the placeholders as declared, never the address asked for). A request no route took (the
 //!   fallback, or one a layer inside the router answered first) is `unmatched`.
 //!
-//! **The address asked for, its query, the headers and the peer are never read here.**
+//! **The address asked for, its query, the headers and the peer are never read here.** The method is read, and only as one of the
+//! log's own words ([`vocabulary::method::word`]): a method the log has no word for is `other`.
 
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
@@ -17,7 +18,7 @@ use axum::extract::Request;
 use axum::middleware::Next;
 use axum::response::Response;
 
-use crate::logline::vocabulary::field;
+use crate::logline::vocabulary::{self, field};
 use crate::logline::{RequestId, request_line, serving};
 
 /// The operator's log: where [`crate::services::Services::log`] goes.
@@ -33,12 +34,13 @@ pub(crate) async fn traced(sink: Option<Sink>, mut req: Request, next: Next) -> 
     let id = RequestId::next();
     let seen = Arc::new(RouteSeen::default());
     req.extensions_mut().insert(seen.clone());
+    let method = vocabulary::method::word(req.method());
     let started = Instant::now();
     let response = serving(id, next.run(req)).await;
     if let Some(sink) = sink {
         let millis = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let route = seen.0.get().copied().unwrap_or(field::UNMATCHED);
-        let line = request_line(route, response.status().as_u16(), millis);
+        let line = request_line(method, route, response.status().as_u16(), millis);
         sink(&line.render_for(Some(id)));
     }
     response

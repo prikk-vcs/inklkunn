@@ -10,7 +10,8 @@
 //!
 //! The wiki is named by its **id** (a UUID the store made, which names a directory and no person), never its slug or its name, and
 //! the request by the id the server made for it. A request is logged by its route's declared pattern (`/{slug}/-/proposals/{id}`,
-//! with the placeholders as they are declared, never the address asked for), its status and its time.
+//! with the placeholders as they are declared, never the address asked for), its method (a word of the log's own: a method outside
+//! a closed set is `other`), its status and its time.
 //!
 //! Values are escaped on the way out (a quote, a backslash, a line break or any control character, a space and an `=`): with
 //! the type above nothing that needs it can arrive, and the escape is there so that a later field of another kind cannot break a
@@ -266,9 +267,12 @@ pub fn escape(value: &str) -> String {
     out
 }
 
-/// The line one request leaves when it ends: its route's declared pattern, its status and its time in milliseconds.
-pub fn request_line(route: &'static str, status: u16, millis: u64) -> Line {
+/// The line one request leaves when it ends: its method (one of the log's own words, [`vocabulary::method`]), its route's declared
+/// pattern, its status and its time in milliseconds:
+/// `level=info event=request request=<id> method=GET route=/{slug}/{title} status=200 ms=4`.
+pub fn request_line(method: &'static str, route: &'static str, status: u16, millis: u64) -> Line {
     Line::info("request")
+        .word(vocabulary::field::METHOD, method)
         .word("route", route)
         .count("status", u64::from(status))
         .count("ms", millis)

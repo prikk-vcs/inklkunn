@@ -845,3 +845,35 @@ fn a_view_that_was_made_and_closed_before_the_creation_looked_is_still_a_view_th
     // And its name stays taken.
     assert_eq!(made(&rig, &who, "brief"), Err(ViewFailure::NameTaken));
 }
+
+/// N-14 (RFC 012 D-6): a wiki without its key records refuses a view's creation as *keys missing* **to the account that may create
+/// it, and to no one else**: an account that may not is told what a sound wiki would tell it. Nothing is recorded, the signer is never
+/// asked.
+#[test]
+fn a_wiki_without_keys_tells_so_only_to_an_account_that_may_create_a_view() {
+    let rig = Rig::new("v-keys");
+    let (_, may) = reviewer(&rig);
+    let (_, may_not) = rig.person("Con Contributor", None);
+    let create = |who: &Principal| {
+        rig.acceptor()
+            .with_keys_check(std::sync::Arc::new(|_: &WikiRecord| false))
+            .create_view(who, &rig.wiki, "reading", None, ViewKind::Interpretation)
+    };
+    // What a sound wiki says to each.
+    let sound = made(&rig, &may_not, "reading").unwrap_err();
+    assert_eq!(sound, ViewFailure::NotAllowed);
+    assert_eq!(
+        create(&may_not).unwrap_err(),
+        sound,
+        "the same word, with or without keys"
+    );
+    assert_eq!(
+        create(&Principal::Anonymous).unwrap_err(),
+        ViewFailure::NotAllowed
+    );
+    assert_eq!(create(&may).unwrap_err(), ViewFailure::KeysMissing);
+    assert!(rig.double.view_calls().is_empty());
+    assert!(entries(&rig).is_empty(), "nothing was recorded");
+    // With the records there, the account that may creates it.
+    assert!(made(&rig, &may, "reading").is_ok());
+}

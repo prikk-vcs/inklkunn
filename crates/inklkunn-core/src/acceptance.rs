@@ -718,7 +718,11 @@ pub struct ProposalAcceptor {
     reconcile: bool,
     clock: fn() -> i64,
     observer: Option<Arc<dyn Fn(AcceptStep) + Send + Sync>>,
+    keys: Option<KeysCheck>,
 }
+
+/// Does this wiki have the key records its changes are signed with? See [`ProposalAcceptor::with_keys_check`].
+pub type KeysCheck = Arc<dyn Fn(&WikiRecord) -> bool + Send + Sync>;
 
 impl std::fmt::Debug for ProposalAcceptor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -739,7 +743,24 @@ impl ProposalAcceptor {
             reconcile: true,
             clock: inklkunn_store::record::now_secs,
             observer: None,
+            keys: None,
         }
+    }
+
+    /// Ask `keys` whether a wiki has its key records (RFC 012 D-6): an acceptance or a view creation for a wiki that has none is
+    /// refused as [`AcceptFailure::KeysMissing`] ([`ViewFailure::KeysMissing`]). **The question is asked after the act's
+    /// authorization and before anything else is read or the lease is taken**: an account that may not do the act is told what it
+    /// would be told on a sound wiki, and only one that may learns that the wiki cannot take changes. Without a check (the
+    /// default) every wiki is taken to have its keys.
+    #[must_use]
+    pub fn with_keys_check(mut self, keys: KeysCheck) -> Self {
+        self.keys = Some(keys);
+        self
+    }
+
+    /// Is this wiki without its key records, by the check given (never, without one)?
+    fn lacks_keys(&self, wiki: &WikiRecord) -> bool {
+        self.keys.as_ref().is_some_and(|present| !present(wiki))
     }
 
     /// Call `observer` as each step of D-4 is done (see [`AcceptStep`]). For tests that stop an acceptance at a
@@ -806,6 +827,10 @@ impl ProposalAcceptor {
     ) -> Result<Accepted, AcceptFailure> {
         // 0. Authorization, first: before the lease, before any record is read.
         let acceptor = self.parts.proposals.authorize_accept(principal, wiki, id)?;
+        // Only an account that may accept learns that the wiki has no keys to sign with (RFC 012 D-6).
+        if self.lacks_keys(wiki) {
+            return Err(AcceptFailure::KeysMissing);
+        }
         let proposal = self.parts.proposals.get_raw(principal, wiki, id)?;
         // A retry of an acceptance that finished answers without taking the lease.
         if let Some(done) = self.sealed_before(wiki, &proposal, revision)? {

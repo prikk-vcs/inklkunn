@@ -182,6 +182,44 @@ async fn every_cause_of_a_refusal_comes_to_a_problem_that_names_it_in_both_langu
     }
 }
 
+/// The `Retry-After` of the answer to the failure sent to the accept endpoint, with the status.
+async fn waiting_told(failure: &AcceptFailure) -> (u16, Option<String>) {
+    let mut c = cast();
+    let p = open(&c, &c.contributor, true).await;
+    serving(&mut c, failure.clone());
+    let accept = format!("{API}/proposals/{}/acceptances", id_of(&p));
+    let a = post(
+        &c.w,
+        &accept,
+        &[token("accept", &c.maintainer), tag_header(&p)],
+        "{}".to_owned(),
+    )
+    .await;
+    (
+        a.status.as_u16(),
+        a.header("retry-after").map(str::to_owned),
+    )
+}
+
+/// N-15: **a wiki whose keys are missing answers `unavailable` with the reason `keys-missing` and no `Retry-After`**: asking again helps
+/// only after the operator has acted. The other `unavailable` answer (the store or the repository could not be used just now) says
+/// when to ask again, and so does a busy wiki.
+#[tokio::test]
+async fn keys_missing_is_unavailable_and_does_not_say_to_retry_where_the_other_unavailable_answers_do()
+ {
+    assert_eq!(
+        waiting_told(&AcceptFailure::KeysMissing).await,
+        (503, None),
+        "no Retry-After: only the operator mends it"
+    );
+    let (status, waiting) = waiting_told(&AcceptFailure::Unavailable("the store".to_owned())).await;
+    assert_eq!(status, 503);
+    assert!(
+        waiting.is_some(),
+        "an unavailable answer that a wait mends still says when to ask again"
+    );
+}
+
 #[tokio::test]
 async fn each_code_and_each_name_of_a_refusal_is_written_in_the_description_of_the_api() {
     let w = cast().w;

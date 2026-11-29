@@ -52,14 +52,46 @@ fn a_value_is_escaped_so_that_it_cannot_make_another_field_or_another_line() {
 }
 
 #[test]
-fn the_request_line_names_the_route_its_status_and_its_time() {
-    let line = request_line("/{slug}/-/proposals/{id}", 503, 17).render_for(None);
+fn the_request_line_names_the_method_the_route_its_status_and_its_time() {
+    let line = request_line(
+        vocabulary::method::POST,
+        "/{slug}/-/proposals/{id}",
+        503,
+        17,
+    )
+    .render_for(None);
     assert_eq!(
         line,
-        "level=info event=request route=/{slug}/-/proposals/{id} status=503 ms=17"
+        "level=info event=request method=POST route=/{slug}/-/proposals/{id} status=503 ms=17"
     );
     assert!(is_request_line(&line));
     assert!(!is_request_line("level=warn event=request.failed"));
+}
+
+/// N-16: the log has a word for each method of a closed set, and **one word, `other`, for every other method**: a client may send any
+/// token as its method, and no text of its making reaches a line.
+#[test]
+fn a_method_is_one_of_the_logs_words_and_any_other_is_other() {
+    use axum::http::Method;
+    for (method, word) in [
+        (Method::GET, "GET"),
+        (Method::HEAD, "HEAD"),
+        (Method::POST, "POST"),
+        (Method::PUT, "PUT"),
+        (Method::PATCH, "PATCH"),
+        (Method::DELETE, "DELETE"),
+        (Method::OPTIONS, "OPTIONS"),
+    ] {
+        assert_eq!(vocabulary::method::word(&method), word);
+    }
+    for odd in [
+        Method::CONNECT,
+        Method::TRACE,
+        Method::from_bytes(b"PLANTED-METHOD").expect("a method token"),
+        Method::from_bytes(b"get").expect("a method token"),
+    ] {
+        assert_eq!(vocabulary::method::word(&odd), "other", "{odd}");
+    }
 }
 
 #[test]

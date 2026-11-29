@@ -226,6 +226,8 @@ pub mod field {
     pub const FLAGGED: &str = "flagged";
     /// `keys`: the key store, in the health line.
     pub const KEYS: &str = "keys";
+    /// `method`: the HTTP method of a request, in the request line.
+    pub const METHOD: &str = "method";
     /// `missing`: the key records of a wiki are not there.
     pub const MISSING: &str = "missing";
     /// `no`.
@@ -246,4 +248,42 @@ pub mod field {
     pub const WORD: &str = "word";
     /// `yes`.
     pub const YES: &str = "yes";
+}
+
+/// The HTTP method of a request as a word of the log: **one of a closed set of the program's own words**, never the method the
+/// client sent. A method outside the set (a client may send any token it likes) is [`method::OTHER`], so that no text a client wrote
+/// can reach a line.
+pub mod method {
+    use axum::http::Method;
+
+    /// `GET`.
+    pub const GET: &str = "GET";
+    /// `HEAD`.
+    pub const HEAD: &str = "HEAD";
+    /// `POST`.
+    pub const POST: &str = "POST";
+    /// `PUT`.
+    pub const PUT: &str = "PUT";
+    /// `PATCH`.
+    pub const PATCH: &str = "PATCH";
+    /// `DELETE`.
+    pub const DELETE: &str = "DELETE";
+    /// `OPTIONS`.
+    pub const OPTIONS: &str = "OPTIONS";
+    /// `other`: any method this set does not name (`CONNECT`, `TRACE`, or a word of the client's own making).
+    pub const OTHER: &str = "other";
+
+    /// The word of the log for `method`.
+    pub fn word(method: &Method) -> &'static str {
+        match *method {
+            Method::GET => GET,
+            Method::HEAD => HEAD,
+            Method::POST => POST,
+            Method::PUT => PUT,
+            Method::PATCH => PATCH,
+            Method::DELETE => DELETE,
+            Method::OPTIONS => OPTIONS,
+            _ => OTHER,
+        }
+    }
 }

@@ -183,6 +183,10 @@ impl ProposalAcceptor {
                     .map_or(ViewFailure::NotAllowed, ViewFailure::Restricted));
             }
         };
+        // Only an account that may create a view learns that the wiki has no keys to sign with (RFC 012 D-6).
+        if self.lacks_keys(wiki) {
+            return Err(ViewFailure::KeysMissing);
+        }
         if !p.acts.keeps_view_acts() {
             return Err(ViewFailure::NotKept);
         }

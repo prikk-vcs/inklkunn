@@ -220,10 +220,10 @@ fn nothing_planted_in_a_page_a_name_an_address_a_path_a_query_or_a_prikk_message
             "{planted} is in the log:\n{everything}"
         );
     }
-    // A request is its route's declared pattern, with the placeholders as declared.
+    // A request is its method and its route's declared pattern, with the placeholders as declared (N-16).
     assert!(
-        everything.contains("route=/{slug}/{title}")
-            || everything.contains("route=/{slug}/{*title}"),
+        everything.contains("method=GET route=/{slug}/{title}")
+            || everything.contains("method=GET route=/{slug}/{*title}"),
         "no page route among: {everything}"
     );
 }
@@ -420,6 +420,50 @@ fn a_wiki_whose_keys_are_gone_is_degraded_with_200_named_to_the_operator_and_ref
         "{}",
         scripted.body
     );
+    // N-15: only the operator mends it, so it does not say to ask again.
+    assert!(
+        scripted.header("retry-after").is_none(),
+        "{}",
+        scripted.head
+    );
+    // N-14: an account that may not accept is told what a sound wiki tells it, not that this one lost its keys.
+    let noor_token = running
+        .services
+        .auth
+        .clone()
+        .expect("sign-in is served")
+        .issue_token(
+            &world.account_of("noor"),
+            Scope::Accept,
+            "script",
+            3600,
+            now(),
+        )
+        .unwrap()
+        .secret
+        .as_str()
+        .to_owned();
+    let not_allowed = |running: &Running| {
+        api(
+            running,
+            "POST",
+            &format!("{API}/proposals/{id}/acceptances"),
+            Some(&noor_token),
+            Some(&tag),
+            Some("{}"),
+        )
+    };
+    let without_keys = not_allowed(&running);
+    assert_eq!(
+        without_keys.status, 403,
+        "{}\n{}",
+        without_keys.head, without_keys.body
+    );
+    assert!(
+        !without_keys.body.contains("keys-missing") && !without_keys.body.contains(sentence),
+        "{}",
+        without_keys.body
+    );
     assert!(
         json_field(&scripted.body, "detail").is_some_and(|d| d.starts_with(sentence)),
         "{}",
@@ -439,6 +483,13 @@ fn a_wiki_whose_keys_are_gone_is_degraded_with_200_named_to_the_operator_and_ref
             Err(format!("{} {}", now.status, now.body))
         }
     });
+    // The account that may not accept hears the same on the sound wiki as it did without the keys.
+    let sound = not_allowed(&running);
+    assert_eq!(
+        (sound.status, sound.body.as_str()),
+        (without_keys.status, without_keys.body.as_str()),
+        "the same answer with the keys back"
+    );
     let shown = maya.browser.get(&proposal_page(&id));
     let accept = form_to(&shown, &format!("{}/accept", proposal_page(&id)));
     signed_into_history(&maya.browser.submit(&accept, None));

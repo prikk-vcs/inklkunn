@@ -439,6 +439,9 @@ pub(crate) struct Problem {
     said: Vec<(&'static str, String)>,
     /// How long waiting is advised, in seconds: the `Retry-After` header.
     retry_after: Option<u64>,
+    /// Waiting does not help, so the answer carries no `Retry-After` even where its code usually does (`unavailable`): only what the
+    /// operator does mends it.
+    no_waiting: bool,
     /// A sentence that stands in for the code's own `detail`.
     detail: Option<Key>,
 }
@@ -451,8 +454,18 @@ impl Problem {
             members: Vec::new(),
             said: Vec::new(),
             retry_after: None,
+            no_waiting: false,
             detail: None,
         }
+    }
+
+    /// Waiting does not help: only what the operator does mends it, so the answer carries **no** `Retry-After` (an `unavailable` answer
+    /// otherwise carries one). It overrides any advice given before it.
+    #[must_use]
+    pub(crate) fn without_retry_after(mut self) -> Problem {
+        self.no_waiting = true;
+        self.retry_after = None;
+        self
     }
 
     /// This sentence for the `detail`, in place of the code's own: a code that says one thing in general and a more exact one for
@@ -494,6 +507,11 @@ impl Problem {
     /// The seconds `Retry-After` says, if the problem advises waiting.
     pub(crate) fn retry_after_secs(&self) -> Option<u64> {
         self.retry_after
+    }
+
+    /// Does the problem say that waiting does not help ([`Problem::without_retry_after`])?
+    pub(crate) fn is_not_mended_by_waiting(&self) -> bool {
+        self.no_waiting
     }
 
     /// The body, in the language of `t`: `type`, `title`, `status`, `detail`, `hint`, then the members.
