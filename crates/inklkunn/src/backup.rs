@@ -595,6 +595,23 @@ fn needed_bytes(settings: &Settings, layout: &RootLayout, facts: &Facts) -> Resu
     Ok(total)
 }
 
+/// Is the archive written to a file on the file system the data directory is on (the same device)? A destination that is standard
+/// output is on none. When either device cannot be read the answer is *yes*: counting the archive is the safe way to be wrong.
+fn archive_shares_file_system(to: &Destination, data_dir: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Destination::File(path) = to else {
+        return false;
+    };
+    let device = |dir: &Path| std::fs::metadata(dir).ok().map(|m| m.dev());
+    let target_dir = resolved(path)
+        .ok()
+        .and_then(|target| target.parent().map(Path::to_path_buf));
+    match (target_dir.as_deref().and_then(device), device(data_dir)) {
+        (Some(there), Some(here)) => there == here,
+        _ => true,
+    }
+}
+
 /// The free space of the file system `dir` is on.
 fn free_bytes(dir: &Path) -> Result<u64, String> {
     let stat = rustix::fs::statvfs(dir)
@@ -776,10 +793,29 @@ fn backup(
         Some(free) => free,
         None => free_bytes(&settings.data_dir)?,
     };
-    if needed > free {
+    // The archive is as large as what is staged (a tar adds a block of header to each entry, which the figure leaves out). **When it is
+    // written to a file on the data directory's file system, it takes its room from the same free space**, so the check counts it too.
+    let archive_here = archive_shares_file_system(&args.to, &settings.data_dir);
+    let required = if archive_here {
+        needed.saturating_mul(2)
+    } else {
+        needed
+    };
+    if required > free {
+        let words = if archive_here {
+            format!(
+                "a backup is staged in the data directory first, and the archive is written to a file on the same file system, so it needs about {} ({} staged and about as much for the archive)",
+                human(required),
+                human(needed)
+            )
+        } else {
+            format!(
+                "a backup is staged in the data directory first and needs about {}",
+                human(needed)
+            )
+        };
         return Err(format!(
-            "a backup is staged in the data directory first and needs about {}, and {} are free there; nothing was held and nothing was backed up",
-            human(needed),
+            "{words}, and {} are free there; nothing was held and nothing was backed up",
             human(free)
         ));
     }

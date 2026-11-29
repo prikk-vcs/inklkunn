@@ -33,7 +33,8 @@ directory or the key directory, since a backup beside what it protects is lost w
 and another machine as well.
 
 **What happens, in order.** It checks the free space in the data directory (a backup stages a copy of the data there:
-`.backup-<random>/`); pauses the making of new wikis; **takes every wiki's write lease within 30 seconds**; copies the
+`.backup-<random>/`; **when `--to` is a file on the same file system as the data directory, the archive needs as much
+room again**, and the check counts it); pauses the making of new wikis; **takes every wiki's write lease within 30 seconds**; copies the
 store and the key records; copies each repository and releases its lease at once; asks prikk to verify every copy,
 with no lease held; and only then writes the archive. Readers are never stopped. **A person who writes while a wiki's
 lease is held** waits their usual ten seconds and is told *this wiki is being backed up; try again in a moment*, and

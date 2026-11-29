@@ -267,6 +267,57 @@ fn too_little_room_refuses_naming_what_is_needed_and_what_is_free_before_anythin
 }
 
 #[test]
+fn the_archive_is_counted_in_the_free_space_when_it_is_written_to_the_data_directorys_file_system()
+{
+    use std::os::unix::fs::MetadataExt;
+    let Some(world) = World::new("space-archive", &["alpha", "beta"]) else {
+        return;
+    };
+    // The figure the check measures, exactly: the staged copy.
+    let facts = inklkunn_store::backup::read_facts(&world.settings.store_path()).unwrap();
+    let needed = needed_bytes(&world.settings, &world.layout(), &facts).unwrap();
+    assert!(needed > 0);
+    let attempt = |to: Destination, free: u64| {
+        let run = Run {
+            free_space: Some(free),
+            ..Run::production(false)
+        };
+        let args = Args { to, config: None };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let status = execute(&args, &world.settings, now(), &run, &mut out, &mut err);
+        (status, out, String::from_utf8(err).unwrap())
+    };
+    // N-11: a file next to the data directory's file system (the test's own directory is on it) needs room for the copy **and** the
+    // archive: room for the copy alone is refused, and the words say why; room for both is enough.
+    let same = world.tmp.0.join("same-device.tar");
+    let (status, out, err) = attempt(Destination::File(same.clone()), needed + 1);
+    refused(&world, status, &out, &err, "on the same file system");
+    assert!(err.contains("nothing was held"), "{err}");
+    assert!(!same.exists());
+    let (status, _, err) = attempt(Destination::File(same.clone()), needed * 2 - 1);
+    assert_eq!(status, 1, "{err}");
+    let (status, _, err) = attempt(Destination::File(same.clone()), needed * 2);
+    assert_eq!(status, 0, "{err}");
+    assert!(same.is_file());
+    // Standard output is on no file system of the data directory's: room for the copy is enough, as before.
+    let (status, out, err) = attempt(Destination::Stdout, needed + 1);
+    assert_eq!(status, 0, "{err}");
+    assert!(!out.is_empty());
+    // A file on another file system is not counted twice (where the machine has one to offer: a tmpfs of its own).
+    let data_device = std::fs::metadata(&world.settings.data_dir).unwrap().dev();
+    let elsewhere = Path::new("/dev/shm");
+    match std::fs::metadata(elsewhere) {
+        Ok(meta) if meta.dev() != data_device && meta.is_dir() => {
+            let to = elsewhere.join(format!("inklkunn-n11-{}.tar", std::process::id()));
+            let (status, _, err) = attempt(Destination::File(to.clone()), needed + 1);
+            let _ = std::fs::remove_file(&to);
+            assert_eq!(status, 0, "{err}");
+        }
+        _ => eprintln!("note: no second file system at /dev/shm; the other-device case is not run"),
+    }
+}
+
+#[test]
 fn a_store_that_is_not_there_a_newer_store_an_unfinished_restore_and_an_unusable_secret_each_refuse()
  {
     let Some(world) = World::new("preconditions", &["alpha"]) else {
