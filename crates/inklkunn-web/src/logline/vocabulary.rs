@@ -169,6 +169,69 @@ pub mod event {
     pub const VIEWS_UNAVAILABLE: &str = "views.unavailable";
     /// `watch.not_recorded`.
     pub const WATCH_NOT_RECORDED: &str = "watch.not_recorded";
+
+    // What the server says when it starts (RFC 012 D-7, N-13): `start.*`.
+
+    /// `start.server`: the server is up and what it found (the one line that replaces the banner).
+    pub const START_SERVER: &str = "start.server";
+    /// `start.proxy_not_declared`.
+    pub const START_PROXY_NOT_DECLARED: &str = "start.proxy_not_declared";
+    /// `start.join_open`.
+    pub const START_JOIN_OPEN: &str = "start.join_open";
+    /// `start.provider_on`.
+    pub const START_PROVIDER_ON: &str = "start.provider_on";
+    /// `start.provider_missing`.
+    pub const START_PROVIDER_MISSING: &str = "start.provider_missing";
+    /// `start.signer_off`.
+    pub const START_SIGNER_OFF: &str = "start.signer_off";
+    /// `start.secret_file_exposed`.
+    pub const START_SECRET_FILE_EXPOSED: &str = "start.secret_file_exposed";
+    /// `start.key_directories_removed`.
+    pub const START_KEY_DIRECTORIES_REMOVED: &str = "start.key_directories_removed";
+    /// `start.content_addresses_off`.
+    pub const START_CONTENT_ADDRESSES_OFF: &str = "start.content_addresses_off";
+    /// `start.creation_removed`.
+    pub const START_CREATION_REMOVED: &str = "start.creation_removed";
+    /// `start.creation_completed`.
+    pub const START_CREATION_COMPLETED: &str = "start.creation_completed";
+    /// `start.creation_live`.
+    pub const START_CREATION_LIVE: &str = "start.creation_live";
+    /// `start.creation_left_behind`.
+    pub const START_CREATION_LEFT_BEHIND: &str = "start.creation_left_behind";
+    /// `start.creation_audit_unwritten`.
+    pub const START_CREATION_AUDIT_UNWRITTEN: &str = "start.creation_audit_unwritten";
+    /// `start.creations_not_examined`.
+    pub const START_CREATIONS_NOT_EXAMINED: &str = "start.creations_not_examined";
+    /// `start.creations_not_removed`.
+    pub const START_CREATIONS_NOT_REMOVED: &str = "start.creations_not_removed";
+    /// `start.recovery_done`.
+    pub const START_RECOVERY_DONE: &str = "start.recovery_done";
+    /// `start.recovery_nothing`.
+    pub const START_RECOVERY_NOTHING: &str = "start.recovery_nothing";
+    /// `start.recovery_stopped`.
+    pub const START_RECOVERY_STOPPED: &str = "start.recovery_stopped";
+    /// `start.recovery_busy`.
+    pub const START_RECOVERY_BUSY: &str = "start.recovery_busy";
+    /// `start.recovery_failed`.
+    pub const START_RECOVERY_FAILED: &str = "start.recovery_failed";
+    /// `start.recovery_not_begun`.
+    pub const START_RECOVERY_NOT_BEGUN: &str = "start.recovery_not_begun";
+    /// `start.recovery_audit_unwritten`.
+    pub const START_RECOVERY_AUDIT_UNWRITTEN: &str = "start.recovery_audit_unwritten";
+    /// `start.recovery_unavailable`.
+    pub const START_RECOVERY_UNAVAILABLE: &str = "start.recovery_unavailable";
+    /// `start.checkpoint_refreshed`.
+    pub const START_CHECKPOINT_REFRESHED: &str = "start.checkpoint_refreshed";
+    /// `start.checkpoint_not_refreshed`.
+    pub const START_CHECKPOINT_NOT_REFRESHED: &str = "start.checkpoint_not_refreshed";
+    /// `start.checkpoints_not_refreshed`.
+    pub const START_CHECKPOINTS_NOT_REFRESHED: &str = "start.checkpoints_not_refreshed";
+    /// `start.wikis_not_listed`.
+    pub const START_WIKIS_NOT_LISTED: &str = "start.wikis_not_listed";
+    /// `start.writes_index_resumed`.
+    pub const START_WRITES_INDEX_RESUMED: &str = "start.writes_index_resumed";
+    /// `start.writes_index_not_resumed`.
+    pub const START_WRITES_INDEX_NOT_RESUMED: &str = "start.writes_index_not_resumed";
 }
 
 /// What kind of failure, where the call site names the kind itself (the rest come from an error's own `log_kind()`).
@@ -185,6 +248,20 @@ pub mod kind {
     pub const RETIREMENT_UNFINISHED: &str = "retirement-unfinished";
     /// `rules-unreadable`.
     pub const RULES_UNREADABLE: &str = "rules-unreadable";
+    /// `secret-file-missing`: the operator's secret file is not there.
+    pub const SECRET_FILE_MISSING: &str = "secret-file-missing";
+    /// `seed-directory-not-private`: the seed directory could not be made private.
+    pub const SEED_DIRECTORY_NOT_PRIVATE: &str = "seed-directory-not-private";
+    /// `signer-not-opened`: the signer could not be opened.
+    pub const SIGNER_NOT_OPENED: &str = "signer-not-opened";
+    /// `needs-recovery` is above; `store-unreadable`: a question to the store was not answered.
+    pub const STORE_UNREADABLE: &str = "store-unreadable";
+    /// `store-not-opened`: the store could not be opened for the step.
+    pub const STORE_NOT_OPENED: &str = "store-not-opened";
+    /// `refresh-failed`: a checkpoint refresh did not complete.
+    pub const REFRESH_FAILED: &str = "refresh-failed";
+    /// `version-unusable`: prikk's version text is not usable in a record.
+    pub const VERSION_UNUSABLE: &str = "version-unusable";
 }
 
 /// The program's own sentences that tell the operator what to do (`Line::says`): fixed text, built from nothing that happened.
@@ -212,10 +289,112 @@ pub mod sentence {
     /// A view was made and the directory of decrypted seeds could not be removed.
     pub const VIEW_SEEDS_LEFT: &str =
         "a view was created and a temporary directory of seeds could not be removed";
+
+    // The start's own sentences (N-13). Each tells the operator what to do; none is built from a setting, a path or an error.
+
+    /// No trusted proxy is declared (handoff 002 C10; corrections G1): what it costs, and the setting.
+    pub const PROXY_NOT_DECLARED: &str = "no trusted proxy is declared (INKLKUNN_TRUSTED_PROXIES): if a reverse proxy passes requests on, every client counts as the same address and thirty failed sign-ins by anyone would lock everyone out";
+    /// `INKLKUNN_JOIN=anyone`, said at every start.
+    pub const JOIN_ANYONE: &str = "INKLKUNN_JOIN=anyone: anyone who can reach this server can make an account with a password (no role beyond what each wiki gives everyone; the new-account quotas apply)";
+    /// `INKLKUNN_JOIN=provider`, said at every start.
+    pub const JOIN_PROVIDER: &str = "INKLKUNN_JOIN=provider: a first sign-in through the configured provider makes an account; a public provider makes this open registration";
+    /// Provider sign-in is on: where to find what to register.
+    pub const PROVIDER_ON: &str = "provider sign-in is on: register INKLKUNN_APP_ORIGIN followed by /-/sign-in/oidc/callback as the redirect address at the provider (a test holds the path to the route's)";
+    /// Joining through a provider with none configured.
+    pub const PROVIDER_MISSING: &str = "INKLKUNN_JOIN=provider, but no provider is configured (INKLKUNN_OIDC_ISSUER), so nobody can join that way";
+    /// The server has no means to sign: what it still does and what it refuses.
+    pub const SIGNER_OFF: &str = "this server reads pages and stores proposals and comments, and refuses every change to the history until that is fixed and the server is restarted; the kind says why";
+    /// The secret file can be read or changed by others.
+    pub const SECRET_FILE_EXPOSED: &str = "the operator's secret file (INKLKUNN_SECRET_FILE) is open to others, so anyone who can read it and the key records holds every wiki's keys: make it owned by the server's user with mode 0400 or 0600";
+    /// The secret file is owned by a user who is neither the server's nor root.
+    pub const SECRET_FILE_FOREIGN_OWNER: &str = "the operator's secret file (INKLKUNN_SECRET_FILE) is owned by a user who is neither the server's user nor root, and so can change it: make it owned by the server's user";
+    /// The signer's leftover call directories were removed.
+    pub const KEY_DIRECTORIES_REMOVED: &str = "removed leftover key directories of a call that was killed; look at how the service stopped";
+    /// The content origin's signed addresses have no key.
+    pub const CONTENT_ADDRESSES_OFF: &str = "the content origin serves no wiki that anonymous may not read: the key of its signed addresses could not be made from the operator's secret file";
+    /// An unfinished creation was removed.
+    pub const CREATION_REMOVED: &str = "removed the unfinished creation of this wiki (the process that was creating it is gone); nothing of it is left";
+    /// A creation had finished and lacked only its mark's removal.
+    pub const CREATION_COMPLETED: &str =
+        "this wiki had finished being created; its creation mark was removed";
+    /// A creation is running in another process.
+    pub const CREATION_LIVE: &str = "this wiki is being created by another process; left alone";
+    /// A creation could not be removed whole.
+    pub const CREATION_LEFT_BEHIND: &str = "the unfinished creation of this wiki could not be removed whole; a start never removes a history, so a person does: `inklkunn wiki discard-unfinished <this wiki's id> --confirm <this wiki's id>` removes exactly what this start would have removed, and nothing else";
+    /// The outcome of the removal could not be written to the audit trail.
+    pub const AUDIT_UNWRITTEN: &str =
+        "the act was done and its outcome could not be written to the audit trail";
+    /// The creations could not be looked at, or could not be removed for want of the signer.
+    pub const CREATIONS_LEFT: &str =
+        "unfinished wiki creations were not removed; the next start tries again";
+    /// A wiki needs recovery and was left alone, or recovery could not be done.
+    pub const RECOVERY_REFUSES_WRITES: &str = "this wiki refuses writes and serves reads until a person runs `inklkunn wiki recover <the wiki's name> --plan` and decides (`inklkunn status` lists the wikis)";
+    /// Recovery is tried again later.
+    pub const RECOVERY_LATER: &str =
+        "recovery is tried again at the next start or by `inklkunn wiki recover <the wiki's name>`";
+    /// Wikis need recovery and recovery could not begin.
+    pub const RECOVERY_UNAVAILABLE: &str = "wikis need recovery and it could not begin; they refuse writes until a person runs `inklkunn wiki recover`";
+    /// A checkpoint record was not refreshed because the wiki needs recovery.
+    pub const CHECKPOINT_NEEDS_RECOVERY: &str = "the checkpoint record of this wiki was not refreshed: the wiki needs recovery; see `inklkunn wiki recover <the wiki's name> --plan`";
+    /// A checkpoint record was not refreshed; tried again at the next start.
+    pub const CHECKPOINT_LATER: &str =
+        "the checkpoint record of this wiki was not refreshed; it is tried again at the next start";
+    /// The checkpoints could not be refreshed for want of something shared.
+    pub const CHECKPOINTS_LATER: &str =
+        "the checkpoint records were not refreshed; they are tried again at the next start";
+    /// The writes index of a wiki is built in the background again.
+    pub const WRITES_INDEX_RESUMED: &str = "a content hide is in force in this wiki: its index of who wrote each page is built in the background";
+    /// The writes index could not be looked at.
+    pub const WRITES_INDEX_LATER: &str =
+        "its writes index is built when a hide or a reader asks for it";
+    /// The wikis could not be listed.
+    pub const WIKIS_NOT_LISTED: &str = "the wikis could not be listed; what this step does for each wiki was not done, and it is tried again at the next start";
 }
 
 /// A field's name, and the values of the program's own that a field may hold.
 pub mod field {
+    /// `at`: the step of a recovery that stopped.
+    pub const AT: &str = "at";
+    /// `bind`: the address the server listens on.
+    pub const BIND: &str = "bind";
+    /// `confined`: whether prikk is confined by bubblewrap.
+    pub const CONFINED: &str = "confined";
+    /// `directories`: how many.
+    pub const DIRECTORIES: &str = "directories";
+    /// `floor`: the oldest prikk this version runs with.
+    pub const FLOOR: &str = "floor";
+    /// `join`: the join policy that is open.
+    pub const JOIN: &str = "join";
+    /// `anyone`: the join policy `anyone`.
+    pub const JOIN_ANYONE: &str = "anyone";
+    /// `provider`: the join policy `provider`.
+    pub const JOIN_PROVIDER: &str = "provider";
+    /// `loopback`: whether the bind address is a loopback one.
+    pub const LOOPBACK: &str = "loopback";
+    /// `problem`: what is wrong with a file.
+    pub const PROBLEM: &str = "problem";
+    /// `group-or-others`: a file can be read or changed by group or others.
+    pub const GROUP_OR_OTHERS: &str = "group-or-others";
+    /// `foreign-owner`: a file is owned by a user who is neither the server's nor root.
+    pub const FOREIGN_OWNER: &str = "foreign-owner";
+    /// `signing`: whether the server can sign.
+    pub const SIGNING: &str = "signing";
+    /// `step`: which step of the start.
+    pub const STEP: &str = "step";
+    /// `recovery`: the step that recovers wikis.
+    pub const STEP_RECOVERY: &str = "recovery";
+    /// `checkpoint`: the step that refreshes the checkpoint records.
+    pub const STEP_CHECKPOINT: &str = "checkpoint";
+    /// `resume`: the step that resumes the background builds.
+    pub const STEP_RESUME: &str = "resume";
+    /// `steps`: how many steps recovery took.
+    pub const STEPS: &str = "steps";
+    /// `version`: this program's version.
+    pub const VERSION: &str = "version";
+    /// `wikis`: how many wikis the store lists.
+    pub const WIKIS: &str = "wikis";
+    /// `marks`: how many unfinished creations.
+    pub const MARKS: &str = "marks";
     /// `files`.
     pub const FILES: &str = "files";
     /// `findings`.

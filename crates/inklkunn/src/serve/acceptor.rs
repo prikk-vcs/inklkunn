@@ -34,6 +34,8 @@ use inklkunn_core::{
 use inklkunn_prikk::Storage;
 use inklkunn_prikk::sandbox::Sandbox;
 use inklkunn_store::{AuditSink, RootLayout, SqliteStore};
+use inklkunn_web::logline::Line;
+use inklkunn_web::logline::vocabulary::{event, field, kind, sentence};
 use inklkunn_web::{Acceptor, NoSigner};
 
 use super::follow_up::FollowUp;
@@ -70,8 +72,8 @@ pub(crate) struct Assembled {
     pub acceptor: Arc<dyn Acceptor>,
     /// Whether the server can sign.
     pub signing: bool,
-    /// The lines the operator reads at start: why it cannot sign, or what the signer found.
-    pub notes: Vec<String>,
+    /// The lines the operator reads at start (the log's lines, N-13): why it cannot sign, or what the signer found.
+    pub notes: Vec<Line>,
 }
 
 /// The lease's default for the server: the queue bounded as the quotas say (RFC 004 D-11).
@@ -79,52 +81,52 @@ pub(crate) fn lease_config() -> LeaseConfig {
     LeaseConfig::bounded_by(&QuotaConfig::default())
 }
 
-fn off(why: String) -> Assembled {
+/// A server without the means to sign, and the one line that says why: the kind is one of the program's own words, never the
+/// error's text or a path (N-13).
+fn off(why: &'static str) -> Assembled {
     Assembled {
         acceptor: Arc::new(NoSigner),
         signing: false,
-        notes: vec![format!(
-            "inklkunn: {why}; this server reads pages and stores proposals and comments, and refuses every change to the history until that is fixed and the server is restarted"
-        )],
+        notes: vec![
+            Line::warn(event::START_SIGNER_OFF)
+                .kind(why)
+                .says(sentence::SIGNER_OFF),
+        ],
     }
 }
 
 /// What is wrong with the secret file's mode and owner, as warnings (corrections A2): readable or writable by
 /// group or others, or owned by a user who is neither the server's nor root. **A warning only**: a Kubernetes
 /// secret mount is 0644 by default and an operator may have reasons, but anyone who can read the file and the key
-/// records holds every wiki's keys, and the operator should hear it at every start.
-pub(crate) fn secret_file_warnings(path: &Path, mode: u32, owner: u32, server: u32) -> Vec<String> {
+/// records holds every wiki's keys, and the operator should hear it at every start. **The line names no path, mode or user**: the
+/// problem is one of two words and the sentence says what to do (N-13).
+pub(crate) fn secret_file_warnings(mode: u32, owner: u32, server: u32) -> Vec<Line> {
     let mut out = Vec::new();
     if mode & 0o066 != 0 {
-        out.push(format!(
-            "inklkunn: warning: the operator's secret file {} (INKLKUNN_SECRET_FILE) can be read or changed by group or \
-             others (mode {:04o}); anyone who can read it and the key records holds every wiki's keys, so make it \
-             owned by the server's user with mode 0400 or 0600",
-            path.display(),
-            mode & 0o777
-        ));
+        out.push(
+            Line::warn(event::START_SECRET_FILE_EXPOSED)
+                .word(field::PROBLEM, field::GROUP_OR_OTHERS)
+                .says(sentence::SECRET_FILE_EXPOSED),
+        );
     }
     if owner != server && owner != 0 {
-        out.push(format!(
-            "inklkunn: warning: the operator's secret file {} (INKLKUNN_SECRET_FILE) is owned by user {owner}, who is \
-             neither the server's user ({server}) nor root, and so can change it; make it owned by the server's user",
-            path.display()
-        ));
+        out.push(
+            Line::warn(event::START_SECRET_FILE_EXPOSED)
+                .word(field::PROBLEM, field::FOREIGN_OWNER)
+                .says(sentence::SECRET_FILE_FOREIGN_OWNER),
+        );
     }
     out
 }
 
 /// The warnings about the file at `path`, read through any link (secret mounts are often links); none when it
 /// cannot be looked at (the signer says why it cannot be opened).
-fn secret_file_check(path: &Path) -> Vec<String> {
+fn secret_file_check(path: &Path) -> Vec<Line> {
     use std::os::unix::fs::MetadataExt;
     match std::fs::metadata(path) {
-        Ok(meta) => secret_file_warnings(
-            path,
-            meta.mode(),
-            meta.uid(),
-            rustix::process::getuid().as_raw(),
-        ),
+        Ok(meta) => {
+            secret_file_warnings(meta.mode(), meta.uid(), rustix::process::getuid().as_raw())
+        }
         Err(_) => Vec::new(),
     }
 }
@@ -147,17 +149,10 @@ pub(crate) fn assemble(parts: Parts) -> Assembled {
 fn assemble_signer(parts: Parts) -> Assembled {
     let settings = &parts.settings;
     if secret_file_is_missing(&settings.secret_file) {
-        return off(format!(
-            "the operator's secret file {} (INKLKUNN_SECRET_FILE) does not exist",
-            settings.secret_file.display()
-        ));
+        return off(kind::SECRET_FILE_MISSING);
     }
-    if let Err(e) = make_private_directory(&settings.seed_dir) {
-        return off(format!(
-            "the seed directory {} (INKLKUNN_SEED_DIR) could not be made private ({})",
-            settings.seed_dir.display(),
-            e.kind()
-        ));
+    if make_private_directory(&settings.seed_dir).is_err() {
+        return off(kind::SEED_DIRECTORY_NOT_PRIVATE);
     }
     let write_leases = WriteLeases::new(parts.layout.clone());
     let ledger = Arc::new(StoreLedger::new(parts.store.clone(), parts.store.clone()));
@@ -171,7 +166,7 @@ fn assemble_signer(parts: Parts) -> Assembled {
     );
     let signer = match Signer::open(config, ledger) {
         Ok(signer) => signer.with_leases(&write_leases),
-        Err(e) => return off(format!("the signer could not be opened ({e})")),
+        Err(_) => return off(kind::SIGNER_NOT_OPENED),
     };
     let signer = Arc::new(signer);
     // The verification page says when a failed check is made of what a key retirement recorded (P2′); the badge is
@@ -180,9 +175,11 @@ fn assemble_signer(parts: Parts) -> Assembled {
     let mut notes = Vec::new();
     let swept = signer.leftover_call_directories_removed();
     if swept > 0 {
-        notes.push(format!(
-            "inklkunn: removed {swept} leftover key directories of a call that was killed; look at how the service stopped"
-        ));
+        notes.push(
+            Line::warn(event::START_KEY_DIRECTORIES_REMOVED)
+                .size(field::DIRECTORIES, swept)
+                .says(sentence::KEY_DIRECTORIES_REMOVED),
+        );
     }
     let leases = WikiLeases::new(
         write_leases,

@@ -17,6 +17,8 @@ use std::sync::Arc;
 use inklkunn_auth::oidc::{FetchError, FetchRequest, HttpsFetcher, OidcConfig, OidcProvider};
 use inklkunn_core::{EgressGuard, StdEgressGuard};
 use inklkunn_fetch::{CurlError, CurlFetcher, CurlRequest, FetchTarget};
+use inklkunn_web::logline::Line;
+use inklkunn_web::logline::vocabulary::{event, sentence};
 
 use crate::config::{OidcSettings, WebSettings};
 
@@ -148,18 +150,18 @@ pub(crate) fn provider_over(
 
 /// What the start says about provider sign-in: that it is on, with the callback address to register, and a
 /// setting that cannot work (joining through a provider with none configured).
-pub(crate) fn start_notes(web: &WebSettings) -> Vec<String> {
+///
+/// **The lines are the log's** (N-13): neither the issuer nor the redirect address (settings) is in them, and the sentence says where
+/// the address is made from.
+pub(crate) fn start_notes(web: &WebSettings) -> Vec<Line> {
     let mut notes = Vec::new();
     match &web.oidc {
-        Some(oidc) => notes.push(format!(
-            "provider sign-in is on: {} (register {} as the redirect address at the provider)",
-            oidc.issuer,
-            callback_address(&web.app_origin)
-        )),
-        None if web.join == inklkunn_auth::JoinPolicy::Provider => notes.push(
-            "warning: INKLKUNN_JOIN=provider, but no provider is configured (INKLKUNN_OIDC_ISSUER), so nobody can join that way"
-                .to_owned(),
-        ),
+        Some(_) => {
+            notes.push(Line::info(event::START_PROVIDER_ON).says(sentence::PROVIDER_ON));
+        }
+        None if web.join == inklkunn_auth::JoinPolicy::Provider => {
+            notes.push(Line::warn(event::START_PROVIDER_MISSING).says(sentence::PROVIDER_MISSING))
+        }
         None => {}
     }
     notes

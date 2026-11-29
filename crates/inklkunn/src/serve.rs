@@ -16,7 +16,7 @@ use inklkunn_prikk::sandbox::{Sandbox, probe_bwrap};
 use inklkunn_prikk::{Admission, PrikkCli, SizeHints, Storage};
 use inklkunn_store::{AuditSink, RootLayout, SqliteStore, WikiStore};
 use inklkunn_web::logline::Line;
-use inklkunn_web::logline::vocabulary::{event, sentence};
+use inklkunn_web::logline::vocabulary::{event, field, sentence};
 use inklkunn_web::serve::{Shutdown, run_blocking};
 use inklkunn_web::{AuthIdentity, Services, Site, WebConfig, routes};
 
@@ -38,13 +38,13 @@ pub(crate) struct Prepared {
     web: WebConfig,
     site: Site,
     /// What the start-up printed first: what is configured and found.
-    pub banner: Vec<String>,
+    pub banner: Vec<Line>,
     /// Whether the operator declared a trusted proxy (`INKLKUNN_TRUSTED_PROXIES`): the warning below depends
     /// on it, and the sign-in's per-address throttle will read the policy.
     trusted_proxies_declared: bool,
     /// What the start-up work did or could not do (unfinished creations removed, checkpoint records
     /// refreshed), one line each. None of it stops the server.
-    pub notes: Vec<String>,
+    pub notes: Vec<Line>,
     /// Where the status file goes and what the counters read the builder's queue from (RFC 012 D-8): started by [`run`] and stopped
     /// when it ends.
     status: StatusPlan,
@@ -343,10 +343,11 @@ fn prepare_probing(
     // Without it a restricted wiki's images and page sources are not served on the content origin (the pages still read).
     let content_addresses = match inklkunn_core::ContentAddressKey::open(&settings.secret_file) {
         Ok(key) => Some(Arc::new(key)),
-        Err(e) => {
-            notes.push(format!(
-                "the content origin serves no wiki that anonymous may not read: the key of its signed addresses could not be made ({e})"
-            ));
+        Err(_) => {
+            notes.push(
+                Line::warn(event::START_CONTENT_ADDRESSES_OFF)
+                    .says(sentence::CONTENT_ADDRESSES_OFF),
+            );
             None
         }
     };
@@ -402,31 +403,33 @@ fn prepare_probing(
     notes.extend(join_note(web.join));
     notes.extend(outbound::start_notes(web));
     let signing_on = signing.signing;
-    let mut banner = vec![
-        format!(
-            "inklkunn {} serving {} (content {}) on {}",
-            env!("CARGO_PKG_VERSION"),
-            config.app_origin,
-            config.content_origin,
-            config.bind
-        ),
-        format!(
-            "{} ({}), store {}",
-            version,
-            if confined {
-                "confined by bubblewrap"
-            } else {
-                "UNCONFINED"
-            },
-            settings.store_path().display()
-        ),
-    ];
-    if signing_on {
-        banner.push(format!(
-            "accepting proposals: the signer is open over {}",
-            settings.key_dir.display()
-        ));
+    // The one line a start says about itself (RFC 012 D-7; N-13): **fields, not text.** The address is the one the server binds
+    // (a socket address holds digits and nothing else), prikk's version is read as three numbers, the floor is the program's own,
+    // and the origins, the store's path and the key directory (settings, which the operator knows and a log need not repeat) are
+    // not in it. A server that is not confined says so at the warning level.
+    let mut started = if confined {
+        Line::info(event::START_SERVER)
+    } else {
+        Line::warn(event::START_SERVER)
     }
+    .word(field::VERSION, env!("CARGO_PKG_VERSION"))
+    .address(field::BIND, config.bind)
+    .word(
+        field::CONFINED,
+        if confined { field::YES } else { field::NO },
+    )
+    .word(
+        field::SIGNING,
+        if signing_on { field::YES } else { field::NO },
+    )
+    .word(field::FLOOR, inklkunn_prikk::MIN_PRIKK_VERSION);
+    if let Some(numbers) = inklkunn_prikk::parse_version(&version) {
+        started = started.version(field::PRIKK, numbers);
+    }
+    if let Ok(wikis) = store.list() {
+        started = started.size(field::WIKIS, wikis.len());
+    }
+    let banner = vec![started];
     Ok(Prepared {
         web: config,
         site,
@@ -443,19 +446,19 @@ fn prepare_probing(
 
 /// What the start says about who may join, or `None` when joining is off (the default, which needs no word). An
 /// open door is the operator's choice and is said at every start, so it is never forgotten.
-pub(crate) fn join_note(policy: inklkunn_auth::JoinPolicy) -> Option<String> {
+pub(crate) fn join_note(policy: inklkunn_auth::JoinPolicy) -> Option<Line> {
     use inklkunn_auth::JoinPolicy;
     match policy {
         JoinPolicy::Off => None,
         JoinPolicy::Provider => Some(
-            "INKLKUNN_JOIN=provider: a first sign-in through the configured provider makes an account; a public \
-             provider makes this open registration"
-                .to_owned(),
+            Line::warn(event::START_JOIN_OPEN)
+                .word(field::JOIN, field::JOIN_PROVIDER)
+                .says(sentence::JOIN_PROVIDER),
         ),
         JoinPolicy::Anyone => Some(
-            "INKLKUNN_JOIN=anyone: anyone who can reach this server can make an account with a password \
-             (no role beyond what each wiki gives everyone; the new-account quotas apply)"
-                .to_owned(),
+            Line::warn(event::START_JOIN_OPEN)
+                .word(field::JOIN, field::JOIN_ANYONE)
+                .says(sentence::JOIN_ANYONE),
         ),
     }
 }
@@ -465,42 +468,40 @@ pub(crate) fn join_note(policy: inklkunn_auth::JoinPolicy) -> Option<String> {
 /// the sign-in's per-address throttle (30 failures, `inklkunn_auth::ThrottlePolicy::PER_ADDRESS`) counts every
 /// failed attempt by anyone against one key and thirty of them lock everyone out. **A loopback bind is warned
 /// about too**: the default bind is `127.0.0.1:8080` and this server has no TLS of its own, so the likeliest
-/// deployment is a TLS proxy on the same host, which reaches it as a loopback peer.
-pub(crate) fn proxy_warning(bind: std::net::SocketAddr, declared: bool) -> Option<String> {
+/// deployment is a TLS proxy on the same host, which reaches it as a loopback peer. The line holds the bind address
+/// (digits) and whether it is a loopback one, and the sentence of the vocabulary.
+pub(crate) fn proxy_warning(bind: std::net::SocketAddr, declared: bool) -> Option<Line> {
     if declared {
         return None;
     }
-    Some(if bind.ip().is_loopback() {
-        format!(
-            "warning: INKLKUNN_BIND {bind} is a loopback address and no trusted proxy is declared \
-             (INKLKUNN_TRUSTED_PROXIES): if a reverse proxy on this host passes requests on, every client \
-             counts as the same address and thirty failed sign-ins by anyone would lock everyone out"
-        )
-    } else {
-        format!(
-            "warning: INKLKUNN_BIND {bind} is not a loopback address and no trusted proxy is declared \
-             (INKLKUNN_TRUSTED_PROXIES), so behind a reverse proxy every client counts as the same address \
-             and thirty failed sign-ins by anyone would lock everyone out"
-        )
-    })
+    Some(
+        Line::warn(event::START_PROXY_NOT_DECLARED)
+            .address(field::BIND, bind)
+            .word(
+                field::LOOPBACK,
+                if bind.ip().is_loopback() {
+                    field::YES
+                } else {
+                    field::NO
+                },
+            )
+            .says(sentence::PROXY_NOT_DECLARED),
+    )
 }
 
-/// Print the banner and the warnings to `err`: the first thing `run` does.
+/// Print the banner and the warnings to `err`, each as the log's line: the first thing `run` does.
 fn write_start_notes(
     err: &mut dyn Write,
-    banner: &[String],
-    notes: &[String],
+    banner: &[Line],
+    notes: &[Line],
     web: &WebConfig,
     trusted_proxies_declared: bool,
 ) {
-    for line in banner {
-        let _ = writeln!(err, "{line}");
-    }
-    for line in notes {
-        let _ = writeln!(err, "{line}");
+    for line in banner.iter().chain(notes) {
+        let _ = writeln!(err, "{}", line.render_for(None));
     }
     if let Some(w) = proxy_warning(web.bind, trusted_proxies_declared) {
-        let _ = writeln!(err, "{w}");
+        let _ = writeln!(err, "{}", w.render_for(None));
     }
 }
 

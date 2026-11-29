@@ -109,11 +109,15 @@ pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'stat
     .ok()
 }
 
-/// A value of a field: a count or one of the program's own words.
+/// A value of a field: a count, a number of a version, an address (a type that holds digits and nothing else) or one of the program's own words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Value {
     Word(&'static str),
     Count(u64),
+    /// A version, `major.minor.patch`.
+    Version(u64, u64, u64),
+    /// The address the server listens on: digits, dots, colons and brackets, whatever the setting held.
+    Address(std::net::SocketAddr),
 }
 
 /// One event, ready to be written. See the module's text for what it cannot hold.
@@ -192,6 +196,19 @@ impl Line {
         self
     }
 
+    /// A field that is a version (`major.minor.patch`): three numbers, as a program parsed them from a version's text, never the text.
+    pub fn version(mut self, key: &'static str, (major, minor, patch): (u64, u64, u64)) -> Self {
+        self.fields.push((key, Value::Version(major, minor, patch)));
+        self
+    }
+
+    /// A field that is the address the server listens on. The type is the rule: a socket address holds digits and separators and
+    /// nothing a setting could have put there.
+    pub fn address(mut self, key: &'static str, address: std::net::SocketAddr) -> Self {
+        self.fields.push((key, Value::Address(address)));
+        self
+    }
+
     /// The line as text, without a line break: `level` and `event` first, then the wiki, the request (when the line is made while
     /// one is being served), the kind and the other fields in the order they were given.
     pub fn render(&self) -> String {
@@ -226,6 +243,12 @@ impl Line {
                 }
                 Value::Count(count) => {
                     let _ = write!(out, " {key}={count}");
+                }
+                Value::Version(major, minor, patch) => {
+                    let _ = write!(out, " {key}={major}.{minor}.{patch}");
+                }
+                Value::Address(address) => {
+                    let _ = write!(out, " {key}={}", escape(&address.to_string()));
                 }
             }
         }

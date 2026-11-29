@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 use inklkunn_core::read::{AskedFor, BackgroundStep, ReadService, WritesBackground};
 use inklkunn_store::{WikiId, WikiRecord};
 use inklkunn_web::logline::Line;
-use inklkunn_web::logline::vocabulary::{event, sentence};
+use inklkunn_web::logline::vocabulary::{event, field, sentence};
 
 /// What the worker builds with: the core's step and the count of the readers' own builds.
 pub(crate) trait Build: Send + Sync {
@@ -196,44 +196,39 @@ impl WritesBackground for IndexWarmer {
 /// Start-up's resume: ask for the background build of each wiki in which a content hide is in force (`resume` does the asking and
 /// says whether it did), and say it in **a line** each: what is resumed, and **what could not be looked at** (the wiki list, or one
 /// wiki's hide). Nothing here fails the start: a wiki that could not be looked at is built when a hide or a reader asks. The lines
-/// are the start-up notes (the same place as the server's other start-up lines).
-pub(crate) fn resume_notes<E: std::fmt::Display, F: std::fmt::Display>(
+/// are the start-up notes (the same place as the server's other start-up lines), **the log's lines** (N-13): a wiki is named by its
+/// id, and an error's text is not in them (it can name a path or a wiki's name).
+pub(crate) fn resume_notes<E, F>(
     wikis: Result<Vec<WikiRecord>, E>,
     mut resume: impl FnMut(&WikiRecord) -> Result<bool, F>,
-) -> Vec<String> {
+) -> Vec<Line> {
     let wikis = match wikis {
         Ok(wikis) => wikis,
-        Err(e) => {
-            return vec![format!(
-                "the wikis could not be listed to resume the background build of the writes index ({}); it is built when a hide or a reader asks for it",
-                one_line(&e)
-            )];
+        Err(_) => {
+            return vec![
+                Line::warn(event::START_WIKIS_NOT_LISTED)
+                    .word(field::STEP, field::STEP_RESUME)
+                    .says(sentence::INDEX_BUILD_RETRY),
+            ];
         }
     };
     let mut notes = Vec::new();
     for wiki in wikis {
         match resume(&wiki) {
-            Ok(true) => notes.push(format!(
-                "a content hide is in force in wiki {}: its index of who wrote each page is built in the background",
-                wiki.slug
-            )),
+            Ok(true) => notes.push(
+                Line::info(event::START_WRITES_INDEX_RESUMED)
+                    .wiki(&wiki.id)
+                    .says(sentence::WRITES_INDEX_RESUMED),
+            ),
             Ok(false) => {}
-            Err(e) => notes.push(format!(
-                "whether a content hide is in force in wiki {} could not be looked at ({}); its writes index is built when a hide or a reader asks for it",
-                wiki.slug,
-                one_line(&e)
-            )),
+            Err(_) => notes.push(
+                Line::warn(event::START_WRITES_INDEX_NOT_RESUMED)
+                    .wiki(&wiki.id)
+                    .says(sentence::WRITES_INDEX_LATER),
+            ),
         }
     }
     notes
-}
-
-/// An error as one line (a start-up note is a line).
-fn one_line(e: &dyn std::fmt::Display) -> String {
-    e.to_string()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// A wiki being built.

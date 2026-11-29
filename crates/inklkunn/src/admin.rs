@@ -63,6 +63,10 @@ use inklkunn_store::{
     RootLayout, Slug, SqliteStore, StoreError, Visibility, WikiId, WikiRecord, WikiStore,
 };
 
+use inklkunn_prikk::parse_version;
+use inklkunn_web::logline::Line;
+use inklkunn_web::logline::vocabulary::{event, field, kind, sentence};
+
 use crate::config::{ImportSettings, ReadSettings, Settings, UNCONFINED_BANNER};
 use crate::keys::{find_wiki, key_authority, make_private_directory};
 
@@ -675,6 +679,8 @@ struct SweepTrail<'a> {
     trail: Trail<'a>,
     action: &'static str,
     problems: std::cell::RefCell<Vec<String>>,
+    /// The wikis whose outcome could not be written, for the log's lines (which name a wiki and say nothing of why).
+    unwritten: std::cell::RefCell<Vec<WikiId>>,
 }
 
 impl<'a> SweepTrail<'a> {
@@ -683,7 +689,13 @@ impl<'a> SweepTrail<'a> {
             trail: Trail { sink, now },
             action: "creation-sweep",
             problems: std::cell::RefCell::new(Vec::new()),
+            unwritten: std::cell::RefCell::new(Vec::new()),
         }
+    }
+
+    /// The wikis whose outcome line could not be written.
+    fn unwritten(self) -> Vec<WikiId> {
+        self.unwritten.into_inner()
     }
 
     /// The trail of `wiki discard-unfinished`: the same removal, by a person's act, under its own name.
@@ -719,6 +731,7 @@ impl SweepAudit for SweepTrail<'_> {
             self.problems
                 .borrow_mut()
                 .push(format!("wiki {id}: {line}"));
+            self.unwritten.borrow_mut().push(id.clone());
         }
     }
 }
@@ -1876,20 +1889,27 @@ fn refresh_checkpoint(
 }
 
 /// Recover every wiki that needs it, at start. One line per wiki that did; a wiki that could not be recovered says
-/// why and keeps refusing writes (reads are served). Nothing here stops the server.
+/// so and keeps refusing writes (reads are served). Nothing here stops the server.
+///
+/// **The lines are the log's** (RFC 012 D-7; N-13): a wiki is named by its id, a reason or a step by one of the program's own words,
+/// and what a person does next is a sentence of the vocabulary. **Nothing here is built from an error's text**: a recovery's `why`
+/// and a store's error can name a path or a wiki's name, and are dropped (the audit trail and `inklkunn wiki recover --plan` have them).
 fn recover_at_start(
     store: &SqliteStore,
     settings: &Settings,
     sandbox: &Sandbox,
     storage: &PrikkCli,
     now: i64,
-) -> Vec<String> {
+) -> Vec<Line> {
     let records = match store.list() {
         Ok(r) => r,
         Err(e) => {
-            return vec![format!(
-                "inklkunn: the wikis could not be listed for recovery ({e})"
-            )];
+            return vec![
+                Line::warn(event::START_WIKIS_NOT_LISTED)
+                    .word(field::STEP, field::STEP_RECOVERY)
+                    .kind(e.log_kind())
+                    .says(sentence::WIKIS_NOT_LISTED),
+            ];
         }
     };
     let mut needing = Vec::new();
@@ -1898,26 +1918,31 @@ fn recover_at_start(
             Ok(reasons) if reasons.is_empty() => {}
             Ok(reasons) => needing.push((record, reasons)),
             Err(e) => {
-                return vec![format!(
-                    "inklkunn: whether wiki {} needs recovery could not be read ({e})",
-                    record.slug
-                )];
+                return vec![
+                    Line::warn(event::START_RECOVERY_UNAVAILABLE)
+                        .wiki(&record.id)
+                        .kind(e.log_kind())
+                        .says(sentence::RECOVERY_REFUSES_WRITES),
+                ];
             }
         }
     }
     if needing.is_empty() {
         return Vec::new();
     }
+    let unavailable = |kind: &'static str| {
+        vec![
+            Line::warn(event::START_RECOVERY_UNAVAILABLE)
+                .kind(kind)
+                .size(field::WIKIS, needing.len())
+                .says(sentence::RECOVERY_UNAVAILABLE),
+        ]
+    };
     let layout = RootLayout::new(settings.wikis_root());
     // A second connection to the same store, shared by the parts recovery is made of.
     let shared = match SqliteStore::open(&settings.store_path()) {
         Ok(s) => Arc::new(s),
-        Err(e) => {
-            return vec![format!(
-                "inklkunn: {} wiki(s) need recovery and the store could not be opened for it ({e}); they refuse writes until `inklkunn wiki recover`",
-                needing.len()
-            )];
-        }
+        Err(_) => return unavailable(kind::STORE_NOT_OPENED),
     };
     let recovery = match recovery_for(
         settings,
@@ -1928,12 +1953,7 @@ fn recover_at_start(
         format!("inklkunn-serve-{}", std::process::id()),
     ) {
         Ok(r) => r,
-        Err(why) => {
-            return vec![format!(
-                "inklkunn: {} wiki(s) need recovery and it could not begin ({why}); they refuse writes until `inklkunn wiki recover`",
-                needing.len()
-            )];
-        }
+        Err(_) => return unavailable(kind::SIGNER_NOT_OPENED),
     };
     let trail = Trail {
         sink: &*shared,
@@ -1942,66 +1962,123 @@ fn recover_at_start(
     let mut notes = Vec::new();
     for (record, reasons) in needing {
         let resource = wiki_resource(&record);
-        let slug = &record.slug;
-        if let Err(why) = trail.begin("wiki-recover", &resource, "begun at start") {
-            notes.push(format!(
-                "inklkunn: wiki {slug} needs recovery and was left alone: {why}"
+        let with_reasons = |line: Line| {
+            reasons
+                .iter()
+                .copied()
+                .fold(line.wiki(&record.id), |line, reason| {
+                    line.word(field::REASON, reason)
+                })
+        };
+        if trail
+            .begin("wiki-recover", &resource, "begun at start")
+            .is_err()
+        {
+            notes.push(with_reasons(
+                Line::warn(event::START_RECOVERY_NOT_BEGUN).says(sentence::RECOVERY_REFUSES_WRITES),
             ));
             continue;
         }
-        let reasons = reasons.join(", ");
         let (outcome, detail, note) = match recovery.recover(&record, RecoveryMode::Run) {
             Ok(report) => match &report.outcome {
                 RecoveryOutcome::Recovered => (
                     AuditOutcome::Allowed,
                     "recovered",
-                    format!(
-                        "inklkunn: wiki {slug} needed recovery ({reasons}) and was recovered: {} step(s) taken",
-                        report.done.len()
-                    ),
+                    Some(with_reasons(
+                        Line::info(event::START_RECOVERY_DONE)
+                            .size(field::STEPS, report.done.len()),
+                    )),
                 ),
                 RecoveryOutcome::NothingToDo => (
                     AuditOutcome::Allowed,
                     "nothing to recover",
-                    format!("inklkunn: wiki {slug} had nothing to recover"),
+                    Some(Line::info(event::START_RECOVERY_NOTHING).wiki(&record.id)),
                 ),
-                RecoveryOutcome::Stopped { at, why } => (
-                    AuditOutcome::Failed,
-                    "stopped",
-                    format!(
-                        "inklkunn: wiki {slug} needs recovery ({reasons}) and recovery stopped{}: {why}; it refuses writes and serves reads until a person runs `inklkunn wiki recover {slug} --plan` and decides",
-                        at.map(|s| format!(" at {s}")).unwrap_or_default()
-                    ),
-                ),
-                RecoveryOutcome::Planned => (AuditOutcome::Allowed, "planned", String::new()),
+                RecoveryOutcome::Stopped { at, .. } => {
+                    let line = with_reasons(Line::warn(event::START_RECOVERY_STOPPED));
+                    // The step is one of recovery's own names (a `&'static str` of its plan), never the failure's text.
+                    let line = match at {
+                        Some(step) => line.word(field::AT, step),
+                        None => line,
+                    };
+                    (
+                        AuditOutcome::Failed,
+                        "stopped",
+                        Some(line.says(sentence::RECOVERY_REFUSES_WRITES)),
+                    )
+                }
+                RecoveryOutcome::Planned => (AuditOutcome::Allowed, "planned", None),
             },
             Err(RecoveryError::Busy(_)) => (
                 AuditOutcome::Failed,
                 "the wiki is busy",
-                format!(
-                    "inklkunn: wiki {slug} needs recovery ({reasons}) and another process is writing it; recovery is tried again at the next start or by `inklkunn wiki recover {slug}`"
-                ),
+                Some(with_reasons(
+                    Line::warn(event::START_RECOVERY_BUSY).says(sentence::RECOVERY_LATER),
+                )),
             ),
-            Err(e) => (
+            Err(_) => (
                 AuditOutcome::Failed,
                 "failed",
-                format!(
-                    "inklkunn: wiki {slug} needs recovery ({reasons}) and recovery could not be done: {e}; it refuses writes and serves reads"
-                ),
+                Some(with_reasons(
+                    Line::warn(event::START_RECOVERY_FAILED)
+                        .says(sentence::RECOVERY_REFUSES_WRITES),
+                )),
             ),
         };
-        notes.push(note);
-        if let Err(line) = trail.finish("wiki-recover", &resource, outcome, detail) {
-            notes.push(format!("inklkunn: wiki {slug}: {line}"));
+        notes.extend(note);
+        if trail
+            .finish("wiki-recover", &resource, outcome, detail)
+            .is_err()
+        {
+            notes.push(
+                Line::warn(event::START_RECOVERY_AUDIT_UNWRITTEN)
+                    .wiki(&record.id)
+                    .says(sentence::AUDIT_UNWRITTEN),
+            );
         }
     }
     notes
 }
 
+/// What a start-up sweep found, as the log's lines (the command line's own report, `report_sweep`, is the operator's terminal).
+fn sweep_lines(report: &inklkunn_core::SweepReport) -> Vec<Line> {
+    let mut lines = Vec::new();
+    for id in &report.removed {
+        lines.push(
+            Line::info(event::START_CREATION_REMOVED)
+                .wiki(id)
+                .says(sentence::CREATION_REMOVED),
+        );
+    }
+    for id in &report.completed {
+        lines.push(
+            Line::info(event::START_CREATION_COMPLETED)
+                .wiki(id)
+                .says(sentence::CREATION_COMPLETED),
+        );
+    }
+    for id in &report.live {
+        lines.push(
+            Line::info(event::START_CREATION_LIVE)
+                .wiki(id)
+                .says(sentence::CREATION_LIVE),
+        );
+    }
+    for (id, _why) in &report.left_behind {
+        lines.push(
+            Line::warn(event::START_CREATION_LEFT_BEHIND)
+                .wiki(id)
+                .says(sentence::CREATION_LEFT_BEHIND),
+        );
+    }
+    lines
+}
+
 /// The work every start does before it serves (handoff 003 T7): remove the creations that were killed, and
 /// refresh prikk's checkpoint record for every wiki whose last refresh ran under another prikk version or whose
-/// refresh was asked for (IS-9). Failures are returned as lines for the operator; none of them stops the server,
-/// because what they leave undone is housekeeping and the pages that need it say *could not be read now*.
+/// refresh was asked for (IS-9). What it did or could not do is returned as **the log's lines** (RFC 012 D-7; N-13): a wiki is named by
+/// its id, the rest are words and sentences of the program's own, and no error's text, path or name is in any of them. None of it stops
+/// the server, because what it leaves undone is housekeeping and the pages that need it say *could not be read now*.
 /// `store_is_new` is true when this start made the store: the sweep then removes nothing (R9).
 pub(crate) fn start_up(
     store: &SqliteStore,
@@ -2010,7 +2087,7 @@ pub(crate) fn start_up(
     storage: &PrikkCli,
     store_is_new: bool,
     now: i64,
-) -> Vec<String> {
+) -> Vec<Line> {
     let mut notes = Vec::new();
     let layout = RootLayout::new(settings.wikis_root());
     // 1. Creations that were killed. Looking is free; the key store is opened only when there is something.
@@ -2025,13 +2102,10 @@ pub(crate) fn start_up(
                 &settings.seed_dir,
             );
             let opened = make_private_directory(&settings.seed_dir)
-                .map_err(|e| {
-                    format!(
-                        "the seed directory could not be made private ({})",
-                        e.kind()
-                    )
-                })
-                .and_then(|()| Signer::open(config, Arc::new(NoLedger)).map_err(|e| e.to_string()));
+                .map_err(|_| kind::SEED_DIRECTORY_NOT_PRIVATE)
+                .and_then(|()| {
+                    Signer::open(config, Arc::new(NoLedger)).map_err(|_| kind::SIGNER_NOT_OPENED)
+                });
             match opened {
                 Ok(signer) => {
                     let trail = SweepTrail::new(store, now);
@@ -2045,29 +2119,32 @@ pub(crate) fn start_up(
                         &trail,
                     ) {
                         Ok(report) => {
-                            let mut text = Vec::new();
-                            report_sweep(&report, &mut text);
-                            notes.extend(
-                                String::from_utf8_lossy(&text).lines().map(str::to_owned),
-                            );
-                            notes.extend(trail.problems());
+                            notes.extend(sweep_lines(&report));
+                            for id in trail.unwritten() {
+                                notes.push(
+                                    Line::warn(event::START_CREATION_AUDIT_UNWRITTEN)
+                                        .wiki(&id)
+                                        .says(sentence::AUDIT_UNWRITTEN),
+                                );
+                            }
                         }
-                        Err(why) => notes.push(format!(
-                            "inklkunn: unfinished creations could not be examined: {why}"
-                        )),
+                        Err(_) => notes.push(
+                            Line::warn(event::START_CREATIONS_NOT_EXAMINED)
+                                .says(sentence::CREATIONS_LEFT),
+                        ),
                     }
                 }
-                Err(why) => notes.push(format!(
-                    "inklkunn: {} wiki creation(s) did not finish and were not removed, because the signer could not be opened ({why}); the next start tries again",
-                    marks.len()
-                )),
+                Err(why) => notes.push(
+                    Line::warn(event::START_CREATIONS_NOT_REMOVED)
+                        .kind(why)
+                        .size(field::MARKS, marks.len())
+                        .says(sentence::CREATIONS_LEFT),
+                ),
             }
         }
         Ok(_) => {}
-        Err(e) => notes.push(format!(
-            "inklkunn: the wikis' root could not be examined for unfinished creations ({})",
-            e.kind()
-        )),
+        Err(_) => notes
+            .push(Line::warn(event::START_CREATIONS_NOT_EXAMINED).says(sentence::CREATIONS_LEFT)),
     }
     // 1b. Recovery: a wiki whose last write did not finish (flagged, an unfinished act, a lease holder that died) is
     //     recovered before anything is served, by the same procedure as `wiki recover`. Asking is a few queries; the
@@ -2076,15 +2153,21 @@ pub(crate) fn start_up(
     // 2. The checkpoint refresh.
     let Some(version) = prikk_version(storage) else {
         notes.push(
-            "inklkunn: prikk's version text is not usable in a record; no checkpoint was refreshed"
-                .to_owned(),
+            Line::warn(event::START_CHECKPOINTS_NOT_REFRESHED)
+                .kind(kind::VERSION_UNUSABLE)
+                .says(sentence::CHECKPOINTS_LATER),
         );
         return notes;
     };
     let records = match store.list() {
         Ok(r) => r,
         Err(e) => {
-            notes.push(format!("inklkunn: the wikis could not be listed ({e})"));
+            notes.push(
+                Line::warn(event::START_WIKIS_NOT_LISTED)
+                    .word(field::STEP, field::STEP_CHECKPOINT)
+                    .kind(e.log_kind())
+                    .says(sentence::WIKIS_NOT_LISTED),
+            );
             return notes;
         }
     };
@@ -2101,19 +2184,27 @@ pub(crate) fn start_up(
         match needs_recovery(store, store, &record.id, None) {
             Ok(reasons) if reasons.is_empty() => {}
             Ok(reasons) => {
-                notes.push(format!(
-                    "inklkunn: the checkpoint record of wiki {} was not refreshed: the wiki needs recovery ({}); see `inklkunn wiki recover {} --plan`",
-                    record.slug,
-                    reasons.join(", "),
-                    record.slug
-                ));
+                notes.push(
+                    reasons
+                        .iter()
+                        .copied()
+                        .fold(
+                            Line::warn(event::START_CHECKPOINT_NOT_REFRESHED)
+                                .wiki(&record.id)
+                                .kind(kind::NEEDS_RECOVERY),
+                            |line, reason| line.word(field::REASON, reason),
+                        )
+                        .says(sentence::CHECKPOINT_NEEDS_RECOVERY),
+                );
                 continue;
             }
             Err(e) => {
-                notes.push(format!(
-                    "inklkunn: the checkpoint record of wiki {} was not refreshed: whether it needs recovery could not be read ({e})",
-                    record.slug
-                ));
+                notes.push(
+                    Line::warn(event::START_CHECKPOINT_NOT_REFRESHED)
+                        .wiki(&record.id)
+                        .kind(e.log_kind())
+                        .says(sentence::CHECKPOINT_LATER),
+                );
                 continue;
             }
         }
@@ -2128,10 +2219,12 @@ pub(crate) fn start_up(
                         format!("inklkunn-serve-{}", std::process::id()),
                     ));
                 }
-                Err(e) => {
-                    notes.push(format!(
-                        "inklkunn: the checkpoint records were not refreshed: the store could not be opened for the leases ({e})"
-                    ));
+                Err(_) => {
+                    notes.push(
+                        Line::warn(event::START_CHECKPOINTS_NOT_REFRESHED)
+                            .kind(kind::STORE_NOT_OPENED)
+                            .says(sentence::CHECKPOINTS_LATER),
+                    );
                     return notes;
                 }
             }
@@ -2140,14 +2233,19 @@ pub(crate) fn start_up(
             return notes;
         };
         match refresh_checkpoint(store, maintenance, storage, &record, now) {
-            Ok(()) => notes.push(format!(
-                "inklkunn: refreshed prikk's checkpoint record for wiki {} ({})",
-                record.slug, version
-            )),
-            Err(why) => notes.push(format!(
-                "inklkunn: the checkpoint record of wiki {} was not refreshed: {why}",
-                record.slug
-            )),
+            Ok(()) => {
+                let line = Line::info(event::START_CHECKPOINT_REFRESHED).wiki(&record.id);
+                notes.push(match parse_version(storage.version()) {
+                    Some(numbers) => line.version(field::PRIKK, numbers),
+                    None => line,
+                });
+            }
+            Err(_) => notes.push(
+                Line::warn(event::START_CHECKPOINT_NOT_REFRESHED)
+                    .wiki(&record.id)
+                    .kind(kind::REFRESH_FAILED)
+                    .says(sentence::CHECKPOINT_LATER),
+            ),
         }
     }
     notes
