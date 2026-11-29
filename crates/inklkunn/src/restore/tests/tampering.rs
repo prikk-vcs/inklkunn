@@ -283,6 +283,41 @@ fn a_manifest_rewritten_to_match_changed_files_is_refused_for_its_tag_and_so_is_
 }
 
 #[test]
+fn a_changed_backup_id_is_refused_for_the_tag_that_covers_it_and_the_restore_says_the_id() {
+    let Some(good) = good("tamper-backup-id") else {
+        return;
+    };
+    // N-9: the id is a field of the manifest, so the tag is over it. The archive's own manifest, with the id changed and the tag it
+    // had, is not authentic; and an authentic one with an id that is not 32 hex digits is not a manifest this program made.
+    let original = read_tar(&good.archive).pop().unwrap().3;
+    let mut json: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    let id = json["manifest"]["backup_id"].as_str().unwrap().to_owned();
+    assert!(archive::is_backup_id(&id), "{id}");
+    let other = if id.starts_with('0') {
+        format!("1{}", id.get(1..).unwrap())
+    } else {
+        format!("0{}", id.get(1..).unwrap())
+    };
+    json["manifest"]["backup_id"] = serde_json::Value::String(other);
+    let changed = good.world.tmp.0.join("changed-id.tar");
+    parts(&good.world, &good.archive)
+        .write_with_manifest_bytes(&changed, serde_json::to_vec(&json).unwrap());
+    good.refused(&changed, NOT_AUTHENTIC);
+    let mut bad = parts(&good.world, &good.archive);
+    bad.manifest.backup_id = "not-an-id".to_owned();
+    let signed = good.world.tmp.0.join("bad-id.tar");
+    bad.write_sealed(&signed, &authenticator(&good.world));
+    good.refused(&signed, "no backup id");
+    // The restore says the id the archive has, beside the backup's time.
+    let (status, out, err) = restore_file(&good.world.fresh("id-said"), &good.archive);
+    assert_eq!(status, 0, "{err}");
+    assert!(
+        out.contains(&format!("(backup id: {id})")),
+        "the summary names the backup id: {out}"
+    );
+}
+
+#[test]
 fn an_archive_cut_short_is_refused_wherever_it_is_cut_and_nothing_is_left() {
     let Some(good) = good("tamper-cut") else {
         return;

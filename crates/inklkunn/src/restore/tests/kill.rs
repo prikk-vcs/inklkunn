@@ -184,6 +184,7 @@ fn a_restore_killed_at_each_step_leaves_the_directories_as_found_or_its_staging_
         let (status, out, err) = restore_file(&fresh, &archive);
         assert_eq!(status, 0, "{name}: {err}");
         assert!(out.contains(SUMMARY_SENTENCE), "{name}: {out}");
+        assert!(out.contains(ROLLBACK_SENTENCE), "{name}: {out}");
         assert_eq!(
             tree(&fresh.wikis_root()),
             tree(&reference.wikis_root()),

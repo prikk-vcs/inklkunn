@@ -291,7 +291,7 @@ fn a_backup_taken_while_the_server_runs_and_a_write_waits_is_restored_into_a_ser
     assert_eq!(status, 0, "{err}");
     assert!(out.contains("2 wiki(s)"), "{out}");
     assert!(
-        out.trim_end().ends_with(crate::restore::SUMMARY_SENTENCE),
+        out.trim_end().ends_with(crate::restore::ROLLBACK_SENTENCE),
         "{out}"
     );
     let restored = World {

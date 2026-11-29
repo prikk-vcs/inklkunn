@@ -25,6 +25,7 @@ fn manifest() -> Manifest {
     Manifest {
         format: FORMAT.to_owned(),
         created_at: 1_800_000_000,
+        backup_id: "0123456789abcdef0123456789abcdef".to_owned(),
         inklkunn: "0.5.0".to_owned(),
         prikk: "0.55.0".to_owned(),
         schema_version: 19,
@@ -173,6 +174,11 @@ fn a_manifest_is_sealed_and_opened_by_its_tag_and_nothing_else_passes() {
         ("\"size\":4096", "\"size\":4097"),
         ("\"flagged\"", "\"verified\""),
         ("\"created_at\":1800000000", "\"created_at\":1800000001"),
+        // N-9: the id is covered by the tag like every other field.
+        (
+            "\"backup_id\":\"0123456789abcdef0123456789abcdef\"",
+            "\"backup_id\":\"0123456789abcdef0123456789abcdee\"",
+        ),
         ("\"slug\":\"handbook\"", "\"slug\":\"handbook2\""),
         (&"ab".repeat(32), &"ac".repeat(32)),
     ] {
@@ -314,6 +320,16 @@ fn the_one_judge_of_a_manifest_passes_what_a_backup_makes_and_refuses_what_a_res
         assert!(u.why.contains(words), "{u:?} for {words}");
         assert!(!u.of.contains('\n') && u.of.starts_with('`'), "{u:?}");
     };
+    // N-9: an id is 32 lower-case hex digits and nothing else.
+    for bad in [
+        "",
+        "0123456789abcdef0123456789abcde",
+        "0123456789abcdef0123456789abcdef0",
+        "0123456789ABCDEF0123456789ABCDEF",
+        "0123456789abcdef0123456789abcdeg",
+    ] {
+        refused(&|m| m.backup_id = bad.to_owned(), "no backup id");
+    }
     // Names: the restore's own judge, for files and for directories.
     refused(
         &|m| m.entries.push(file_entry("../escape")),

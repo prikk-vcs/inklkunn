@@ -414,6 +414,7 @@ struct Done {
     dirs: usize,
     bytes: u64,
     schema_version: i64,
+    backup_id: String,
     wikis: Vec<WikiEntry>,
     to: Destination,
 }
@@ -440,6 +441,8 @@ impl Done {
                 wiki.findings.join("; ")
             ));
         }
+        // The last line: the backup's name, to keep beside the archive (the restore says it back).
+        text.push_str(&format!("\nbackup id: {}", self.backup_id));
         text
     }
 }
@@ -866,6 +869,7 @@ fn backup(
     let manifest = Manifest {
         format: archive::FORMAT.to_owned(),
         created_at: now,
+        backup_id: archive::new_backup_id()?,
         inklkunn: env!("CARGO_PKG_VERSION").to_owned(),
         prikk: storage.version().to_owned(),
         schema_version: snapshot.schema_version,
@@ -912,6 +916,7 @@ fn backup(
         dirs: manifest.entries.len() - files,
         bytes: manifest.entries.iter().map(|e| e.size).sum(),
         schema_version: manifest.schema_version,
+        backup_id: manifest.backup_id,
         wikis: manifest.wikis,
         to: args.to.clone(),
     })

@@ -48,9 +48,12 @@ findings in the manifest and in the summary. On success it prints one line to st
 
 ```text
 backed up 3 wiki(s), 412 file(s) and 96 directories (18 MiB), store schema 19, to /srv/backups/inklkunn-2026-12-01.tar
+backup id: 3f9c1d0a7be24c56a8e0d5b1c97f2e84
 ```
 
-Keep the line: the schema is the one the restore will say back.
+Keep the lines: the schema and **the backup id** are what the restore will say back. The id is 128 random bits, made
+for this one backup and held in its manifest, which the HMAC covers, so it cannot be changed on an archive; it names a
+backup and nothing of the server it came from. Write it beside the archive's name, and when a restore says an id, compare.
 
 ### Encrypt it as it is written
 
@@ -106,19 +109,20 @@ restore did not finish: run `inklkunn restore` again*, and the next restore clea
 When it is done the restore says, for example:
 
 ```text
-restored the backup made at 2026-12-01 03:00:00 UTC into /var/lib/inklkunn (3 wiki(s), store schema 19).
+restored the backup made at 2026-12-01 03:00:00 UTC (backup id: 3f9c1d0a7be24c56a8e0d5b1c97f2e84) into /var/lib/inklkunn (3 wiki(s), store schema 19).
 everyone signs in again; API tokens must be issued again; an account disabled or a password changed since the backup's time is as it was then: check them.
+Moderation hides, restrictions, protections, role grants and invitations are as they were at the backup's time: a hide or a restriction made since is gone, a grant taken away since is back, and an invitation used since can be used again until it expires. Check them.
 ```
 
-- **The backup's time**, and the store's schema in it. When it is older than this inklkunn's, the line says so, and
+- **The backup's time and its id** (the one `backup` printed on its last line), and the store's schema in it. When it is older than this inklkunn's, the line says so, and
   starting `serve` migrates it.
 - **A wiki the backup took as flagged** has a line of its own, with its findings: it is flagged still, and
   [RECOVERY.md](https://github.com/prikk-vcs/inklkunn/blob/main/docs/RECOVERY.md) is how to deal with it.
 - **Everyone signs in again** because every session was removed; **API tokens must be issued again** because every
   one was revoked at the restore's time. This is deliberate: no access taken away after the backup comes back.
 
-**The summary's last sentence says less than what rolls back.** The whole store is as it was at the backup's time, so
-besides accounts and passwords:
+**The summary's two sentences say what rolls back.** The whole store is as it was at the backup's time, so besides
+accounts and passwords (the first sentence) the second one names what follows, which the list below spells out:
 
 - **Moderation hides, restrictions and protections** made since the backup are gone. Content a moderator hid after the
   backup is visible again, and the moderation log, restored with the store, does not mention the hide.

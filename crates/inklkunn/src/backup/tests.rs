@@ -253,6 +253,31 @@ fn a_backup_to_a_file_is_one_owner_only_archive_of_the_whole_state_that_holds_no
 }
 
 #[test]
+fn each_backup_has_an_id_of_its_own_that_the_manifest_holds_and_the_last_line_says() {
+    let Some(world) = World::new("backup-id", &["alpha"]) else {
+        return;
+    };
+    let (status, first, err_first) = backup_to(&world, "first.tar");
+    assert_eq!(status, 0, "{err_first}");
+    let (status, second, err_second) = backup_to(&world, "second.tar");
+    assert_eq!(status, 0, "{err_second}");
+    let (one, two) = (
+        manifest_of(&first).backup_id,
+        manifest_of(&second).backup_id,
+    );
+    // N-9: 128 random bits as 32 hex digits; two backups of one state still differ; the last line of what the backup says is its id.
+    assert!(archive::is_backup_id(&one) && archive::is_backup_id(&two));
+    assert_ne!(one, two, "two backups share an id");
+    for (err, id) in [(&err_first, &one), (&err_second, &two)] {
+        assert_eq!(
+            err.lines().last(),
+            Some(format!("backup id: {id}").as_str()),
+            "{err}"
+        );
+    }
+}
+
+#[test]
 fn a_write_that_meets_a_backups_lease_is_told_it_is_a_backup_and_each_lease_ends_when_its_wiki_is_copied()
  {
     let Some(world) = World::new("order", &["alpha", "beta"]) else {

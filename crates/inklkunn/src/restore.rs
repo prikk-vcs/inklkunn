@@ -34,6 +34,7 @@ use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::ops::ControlFlow;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
@@ -66,6 +67,10 @@ pub(crate) const NOT_AUTHENTIC: &str =
 
 /// D-3's last sentence, word for word.
 pub(crate) const SUMMARY_SENTENCE: &str = "everyone signs in again; API tokens must be issued again; an account disabled or a password changed since the backup's time is as it was then: check them.";
+
+/// The architect's words after D-3's sentence (N-8), word for word: what the store's restore brings back as it was, which the first
+/// sentence does not say. The guide quotes it, and a test holds that the guide has it.
+pub(crate) const ROLLBACK_SENTENCE: &str = "Moderation hides, restrictions, protections, role grants and invitations are as they were at the backup's time: a hide or a restriction made since is gone, a grant taken away since is back, and an invitation used since can be used again until it expires. Check them.";
 
 /// A command line that is not understood.
 #[derive(Debug, PartialEq, Eq)]
@@ -287,17 +292,19 @@ pub(crate) fn execute(
 /// What a finished restore says of itself.
 struct Done {
     made_at: i64,
+    backup_id: String,
     schema_version: i64,
     current_schema: i64,
     wikis: Vec<archive::WikiEntry>,
 }
 
 impl Done {
-    /// D-3's summary: the backup's time, each flagged wiki, and the sentence about what comes back as it was.
+    /// D-3's summary: the backup's time, each flagged wiki, D-3's sentence and then [`ROLLBACK_SENTENCE`] (always the last line).
     fn summary(&self, data_dir: &Path) -> String {
         let mut text = format!(
-            "restored the backup made at {} into {} ({} wiki(s), store schema {})",
+            "restored the backup made at {} (backup id: {}) into {} ({} wiki(s), store schema {})",
             archive::utc(self.made_at),
+            self.backup_id,
             data_dir.display(),
             self.wikis.len(),
             self.schema_version
@@ -319,6 +326,8 @@ impl Done {
         }
         text.push('\n');
         text.push_str(SUMMARY_SENTENCE);
+        text.push('\n');
+        text.push_str(ROLLBACK_SENTENCE);
         text
     }
 }
@@ -505,20 +514,30 @@ fn put_leftover_back(data_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// A directory that is empty or absent. `except` names what may be in it besides: what the restore itself is about to put there
-/// (the key directory, when it lies inside, and is itself empty).
-///
-/// `ignore` names what an unfinished restore moved (see [`take_leftover`]): it is there and will be removed once the archive being
-/// restored has been checked, so it does not make the directory not empty now. `.restoring/` is the restore's own.
-fn judge_empty(
+/// The most entries a refusal for a directory that is not empty names.
+const NAMED_AT_MOST: usize = 5;
+
+/// The name of the directory a file system makes at its top when it is formatted (`fsck` puts what it finds there). Empty, it is the
+/// file system's own and not the operator's: a volume that has just been made holds nothing else, and is not "not empty".
+const FILE_SYSTEMS_OWN: &str = "lost+found";
+
+/// Is `path` an empty directory named [`FILE_SYSTEMS_OWN`]? (A link, a file or a directory with anything in it is not.)
+fn is_file_systems_own(path: &Path) -> bool {
+    path.file_name().and_then(|n| n.to_str()) == Some(FILE_SYSTEMS_OWN) && is_empty_dir(path)
+}
+
+/// The entries of `dir` that make it not empty, by name in byte order: all but the restore's own `.restoring/`, what an unfinished
+/// restore moved (`ignore`), an empty `lost+found`, and, when `key_dir` is one of them, the key directory while it is itself empty.
+/// `None` when the directory is not there; an error when it cannot be read.
+fn entries_that_fill(
     dir: &Path,
     what: &str,
     key_dir: Option<&Path>,
     ignore: &[PathBuf],
-) -> Result<(), String> {
+) -> Result<Option<Vec<OsString>>, String> {
     let entries = match fs::read_dir(dir) {
         Ok(e) => e,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => {
             return Err(io_text(
                 &format!("{what} {} could not be read", dir.display()),
@@ -526,26 +545,60 @@ fn judge_empty(
             ));
         }
     };
+    let mut filling = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
         if entry.file_name().to_str() == Some(DIR) || ignore.contains(&path) {
             continue;
         }
-        if key_dir == Some(path.as_path()) && (is_empty_dir(&path) || only_ignored(&path, ignore)) {
+        if is_file_systems_own(&path) {
             continue;
         }
-        return Err(format!(
-            "{what} {} is not empty (it holds `{}`): a restore goes only into a directory that is empty or absent, so that nothing is mixed with what is there",
-            dir.display(),
-            entry.file_name().to_string_lossy().escape_default()
-        ));
+        if key_dir == Some(path.as_path())
+            && matches!(entries_that_fill(&path, what, None, ignore), Ok(Some(f)) if f.is_empty())
+        {
+            continue;
+        }
+        filling.push(entry.file_name());
     }
-    Ok(())
+    filling.sort_unstable();
+    Ok(Some(filling))
 }
 
-/// Is everything in the directory `dir` named in `ignore`?
-fn only_ignored(dir: &Path, ignore: &[PathBuf]) -> bool {
-    fs::read_dir(dir).is_ok_and(|d| d.flatten().all(|e| ignore.contains(&e.path())))
+/// A directory that is empty or absent. `key_dir` names what may be in it besides: what the restore itself is about to put there
+/// (the key directory, when it lies inside, and is itself empty).
+///
+/// `ignore` names what an unfinished restore moved (see [`take_leftover`]): it is there and will be removed once the archive being
+/// restored has been checked, so it does not make the directory not empty now. `.restoring/` is the restore's own. **An empty
+/// `lost+found` at the top** is the file system's (a freshly made volume has one): it does not make a directory not empty, and it is
+/// left where it is. A refusal names up to [`NAMED_AT_MOST`] of the entries that make the directory not empty, in byte order, each
+/// escaped (a name is operator-visible only, on a terminal, and may hold anything a file name may), and how many more there are.
+fn judge_empty(
+    dir: &Path,
+    what: &str,
+    key_dir: Option<&Path>,
+    ignore: &[PathBuf],
+) -> Result<(), String> {
+    let Some(filling) = entries_that_fill(dir, what, key_dir, ignore)? else {
+        return Ok(());
+    };
+    if filling.is_empty() {
+        return Ok(());
+    }
+    let named: Vec<String> = filling
+        .iter()
+        .take(NAMED_AT_MOST)
+        .map(|n| archive::shown(n.as_bytes()))
+        .collect();
+    let more = filling.len().saturating_sub(NAMED_AT_MOST);
+    let holds = match more {
+        0 => named.join(", "),
+        n => format!("{}, and {n} more", named.join(", ")),
+    };
+    Err(format!(
+        "{what} {} is not empty (it holds {holds}): a restore goes only into a directory that is empty or absent, so that nothing is mixed with what is there",
+        dir.display(),
+    ))
 }
 
 /// Where an unfinished restore's marker says it moved things.
@@ -882,6 +935,7 @@ fn restore_into(
 
     Ok(Done {
         made_at: manifest.created_at,
+        backup_id: manifest.backup_id.clone(),
         schema_version: facts.schema_version,
         current_schema: inklkunn_store::sqlite::SCHEMA_VERSION,
         wikis: manifest.wikis,

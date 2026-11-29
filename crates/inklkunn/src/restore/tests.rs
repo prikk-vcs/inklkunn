@@ -224,7 +224,16 @@ fn a_backup_is_restored_exactly_into_empty_directories_and_no_access_taken_away_
         "{out}"
     );
     assert!(out.contains("2 wiki(s)"), "{out}");
-    assert!(out.trim_end().ends_with(SUMMARY_SENTENCE), "{out}");
+    // D-3's sentence, then the architect's (N-8), which is the last line; the pair is word for word.
+    assert!(
+        out.trim_end()
+            .ends_with(&format!("{SUMMARY_SENTENCE}\n{ROLLBACK_SENTENCE}")),
+        "{out}"
+    );
+    assert_eq!(
+        ROLLBACK_SENTENCE,
+        "Moderation hides, restrictions, protections, role grants and invitations are as they were at the backup's time: a hide or a restriction made since is gone, a grant taken away since is back, and an invitation used since can be used again until it expires. Check them."
+    );
     assert_eq!(
         SUMMARY_SENTENCE,
         "everyone signs in again; API tokens must be issued again; an account disabled or a password changed since the backup's time is as it was then: check them."
@@ -478,6 +487,124 @@ fn only_an_empty_or_absent_destination_is_restored_into_and_whatever_is_there_is
     let (status, _, err) = restore_file(&same, &archive);
     assert_eq!(status, 1);
     assert!(err.contains("is the data directory itself"), "{err}");
+}
+
+#[test]
+fn an_empty_lost_and_found_is_the_file_systems_and_a_refusal_names_at_most_five_entries() {
+    let Some(world) = World::new("restore-lost-found", &["alpha"]) else {
+        return;
+    };
+    let archive = world.backup_file("lost-found.tar");
+    // N-10: an empty `lost+found` at the top of the data directory, or of the key directory (outside or inside the data directory),
+    // does not make it not empty; the restore goes in beside it and leaves it where it is.
+    let only = world.fresh("only");
+    std::fs::create_dir_all(only.data_dir.join("lost+found")).unwrap();
+    let (status, _, err) = restore_file(&only, &archive);
+    assert_eq!(status, 0, "{err}");
+    assert!(only.data_dir.join("lost+found").is_dir());
+    assert_eq!(
+        std::fs::read_dir(only.data_dir.join("lost+found"))
+            .unwrap()
+            .count(),
+        0
+    );
+    assert!(only.store_path().is_file());
+    let mut apart = world.fresh("apart");
+    apart.key_dir = world.tmp.0.join("keys-with-lost-found");
+    std::fs::create_dir_all(apart.key_dir.join("lost+found")).unwrap();
+    let (status, _, err) = restore_file(&apart, &archive);
+    assert_eq!(status, 0, "{err}");
+    assert!(apart.key_dir.join("lost+found").is_dir());
+    assert_eq!(
+        tree(&apart.key_dir).len(),
+        key_records(&world.settings.key_dir).len() + 1
+    );
+    let inside = world.fresh("inside");
+    std::fs::create_dir_all(inside.key_dir.join("lost+found")).unwrap();
+    let (status, _, err) = restore_file(&inside, &archive);
+    assert_eq!(status, 0, "{err}");
+    assert!(inside.key_dir.join("lost+found").is_dir());
+    // With anything in it, or not a directory, or a link, `lost+found` is the operator's: refused, and it is named.
+    for (tag, make) in [("with-content", 0), ("a-file", 1), ("a-link", 2)] {
+        let busy = world.fresh(tag);
+        let at = busy.data_dir.join("lost+found");
+        match make {
+            0 => {
+                std::fs::create_dir_all(&at).unwrap();
+                std::fs::write(at.join("#12345"), "recovered").unwrap();
+            }
+            1 => {
+                std::fs::create_dir_all(&busy.data_dir).unwrap();
+                std::fs::write(&at, "not a directory").unwrap();
+            }
+            _ => {
+                std::fs::create_dir_all(&busy.data_dir).unwrap();
+                std::os::unix::fs::symlink(&busy.data_dir, &at).unwrap();
+            }
+        }
+        let (status, out, err) = restore_file(&busy, &archive);
+        assert_eq!(status, 1, "{tag}: {err}");
+        assert!(out.is_empty(), "{tag}: {out}");
+        assert!(
+            err.contains("is not empty (it holds `lost+found`)"),
+            "{tag}: {err}"
+        );
+        assert!(!busy.data_dir.join(DIR).exists(), "{tag}");
+    }
+    // A refusal names at most five of the entries, in a stable (byte) order, and says how many more there are; a name is escaped.
+    let many = world.fresh("many");
+    std::fs::create_dir_all(&many.data_dir).unwrap();
+    for name in ["e7", "e3", "e0", "e6", "e1", "e5", "e2", "e4"] {
+        std::fs::write(many.data_dir.join(name), "x").unwrap();
+    }
+    std::fs::create_dir_all(many.data_dir.join("lost+found")).unwrap();
+    for _ in 0..2 {
+        let (status, _, err) = restore_file(&many, &archive);
+        assert_eq!(status, 1, "{err}");
+        assert!(
+            err.contains("(it holds `e0`, `e1`, `e2`, `e3`, `e4`, and 3 more)"),
+            "five of eight, the first five by name, and the empty lost+found is not counted: {err}"
+        );
+        assert!(
+            !err.contains("`e5`") && !err.contains("lost+found"),
+            "{err}"
+        );
+    }
+    let hostile = world.fresh("hostile");
+    std::fs::create_dir_all(&hostile.data_dir).unwrap();
+    std::fs::write(hostile.data_dir.join("a\nb\u{1b}[31mc"), "x").unwrap();
+    let (status, _, err) = restore_file(&hostile, &archive);
+    assert_eq!(status, 1, "{err}");
+    assert!(err.contains("`a\\nb\\u{1b}[31mc`"), "{err}");
+    assert!(!err.contains('\u{1b}'), "{err:?}");
+    assert!(
+        err.lines()
+            .any(|l| l.contains("is not empty") && l.contains("so that nothing is mixed")),
+        "the name cannot break the line it is in: {err:?}"
+    );
+    // Five or fewer: no "more".
+    let five = world.fresh("five");
+    std::fs::create_dir_all(&five.data_dir).unwrap();
+    for name in ["b", "a", "c", "e", "d"] {
+        std::fs::write(five.data_dir.join(name), "x").unwrap();
+    }
+    let (_, _, err) = restore_file(&five, &archive);
+    assert!(err.contains("(it holds `a`, `b`, `c`, `d`, `e`)"), "{err}");
+    // The key directory's refusal names its entries too.
+    let mut keys = world.fresh("keys-many");
+    keys.key_dir = world.tmp.0.join("keys-many");
+    std::fs::create_dir_all(keys.key_dir.join("lost+found")).unwrap();
+    std::fs::write(keys.key_dir.join("lost+found").join("x"), "x").unwrap();
+    for n in 0..6 {
+        std::fs::write(keys.key_dir.join(format!("k{n}")), "x").unwrap();
+    }
+    let (status, _, err) = restore_file(&keys, &archive);
+    assert_eq!(status, 1, "{err}");
+    assert!(
+        err.contains("the key directory")
+            && err.contains("(it holds `k0`, `k1`, `k2`, `k3`, `k4`, and 2 more)"),
+        "{err}"
+    );
 }
 
 trait InoAndDev {

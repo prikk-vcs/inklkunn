@@ -8,7 +8,7 @@
 //!
 //! **The manifest** lists every entry (a file with its size and SHA-256; a directory with its mode), the store's schema version,
 //! each wiki's prikk format, tip and verification state (a flagged wiki with its findings), inklkunn's and prikk's versions and
-//! the backup's time. It is stored as `{"manifest": {…}, "hmac": "<hex>"}`: **the tag is HMAC-SHA256 over the manifest's canonical
+//! the backup's time and **its id** (128 random bits, in the tag's reach). It is stored as `{"manifest": {…}, "hmac": "<hex>"}`: **the tag is HMAC-SHA256 over the manifest's canonical
 //! bytes** (`serde_json::to_vec` of the typed value, which has one encoding), under the key `inklkunn_core::BackupAuthenticator`
 //! derives from the operator's secret. Both sides compute the canonical bytes from the *typed* value, so the tag covers what the
 //! manifest means and not how a file happened to be spaced. A manifest whose tag does not verify is refused before anything in it
@@ -110,6 +110,9 @@ pub(crate) struct Manifest {
     pub(crate) format: String,
     /// When the backup was made (Unix seconds).
     pub(crate) created_at: i64,
+    /// This backup's own name: 128 random bits as 32 lower-case hex digits (see [`new_backup_id`]). The tag covers it, so it cannot
+    /// be changed on an archive any more than a file can. It says which backup an archive is, and nothing of the server it came from.
+    pub(crate) backup_id: String,
     /// The inklkunn that made it.
     pub(crate) inklkunn: String,
     /// The prikk that verified it.
@@ -170,6 +173,29 @@ pub(crate) fn open_signed(
         return Err(ManifestFault::Format(signed.manifest.format));
     }
     Ok(signed.manifest)
+}
+
+/// How many random bytes a backup id has: 128 bits.
+const BACKUP_ID_BYTES: usize = 16;
+
+/// A new backup id: 128 random bits from the operating system's source (`/dev/urandom`), as 32 lower-case hex digits. **No fallback:**
+/// a source that cannot be read is a backup that is not made, not an id that may repeat. The id is a name for one backup (so that an
+/// operator can say which one a restore brought back); it is not secret, and it names no server.
+pub(crate) fn new_backup_id() -> Result<String, String> {
+    use std::io::Read as _;
+    let mut bytes = [0_u8; BACKUP_ID_BYTES];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut bytes))
+        .map_err(|_| "the system's random source could not be read".to_owned())?;
+    Ok(hex(&bytes))
+}
+
+/// Is `text` a backup id: exactly 32 lower-case hex digits.
+pub(crate) fn is_backup_id(text: &str) -> bool {
+    text.len() == BACKUP_ID_BYTES * 2
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// A moment as `YYYY-MM-DD HH:MM:SS UTC`.
@@ -364,6 +390,12 @@ pub(crate) fn validate_manifest_within(
     match canonical(manifest) {
         Ok(bytes) if (bytes.len() as u64) < MAX_MANIFEST_BYTES => {}
         _ => return Err(unsound("the manifest", "is larger than a manifest may be")),
+    }
+    if !is_backup_id(&manifest.backup_id) {
+        return Err(unsound(
+            "the manifest",
+            "has no backup id of 32 hexadecimal digits",
+        ));
     }
     let mut listed: std::collections::BTreeMap<&str, Kind> = std::collections::BTreeMap::new();
     for entry in &manifest.entries {

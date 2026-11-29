@@ -348,6 +348,8 @@ fn what_the_guide_quotes_of_the_program_is_the_programs() {
     for sentence in [
         "this backup was not made with this server's secret file, or it was changed after it was made",
         "everyone signs in again; API tokens must be issued again; an account disabled or a password changed since the backup's time is as it was then: check them.",
+        // N-8: the architect's words after it, a program constant the guide quotes whole.
+        "Moderation hides, restrictions, protections, role grants and invitations are as they were at the backup's time: a hide or a restriction made since is gone, a grant taken away since is back, and an invitation used since can be used again until it expires. Check them.",
     ] {
         assert!(
             restore.contains(sentence),
@@ -369,6 +371,20 @@ fn what_the_guide_quotes_of_the_program_is_the_programs() {
     assert!(backup.contains(
         "backed up {} wiki(s), {} file(s) and {} directories ({}), store schema {}, to {to}"
     ));
+    // N-9: the backup's id, on the backup's last line and in the restore's summary, and the guide's example lines show both.
+    assert!(backup.contains("\"\\nbackup id: {}\""));
+    assert!(restore.contains("(backup id: {})"));
+    let example_id = "backup id: 3f9c1d0a7be24c56a8e0d5b1c97f2e84";
+    assert!(
+        all.contains(&format!(
+            "to /srv/backups/inklkunn-2026-12-01.tar {example_id}"
+        )),
+        "the guide's backup example ends with the id line"
+    );
+    assert!(
+        all.contains("UTC (backup id: 3f9c1d0a7be24c56a8e0d5b1c97f2e84) into /var/lib/inklkunn"),
+        "the guide's restore example shows the id beside the time"
+    );
     // What a write meets while a backup holds its lease.
     assert!(all.contains("this wiki is being backed up; try again in a moment"));
 }
