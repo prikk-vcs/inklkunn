@@ -770,7 +770,7 @@ impl World {
     /// records than before); at any time `count-missing` (the text prints no count), `duplicate-block` (the text lists
     /// the first block twice, with another signer), `hide-signers` (the text lists no `sealed-block` line), `extra-finding` (the text names a finding of another condition) and `halted` (the verdict is that of a run that stopped early);
     /// and, for what abandoning does to the trust list: `list-dies-after-add` (the list cannot be read once a key was
-    /// added), `add-fails` (adding a key fails), `add-noop` (adding a key
+    /// added, **after** the one read that `trust_maintainer` makes of it to check the adoption, N-17),`add-fails` (adding a key fails), `add-noop` (adding a key
     /// says it worked and adds nothing), `list-dies` (the trust list cannot be read) and `swap-public` (the list
     /// prints the public key named in the file, `<from> <to>`, as another one).
     fn faulty(&self) -> (PathBuf, Signer) {
@@ -787,7 +787,10 @@ if [ "$1 $2 $3" = "trust maintainer add" ]; then
 fi
 if [ "$1 $2 $3" = "trust maintainer list" ]; then
   if [ -e "$CTL/list-dies" ]; then echo 'error: injected' >&2; exit 2; fi
-  if [ -e "$CTL/added" ] && [ -e "$CTL/list-dies-after-add" ]; then echo 'error: injected' >&2; exit 2; fi
+  if [ -e "$CTL/added" ] && [ -e "$CTL/list-dies-after-add" ]; then
+    if [ -e "$CTL/readback" ]; then echo 'error: injected' >&2; exit 2; fi
+    touch "$CTL/readback"
+  fi
   if [ -e "$CTL/swap-public" ]; then read FROM TO < "$CTL/swap-public"; "$REAL" "$@" | sed "s/$FROM/$TO/g"; exit 0; fi
 fi
 if [ "$1 $2 $3" = "trust maintainer remove" ]; then
@@ -2194,13 +2197,17 @@ fn every_error_on_abandons_trust_path_names_a_command_or_says_nothing_changed() 
     );
     assert_eq!(w.facts(), before);
     std::fs::remove_file(ctl.join("add-fails")).unwrap();
-    // The add says it worked and the repository does not list the key: the refusal names its way out.
+    // The add says it worked and the repository does not list the key: since N-17 the adoption's own read-back says the
+    // adoption is damaged, and the retirement says what it may have left and names its way out.
     std::fs::write(ctl.join("add-noop"), "").unwrap();
     let r = w.abandon(&signer);
     assert!(
-        matches!(&r, Err(SignerError::Refused(why))
-            if why.contains("does not list it with its public key") && why.contains(&again)
-                && why.contains("looks at the trust list first") && !why.contains("nothing else was changed")),
+        matches!(&r, Err(SignerError::Unavailable(why))
+            if why.contains("back into the repository's trust failed")
+                && why.contains("the adoption of the maintainer key") && why.contains("is damaged")
+                && why.contains("does not list it") && why.contains("may or may not have been added")
+                && why.contains(&again) && why.contains("looks at the trust list first")
+                && !why.contains("nothing was changed")),
         "{r:?}"
     );
     assert_eq!(w.facts(), before);
@@ -2218,6 +2225,7 @@ fn every_error_on_abandons_trust_path_names_a_command_or_says_nothing_changed() 
     assert!(w.trusted_ids().contains(&k1), "the add did happen");
     std::fs::remove_file(ctl.join("list-dies-after-add")).unwrap();
     std::fs::remove_file(ctl.join("added")).unwrap();
+    std::fs::remove_file(ctl.join("readback")).unwrap();
     // ... and the run the texts name works: the key is trusted, so nothing is put back, and the state is cleared.
     let done = w.abandon(&signer).unwrap();
     assert!(!done.restored);

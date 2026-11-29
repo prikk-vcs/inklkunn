@@ -2739,8 +2739,8 @@ impl Fixture {
 fn retirement_stopped_at(f: &Fixture, point: &str) {
     match point {
         "record" => {
-            // trust calls: adopt the new key (0), read the list (1), remove the old key (2: refused)
-            std::fs::write(f.ctl.join("failafter-trust"), "2").unwrap();
+            // trust calls: adopt the new key (0), read it back (1, N-17), read the list (2), remove the old key (3: refused)
+            std::fs::write(f.ctl.join("failafter-trust"), "3").unwrap();
             let rotation = f
                 .signer
                 .rotate_keys(
@@ -2900,8 +2900,8 @@ fn a_retirement_that_could_not_be_begun_after_the_rotation_pauses_nothing() {
     let Some(f) = fixture("x1-not-begun", Sandbox::Unconfined, true) else {
         return;
     };
-    // trust calls: adopt the new key (0), read the list (1: fails)
-    std::fs::write(f.ctl.join("failafter-trust"), "1").unwrap();
+    // trust calls: adopt the new key (0), read it back (1, N-17), read the list (2: fails)
+    std::fs::write(f.ctl.join("failafter-trust"), "2").unwrap();
     let rotation = f
         .signer
         .rotate_keys(

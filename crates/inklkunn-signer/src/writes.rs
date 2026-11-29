@@ -896,7 +896,15 @@ impl Writes {
         self.write_keyless(repo, &["init"]).map(|_| ())
     }
 
-    /// `prikk trust maintainer add` for the wiki's maintainer key.
+    /// `prikk trust maintainer add` for the wiki's maintainer key, **read back** (ledger PK-93, maintenance N-17): prikk
+    /// does not check that an id belongs to its public key, and inklkunn chooses the ids, so this is the one place the
+    /// pairing is made. After the add it reads `trust maintainer list` and refuses, as a **damaged adoption**
+    /// ([`SignerError::Damaged`]; the key may have been adopted, and as something other than was asked), unless the list
+    /// holds the id with **exactly the public key given**.
+    ///
+    /// A read-back that cannot be made (the list is not of the known shape, prikk could not be run) is that read's own
+    /// error, whatever it is: an adoption that was not read back is not taken as made. Cost: one `prikk` read beside the
+    /// add, on the creation of a wiki and on a key's rotation or restoration only.
     pub(crate) fn trust_maintainer(
         &self,
         repo: &Path,
@@ -914,8 +922,22 @@ impl Writes {
                 "--public-key",
                 public_key_hex,
             ],
-        )
-        .map(|_| ())
+        )?;
+        let listed = self.trusted_maintainers(repo)?;
+        if listed
+            .iter()
+            .any(|k| k.key_id == key_id && k.public_key == public_key_hex)
+        {
+            return Ok(());
+        }
+        let how = if listed.iter().any(|k| k.key_id == key_id) {
+            "lists it with another public key than the one given"
+        } else {
+            "does not list it"
+        };
+        Err(SignerError::Damaged(format!(
+            "the adoption of the maintainer key `{key_id}` is damaged: after `trust maintainer add`, `trust maintainer list` {how}; nothing relies on it"
+        )))
     }
 
     /// `prikk trust maintainer remove --key-id <id>`: the key can seal nothing more, **and** (prikk 0.54.1,

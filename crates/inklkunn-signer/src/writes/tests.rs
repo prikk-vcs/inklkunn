@@ -1126,3 +1126,154 @@ fn another_report_on_stdout_is_still_the_report_and_a_document_of_another_schema
         );
     }
 }
+
+// ---- `trust_maintainer` reads the adoption back (ledger PK-93, N-17): a stand-in prikk that lists what it is told to
+
+struct AdoptionFixture {
+    dir: PathBuf,
+}
+
+const ADOPTED_ID: &str = "inklkunn-w-maintainer";
+
+impl AdoptionFixture {
+    /// A `prikk` whose `trust maintainer add …` exits `add_exit` and whose `trust maintainer list --format json`
+    /// prints `list` (exit `list_exit`); every call is appended to `calls`.
+    fn new(tag: &str, add_exit: i32, list: &str, list_exit: i32) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("inklkunn-adopt-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("repo/.prikk")).unwrap();
+        std::fs::write(dir.join("list.json"), list).unwrap();
+        let script = format!(
+            "#!/bin/sh\nD='{d}'\necho \"$*\" >> \"$D/calls\"\n\
+             if [ \"$1 $2 $3\" = 'trust maintainer add' ]; then exit {add_exit}; fi\n\
+             if [ \"$1 $2 $3\" = 'trust maintainer list' ]; then cat \"$D/list.json\"; exit {list_exit}; fi\nexit 2\n",
+            d = dir.display()
+        );
+        let path = dir.join("prikk");
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        AdoptionFixture { dir }
+    }
+
+    /// The adoption of `ADOPTED_ID` with the public key of 64 `c`s.
+    fn adopt(&self) -> Result<(), SignerError> {
+        let writes = Writes::new(self.dir.join("prikk"), Sandbox::Unconfined);
+        let repo = self.dir.join("repo");
+        let mut r = writes.trust_maintainer(&repo, ADOPTED_ID, &"c".repeat(64));
+        // A script just written can be refused with `ETXTBSY` while a sibling test forks.
+        for _ in 0..50 {
+            if !matches!(&r, Err(SignerError::Unavailable(m)) if m.contains("Text file busy")) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            r = writes.trust_maintainer(&repo, ADOPTED_ID, &"c".repeat(64));
+        }
+        r
+    }
+
+    fn calls(&self) -> String {
+        std::fs::read_to_string(self.dir.join("calls")).unwrap_or_default()
+    }
+}
+
+impl Drop for AdoptionFixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn trust_list_of(keys: &[(&str, char)]) -> String {
+    let keys: Vec<String> = keys
+        .iter()
+        .map(|(id, c)| {
+            format!(
+                r#"{{"key_id": "{id}", "public_key": "{}"}}"#,
+                c.to_string().repeat(64)
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"schema_version": "trust-list-v1", "keys": [{}]}}"#,
+        keys.join(", ")
+    )
+}
+
+#[test]
+fn an_adoption_is_read_back_and_taken_when_the_id_is_listed_with_exactly_the_key_given() {
+    // The honest path: one add, then one read of the list, in that order; other keys beside it change nothing.
+    for (tag, list) in [
+        ("alone", trust_list_of(&[(ADOPTED_ID, 'c')])),
+        (
+            "beside",
+            trust_list_of(&[("other", 'a'), (ADOPTED_ID, 'c'), ("another", 'b')]),
+        ),
+    ] {
+        let f = AdoptionFixture::new(tag, 0, &list, 0);
+        assert_eq!(f.adopt(), Ok(()), "{tag}");
+        let calls = f.calls();
+        let lines: Vec<&str> = calls.lines().collect();
+        assert_eq!(lines.len(), 2, "{tag}: {calls}");
+        assert!(
+            lines.first().is_some_and(|l| l.starts_with(
+                "trust maintainer add --key-id inklkunn-w-maintainer --public-key cccc"
+            )),
+            "{tag}: {calls}"
+        );
+        assert_eq!(
+            lines.get(1).copied(),
+            Some("trust maintainer list --format json"),
+            "{tag}"
+        );
+    }
+}
+
+#[test]
+fn an_adoption_that_the_list_does_not_show_exactly_as_given_is_a_damaged_adoption() {
+    for (what, list) in [
+        (
+            "the id is listed with another key",
+            trust_list_of(&[(ADOPTED_ID, 'd')]),
+        ),
+        (
+            "the id is listed with another key beside the right key under another id",
+            trust_list_of(&[("other", 'c'), (ADOPTED_ID, 'd')]),
+        ),
+        ("the id is not listed", trust_list_of(&[("other", 'c')])),
+        ("the list is empty", trust_list_of(&[])),
+    ] {
+        let f = AdoptionFixture::new("mismatch", 0, &list, 0);
+        let Err(SignerError::Damaged(said)) = f.adopt() else {
+            panic!("{what}: a mismatched list is a damaged adoption");
+        };
+        assert!(
+            said.contains(ADOPTED_ID) && said.contains("damaged"),
+            "{what}: {said}"
+        );
+        assert_eq!(
+            f.calls().lines().count(),
+            2,
+            "{what}: added, then read back"
+        );
+    }
+}
+
+#[test]
+fn an_adoption_whose_list_cannot_be_read_is_not_taken_as_made() {
+    for (what, list, exit) in [
+        ("not a report", "adopted maintainer keys:\n", 0),
+        (
+            "another schema",
+            r#"{"schema_version": "trust-list-v2", "keys": []}"#,
+            0,
+        ),
+        ("prikk refuses", "", 1),
+    ] {
+        let f = AdoptionFixture::new("unreadable", 0, list, exit);
+        assert!(f.adopt().is_err(), "{what}");
+    }
+    // An add that prikk refuses is its own refusal, and no list is read.
+    let f = AdoptionFixture::new("refused", 1, &trust_list_of(&[(ADOPTED_ID, 'c')]), 0);
+    assert!(f.adopt().is_err());
+    assert_eq!(f.calls().lines().count(), 1, "{}", f.calls());
+}
