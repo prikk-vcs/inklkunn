@@ -215,7 +215,7 @@ impl Proof {
             "the source's address is text, never a link",
             &history.body,
         );
-        self.t.note("the page itself carries no notice: the history and recent changes do (the V round deferred a page-view notice: the history is the notice)");
+        self.t.note("the page itself says it was imported too, from the writes index (the 0.6.0 N round, N-1); the history and recent changes say it as well");
 
         // A source name that is a local account's is not linked to it.
         let mira = self.join_in("garden", "mira", "Mira", Role::Contributor);

@@ -538,7 +538,7 @@ impl ReadService {
     /// **The repository paths of the pages at the view's tip that embed or link to any of the attachments `files`** (`attachments/…`, no
     /// sidecar), each once, in path order: the pages whose **protections** a removal of those files must meet (the 0.6.0 build's N-5). The
     /// link graph of the tip, as [`ReadService::attachment_backlinks`] asks it. `None` when the graph's list for a file is **full**
-    /// ([`MAX_BACKLINKS`] pages: it may have left some out), which a caller that decides a protection must read as *cannot be told*, never
+    /// (`MAX_BACKLINKS` pages: it may have left some out), which a caller that decides a protection must read as *cannot be told*, never
     /// as *no more pages*.
     pub fn embedding_pages_of(
         &self,

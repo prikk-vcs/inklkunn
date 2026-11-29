@@ -477,7 +477,7 @@ fn the_lost_marker_of_prikk_before_0_59_is_matched_whole_and_under_the_same_cond
         ),
         ("a second line", format!("{said}and more\n")),
         ("a prefix line", format!("note\n{said}")),
-        ("lower case", said.replace("FORMAT", "format")),
+        ("lower case", said.to_lowercase()),
     ] {
         assert_eq!(
             classify_format_error(Some(1), b"", &said, Some(V057)),

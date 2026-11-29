@@ -465,6 +465,12 @@ impl Proof {
                 "{{\"summary\":{},\"submit\":true,\"files\":[{files}]}}",
                 json_quote("Not a thing a proposal may do")
             );
+            // N-7: a write under `attachments/` has its own word; the other cases have no API word of their own yet.
+            let reason = if what == "a write under attachments/" {
+                "attachment-write"
+            } else {
+                "path-outside-pages"
+            };
             let refused = api(
                 &self.running,
                 "POST",
@@ -474,7 +480,7 @@ impl Proof {
                 Some(&body),
             );
             self.t.saw(
-                refused.status == 422 && refused.body.contains("path-outside-pages"),
+                refused.status == 422 && refused.body.contains(reason),
                 &format!("a proposal that is {what} is refused by name, and nothing is written"),
                 &format!("{}\n{}", refused.head, refused.body),
             );
