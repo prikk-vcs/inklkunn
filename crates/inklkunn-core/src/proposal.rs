@@ -103,6 +103,20 @@ pub trait BaseSource: Send + Sync {
         Ok(self.page_text(wiki, base, path)?.is_some())
     }
 
+    /// **The pages at the tip of `view` that embed or link to any of the attachments `files`** (repository paths, no sidecar), as repository
+    /// paths: what the **protections** of a removal of a file are asked of (the 0.6.0 build's N-5; RFC 011 D-6), **at the tip as it is
+    /// now**, not at the proposal's base. A source that cannot say fails (`Unavailable`), never answers *none*. **The default is no
+    /// page**, which is right for a source that has no link graph (a double); [`ReadService`] reads the graph.
+    fn embedding_pages(
+        &self,
+        wiki: &WikiRecord,
+        view: &str,
+        files: &[String],
+    ) -> std::result::Result<Vec<String>, BaseError> {
+        let _ = (wiki, view, files);
+        Ok(Vec::new())
+    }
+
     /// The text of the file at `path` at `base`; `None` when there was no such file then, or it is not text.
     /// What a changed, removed or renamed page is judged against (P5).
     fn page_text(
@@ -218,6 +232,21 @@ impl BaseSource for ReadService {
 
     fn interwiki(&self, wiki: &WikiRecord) -> std::result::Result<Arc<Interwiki>, BaseError> {
         ReadService::interwiki(self, wiki).map_err(|e| BaseError::Unavailable(e.to_string()))
+    }
+
+    fn embedding_pages(
+        &self,
+        wiki: &WikiRecord,
+        view: &str,
+        files: &[String],
+    ) -> std::result::Result<Vec<String>, BaseError> {
+        match ReadService::embedding_pages_of(self, wiki, Some(view), files) {
+            Ok(Some(pages)) => Ok(pages),
+            Ok(None) => Err(BaseError::Unavailable(
+                "a file is embedded by more pages than the link graph lists".to_owned(),
+            )),
+            Err(e) => Err(BaseError::Unavailable(e.to_string())),
+        }
     }
 
     fn pages_with_id(
@@ -954,6 +983,38 @@ impl ProposalService {
         self.authorizer
             .rules(&wiki.id)
             .map_err(|e| ProposalError::BaseUnavailable(e.to_string()))
+    }
+
+    /// **What a change's protections are asked of: the paths it touches, and, for a file it removes, the pages at the tip of `view` that
+    /// embed or link to the file** (the 0.6.0 build's N-5): a page's protection covers what the page shows, so the strictest of them
+    /// applies to the removal of the file it shows. Asked of the tip **now** (the acceptance asks it again, under the lease). A source
+    /// that cannot say is an error, so the acceptance is refused, never passed.
+    pub(crate) fn protected_paths(
+        &self,
+        wiki: &WikiRecord,
+        view: &str,
+        touched: &[String],
+    ) -> Result<Vec<String>> {
+        let files: Vec<String> = touched
+            .iter()
+            .filter(|p| files::is_attachment_path(p) && !p.ends_with(crate::read::SIDECAR_SUFFIX))
+            .cloned()
+            .collect();
+        let mut paths = touched.to_vec();
+        if files.is_empty() {
+            return Ok(paths);
+        }
+        let pages = self
+            .bases
+            .embedding_pages(wiki, view, &files)
+            .map_err(|e| match e {
+                BaseError::NoSuchView(v) => ProposalError::BaseUnavailable(v),
+                BaseError::Unavailable(why) => ProposalError::BaseUnavailable(why),
+            })?;
+        paths.extend(pages);
+        paths.sort();
+        paths.dedup();
+        Ok(paths)
     }
 
     /// The protections in force at `at` on the pages a change touches (repository paths: what it writes, removes or renames to

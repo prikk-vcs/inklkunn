@@ -34,6 +34,12 @@
 //! covers no page); an admin may lift a temporary protection, as the `moderate` rung may, and may change a standing one
 //! by proposal.
 //!
+//! **A file's removal touches the pages that show it** (the 0.6.0 build's N-5; RFC 011 D-6): a proposal that removes an attachment
+//! meets the protections of every page at the tip that embeds it or links to it, and the strictest decides. It is asked at the
+//! proposal (the removal's form and the proposal's page say what is asked) and at the acceptance, **of the tip as it is then**, so a
+//! protection set, or a page that began to show the file, between the two holds the removal. A page's protection covers what the page
+//! shows. A file that so many pages show that the link graph's list for it is full is **not decided**: the acceptance is refused.
+//!
 //! **Which pages a protection covers** is G-T1's rule ([`namespace_covers`](crate::governance::namespace_covers)): whole
 //! segments. A page protection covers exactly that title; a namespace covers the pages below it and **not the page of the
 //! same name**. A page protection is written by its **title** (`Help/Start`); a repository path is mapped to its title

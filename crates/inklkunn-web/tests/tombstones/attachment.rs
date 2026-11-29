@@ -636,3 +636,86 @@ async fn the_removal_form_names_the_pages_that_show_the_file_and_sends_a_proposa
     .await;
     assert_eq!(nothing.status, StatusCode::NOT_FOUND);
 }
+
+/// N-5: a file's removal meets the protections of the pages that show it, **said before the person writes** (the removal's form) and on
+/// the proposal's page; what the acceptance does with them is `inklkunn-core`'s `acceptance::tests::protections`.
+#[tokio::test]
+async fn the_removal_form_and_the_proposal_say_what_the_protection_of_a_page_that_shows_the_file_asks()
+ {
+    let e = with_attachment().await;
+    e.w.fake.set_files(&[
+        (
+            "pages/Tray.md",
+            "---\ntitle: Tray\n---\n\nSee ![[tray.png]].\n",
+        ),
+        (
+            "pages/Notes.md",
+            "---\ntitle: Notes\n---\n\nNothing shown here.\n",
+        ),
+    ]);
+    let before = get_as(
+        &e.w,
+        "/handbook/-/attachment-remove/tray.png",
+        Some(&e.author),
+    )
+    .await;
+    assert!(
+        !before.body().contains("Protections"),
+        "no protection, none said: {}",
+        before.body()
+    );
+    // A page that shows nothing is protected: nothing is said of it. The page that shows the file is protected: it is said, by name.
+    for (title, reason) in [
+        ("Notes", "Not this one."),
+        ("Tray", "The tray is disputed."),
+    ] {
+        let set = post_form(
+            &e.w,
+            "/handbook/-/protect",
+            Some(&e.maintainer),
+            &[
+                ("target", "page"),
+                ("title", title),
+                ("require", "review"),
+                ("role", ""),
+                ("reason", reason),
+                ("days", "7"),
+                ("act", "set"),
+            ],
+        )
+        .await;
+        assert_eq!(set.status, StatusCode::SEE_OTHER, "{}", set.body());
+    }
+    let form = get_as(
+        &e.w,
+        "/handbook/-/attachment-remove/tray.png",
+        Some(&e.author),
+    )
+    .await;
+    let body = form.body();
+    assert!(
+        body.contains("On the page Tray.") && body.contains("Reason: The tray is disputed."),
+        "{body}"
+    );
+    assert!(
+        !body.contains("Not this one.") && !body.contains("On the page Notes."),
+        "{body}"
+    );
+    let tip = tip_of(&body);
+    let made = post_form(
+        &e.w,
+        "/handbook/-/attachment-remove/tray.png",
+        Some(&e.author),
+        &[("summary", ""), ("tip", &tip)],
+    )
+    .await;
+    assert_eq!(made.status, StatusCode::SEE_OTHER, "{}", made.body());
+    let page = get_as(&e.w, made.header("location").unwrap(), Some(&e.author)).await;
+    let body = page.body();
+    assert!(
+        body.contains("On the page Tray.")
+            && body.contains("Reason: The tray is disputed.")
+            && !body.contains("On the page Notes."),
+        "{body}"
+    );
+}

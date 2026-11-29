@@ -278,9 +278,23 @@ impl Accept for Double {
 }
 
 /// Bases from the in-memory repository's tip.
-struct FakeBase(Arc<Fake>);
+struct FakeBase(Arc<Fake>, Arc<ReadService>);
 
 impl BaseSource for FakeBase {
+    /// The pages that show a file, from the link graph of the rig's read service over the same repository (N-5).
+    fn embedding_pages(
+        &self,
+        wiki: &WikiRecord,
+        view: &str,
+        files: &[String],
+    ) -> Result<Vec<String>, BaseError> {
+        match self.1.embedding_pages_of(wiki, Some(view), files) {
+            Ok(Some(pages)) => Ok(pages),
+            Ok(None) => Err(BaseError::Unavailable("too many pages".to_owned())),
+            Err(e) => Err(BaseError::Unavailable(e.to_string())),
+        }
+    }
+
     fn base(&self, _: &WikiRecord, _: &str) -> Result<Base, BaseError> {
         Base::new(&self.0.state_id(), &self.0.block_id())
             .ok_or_else(|| BaseError::Unavailable("not ids".to_owned()))
@@ -424,7 +438,7 @@ impl Rig {
                 store.clone(),
                 store.clone(),
                 authorizer,
-                Arc::new(FakeBase(fake.clone())),
+                Arc::new(FakeBase(fake.clone(), reads.clone())),
                 quotas,
             )
             .with_roles(store.clone())
@@ -516,7 +530,7 @@ impl Rig {
                 store.clone(),
                 store.clone(),
                 authorizer,
-                Arc::new(FakeBase(self.fake.clone())),
+                Arc::new(FakeBase(self.fake.clone(), self.reads.clone())),
                 QuotaConfig::default(),
             )
             .with_roles(store)

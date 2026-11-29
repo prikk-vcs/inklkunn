@@ -16,7 +16,7 @@
 {% for p in pages %}<li><a href="{{ p.href }}">{{ p.label }}</a></li>
 {% endfor %}</ul>
 {% endif %}</section>
-<form method="post" action="{{ action }}" class="proposal-form">
+{% include "protections.html" %}<form method="post" action="{{ action }}" class="proposal-form">
 {% include "csrf.html" %}<input type="hidden" name="{{ tip_field }}" value="{{ tip }}">
 <div class="field">
 <label for="remove-file-summary">{{ summary_label }}</label>

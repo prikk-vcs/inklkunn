@@ -624,6 +624,8 @@ struct RemoveTpl<'a> {
     intro: String,
     pages_intro: String,
     pages: Vec<LinkView>,
+    /// What the protections of those pages ask of whoever accepts the removal (N-5), in the one display.
+    protections: Vec<crate::protections::NoticeView>,
     action: String,
     tip_field: &'static str,
     tip: String,
@@ -657,6 +659,28 @@ fn embedding_pages(ctx: &Ctx, t: T, path: &str) -> (String, Vec<LinkView>) {
             (t.get(Key::AttachmentPagesUnknown), Vec::new())
         }
     }
+}
+
+/// **The repository paths of the pages at the tip of `view` that embed or link to the files (repository paths, no sidecar) a change removes**:
+/// the pages whose protections the removal meets (the 0.6.0 build's N-5; the acceptance asks the same of the same graph). What cannot be
+/// listed is left out: this is the display of what is asked, which decides nothing (the acceptance does, and fails closed).
+pub(crate) fn embedding_page_paths(ctx: &Ctx, view: Option<&str>, removed: &[&str]) -> Vec<String> {
+    let mut paths: Vec<String> = removed
+        .iter()
+        .filter(|p| inklkunn_core::proposal::files::is_attachment_path(p))
+        .filter(|p| !p.ends_with(inklkunn_core::read::SIDECAR_SUFFIX))
+        .filter_map(|p| {
+            ctx.services
+                .read
+                .attachment_backlinks(&ctx.wiki, view, p)
+                .ok()
+        })
+        .flatten()
+        .map(|b| b.from_path)
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
 }
 
 /// The pages of `backlinks`, each once, as links to them.
@@ -694,6 +718,16 @@ fn remove_form(
         Some(path) => embedding_pages(ctx, t, &path),
         None => (t.get(Key::AttachmentPagesNone), Vec::new()),
     };
+    let embedding = path_of(rel)
+        .map(|path| embedding_page_paths(ctx, None, &[path.as_str()]))
+        .unwrap_or_default();
+    let protections = crate::protections::views(
+        t,
+        slug,
+        &ctx.services
+            .authorizer
+            .protections_on_change(&ctx.principal, &ctx.wiki.id, &embedding),
+    );
     let rendered = RemoveTpl {
         page: &head,
         shell: &shell,
@@ -706,6 +740,7 @@ fn remove_form(
             .text(),
         pages_intro,
         pages,
+        protections,
         action: remove_path(slug, rel),
         tip_field: TIP,
         tip: tip.to_owned(),

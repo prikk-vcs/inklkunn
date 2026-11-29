@@ -1178,6 +1178,11 @@ pub(crate) fn draw(
                     .collect()
             })
             .unwrap_or_default();
+        // A file this proposal removes is guarded by the pages that show it (N-5): the acceptance asks the same.
+        let removed: Vec<&str> = touched.iter().map(String::as_str).collect();
+        let embedding =
+            crate::attachment::embedding_page_paths(ctx, Some(record.view.as_str()), &removed);
+        let touched: Vec<String> = touched.iter().cloned().chain(embedding).collect();
         crate::protections::views(
             t,
             ctx.slug(),

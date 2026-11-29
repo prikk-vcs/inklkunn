@@ -1198,3 +1198,164 @@ fn a_wiki_with_no_protection_decides_every_acceptance_as_it_did() {
         Ok(Accepted::Signed(_))
     ));
 }
+
+// ------------------------------------------------------------------------------- a file's removal meets its pages' protections (N-5)
+
+const TRAY: &str = "---\ntitle: Tray\nid: p-tray\n---\n\nSee ![[tray.png]].\n";
+const NOTES: &str = "---\ntitle: Notes\nid: p-notes\n---\n\nNothing shown here.\n";
+const FILE: &str = "attachments/tray.png";
+const SIDECAR: &str = "attachments/tray.png.meta.yaml";
+
+/// A wiki with the page `Tray`, which shows the file `tray.png` (and its sidecar), and the page `Notes`, which shows nothing.
+fn with_file(policy: &str) -> Cast {
+    cast(
+        &[
+            ("pages/Tray.md", TRAY),
+            ("pages/Notes.md", NOTES),
+            (FILE, "the bytes of the tray"),
+            (SIDECAR, "license: CC0\n"),
+        ],
+        policy,
+    )
+}
+
+impl Cast {
+    fn propose_removal(&self) -> ProposalRecord {
+        self.rig.propose(
+            &self.author,
+            "Remove the tray",
+            &[(FILE, None), (SIDECAR, None)],
+        )
+    }
+}
+
+/// The page a refusal names: the protections it carries, by what each is on.
+fn named(failure: AcceptFailure) -> (Vec<Target>, Lack) {
+    match failure {
+        AcceptFailure::Protected { notices, lack } => {
+            (notices.iter().map(|n| n.target().clone()).collect(), lack)
+        }
+        other => panic!("not protected: {other:?}"),
+    }
+}
+
+#[test]
+fn the_removal_of_a_file_that_a_protected_page_embeds_needs_that_pages_protection_and_the_refusal_names_the_page()
+ {
+    static NOW: AtomicI64 = AtomicI64::new(T0);
+    fn clock() -> i64 {
+        NOW.load(Ordering::SeqCst)
+    }
+    let policy = "protect:\n  - path: Tray\n    require:\n      rung: admin\n    reason: \"The tray page is the admin's.\"\n";
+    let c = with_file(policy);
+    let p = c.propose_removal();
+    // The maintainer holds the rung that accepts, and is refused for the page that shows the file.
+    let (pages, lack) = named(refused(c.accept(clock, &c.maintainer, &p)));
+    assert_eq!(pages, [Target::Path("Tray".to_owned())]);
+    assert_eq!(lack, Lack::Rung(Role::Admin));
+    assert!(c.rig.double.calls().is_empty(), "nothing was signed");
+    assert_eq!(c.rig.state(&p.id), ProposalState::HeldForReview);
+    // The admin, whose rung the protection asks, is not refused.
+    assert!(matches!(
+        c.accept(clock, &c.admin, &p),
+        Ok(Accepted::Signed(_))
+    ));
+}
+
+#[test]
+fn the_removal_of_a_file_that_no_protected_page_shows_is_not_held_by_a_protection_of_another_page()
+{
+    static NOW: AtomicI64 = AtomicI64::new(T0);
+    fn clock() -> i64 {
+        NOW.load(Ordering::SeqCst)
+    }
+    // `Notes` is protected and shows nothing; `Tray` shows the file and is not protected.
+    let policy = "protect:\n  - path: Notes\n    require:\n      rung: admin\n    reason: \"Notes are the admin's.\"\n";
+    let c = with_file(policy);
+    let p = c.propose_removal();
+    assert!(matches!(
+        c.accept(clock, &c.maintainer, &p),
+        Ok(Accepted::Signed(_))
+    ));
+}
+
+#[test]
+fn a_namespace_protection_covers_the_page_that_shows_the_file_and_a_review_is_asked_as_for_any_change()
+ {
+    static NOW: AtomicI64 = AtomicI64::new(T0);
+    fn clock() -> i64 {
+        NOW.load(Ordering::SeqCst)
+    }
+    let policy = "protect:\n  - namespace: Help\n    require: review\n    reason: \"The help is read before it changes.\"\n";
+    let help = "---\ntitle: Start\nid: p-start\n---\n\nSee ![[tray.png]].\n";
+    let c = cast(
+        &[
+            ("pages/Help/Start.md", help),
+            (FILE, "the bytes of the tray"),
+            (SIDECAR, "license: CC0\n"),
+        ],
+        policy,
+    );
+    let p = c.propose_removal();
+    let (pages, lack) = named(refused(c.accept(clock, &c.maintainer, &p)));
+    assert_eq!(pages, [Target::Namespace("Help".to_owned())]);
+    assert_eq!(lack, Lack::Review);
+    approve(&c.rig, &c.reviewer, &p.id);
+    assert!(matches!(
+        c.accept(clock, &c.maintainer, &p),
+        Ok(Accepted::Signed(_))
+    ));
+}
+
+#[test]
+fn a_protection_put_on_the_page_between_the_proposal_and_its_acceptance_holds_the_removal() {
+    static NOW: AtomicI64 = AtomicI64::new(T0);
+    fn clock() -> i64 {
+        NOW.load(Ordering::SeqCst)
+    }
+    let c = with_file("");
+    // The proposal is made while the page is not protected: nothing in the way of making it, or of seeing it held.
+    let p = c.propose_removal();
+    assert_eq!(c.rig.state(&p.id), ProposalState::HeldForReview);
+    let desk = desk(&c.rig, clock, 90);
+    desk.protect(
+        &c.maintainer,
+        &c.rig.wiki.id,
+        &setting("Tray", Require::Rung(Role::Admin), "Disputed picture.", 3),
+    )
+    .unwrap();
+    let (pages, lack) = named(refused(c.accept(clock, &c.maintainer, &p)));
+    assert_eq!(pages, [Target::Path("Tray".to_owned())]);
+    assert_eq!(lack, Lack::Rung(Role::Admin));
+    assert!(matches!(
+        c.accept(clock, &c.admin, &p),
+        Ok(Accepted::Signed(_))
+    ));
+}
+
+#[test]
+fn a_page_that_stopped_showing_the_file_before_the_acceptance_no_longer_guards_its_removal() {
+    static NOW: AtomicI64 = AtomicI64::new(T0);
+    fn clock() -> i64 {
+        NOW.load(Ordering::SeqCst)
+    }
+    let policy = "protect:\n  - path: Tray\n    require:\n      rung: admin\n    reason: \"The tray page is the admin's.\"\n";
+    let c = with_file(policy);
+    let p = c.propose_removal();
+    // The tip moves: `Tray` no longer shows the file (the tip is what is asked, not the base the proposal was written on).
+    c.rig.fake.set_files(&[
+        (
+            "pages/Tray.md".to_owned(),
+            "---\ntitle: Tray\nid: p-tray\n---\n\nNo picture now.\n".to_owned(),
+        ),
+        ("pages/Notes.md".to_owned(), NOTES.to_owned()),
+        (FILE.to_owned(), "the bytes of the tray".to_owned()),
+        (SIDECAR.to_owned(), "license: CC0\n".to_owned()),
+        ("governance/policy.yaml".to_owned(), policy.to_owned()),
+    ]);
+    c.rig.reads.forget_wiki(&c.rig.wiki);
+    assert!(matches!(
+        c.accept(clock, &c.maintainer, &p),
+        Ok(Accepted::Signed(_))
+    ));
+}

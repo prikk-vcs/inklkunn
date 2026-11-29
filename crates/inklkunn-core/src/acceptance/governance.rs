@@ -156,7 +156,10 @@ impl ProposalAcceptor {
         // The protections of the pages the change touches (RFC 006 D-7), standing and temporary, read now with the rules of the
         // state it is signed on and the clock of this act, never cached: the stricter of them decides. A change to the rules
         // touches no page, so the hatch meets none.
-        let notices = proposals.protections_for_change(wiki, touched, rules, (self.clock)())?;
+        // **A file's removal meets the protections of the pages that show it** (the 0.6.0 build's N-5): the pages at the tip now that embed
+        // or link to a file the change removes are asked with the pages the change touches, so the strictest of them decides.
+        let guarded = proposals.protected_paths(wiki, &proposal.view, touched)?;
+        let notices = proposals.protections_for_change(wiki, &guarded, rules, (self.clock)())?;
         let demand = Demand::of(&notices);
         if !demand.rung_met(Some(rung)) {
             let asked = demand.rung.unwrap_or(rung);
