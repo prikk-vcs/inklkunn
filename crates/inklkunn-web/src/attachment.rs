@@ -366,18 +366,22 @@ fn draw(
             }
         }
     }
-    if may_moderate {
+    // **Each action is offered to whoever may take it, and to no one else** (the 0.6.0 build's N-6): *propose removal* to whoever the
+    // route's own guard serves (`propose`, the very question `may_propose` asks of the form), *hide this file* to the `moderate` rung
+    // (above), and the way back from a hide to the rung that restores. A control is never offered to someone it would refuse, and never
+    // withheld from someone it would serve.
+    if ctx.may_wiki(Action::Propose) {
         actions.push(Choice {
             label: t.get(Key::AttachmentRemoveLink),
             href: remove_path(slug, rel),
         });
-        if tpl.tombstone.is_some() {
-            // A hidden file is restored from the log, where every hide is.
-            actions.push(Choice {
-                label: t.get(Key::ModerateBack),
-                href: moderation_log(slug),
-            });
-        }
+    }
+    if may_moderate && tpl.tombstone.is_some() {
+        // A hidden file is restored from the log, where every hide is.
+        actions.push(Choice {
+            label: t.get(Key::ModerateBack),
+            href: moderation_log(slug),
+        });
     }
     tpl.actions = actions;
     let mut res = answer(StatusCode::OK, &head, tpl.render());

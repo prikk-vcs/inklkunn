@@ -127,7 +127,7 @@ licence and attribution.
   - **It shows the sidecar's licence and attribution as text** (escaped; an address in them is text, never a link,
     C-17d).
   - It links the change that last wrote the file (its history).
-  - For a moderator, it offers the two ways down (D-6). Both are always available for a file the tip holds.
+  - It offers the two ways down (D-6) **each to whoever may take it** (the 0.6.0 build's N-6): *propose removal* to anyone who may propose, *hide this file* to the moderate rung. Both are always available for a file the tip holds.
   - **A page's embed links to it,** so a reader can always find what an image is under.
 - **D-6 — Every served attachment can be taken down.**
   - **(a) A moderator hides the one file** (Q-3).

@@ -719,3 +719,68 @@ async fn the_removal_form_and_the_proposal_say_what_the_protection_of_a_page_tha
         "{body}"
     );
 }
+
+/// N-6: each of the two actions on the page about a file is offered to whoever the route behind it serves, and to no one else: *propose
+/// removal* to whoever may propose, *hide this file* to the `moderate` rung. Asked of nobody signed in, an observer, a contributor and the
+/// moderator, on the page of a file and of a file that is hidden; and each offer is checked against the route it leads to.
+#[tokio::test]
+async fn each_action_on_the_page_about_a_file_is_offered_to_whoever_the_route_behind_it_serves_and_no_one_else()
+ {
+    const REMOVE: &str = "/handbook/-/attachment-remove/tray.png";
+    const HIDE: &str = "/handbook/-/attachment-hide/tray.png";
+    let e = with_attachment().await;
+    // Who is offered what, and what the route behind it then does.
+    let cast: [(Option<&inklkunn_store::AccountId>, &str, bool, bool); 4] = [
+        (None, "nobody signed in", false, false),
+        (Some(&e.reader), "an observer", false, false),
+        (Some(&e.author), "a contributor", true, false),
+        (Some(&e.maintainer), "the moderator", true, true),
+    ];
+    for hidden in [false, true] {
+        if hidden {
+            let done = hide_file(&e).await;
+            assert_eq!(done.status, StatusCode::OK, "{}", done.body());
+        }
+        for (who, name, propose, moderate) in cast {
+            let page = get_as(&e.w, PAGE, who).await;
+            assert_eq!(page.status, StatusCode::OK, "{name}: {}", page.body());
+            let body = page.body();
+            let offers_remove = body.contains(&format!("href=\"{REMOVE}\""));
+            let offers_hide = body.contains(&format!("href=\"{HIDE}\""));
+            assert_eq!(
+                offers_remove, propose,
+                "{name}, hidden {hidden}: propose removal is offered to whoever may propose: {body}"
+            );
+            // A hidden file is not hidden again: its way back is the log, for the rung that restores.
+            assert_eq!(
+                offers_hide,
+                moderate && !hidden,
+                "{name}, hidden {hidden}: hide this file is offered to the moderate rung: {body}"
+            );
+            assert_eq!(
+                body.contains("href=\"/handbook/-/moderation\""),
+                moderate && hidden,
+                "{name}, hidden {hidden}: the way back from a hide: {body}"
+            );
+            // Never offered what the route would refuse, never withheld what it would serve.
+            let removal = get_as(&e.w, REMOVE, who).await;
+            assert_eq!(
+                removal.status == StatusCode::OK,
+                propose,
+                "{name}: the removal form agrees with the offer: {} {}",
+                removal.status,
+                removal.body()
+            );
+            if !hidden {
+                let form = get_as(&e.w, HIDE, who).await;
+                assert_eq!(
+                    form.status == StatusCode::OK,
+                    moderate,
+                    "{name}: the hide form agrees with the offer: {} {}",
+                    form.status,
+                    form.body()
+                );
+            }
+        }
+    }
+}
