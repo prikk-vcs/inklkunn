@@ -523,7 +523,11 @@ A-AVAILABILITY).
 - **INV-13 — Hidden is hidden everywhere.** No inklkunn surface, page or API member serves content hidden by
   moderation to a principal without the `moderate` rung (RFC 006 D-8; C-15d). (v0.5: the surfaces include the export's revision `content`,
   `listProposals`, `listProposalComments` and the proposals feed; RFC 007 D-7, D-9. v0.6: the content origin's file
-  route, the attachment page, an embed in a page and in an older version of it, and the export's attachments; RFC 011.)
+  route, the attachment page, an embed in a page and in an older version of it, and the export's attachments; RFC 011.
+  **A hidden file's name is the moderate rung's alone** on every surface that could carry it (the 0.6.0 build's N-4): the
+  moderation log, the change view's list of what a change did (*a file (hidden)* to everyone else), a removal proposal's
+  page and the default summary of its draft, and the export's manifest, which gives counts by reason and never a path;
+  the API never names a file, and the lists of pages name none.)
 - **INV-14 — A wiki cannot lock itself.** An admin of a wiki can always change its `governance/` (RFC 006 D-4; C-3f).
 
 ## 5. Residual risks and assumptions (RR-…, ASSUME-…)

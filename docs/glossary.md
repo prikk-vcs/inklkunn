@@ -347,6 +347,13 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `change.did_file_edited` | as above | "Edited an attachment or another file that is not a page" | "ページではない添付ファイルなどを編集しました" |
 | `change.did_file_removed` | as above | "Removed an attachment or another file that is not a page" | "ページではない添付ファイルなどを削除しました" |
 | `change.did_file_moved` | as above, when a move involves something that is not a page | "Moved an attachment or another file that is not a page" | "ページではない添付ファイルなどを移動しました" |
+| `change.file_plain` | inside a sentence about a change that moved a hidden file: the other side of the move, a file that is not hidden, not named (the 0.6.0 build's N-4) | "a file" | "ファイル" |
+| `change.file_hidden` | in the list of what a change did: a file that moderation hides, for everyone who may not moderate (a hidden file's name is the moderate rung's alone; N-4) | "a file (hidden)" | "ファイル（非表示）" |
+| `change.file_hidden_named` | the same, for the moderate rung, which is told the name (N-4); `{name}` is the file's name | "the file {name} (hidden)" | "ファイル {name}（非表示）" |
+| `change.did_hidden_added` | in that list: the change added a file that moderation hides; `{file}` is `change.file_hidden` or `change.file_hidden_named` | "Added {file}" | "{file} を追加しました" |
+| `change.did_hidden_edited` | as above, edited | "Edited {file}" | "{file} を編集しました" |
+| `change.did_hidden_removed` | as above, removed | "Removed {file}" | "{file} を削除しました" |
+| `change.did_hidden_moved` | as above, moved; `{from}` and `{to}` are each one of the three file words above | "Moved {from} to {to}" | "{from} を {to} へ移動しました" |
 | `change.did_more` | under the list when the change did more than is listed; `{count}` is how many more | "{count} more item is not listed." / "{count} more items are not listed." | "ほかに {count} 件は一覧に含まれていません。" |
 | `change.too_large` | in place of the list when the change is too large to describe | "This change is too large to list what it did." | "この変更は大きすぎて、内容を一覧できません。" |
 | `change.link_diff` | beside an edited page in a change: a link to what the change did to that page; `{title}` is its title | "What this change did to {title}" | "この変更で {title} がどう変わったか" |
@@ -2097,11 +2104,14 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `attachment.pages_none` | where that list is empty | "No page at the tip shows or links to this file." | "最新の版でこのファイルを表示している、またはリンクしているページはありません。" |
 | `attachment.pages_unknown` | where that list could not be made just now | "The pages that show this file could not be listed just now." | "このファイルを表示しているページを、いまは一覧にできませんでした。" |
 | `attachment.remove_summary` | the summary a removal's draft starts with, which the person may change | "Remove the file {name}" | "ファイル {name} を削除" |
+| `attachment.remove_summary_hidden` | the summary a removal's draft starts with when the file is hidden by moderation: **the name of a hidden file is the moderate rung's alone** (N-4), and a summary is listed to everyone | "Remove a file that is hidden" | "非表示のファイルを削除" |
 | `attachment.remove_button` | the button of the form that proposes removing a file | "Send the proposal" | "提案を送る" |
 | `attachment.remove_gone` | where the file was no longer there when the form was sent: nothing was proposed | "The file is no longer there. Nothing was proposed." | "ファイルはもうありません。何も提案していません。" |
 | `proposal.files_heading` | on a proposal's page: the heading of the files it removes | "Files removed" | "削除するファイル" |
 | `proposal.removes_file` | on a proposal's page: a file it removes, with no note (`{name}`) | "Removes the file {name}." | "ファイル {name} を削除します。" |
 | `proposal.removes_file_note` | on a proposal's page: a file it removes together with its license note | "Removes the file {name} and its license note." | "ファイル {name} とそのライセンスのメモを削除します。" |
+| `proposal.removes_hidden_file` | on a proposal's page: a file it removes, when moderation hides the file, for everyone who may not moderate (N-4) | "Removes a file (hidden)." | "ファイル（非表示）を削除します。" |
+| `proposal.removes_hidden_file_note` | as above, together with its license note | "Removes a file (hidden) and its license note." | "ファイル（非表示）とそのライセンスのメモを削除します。" |
 | `moderate.item_file` | in the moderation log and on its forms: what a hide or a restore of one file is about (`{name}`); the record's own kind is a storage token and is never shown | "The file {name}" | "ファイル {name}" |
 | `moderate.item_a_file` | in the moderation log, to everyone but the people who moderate: what a hide or a restore of one file is about, **without the file's name** (a name can be what is hidden; the people who moderate read it in `moderate.item_file`) | "A file" | "ファイル" |
 | `file.link_expired` | the plain-text answer (status 403) of the content origin to a request for a file or a page's source of a restricted wiki whose signed address is genuine and is over: it says only that, since only someone once given the address holds one (RFC 011 D-4) | "This link has expired; reload the page." | "このリンクの有効期限が切れました。ページを再読み込みしてください。" |

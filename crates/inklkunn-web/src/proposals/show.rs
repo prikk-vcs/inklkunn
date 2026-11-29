@@ -159,8 +159,22 @@ struct FileRemovalView {
 
 /// The files the revision's `files` remove, one line each: **the review names the pages at the tip that embed each file or link to it**
 /// (the link graph's backlinks), so that a reviewer sees what the removal leaves without its image. A sidecar is said with its file.
-fn files_removed_of(ctx: &Ctx, t: T, files: &[inklkunn_store::FileChange]) -> Vec<FileRemovalView> {
+///
+/// **A file that moderation hides is *a file (hidden)* here, and its name is the moderate rung's alone** (the 0.6.0 build's N-4; M-3's
+/// rule): asked of the one reader at the block the proposal was written on (`base`, in `view`), where the file still is. A reader that
+/// cannot be told is read as *hidden*, never as *shown*.
+fn files_removed_of(
+    ctx: &Ctx,
+    t: T,
+    files: &[inklkunn_store::FileChange],
+    view: Option<&str>,
+    base: Option<&str>,
+) -> Vec<FileRemovalView> {
     use inklkunn_core::read::{SIDECAR_SUFFIX, attachment_rel};
+    let may_name = ctx
+        .services
+        .moderation
+        .may_moderate(&ctx.principal, &ctx.wiki);
     let removed: Vec<&str> = files
         .iter()
         .filter(|f| f.text.is_none())
@@ -174,6 +188,13 @@ fn files_removed_of(ctx: &Ctx, t: T, files: &[inklkunn_store::FileChange]) -> Ve
         };
         let name = rel.rsplit('/').next().unwrap_or(rel);
         let with_note = removed.contains(&[*path, SIDECAR_SUFFIX].concat().as_str());
+        let hidden = base.is_none_or(|base| {
+            !matches!(
+                ctx.services.read.hidden_text(&ctx.wiki, view, base, path),
+                Ok(None)
+            )
+        });
+        let named = may_name || !hidden;
         let (pages_intro, pages) = match ctx
             .services
             .read
@@ -206,16 +227,25 @@ fn files_removed_of(ctx: &Ctx, t: T, files: &[inklkunn_store::FileChange]) -> Ve
             ctx.services.read.attachment_files(&ctx.wiki, rel),
             Ok(Some(_))
         );
+        let line = if named {
+            t.msg(if with_note {
+                Key::ProposalRemovesFileNote
+            } else {
+                Key::ProposalRemovesFile
+            })
+            .with("name", name)
+            .text()
+        } else {
+            t.get(if with_note {
+                Key::ProposalRemovesHiddenFileNote
+            } else {
+                Key::ProposalRemovesHiddenFile
+            })
+        };
         out.push(FileRemovalView {
-            line: t
-                .msg(if with_note {
-                    Key::ProposalRemovesFileNote
-                } else {
-                    Key::ProposalRemovesFile
-                })
-                .with("name", name)
-                .text(),
-            page: held.then(|| LinkView {
+            line,
+            // The page about a hidden file is led to by its address, which names it: only to those who may be told the name.
+            page: (held && named).then(|| LinkView {
                 href: crate::attachment::page_path(ctx.slug(), rel),
                 label: t.msg(Key::AttachmentHeading).with("name", name).text(),
             }),
@@ -1162,6 +1192,8 @@ pub(crate) fn draw(
         ctx,
         t,
         r.content.as_ref().map_or(&[][..], |c| c.files.as_slice()),
+        Some(record.view.as_str()),
+        r.content.as_ref().map(|c| c.base.block_id.as_str()),
     );
     let rendered = ProposalTpl {
         page: &head,

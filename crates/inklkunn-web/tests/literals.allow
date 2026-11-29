@@ -126,6 +126,7 @@ exact :: history.rs :: a page at a change :: what the operator's log line above 
 exact :: history.rs :: token :: a placeholder name of a catalog message
 exact :: history.rs :: name :: a placeholder name of a catalog message
 exact :: history.rs :: date :: a placeholder name of a catalog message
+exact :: history.rs :: file :: a placeholder name of a catalog message
 exact :: history.rs :: summary :: a placeholder name of a catalog message
 exact :: history.rs :: address :: a placeholder name of a catalog message
 exact :: history.rs :: origin :: a placeholder name of a catalog message

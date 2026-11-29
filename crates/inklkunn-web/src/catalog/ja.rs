@@ -554,6 +554,13 @@ pub const CATALOG: &[Entry] = &[
         "change.did_file_moved",
         "ページではない添付ファイルなどを移動しました",
     ),
+    msg("change.file_plain", "ファイル"),
+    msg("change.file_hidden", "ファイル（非表示）"),
+    msg("change.file_hidden_named", "ファイル {name}（非表示）"),
+    msg("change.did_hidden_added", "{file} を追加しました"),
+    msg("change.did_hidden_edited", "{file} を編集しました"),
+    msg("change.did_hidden_removed", "{file} を削除しました"),
+    msg("change.did_hidden_moved", "{from} を {to} へ移動しました"),
     msg(
         "change.did_more",
         "ほかに {count} 件は一覧に含まれていません。",
@@ -4995,6 +5002,7 @@ pub const CATALOG: &[Entry] = &[
         "このファイルを表示しているページを、いまは一覧にできませんでした。",
     ),
     msg("attachment.remove_summary", "ファイル {name} を削除"),
+    msg("attachment.remove_summary_hidden", "非表示のファイルを削除"),
     msg("attachment.remove_button", "提案を送る"),
     msg(
         "attachment.remove_gone",
@@ -5005,6 +5013,14 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "proposal.removes_file_note",
         "ファイル {name} とそのライセンスのメモを削除します。",
+    ),
+    msg(
+        "proposal.removes_hidden_file",
+        "ファイル（非表示）を削除します。",
+    ),
+    msg(
+        "proposal.removes_hidden_file_note",
+        "ファイル（非表示）とそのライセンスのメモを削除します。",
     ),
     msg("moderate.item_file", "ファイル {name}"),
     msg("moderate.item_a_file", "ファイル"),

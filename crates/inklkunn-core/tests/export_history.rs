@@ -1332,10 +1332,9 @@ fn a_text_no_index_can_attribute_is_withheld_with_its_reason_not_waited_for_and_
         files.keys().collect::<Vec<_>>()
     );
     let manifest = String::from_utf8(files.get("wiki-bundle.yaml").unwrap().clone()).unwrap();
-    assert!(
-        manifest.contains("  files_withheld:\n    - \"attachments/map.png\"\n"),
-        "{manifest}"
-    );
+    // N-4: a count, never a path.
+    assert!(manifest.contains("  files_withheld: 1\n"), "{manifest}");
+    assert!(!manifest.contains("map.png"), "no name: {manifest}");
     let lines = records(&files, "harbour-1");
     assert_eq!(lines.len(), 5);
     // The withheld record is whole but for its text, and is not moderation's.

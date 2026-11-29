@@ -78,13 +78,14 @@ pub struct ExportFacts {
     /// `suppressed` (RFC 006 D-13). Above zero, the manifest declares it ([`manifest_with`]); zero writes nothing of it, so a
     /// bundle with nothing hidden is the manifest it always was.
     pub suppressed_entries: usize,
-    /// The attachments (and sidecars) of the tip that moderation hides and the bundle **leaves out** (RFC 011 D-6; `inklkunn.tombstones.files`):
-    /// each file's path in the repository and the reason category it was hidden for, in path order. They count in
+    /// How many attachments (and sidecars) of the tip that moderation hides the bundle **leaves out**, by the reason category each was hidden
+    /// for (RFC 011 D-6; `inklkunn.tombstones.files`), in the order of the reasons' words. **Counts, never a path** (the 0.6.0 build's N-4): an
+    /// export is made to be carried to another wiki, and **a hidden file's name is the moderate rung's alone**. They count in
     /// [`ExportFacts::suppressed_entries`] too.
-    pub suppressed_files: Vec<(String, String)>,
-    /// The attachments the bundle **leaves out because the index cannot say whose they are**, so that they cannot be told from a file moderation
-    /// hides (`inklkunn.files_withheld`): written only when there are some.
-    pub withheld_files: Vec<String>,
+    pub suppressed_files_by_reason: Vec<(String, usize)>,
+    /// How many attachments the bundle **leaves out because the index cannot say whose they are**, so that they cannot be told from a file
+    /// moderation hides (`inklkunn.files_withheld`): a count, never a path, and written only when it is above zero.
+    pub withheld_files: usize,
     /// History records whose text is **withheld** because no index can attribute it (`inklkunn.withheld`): the manifest counts them
     /// (`inklkunn.revisions_withheld`), always, zero included.
     pub revisions_withheld: usize,
@@ -268,11 +269,8 @@ pub fn manifest_with(record: &WikiRecord, inklkunn_version: &str, facts: &Manife
                 lines.push(format!("    - {}", yaml_str(file)));
             }
         }
-        if !e.withheld_files.is_empty() {
-            lines.push("  files_withheld:".to_owned());
-            for path in &e.withheld_files {
-                lines.push(format!("    - {}", yaml_str(path)));
-            }
+        if e.withheld_files > 0 {
+            lines.push(format!("  files_withheld: {}", e.withheld_files));
         }
         if e.suppressed_entries > 0 {
             // The declaration of RFC 006 D-13, in inklkunn's own key (wiki-commons' schema allows members there, and a reader
@@ -284,12 +282,14 @@ pub fn manifest_with(record: &WikiRecord, inklkunn_version: &str, facts: &Manife
                 "    reasons_in: reasons".to_owned(),
                 "    hidden_content: omitted".to_owned(),
             ]);
-            // The files left out, by path, so that a reader of the bundle can tell a file that is not there from one that was hidden.
-            if !e.suppressed_files.is_empty() {
+            // The files left out, **counted by reason and never named** (a hidden file's name is the moderate rung's alone, and a bundle is
+            // carried to a wiki that has no such rung over this one), so that a reader of the bundle can tell that files are not there
+            // because they were hidden.
+            if !e.suppressed_files_by_reason.is_empty() {
                 lines.push("    files:".to_owned());
-                for (path, reason) in &e.suppressed_files {
-                    lines.push(format!("      - path: {}", yaml_str(path)));
-                    lines.push(format!("        reason: {}", yaml_str(reason)));
+                for (reason, count) in &e.suppressed_files_by_reason {
+                    lines.push(format!("      - reason: {}", yaml_str(reason)));
+                    lines.push(format!("        count: {count}"));
                 }
             }
         }

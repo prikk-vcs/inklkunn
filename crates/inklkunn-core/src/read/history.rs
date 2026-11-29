@@ -324,6 +324,14 @@ pub enum Subject {
     },
     /// Any other file (an attachment, the manifest): not named.
     File,
+    /// **A file (or a sidecar) that moderation hides in this change** (RFC 011 D-6; the 0.6.0 build's N-4): it is *a file (hidden)* to
+    /// everyone and **its name is the moderate rung's alone**, as in the moderation log (M-3). `rel` is the file's path below
+    /// `attachments/`, its sidecar's suffix removed, so that a file and its note are one entry. **Only the surface that has asked whether
+    /// the reader may moderate writes it** (the change view); the API and every other surface say *a file*, never `rel`.
+    HiddenFile {
+        /// The file's path below `attachments/`.
+        rel: String,
+    },
 }
 
 /// One thing a change did.
@@ -811,23 +819,33 @@ fn events_for(touches: &[Touch], tracked: &mut String) -> Vec<PageEvent> {
     events
 }
 
-fn subject(path: &str) -> Subject {
-    match path_to_title(path) {
-        Some(title) => Subject::Page { title },
-        None => Subject::File,
+/// What a path is, as a change lists it: a page by its title; a file **that moderation hides in this change** as
+/// [`Subject::HiddenFile`]; any other file as [`Subject::File`], not named. `hidden` answers for a path of the change.
+fn subject(path: &str, hidden: &dyn Fn(&str) -> bool) -> Subject {
+    if let Some(title) = path_to_title(path) {
+        return Subject::Page { title };
+    }
+    match super::attachment::attachment_rel(path) {
+        Some(rel) if hidden(path) => Subject::HiddenFile {
+            rel: rel
+                .strip_suffix(super::attachment::SIDECAR_SUFFIX)
+                .unwrap_or(rel)
+                .to_owned(),
+        },
+        _ => Subject::File,
     }
 }
 
-fn did_of(touches: &[Touch]) -> Vec<Did> {
+fn did_of(touches: &[Touch], hidden: &dyn Fn(&str) -> bool) -> Vec<Did> {
     let mut out: Vec<Did> = Vec::new();
     for touch in touches {
         let did = match &touch.kind {
-            TouchKind::Create => Did::Added(subject(&touch.path)),
-            TouchKind::Edit => Did::Edited(subject(&touch.path)),
-            TouchKind::Delete => Did::Removed(subject(&touch.path)),
+            TouchKind::Create => Did::Added(subject(&touch.path, hidden)),
+            TouchKind::Edit => Did::Edited(subject(&touch.path, hidden)),
+            TouchKind::Delete => Did::Removed(subject(&touch.path, hidden)),
             TouchKind::Rename { from } => Did::Moved {
-                from: subject(from),
-                to: subject(&touch.path),
+                from: subject(from, hidden),
+                to: subject(&touch.path, hidden),
             },
             TouchKind::Other | TouchKind::Unreadable => continue,
         };
@@ -1113,6 +1131,27 @@ impl ReadService {
         Ok(info.with_hidden(hidden))
     }
 
+    /// What moderation records of `info`'s change, **when the change wrote a file under `attachments/`** (a hide of one file is one of
+    /// its records); `None` for a change that wrote none, and for a service with no record of moderation.
+    fn file_records_of(
+        &self,
+        wiki: &WikiRecord,
+        info: &ChangeInfo,
+        touches: &[Touch],
+    ) -> Result<Option<crate::tombstone::ChangeRecords>, ReadError> {
+        let in_files = |path: &str| super::attachment::attachment_rel(path).is_some();
+        let wrote_file = touches.iter().any(|t| {
+            in_files(&t.path) || matches!(&t.kind, TouchKind::Rename { from } if in_files(from))
+        });
+        let (Some(tombstones), true) = (&self.tombstones, wrote_file) else {
+            return Ok(None);
+        };
+        tombstones
+            .change_records(&wiki.id, &info.block_id, info.proposal.as_deref())
+            .map(Some)
+            .map_err(|e| self.tombstone_failed(e))
+    }
+
     /// The paths the change wrote: what the check of a tip's content compares (RFC 006 D-8).
     pub(super) fn written_paths(
         &self,
@@ -1304,7 +1343,18 @@ impl ReadService {
             .storage
             .change(&self.layout.repo_dir(&wiki.id), block_id);
         let (mut did, too_large) = match shown {
-            Ok(change) => (did_of(&classify(&change)), false),
+            Ok(change) => {
+                let touches = classify(&change);
+                // What moderation hides of a file this change wrote is asked once, of this change's records, and only when the change wrote a
+                // file under `attachments/` at all.
+                let records = self.file_records_of(wiki, &info, &touches)?;
+                let hidden = |path: &str| {
+                    records
+                        .as_ref()
+                        .is_some_and(|r| r.content_hidden(path).is_some())
+                };
+                (did_of(&touches, &hidden), false)
+            }
             Err(StorageError::Unavailable {
                 reason: Unavailable::OutputExceeded,
                 ..

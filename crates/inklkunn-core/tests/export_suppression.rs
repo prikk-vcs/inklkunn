@@ -1211,12 +1211,16 @@ fn a_hidden_file_and_its_sidecar_are_left_out_and_listed_in_the_manifest_and_an_
         "a file of the same change that is not hidden is"
     );
     let manifest = text(&files, "wiki-bundle.yaml");
+    // N-4: the manifest counts the files left out by reason and **names none of them**: it is carried to a wiki that has no moderate
+    // rung over this one, and a hidden file's name is that rung's alone.
     assert!(
         manifest.contains("  tombstones:\n    entries: 2\n")
-            && manifest.contains(
-                "    files:\n      - path: \"attachments/tray.png\"\n        reason: \"copyright\"\n      - path: \"attachments/tray.png.meta.yaml\"\n        reason: \"copyright\"\n"
-            ),
+            && manifest.contains("    files:\n      - reason: \"copyright\"\n        count: 2\n"),
         "{manifest}"
+    );
+    assert!(
+        !manifest.contains("tray") && !manifest.contains("path:"),
+        "no hidden file is named in the manifest: {manifest}"
     );
     assert!(manifest.contains("  attachments: 1\n"), "{manifest}");
     // The pages of the same wiki are what they were, and the bundle is whole (no checksum for what is not there).
@@ -1266,9 +1270,11 @@ fn a_sidecar_written_after_its_files_hide_is_left_out_with_the_file() {
     );
     let manifest = text(&files, "wiki-bundle.yaml");
     assert!(
-        manifest.contains("      - path: \"attachments/tray.png.meta.yaml\""),
+        manifest.contains("    files:\n      - reason: ")
+            && manifest.contains("        count: 2\n"),
         "{manifest}"
     );
+    assert!(!manifest.contains("tray"), "no name: {manifest}");
 }
 
 #[test]

@@ -713,6 +713,7 @@ fn did_view(
     view: Option<&str>,
     info: &ChangeInfo,
     did: &Did,
+    may_name: bool,
 ) -> DidView {
     let page_link = |title: &str| (title.to_owned(), links.page_href(title));
     let sentence = |key: Key, title: &str, linked: bool| {
@@ -758,10 +759,66 @@ fn did_view(
                 diff: None,
             }
         }
-        Did::Added(Subject::File) => file(t, Key::ChangeDidFileAdded),
-        Did::Edited(Subject::File) => file(t, Key::ChangeDidFileEdited),
-        Did::Removed(Subject::File) => file(t, Key::ChangeDidFileRemoved),
+        Did::Added(what @ Subject::HiddenFile { .. }) => {
+            hidden_file(t, Key::ChangeDidHiddenAdded, what, may_name)
+        }
+        Did::Edited(what @ Subject::HiddenFile { .. }) => {
+            hidden_file(t, Key::ChangeDidHiddenEdited, what, may_name)
+        }
+        Did::Removed(what @ Subject::HiddenFile { .. }) => {
+            hidden_file(t, Key::ChangeDidHiddenRemoved, what, may_name)
+        }
+        Did::Moved { from, to }
+            if matches!(from, Subject::HiddenFile { .. })
+                || matches!(to, Subject::HiddenFile { .. }) =>
+        {
+            DidView {
+                text: t
+                    .msg(Key::ChangeDidHiddenMoved)
+                    .with("from", file_words(t, from, may_name))
+                    .with("to", file_words(t, to, may_name))
+                    .html(),
+                diff: None,
+            }
+        }
+        Did::Added(_) => file(t, Key::ChangeDidFileAdded),
+        Did::Edited(_) => file(t, Key::ChangeDidFileEdited),
+        Did::Removed(_) => file(t, Key::ChangeDidFileRemoved),
         Did::Moved { .. } => file(t, Key::ChangeDidFileMoved),
+    }
+}
+
+/// **The one place that says how a file of a change is named to a reader (the 0.6.0 build's N-4).** A file that moderation hides is *a
+/// file (hidden)* to everyone, and **the moderate rung alone is told its name** (`may_name`), as in the moderation log (M-3). A file that
+/// is not hidden is never named by this list (*a file*): the page about it is where it is read. The surfaces that list what a change did,
+/// and what each says of a file:
+///
+/// | surface | a file |
+/// |---|---|
+/// | the change view (this list) | this function |
+/// | the API's change (`api/shape.rs`) | `{"kind": "file", "title": null}` for every reader: it never names a file |
+/// | the history of a page, the recent changes and their feeds, the proposals' lists and feeds, the inbox | pages only (a path that is not a page is not listed) |
+/// | the moderation log (`tombstone/log.rs`) | the name to the moderate rung alone (M-3) |
+/// | the page of a removal proposal (`proposals/show.rs`, `files_removed_of`) and the default summary of its draft (`attachment.rs`, `default_summary`) | *a file (hidden)* unless the reader may moderate |
+/// | the export's manifest (`tombstones.files`, `files_withheld`) | counts by reason, never a path |
+fn file_words(t: T, what: &Subject, may_name: bool) -> String {
+    match what {
+        Subject::HiddenFile { rel } if may_name => t
+            .msg(Key::ChangeFileHiddenNamed)
+            .with("name", rel.rsplit('/').next().unwrap_or(rel))
+            .text(),
+        Subject::HiddenFile { .. } => t.get(Key::ChangeFileHidden),
+        _ => t.get(Key::ChangeFilePlain),
+    }
+}
+
+fn hidden_file(t: T, key: Key, what: &Subject, may_name: bool) -> DidView {
+    DidView {
+        text: t
+            .msg(key)
+            .with("file", file_words(t, what, may_name))
+            .html(),
+        diff: None,
     }
 }
 
@@ -847,7 +904,7 @@ fn render_change(
         did: detail
             .did
             .iter()
-            .map(|d| did_view(t, &links, slug, view, info, d))
+            .map(|d| did_view(t, &links, slug, view, info, d, may_moderate))
             .collect(),
         too_large: detail.too_large.then(|| page.get(Key::ChangeTooLarge)),
         more: (detail.omitted > 0)

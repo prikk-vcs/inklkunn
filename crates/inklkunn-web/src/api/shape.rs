@@ -167,7 +167,9 @@ pub(super) fn event(event: &PageEvent) -> Value {
 fn subject(subject: &Subject) -> Value {
     match subject {
         Subject::Page { title } => json!({"kind": "page", "title": title}),
-        Subject::File => json!({"kind": "file", "title": Value::Null}),
+        // A file is never named by the API, hidden or not (N-4): the name of a hidden file is the moderate rung's alone, and this
+        // response is the same for every reader.
+        Subject::File | Subject::HiddenFile { .. } => json!({"kind": "file", "title": Value::Null}),
     }
 }
 

@@ -732,8 +732,22 @@ pub(crate) fn path_of(rel: &str) -> Option<String> {
     inklkunn_core::read::attachment_path(rel)
 }
 
-/// The default summary of the removal's proposal: the catalog's sentence in the person's language.
-fn default_summary(t: T, rel: &str) -> String {
+/// The default summary of the removal's proposal: the catalog's sentence in the person's language. **A summary is listed to everyone
+/// (the proposals' lists, feeds and API), and the name of a file that moderation hides is the moderate rung's alone** (the 0.6.0 build's
+/// N-4): for such a file the draft says *a file that is hidden*, unless the person may moderate. A file whose hiding cannot be asked is
+/// read as hidden.
+fn default_summary(t: T, ctx: &Ctx, rel: &str) -> String {
+    let hidden = !matches!(
+        ctx.services.read.attachment_page(&ctx.wiki, rel),
+        Ok(AttachmentPage::Held(_) | AttachmentPage::NotThere)
+    );
+    let may_name = ctx
+        .services
+        .moderation
+        .may_moderate(&ctx.principal, &ctx.wiki);
+    if hidden && !may_name {
+        return t.get(Key::AttachmentRemoveSummaryHidden);
+    }
     t.msg(Key::AttachmentRemoveSummary)
         .with("name", name_of(rel))
         .text()
@@ -778,7 +792,7 @@ pub(crate) async fn remove_get(
                 &ctx,
                 &rel,
                 &files.block_id,
-                &default_summary(page.t(), &rel),
+                &default_summary(page.t(), &ctx, &rel),
                 Vec::new(),
                 StatusCode::OK,
             ),
@@ -852,7 +866,7 @@ pub(crate) async fn remove_post(
         }
         let summary = given.get(SUMMARY).map_or("", |s| s.trim());
         let summary = if summary.is_empty() {
-            default_summary(t, &rel)
+            default_summary(t, &ctx, &rel)
         } else {
             summary.to_owned()
         };

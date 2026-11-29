@@ -498,6 +498,13 @@ pub const CATALOG: &[Entry] = &[
         "change.did_file_moved",
         "Moved an attachment or another file that is not a page",
     ),
+    msg("change.file_plain", "a file"),
+    msg("change.file_hidden", "a file (hidden)"),
+    msg("change.file_hidden_named", "the file {name} (hidden)"),
+    msg("change.did_hidden_added", "Added {file}"),
+    msg("change.did_hidden_edited", "Edited {file}"),
+    msg("change.did_hidden_removed", "Removed {file}"),
+    msg("change.did_hidden_moved", "Moved {from} to {to}"),
     plural_msg(
         "change.did_more",
         "{count} more item is not listed.",
@@ -4935,6 +4942,10 @@ pub const CATALOG: &[Entry] = &[
         "The pages that show this file could not be listed just now.",
     ),
     msg("attachment.remove_summary", "Remove the file {name}"),
+    msg(
+        "attachment.remove_summary_hidden",
+        "Remove a file that is hidden",
+    ),
     msg("attachment.remove_button", "Send the proposal"),
     msg(
         "attachment.remove_gone",
@@ -4945,6 +4956,11 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "proposal.removes_file_note",
         "Removes the file {name} and its license note.",
+    ),
+    msg("proposal.removes_hidden_file", "Removes a file (hidden)."),
+    msg(
+        "proposal.removes_hidden_file_note",
+        "Removes a file (hidden) and its license note.",
     ),
     msg("moderate.item_file", "The file {name}"),
     msg("moderate.item_a_file", "A file"),

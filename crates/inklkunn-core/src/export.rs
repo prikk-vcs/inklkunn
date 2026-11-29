@@ -867,8 +867,10 @@ fn build(
     let mut page_ids: HashMap<String, Option<String>> = HashMap::new();
     // The files left out because moderation hides them: only a bundle that is told what is hidden can tell.
     let check_files = records.is_some() && !suppressions.is_empty();
-    let mut suppressed_files: Vec<(String, String)> = Vec::new();
-    let mut withheld_files: Vec<String> = Vec::new();
+    // Counted, never named: the manifest says how many files were left out for each reason, and no path (N-4).
+    let mut suppressed_files: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    let mut withheld_files: usize = 0;
     // The attachments to be asked of the one reader once the history is read (what the index cannot do is said by the history's own
     // errors first).
     let mut deferred: Vec<String> = Vec::new();
@@ -920,12 +922,14 @@ fn build(
     for rel in deferred {
         match history::hidden_file(inputs, record, view, tip, &rel)? {
             history::FileState::Hidden(reason) => {
-                suppressed_files.push((rel, reason.as_str().to_owned()));
+                *suppressed_files
+                    .entry(reason.as_str().to_owned())
+                    .or_default() += 1;
                 continue;
             }
             // Whose it is cannot be said, ever: it cannot be told from a file moderation hides, so it is not written, and is said.
             history::FileState::Unattributable => {
-                withheld_files.push(rel);
+                withheld_files += 1;
                 continue;
             }
             history::FileState::Shown => {}
@@ -937,7 +941,7 @@ fn build(
         }
     }
     // A file left out is an entry the bundle says is hidden, as a history line with a hidden part is.
-    let mut suppressed_entries = suppressed_files.len();
+    let mut suppressed_entries: usize = suppressed_files.values().sum();
     let mut history_entries = 0;
     // Pages whose file was not written are counted in the manifest, never dropped silently.
     let histories_not_written = h.not_written;
@@ -1077,8 +1081,11 @@ fn build(
                     || views_written > 0,
                 records_read: records.is_some(),
                 suppressed_entries,
-                suppressed_files: suppressed_files.clone(),
-                withheld_files: withheld_files.clone(),
+                suppressed_files_by_reason: suppressed_files
+                    .iter()
+                    .map(|(reason, count)| (reason.clone(), *count))
+                    .collect(),
+                withheld_files,
                 revisions_withheld,
                 histories_after_untraced: after_untraced.clone(),
             }),

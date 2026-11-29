@@ -176,9 +176,10 @@ carries a hide in force**, with or without `--replace-existing`. Unhide the file
 again after. A write that goes around the server (a change made straight in the repository with prikk) is not seen by the
 hide; do not do that to a wiki that has hidden files.
 
-An export (`wiki export`) leaves a hidden file and its sidecar out, **but its manifest names their paths and the reasons**
-(`tombstones.files`, and `files_withheld` for a file whose writer could not be told): it is the operator's own file, and a
-manifest that names a hidden file must not be published. A backup holds a hidden file as every copy of a repository does:
+An export (`wiki export`) leaves a hidden file and its sidecar out, **and its manifest names none of them**: it says how many
+files were left out for each reason (`tombstones.files`: a reason and a count) and how many were left out because their
+writer could not be told (`files_withheld`: a count), never a path. A bundle is made to be carried to another wiki, and a
+hidden file's name is for the moderators of this one. A backup holds a hidden file as every copy of a repository does:
 hiding is not removing (see [SECURITY.md](https://github.com/prikk-vcs/inklkunn/blob/main/SECURITY.md)).
 
 ## Upgrading

@@ -357,9 +357,10 @@ impl Proof {
             !hidden_export.join("attachments/tray.png").exists()
                 && !hidden_export.join("attachments/tray.png.meta.yaml").exists()
                 && hidden_export.join("attachments/notes.txt").exists()
-                && manifest.contains("      - path: \"attachments/tray.png\"")
-                && manifest.contains("      - path: \"attachments/tray.png.meta.yaml\""),
-            "the bundle holds neither the image nor its sidecar, holds the other file, and the manifest lists the two it left out",
+                && manifest.contains("    files:\n      - reason: ")
+                && manifest.contains("        count: 2\n")
+                && !manifest.contains("tray.png"),
+            "the bundle holds neither the image nor its sidecar, holds the other file, and the manifest counts the two it left out and names neither",
             &manifest,
         );
 
