@@ -389,3 +389,100 @@ fn the_lost_marker_sentences_are_matched_whole_and_under_the_same_conditions_as_
         );
     }
 }
+
+/// What the real prikk 0.54.0 and 0.55.0 printed (stderr, exit 1) for `status`, `log`, `verify` and `doctor` over a
+/// repository whose `.prikk/FORMAT` was removed (measured for maintenance N-2).
+const LOST_MARKER_0_54_AND_0_55: &str =
+    "error: i/o error: required root-relative file is absent: FORMAT\n";
+
+/// The same for the real prikk 0.57.0 and 0.58.0 (measured for N-2); 0.59.0 says [`lost_marker`] instead.
+const LOST_MARKER_0_57_AND_0_58: &str =
+    "error: i/o error: required root-relative file is absent: FORMAT\n";
+
+#[test]
+fn the_lost_marker_of_prikk_0_54_and_0_55_is_a_damaged_marker_that_names_no_number() {
+    for running in [Some(V054), Some(V055), None] {
+        assert_eq!(
+            classify_format_error(Some(1), b"", LOST_MARKER_0_54_AND_0_55, running),
+            Some(FormatError::Marker { format: None }),
+            "{running:?}"
+        );
+    }
+}
+
+#[test]
+fn the_lost_marker_of_prikk_0_57_and_0_58_is_a_damaged_marker_that_names_no_number() {
+    for running in [Some(V057), Some(V058), None] {
+        assert_eq!(
+            classify_format_error(Some(1), b"", LOST_MARKER_0_57_AND_0_58, running),
+            Some(FormatError::Marker { format: None }),
+            "{running:?}"
+        );
+    }
+    // Without the `error:` prefix and padded, as for the other sentences.
+    assert_eq!(
+        classify_format_error(
+            Some(1),
+            b"",
+            "  i/o error: required root-relative file is absent: FORMAT\n",
+            Some(V058)
+        ),
+        Some(FormatError::Marker { format: None })
+    );
+}
+
+#[test]
+fn the_lost_marker_of_prikk_before_0_59_is_matched_whole_and_under_the_same_conditions_as_the_others()
+ {
+    let refusal = br#"{"schema_version":"refusal-v1","refusal":"precondition-not-met","reason":null,"message":"x"}"#;
+    let said = LOST_MARKER_0_57_AND_0_58;
+    assert_eq!(
+        classify_format_error(Some(1), refusal, said, Some(V057)),
+        None
+    );
+    for code in [Some(0), Some(2), Some(101), None] {
+        assert_eq!(
+            classify_format_error(code, b"", said, Some(V057)),
+            None,
+            "{code:?}"
+        );
+    }
+    for (what, said) in [
+        // A name a contributor chose never makes some other refusal a format error.
+        (
+            "a page title",
+            "error: page \"i/o error: required root-relative file is absent: FORMAT\" not found\n"
+                .to_owned(),
+        ),
+        (
+            "another file",
+            said.replace("absent: FORMAT", "absent: OTHER"),
+        ),
+        (
+            "a path under the marker's name",
+            said.replace("absent: FORMAT", "absent: .prikk/FORMAT"),
+        ),
+        ("another reason", said.replace("is absent", "is unreadable")),
+        (
+            "another kind of file",
+            said.replace("required root-relative file", "required file"),
+        ),
+        (
+            "another word for the error",
+            said.replace("i/o error", "integrity error"),
+        ),
+        (
+            "more words after",
+            said.replace("FORMAT", "FORMAT, and more"),
+        ),
+        ("a second line", format!("{said}and more\n")),
+        ("a prefix line", format!("note\n{said}")),
+        ("lower case", said.replace("FORMAT", "format")),
+    ] {
+        assert_eq!(
+            classify_format_error(Some(1), b"", &said, Some(V057)),
+            None,
+            "{what}: {said}"
+        );
+    }
+}

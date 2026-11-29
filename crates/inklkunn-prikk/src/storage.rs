@@ -836,7 +836,7 @@ fn is_lock_wait_line(line: &str) -> bool {
 }
 
 /// Is `message` (prikk's stderr, with or without the `error:` prefix) **exactly** one of prikk's sentences for a format
-/// marker it cannot use, none of which names a format number? Three are known, and each is a damaged marker on every
+/// marker it cannot use, none of which names a format number? Four are known, and each is a damaged marker on every
 /// prikk:
 ///
 /// * the integrity error for a marker it cannot read as a number (maintenance M20): `integrity error: the repository
@@ -850,7 +850,12 @@ fn is_lock_wait_line(line: &str) -> bool {
 ///   `holds ""`). The advice after the colon is prikk's own, on one line, and is read only as far as its first clause;
 /// * prikk 0.59.0's refusal for a `.prikk` that holds only what a killed `init` leaves: `precondition not met: the
 ///   format marker .prikk/FORMAT is absent: an `init` did not finish here: `prikk init` finishes it`, whole. **Nothing
-///   here runs that `init`**: it is the person's to run; the wiki is flagged and recovery stops at the marker.
+///   here runs that `init`**: it is the person's to run; the wiki is flagged and recovery stops at the marker;
+/// * prikk 0.54.0 to 0.58.0's sentence for a **lost** marker (maintenance N-2), where 0.59.0 says the second sentence
+///   above: `i/o error: required root-relative file is absent: FORMAT`, whole. **Measured** on the real 0.54.0, 0.55.0,
+///   0.57.0 and 0.58.0 over a repository whose `.prikk/FORMAT` was removed (`status`, `log`, `verify` and `doctor` all
+///   say it, exit 1). It is matched whole and from that sentence only: the file name is the marker's, so a message
+///   about another required file, or one that says more, is not a lost marker.
 ///
 /// The text itself is never kept or shown: it is somebody's file. **Never a substring match**, as for
 /// [`unsupported_format_version`]: only a whole sentence counts, and what follows the closing quote of the first is
@@ -858,7 +863,15 @@ fn is_lock_wait_line(line: &str) -> bool {
 pub fn unreadable_format_marker(message: &str) -> bool {
     let message = message.trim();
     let message = message.strip_prefix("error:").map_or(message, str::trim);
-    marker_read_as_no_number(message) || lost_format_marker(message) || killed_init_marker(message)
+    marker_read_as_no_number(message)
+        || lost_format_marker(message)
+        || killed_init_marker(message)
+        || lost_marker_before_0_59(message)
+}
+
+/// prikk 0.54.0 to 0.58.0's sentence for a lost marker (see [`unreadable_format_marker`]), whole, as measured.
+fn lost_marker_before_0_59(message: &str) -> bool {
+    message == "i/o error: required root-relative file is absent: FORMAT"
 }
 
 /// prikk 0.59.0's integrity error for a lost marker (see [`unreadable_format_marker`]): the reason in the parentheses is
