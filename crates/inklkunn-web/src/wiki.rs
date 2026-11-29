@@ -21,8 +21,9 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
+use inklkunn_core::message::ImportNotice;
 use inklkunn_core::protection::{Notice, titles_of};
-use inklkunn_core::read::Via;
+use inklkunn_core::read::{PageImport, Via};
 use inklkunn_core::read::{
     PageOutcome, PageProblem, Presentation, ReadError, RedirectProblem, RedirectedBy,
 };
@@ -183,6 +184,9 @@ struct PageTpl<'a> {
     view_note: Option<String>,
     notes: Vec<String>,
     stale: Option<String>,
+    /// The lines of the notice of an import, for a page that has an imported change (the history page's own sentences); empty for any
+    /// other.
+    imported: Vec<String>,
     /// The protections in force on the page, in the one display.
     protections: Vec<crate::protections::NoticeView>,
     /// The way to the form that puts a temporary protection in place, for whoever may.
@@ -421,13 +425,16 @@ pub(crate) enum Shown {
         asked: String,
         view_name: Option<String>,
         /// The claims said in the page's paragraphs, from the knowledge index of the tip.
-        claims: Vec<ParagraphClaim>,
+        claims: Box<[ParagraphClaim]>,
         /// The protections in force on the page, for whoever may read it (RFC 006 D-7): one display for both kinds.
         protections: Box<[Notice]>,
         /// What signed the page's content-origin addresses, for a wiki that anonymous may not read (RFC 011 D-4).
         signing: Option<Signing>,
         /// May the reader put a temporary protection in place? Only a hint for a link: the form and the act ask again.
         may_protect: bool,
+        /// The notice of the import, when the page has an imported change (maintenance N-1; M67): none for any other page, and
+        /// while the writes index cannot say. Said in the reader's language where the page is drawn.
+        imported: Option<Box<ImportNotice>>,
     },
     Missing {
         wiki: Box<WikiRecord>,
@@ -509,10 +516,21 @@ fn read_page(
                 &wiki.id,
                 std::slice::from_ref(&view.path),
             );
+            // The notice of an import, for a page that has an imported change, from the writes index and the held log: omitted,
+            // never wrong, while the index cannot say (the cost of a view is `PageImport`'s account).
+            let imported = match services
+                .read
+                .page_import(&wiki, view_full.as_deref(), &view.path)
+            {
+                PageImport::Imported(notice) => Some(notice),
+                PageImport::NotImported | PageImport::Unsettled => None,
+            };
             Shown::Found {
-                claims: marks::for_page(services, &wiki, view_full.as_deref(), &view),
+                claims: marks::for_page(services, &wiki, view_full.as_deref(), &view)
+                    .into_boxed_slice(),
                 protections: protections.into_boxed_slice(),
                 may_protect: services.authorizer.may_moderate(&principal, &wiki.id),
+                imported,
                 signing,
                 wiki,
                 view,
@@ -571,10 +589,11 @@ fn read_page(
                     view: Box::new(view),
                     asked: address.title,
                     view_name,
-                    claims: Vec::new(),
+                    claims: Box::default(),
                     protections: Box::default(),
                     signing: None,
                     may_protect: false,
+                    imported: None,
                 },
                 None => Shown::Unavailable { wiki },
             }
@@ -633,23 +652,28 @@ pub(crate) fn present(page: &Page, shown: Shown) -> Response {
             protections,
             signing,
             may_protect,
-        } => found_marked(
-            page,
-            &wiki,
-            &view,
-            &asked,
-            view_name.as_deref(),
-            Variant {
-                title: None,
-                banner: None,
-                signing,
-            },
-            &claims,
-            Protected {
-                notices: &protections,
-                may_protect,
-            },
-        ),
+            imported,
+        } => {
+            let imported = crate::history::notice_lines(t, imported.as_deref());
+            found_marked(
+                page,
+                &wiki,
+                &view,
+                &asked,
+                view_name.as_deref(),
+                Variant {
+                    title: None,
+                    banner: None,
+                    signing,
+                },
+                &claims,
+                Beside {
+                    notices: &protections,
+                    may_protect,
+                    imported: &imported,
+                },
+            )
+        }
         Shown::Missing { wiki, title } => notice(
             page,
             &wiki,
@@ -783,21 +807,24 @@ pub(crate) fn found_with(
         view_name,
         variant,
         &[],
-        Protected {
+        Beside {
             notices: &[],
             may_protect: false,
+            imported: &[],
         },
     )
 }
 
-/// What a page says of its protections: the notices in force and whether to offer the form that sets one.
-struct Protected<'a> {
+/// What a page says beside its body: the protections in force and whether to offer the form that sets one, and the lines of the
+/// notice of an import when the page has an imported change (empty for any other page).
+struct Beside<'a> {
     notices: &'a [Notice],
     may_protect: bool,
+    imported: &'a [String],
 }
 
-/// [`found_with`], with the claims said in the page's paragraphs (each claimed paragraph carries its one link) and the
-/// protections in force on the page.
+/// [`found_with`], with the claims said in the page's paragraphs (each claimed paragraph carries its one link) and what the page
+/// says beside its body ([`Beside`]).
 #[allow(clippy::too_many_arguments)]
 fn found_marked(
     page: &Page,
@@ -807,7 +834,7 @@ fn found_marked(
     view_name: Option<&str>,
     variant: Variant,
     claims: &[ParagraphClaim],
-    protected: Protected<'_>,
+    beside: Beside<'_>,
 ) -> Response {
     let t = page.t();
     let shell = Shell::of(wiki);
@@ -885,8 +912,9 @@ fn found_marked(
         view_note: view_name.map(|v| t.msg(Key::WikiViewInUse).with("view", v).text()),
         notes,
         stale: view.stale.then(|| page.get(Key::PageStale)),
-        protections: crate::protections::views(t, wiki.slug.as_str(), protected.notices),
-        protect: (protected.may_protect && !on_permalink).then(|| Choice {
+        imported: beside.imported.to_vec(),
+        protections: crate::protections::views(t, wiki.slug.as_str(), beside.notices),
+        protect: (beside.may_protect && !on_permalink).then(|| Choice {
             label: page.get(Key::ProtectLink),
             href: crate::protections::paths::form_for(wiki.slug.as_str(), false, &page_title),
         }),

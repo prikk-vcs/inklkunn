@@ -258,3 +258,120 @@ async fn what_the_imported_wiki_hid_is_said_hidden_and_a_plain_import_has_no_not
         "{main}"
     );
 }
+
+// ---- the notice on a page's own view (maintenance N-1; M67)
+
+/// `world`, with a block that edits `Home` after the import and a block that makes `Later` after it.
+fn world_with_later_changes(message: &str) -> World {
+    let w = world(message);
+    w.fake.set_files(&[(
+        "pages/Home.md",
+        &page(&["title: Home"], "Home, edited after the import.\n"),
+    )]);
+    w.fake.say(3, "Edit Home");
+    w.fake
+        .show(3, shown(vec![op("edit-text", &["pages/Home.md"])]));
+    w.fake.set_files(&[(
+        "pages/Later.md",
+        &page(&["title: Later"], "Later, made after the import.\n"),
+    )]);
+    w.fake.say(4, "Make Later");
+    w.fake
+        .show(4, shown(vec![op("create-file", &["pages/Later.md"])]));
+    w
+}
+
+#[tokio::test]
+async fn an_imported_page_says_where_it_came_from_where_it_is_read_in_both_languages_and_still_does_after_later_edits()
+ {
+    for later in [false, true] {
+        let message = replayed(
+            "Ada Lovelace",
+            Some("Fix the table"),
+            notice(LicenseWord::DeclaredByAdmin, ChecksState::None),
+        );
+        let w = if later {
+            world_with_later_changes(&message)
+        } else {
+            world(&message)
+        };
+        let (status, body) = get(&w, "/handbook/Home", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let main = main_of(&body);
+        assert!(
+            main.contains(
+                "Imported from Garden Notes (https://garden.example.org/wiki) on 2025-11-24 16:00 UTC."
+            ),
+            "later={later}: {main}"
+        );
+        assert!(
+            main.contains("The bundle had no checksums, so its files were not checked."),
+            "{main}"
+        );
+        assert!(
+            main.contains(
+                "The license was declared by the importing admin; the bundle declared none."
+            ),
+            "{main}"
+        );
+        // The notice is the page's, and says nothing of one revision: no author, no date of the source's.
+        assert!(
+            !main.contains("Originally by") && !main.contains("Ada Lovelace"),
+            "{main}"
+        );
+        // Text, never a link.
+        assert!(
+            !main.contains("href=\"https://garden.example.org"),
+            "{main}"
+        );
+        let (_, body) = get(&w, "/handbook/Home", Some("inklkunn_lang=ja")).await;
+        let main = main_of(&body);
+        assert!(
+            main.contains("Garden Notes（https://garden.example.org/wiki） から 2025-11-24 16:00 UTC にインポートしました。"),
+            "later={later}: {main}"
+        );
+        assert!(
+            main.contains("バンドルにチェックサムがなかったため、ファイルの照合は行っていません。"),
+            "{main}"
+        );
+        assert!(
+            main.contains(
+                "ライセンスは、バンドルではなく、インポートを実行した管理者が宣言したものです。"
+            ),
+            "{main}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_page_made_after_the_import_and_a_wiki_that_was_not_imported_say_nothing() {
+    let w = world_with_later_changes(&replayed(
+        "Ada Lovelace",
+        Some("Fix the table"),
+        notice(LicenseWord::Manifest, ChecksState::Verified),
+    ));
+    let (status, body) = get(&w, "/handbook/Later", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let main = main_of(&body);
+    assert!(main.contains("made after the import"), "{main}");
+    assert!(
+        !main.contains("Imported from") && !main.contains("import-notice"),
+        "{main}"
+    );
+    // A wiki whose changes were never an import.
+    let w = world("Edit Home");
+    let (_, body) = get(&w, "/handbook/Home", None).await;
+    let main = main_of(&body);
+    assert!(
+        !main.contains("Imported from") && !main.contains("import-notice"),
+        "{main}"
+    );
+    // A folder import (no bundle) has no notice either.
+    let w = world(&common::import_message("Import 3 pages"));
+    let (_, body) = get(&w, "/handbook/Home", None).await;
+    let main = main_of(&body);
+    assert!(
+        !main.contains("Imported from") && !main.contains("import-notice"),
+        "{main}"
+    );
+}

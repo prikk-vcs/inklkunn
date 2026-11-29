@@ -128,6 +128,11 @@ impl Fake {
         self.state().move_after_views = Some((path.to_owned(), text.as_bytes().to_vec()));
     }
 
+    /// The number of the block the tip is at.
+    pub(crate) fn version(&self) -> u64 {
+        self.state().version
+    }
+
     /// The block the tip is at.
     pub(crate) fn block_id(&self) -> String {
         block_id(self.state().version)

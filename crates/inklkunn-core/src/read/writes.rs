@@ -500,7 +500,7 @@ pub(super) fn rows_of(touches: &Touches, opaque: bool) -> Vec<PathWrite> {
 pub(super) type Locks = Mutex<HashMap<(WikiId, String), Arc<Mutex<()>>>>;
 
 impl ReadService {
-    fn writes_failed(&self, e: StoreError) -> ReadError {
+    pub(super) fn writes_failed(&self, e: StoreError) -> ReadError {
         self.store_failures.fetch_add(1, Ordering::Relaxed);
         ReadError::CouldNotBeReadNow(Cause::Store(e))
     }

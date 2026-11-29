@@ -59,6 +59,7 @@ mod counting;
 mod graph;
 mod history;
 mod holders;
+mod imported;
 mod index;
 mod interwiki;
 mod linediff;
@@ -135,6 +136,7 @@ pub use history::{Imported, ImportedRevision, Said, SourceName};
 pub use holders::{
     LaterHolder, LaterHolders, MAX_HOLDER_CHECKS, MAX_HOLDER_PATHS, MAX_HOLDERS_LISTED,
 };
+pub use imported::{MAX_IMPORT_LINEAGE, PageImport};
 pub use index::{
     FRONTMATTER_READ_BYTES, Found, Lookup, MAX_REDIRECT_HOPS, Problem, RedirectProblem,
     RedirectedBy, RedirectedFrom, TitleIndex, TreeError, entries_from_tree, interwiki_in_tree,
