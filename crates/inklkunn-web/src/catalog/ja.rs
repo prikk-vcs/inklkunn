@@ -4932,6 +4932,10 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg("file.embed_removed", "このファイルはその後削除されました。"),
     msg(
+        "file.embed_unavailable",
+        "このファイルはここでは表示できません。",
+    ),
+    msg(
         "file.too_large",
         "このファイルは大きすぎるため、配信できません。",
     ),

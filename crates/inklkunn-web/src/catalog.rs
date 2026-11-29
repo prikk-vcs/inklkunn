@@ -2298,6 +2298,7 @@ keys! {
     FileEmbedPending => "file.embed_pending",
     FileEmbedChanged => "file.embed_changed",
     FileEmbedRemoved => "file.embed_removed",
+    FileEmbedUnavailable => "file.embed_unavailable",
     FileTooLarge => "file.too_large",
     FileBusy => "file.busy",
     AttachmentHeading => "attachment.heading",

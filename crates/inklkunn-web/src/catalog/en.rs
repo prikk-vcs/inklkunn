@@ -4877,6 +4877,7 @@ pub const CATALOG: &[Entry] = &[
         "This file has changed since; see the current one.",
     ),
     msg("file.embed_removed", "This file has since been removed."),
+    msg("file.embed_unavailable", "This file cannot be shown here."),
     msg("file.too_large", "This file is too large to be served."),
     msg(
         "file.busy",

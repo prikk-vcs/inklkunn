@@ -864,7 +864,7 @@ fn found_marked(
         .into_iter()
         .next()
         .unwrap_or_default();
-    let signed = variant.signing.is_some();
+    let signed = variant.signing.as_ref().is_some_and(Signing::can_sign);
     let page = &page.wiki_head(
         wiki,
         Subject::Page {

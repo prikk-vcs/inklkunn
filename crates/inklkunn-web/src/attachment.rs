@@ -304,6 +304,9 @@ fn draw(
                         label: t.msg(Key::AttachmentDownloadLink).with("name", name).text(),
                     });
                 }
+            } else if links.attachments_withheld() {
+                // A restricted wiki on a server with no key: no address is written, and the page says so (RFC 011 D-4, D-7).
+                tpl.notes.push(t.get(Key::FileEmbedUnavailable));
             }
             let (facts, note) = match &held.sidecar {
                 Sidecar::Text(text) => match sidecar_facts(text) {

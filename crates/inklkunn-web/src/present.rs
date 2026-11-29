@@ -74,10 +74,14 @@ impl Presentation for WikiLinks {
     fn key(&self) -> String {
         match &self.files {
             // The address is written into the page, so another origin is another page, and a signed one (never kept) is another again.
-            Some(origin) if self.signing.is_some() => {
-                format!("{}|files:{origin}|signed", self.base())
-            }
-            Some(origin) => format!("{}|files:{origin}", self.base()),
+            Some(origin) => match &self.signing {
+                Some(signing) if signing.can_sign() => {
+                    format!("{}|files:{origin}|signed", self.base())
+                }
+                // No key: the page says *cannot be shown here* where an image is, so it is another page than a signed one.
+                Some(_) => format!("{}|files:{origin}|unsigned", self.base()),
+                None => format!("{}|files:{origin}", self.base()),
+            },
             None => self.base(),
         }
     }
@@ -90,8 +94,16 @@ impl Presentation for WikiLinks {
         !self.wrote_signed.load(Ordering::SeqCst)
     }
 
+    fn attachments_withheld(&self) -> bool {
+        self.files.is_some() && self.signing.as_ref().is_some_and(|s| !s.can_sign())
+    }
+
     fn attachment_src(&self, rel: &str) -> Option<String> {
         let origin = self.files.as_deref()?;
+        if self.attachments_withheld() {
+            // A restricted wiki on a server with no key: an unsigned address would be refused, so none is written (RFC 011 D-4, D-7).
+            return None;
+        }
         // The signature is of the decoded path, which is what the file route decodes the address to.
         let query = self
             .signing
@@ -118,6 +130,7 @@ impl Presentation for WikiLinks {
             EmbedNote::NotChecked => Key::FileEmbedPending,
             EmbedNote::Changed => Key::FileEmbedChanged,
             EmbedNote::Removed => Key::FileEmbedRemoved,
+            EmbedNote::Unavailable => Key::FileEmbedUnavailable,
         })
     }
 

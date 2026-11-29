@@ -97,6 +97,9 @@ pub enum NoteKind {
     Changed,
     /// An older version of the page: the file has been removed since.
     Removed,
+    /// This server cannot write an address for the file (a restricted wiki on a server with no content-address key): the file is not
+    /// shown, and nothing says more.
+    Unavailable,
 }
 
 impl NoteKind {
@@ -106,6 +109,7 @@ impl NoteKind {
             NoteKind::NotChecked => "embed-note-pending",
             NoteKind::Changed => "embed-note-changed",
             NoteKind::Removed => "embed-note-removed",
+            NoteKind::Unavailable => "embed-note-unavailable",
         }
     }
 }

@@ -25,25 +25,37 @@ use inklkunn_store::{Slug, WikiId, WikiRecord};
 use crate::services::Services;
 
 /// What signs the addresses of one page of a restricted wiki: the key, the wiki and the one expiry every address of the page carries
-/// (so a view writes one window's addresses, and a browser's `304` works for the images across views within it).
+/// (so a view writes one window's addresses, and a browser's `304` works for the images across views within it), **or that there is no
+/// key** (a server started without the operator's secret): such a page writes **no address at all** for the wiki's files, since an
+/// unsigned address of a restricted wiki is one the content origin refuses (RFC 011 D-4, D-7: the embed is the note *this file cannot be
+/// shown here*).
 #[derive(Clone, Debug)]
 pub(crate) struct Signing(Arc<Parts>);
 
 /// Behind one pointer, so that a value that carries a `Signing` stays small.
 #[derive(Debug)]
 struct Parts {
-    key: Arc<ContentAddressKey>,
+    /// `None` on a server with no key.
+    key: Option<Arc<ContentAddressKey>>,
     wiki: WikiId,
     exp: u64,
 }
 
 impl Signing {
-    /// The query of the address of `path` (decoded) on `route`: `?sig=<signature>&exp=<seconds>`. `None` only for a path no address
-    /// has (4 GiB), whose address is left as it was and is then refused.
+    /// The query of the address of `path` (decoded) on `route`: `?sig=<signature>&exp=<seconds>`. `None` for a path no address has
+    /// (4 GiB), and for a server with no key: **the caller then writes no address** ([`Signing::can_sign`] says which case a page is in).
     pub(crate) fn query(&self, route: ContentRoute, path: &str) -> Option<String> {
         let parts = &self.0;
-        let sig = parts.key.sign(route, &parts.wiki, path, parts.exp)?;
+        let sig = parts
+            .key
+            .as_ref()?
+            .sign(route, &parts.wiki, path, parts.exp)?;
         Some(format!("?sig={sig}&exp={}", parts.exp))
+    }
+
+    /// Is there a key to sign with? `false` for a restricted wiki on a server with none: its pages write no address of a file or a source.
+    pub(crate) fn can_sign(&self) -> bool {
+        self.0.key.is_some()
     }
 }
 
@@ -59,16 +71,16 @@ impl Services {
             .is_allowed()
     }
 
-    /// What signs the content-origin addresses of a page of `wiki`: `Some` only when the wiki is one anonymous may not read **and** this
-    /// server has the key (a server started without the operator's secret has none, and such a wiki's addresses stay as they were, which
-    /// the content origin refuses).
+    /// What signs the content-origin addresses of a page of `wiki`: `None` for a wiki anyone may read (its addresses are plain), and
+    /// `Some` for one anonymous may not read, with the key when this server has it, **and without it when it has none** (a server
+    /// started without the operator's secret; [`Signing::can_sign`] is then `false`): such a wiki's page writes no address, never an
+    /// unsigned one.
     pub(crate) fn signing_for(&self, wiki: &WikiRecord) -> Option<Signing> {
-        let key = self.content_addresses.clone()?;
         if self.readable_by_anyone(&wiki.id) {
             return None;
         }
         Some(Signing(Arc::new(Parts {
-            key,
+            key: self.content_addresses.clone(),
             wiki: wiki.id.clone(),
             exp: content_address_expiry((self.clock)()),
         })))

@@ -47,6 +47,7 @@ impl Presentation for Att {
             EmbedNote::NotChecked => "NOTE not checked yet",
             EmbedNote::Changed => "NOTE changed since",
             EmbedNote::Removed => "NOTE removed since",
+            EmbedNote::Unavailable => "NOTE cannot be shown here",
         }
         .to_owned()
     }

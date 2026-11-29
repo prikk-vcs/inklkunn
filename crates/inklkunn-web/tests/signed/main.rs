@@ -510,6 +510,62 @@ async fn a_server_with_no_key_serves_no_restricted_wiki_on_the_content_origin() 
     assert!(!page.body().contains("sig="), "{}", page.body());
 }
 
+/// N-3 (the 0.6.0 build's review, A-T3 L-1): a restricted wiki on a server with no content-address key writes **no address at all** for
+/// a file, and an embed is the note *this file cannot be shown here*, where it used to be an unsigned address the content origin refuses.
+#[tokio::test]
+async fn a_restricted_wikis_embed_on_a_server_with_no_key_is_the_note_and_never_an_unsigned_address()
+ {
+    let keyless = with_accounts(world(Visibility::Restricted, "vault"));
+    let reader = person(8);
+    let_read(&keyless, &reader);
+    let a = get_as(&keyless, "/vault/Home", Some(&reader)).await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body());
+    let body = a.body();
+    assert!(srcs(&body).is_empty(), "no image: {body}");
+    assert!(
+        !body.contains("/vault/-/file/") && !body.contains("/vault/-/raw/"),
+        "no address of the content origin, signed or not: {body}"
+    );
+    // Both embeds of the page (the wiki-link form and the markdown form) are the note, with the link to the page about the file.
+    assert_eq!(
+        body.matches("This file cannot be shown here.").count(),
+        2,
+        "{body}"
+    );
+    assert!(body.contains("embed-note-unavailable"), "{body}");
+    // The note is for the file that is there: the page about it is on the application origin and shows no preview either.
+    let about = get_as(&keyless, "/vault/-/attachment/tray.png", Some(&reader)).await;
+    assert_eq!(about.status, StatusCode::OK, "{}", about.body());
+    assert!(!about.body().contains("/vault/-/file/"), "{}", about.body());
+    assert!(
+        about.body().contains("This file cannot be shown here."),
+        "{}",
+        about.body()
+    );
+    // An older version of the page says the same.
+    let at = get_as(
+        &keyless,
+        &format!("/vault/-/at/{}/Home", block_id(2)),
+        Some(&reader),
+    )
+    .await;
+    assert_eq!(at.status, StatusCode::OK, "{}", at.body());
+    assert!(!at.body().contains("/vault/-/file/"), "{}", at.body());
+    assert!(at.body().contains("This file cannot be shown here."));
+    // A public wiki on a server with no key is not affected: its addresses are plain.
+    let open = with_accounts(world(Visibility::Public, "open"));
+    let a = request(&open, APP, "GET", "/open/Home", &[]).await;
+    assert_eq!(srcs(&a.body()).len(), 2, "{}", a.body());
+    assert!(!a.body().contains("cannot be shown here"), "{}", a.body());
+    // And with the key, the very same page is signed (the cache key differs: one is never the other's row).
+    let (with_key, _key) = vault();
+    let with_key = with_accounts(with_key);
+    let_read(&with_key, &reader);
+    let a = get_as(&with_key, "/vault/Home", Some(&reader)).await;
+    assert_eq!(srcs(&a.body()).len(), 2, "{}", a.body());
+    assert!(!a.body().contains("cannot be shown here"));
+}
+
 // ------------------------------------------------------------------------------------ the page that writes them
 
 /// The `src` of each image of a page's HTML, unescaped as a browser reads an attribute.

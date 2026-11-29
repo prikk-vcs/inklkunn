@@ -156,7 +156,7 @@ licence and attribution.
   - the attachment page;
   - the download sentence;
   - *hidden by moderation*;
-  - the three notes of D-1 and D-3;
+  - the three notes of D-1 and D-3, and a fourth, *this file cannot be shown here*, for a restricted wiki on a server with no content-address key (D-4; the 0.6.0 build's N-3);
   - *this link has expired; reload the page*;
   - the removal proposal's line;
   - the moderator's two actions.

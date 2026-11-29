@@ -32,6 +32,8 @@ pub enum EmbedNote {
     Changed,
     /// An older version of a page: *this file has since been removed*.
     Removed,
+    /// The server cannot write an address for the file (RFC 011 D-4, D-7): *this file cannot be shown here*.
+    Unavailable,
 }
 
 /// What the surface supplies for the page it is about to show: the language, and the URL scheme and words
@@ -67,6 +69,12 @@ pub trait Presentation: Send + Sync {
     /// [`Presentation::keeps_pages`] and in its [`Presentation::key`].
     fn attachment_src(&self, _rel: &str) -> Option<String> {
         None
+    }
+    /// Is this presentation one that **cannot write an address** for any file of the wiki (a restricted wiki on a server with no
+    /// content-address key, RFC 011 D-4)? An embed of a file that is there is then the note [`EmbedNote::Unavailable`], **never an
+    /// unsigned address** that the content origin would refuse. Part of [`Presentation::key`].
+    fn attachments_withheld(&self) -> bool {
+        false
     }
     /// May the page **just written** with this presentation be kept (in the derived store, or held for a permalink)? Asked after the page
     /// was written. **No** for a page that carries addresses good only for a while (RFC 011 D-4: a signed address): the next view
@@ -158,12 +166,24 @@ impl<'a> PageLinks<'a> {
     /// What the image embed of the attachment `rel` becomes; `None` leaves the embed to the ordinary resolution.
     fn embed(&self, rel: &str) -> Option<Embed> {
         let decide = self.embeds?;
-        let src = self.presentation.attachment_src(rel)?;
+        // No address is the note's case only for a presentation that says it cannot write one; any other that has none leaves the embed.
+        let src = match self.presentation.attachment_src(rel) {
+            Some(src) => Some(src),
+            None if self.presentation.attachments_withheld() => None,
+            None => return None,
+        };
         let path = attachment_path(rel)?;
         let page = self.presentation.attachment_page(rel);
         let note = |kind, text, page| Embed::Note { kind, text, page };
         match decide(&path) {
-            Ok(EmbedState::Shown) => Some(Embed::Image { src, page }),
+            Ok(EmbedState::Shown) => Some(match src {
+                Some(src) => Embed::Image { src, page },
+                None => note(
+                    NoteKind::Unavailable,
+                    self.presentation.embed_note(EmbedNote::Unavailable),
+                    page,
+                ),
+            }),
             Ok(EmbedState::Hidden(mark)) => Some(note(
                 NoteKind::Hidden,
                 self.presentation.hidden_embed(&mark),

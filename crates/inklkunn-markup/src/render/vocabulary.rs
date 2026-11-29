@@ -81,6 +81,7 @@ pub const CLASSES: &[&str] = &[
     "embed-note-hidden",
     "embed-note-pending",
     "embed-note-removed",
+    "embed-note-unavailable",
     "external",
     "footnote-definition",
     "footnote-definition-label",

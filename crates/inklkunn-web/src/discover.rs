@@ -191,12 +191,15 @@ impl Page {
             let signature = signing
                 .and_then(|signing| signing.query(inklkunn_core::ContentRoute::Raw, title))
                 .unwrap_or_default();
-            link(
-                "alternate",
-                origins.content(&format!("{base}/-/raw/{enc}{signature}")),
-                Some("text/markdown"),
-                Some(t.msg(Key::HeadMarkdown).with("page", *title).text()),
-            );
+            // A server with no key can sign nothing: it writes no address of a restricted wiki's source (never an unsigned one).
+            if signing.is_none_or(|signing| signing.can_sign()) {
+                link(
+                    "alternate",
+                    origins.content(&format!("{base}/-/raw/{enc}{signature}")),
+                    Some("text/markdown"),
+                    Some(t.msg(Key::HeadMarkdown).with("page", *title).text()),
+                );
+            }
             link(
                 "alternate",
                 origins.app(&format!(
