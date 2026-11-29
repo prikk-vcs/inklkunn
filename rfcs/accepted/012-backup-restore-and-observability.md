@@ -56,7 +56,10 @@ This RFC adds:
     server's own `status.json`.
   - **One moment, and a short one** (Q-2):
     1. the free space is checked first. A backup that would not fit refuses, naming what it needs and what is free;
-    2. the wiki-creation mark is held, so no wiki is made during the backup;
+    2. wiki creation is paused, so no wiki is made during the backup. *(Note, 2026-11-29: there is no global creation
+       mark, since marks are per wiki. The build pauses creations with a lock on the wikis' root directory, which
+       `CreationMark::begin` takes shared and the backup takes exclusively, released once the repositories are
+       copied. It stands in for the "creation mark" wherever this RFC says so.)*
     3. every wiki's lease is taken, in a fixed order, **within 30 seconds**. When one is not free in time, the backup
        releases every lease it took and refuses, naming the wiki and what holds it. It never waits for ever;
     4. the store and the key store are copied, and **the wikis are listed from that snapshot**;
@@ -302,7 +305,7 @@ the rehearsal), then D-5 – D-8, then D-9. RFC 011's tasks may run beside these
      seconds);
    - **staging the restore inside the destination,** with the key directory from `serve`'s own configuration (the
      `Dockerfile`'s volume cannot be renamed over);
-   - the write-lease records cleared and the creation mark held (`lease.rs`, `creation.rs`);
+   - the write-lease records cleared and creations paused (`lease.rs`, `creation.rs`; see D-1 step 2's note);
    - **`503` only when the whole server cannot serve** (`probe.rs`: health is the liveness probe);
    - the contributor's own sentence;
    - errors logged by kind only.

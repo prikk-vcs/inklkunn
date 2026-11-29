@@ -202,3 +202,35 @@ Hand back A-T4 – A-T5 as `011-attachments-a-t4-a-t5-review-request.md`, with a
   §7.6 was for 0.5.0.
 - The readiness map's end-to-end proof shows a BookStack import's image served, hidden one file at a time, and brought
   back.
+
+## The 0.6.0 build's N round (2026-11-29; binding, one request back before R-5)
+
+The build at `c546aa77` is **Conditionally Approved** (`.git-exclude/reviewed/0.6.0-build-review-result.md`) and is on
+`main`. These corrections are this handoff's share (N-3 – N-7); the rest are in the maintenance handoff (N-1, N-2, N-17) and handoff 012's (N-8 – N-16, N-18). The local-load rules (`../README.md`) apply: three passes, and five for N-2,
+N-17 and N-18, which touch prikk-facing code or its tests.
+
+- **N-3 — A-T3 L-1:** when the server has no content-address key, a restricted wiki's embed is the note *this file
+  cannot be shown here*, never an unsigned address. Add the message to D-7's list.
+- **N-4 — A hidden file's name is the moderate rung's alone, on every surface** (M-3's rule, made whole):
+  - **the change view's list of what a change did** (`did_of`): a hidden file is *a file (hidden)* to everyone else;
+  - the history, the API's change members, the proposals feed and any other surface that lists a change's paths: say
+    which surfaces list paths, and treat each;
+  - **the export manifest:** `tombstones.files` and `files_withheld` give **counts by reason category, never paths**.
+    An export is made to be carried elsewhere (RFC 007), and the receiving wiki is not the moderate rung. The guide's
+    sentence that a manifest must not be published goes.
+  - **Tests:** each surface, as a reader and as a moderator. INV-13's attachment row covers the names.
+- **N-5 — A removal of a file that a protected page embeds needs that page's protection.**
+  - The removal proposal requires, at proposal and **at acceptance** (on the tip then), the strictest protection
+    among the pages at the tip that embed the file. Its backlinks are already computed.
+  - The refusal names the page.
+  - **Tests:** protected page, and an unprotected one; a protection added between proposal and acceptance.
+- **N-6 — The two actions on the attachment page are offered to whoever may take them:** *propose removal* to anyone
+  with `propose` (its route's guard), and *hide this file* to `moderate`. **A control is never offered to someone it
+  would refuse, and never withheld from someone it would serve.**
+- **N-7 — The attachment refusals say what is wrong,** in their own sentences:
+  - a sidecar alone: *a file's licence note is removed only with its file*;
+  - a file without its existing sidecar;
+  - a write under `attachments/`: *files cannot be added or changed by a proposal yet*;
+  - a path the base lacks.
+
+  Never the generic *incomplete*. The words go to the owner's list.

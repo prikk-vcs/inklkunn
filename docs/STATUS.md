@@ -1081,12 +1081,28 @@
   - **PK-53:** RFC 172 (trust; stage 1 is what IS-15's re-keying waits for).
   - **A reply is drafted** for the owner to send. The architect's gates now run a fifth pass, on 0.59.0, and name the
     newer prikk instead of finding the one in `~/.cargo/bin`.
+- **2026-11-28 — a process failure of the architect's:** a docs commit pushed from the shared working tree (16ead78)
+  carried 60 of the dev team's unreviewed commits to `main`, and CI failed to compile them. No tag, release or crate
+  was affected. **The owner ruled fix forward.** The architect now commits only in its own worktree and pushes through
+  a guard that lists every commit first.
+- **2026-11-29 — 0.6.0's build Conditionally Approved and on `main` (`c546aa77`):** R-0 (M64 – M67), M69, A-T1 – A-T5
+  and O-T1 – O-T6, eight requests (`.git-exclude/reviewed/0.6.0-build-review-result.md`). The architect's gates pass
+  4,689 tests on prikk 0.55.0, 0.57.0, 0.58.0 and 0.59.0 and shimmed off (470 skips, as expected), and the release
+  rehearsal passed on rerun. **The N round (N-1 – N-18)** is appended to the three handoffs. Among its items:
+  - a hidden file's name is shown only to moderators, on every surface, and the export manifest gives counts;
+  - removing an embedded file needs the embedding page's protection;
+  - restore says in its own words what a restore brings back;
+  - a backup id;
+  - a real pipe-and-kill rehearsal script in `release.yml`;
+  - PK-93's read-back;
+  - the cause of the upgrade test's connection reset.
+
+  The local-load rule's target directory is corrected to one per tree.
 
 ## Pending on the owner
 
 - **After the 0.5.0 release:** publish the nine crates by hand, once, from the tag. Then set up Trusted Publishing on
   crates.io, and tell the architect: the release workflow follows it in 0.6.0's R-0 (M68).
-- **RFCs 011 and 012's questions** (`rfcs/proposed/011-attachments-and-the-content-origin.md` Q-1 – Q-4, `rfcs/proposed/012-backup-restore-and-observability.md` Q-1 – Q-4; proposed 2026-11-28; the plan's R-2, target 2026-12-02).
 
 ## Pending upstream
 

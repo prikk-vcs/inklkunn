@@ -202,3 +202,51 @@ Hand back O-T6 as `012-operations-o-t6-review-request.md`.
 - Threat model §7 gains the v0.6 test lines for C-19a – C-19e, verified at 0.6.0's readiness (R-5).
 - The readiness map's end-to-end proof is the rehearsal (O-T3) run on the release build, in the container, and the
   upgrade from 0.5.0 runs `backup` with the new binary first, as the guide says.
+
+## The 0.6.0 build's N round (2026-11-29; binding, one request back before R-5)
+
+The build at `c546aa77` is **Conditionally Approved** (`.git-exclude/reviewed/0.6.0-build-review-result.md`) and is on
+`main`. These corrections are this handoff's share (N-8 – N-16, N-18); the rest are in the maintenance handoff (N-1, N-2, N-17) and handoff 011's (N-3 – N-7). The local-load rules (`../README.md`) apply: three passes, and five for N-2,
+N-17 and N-18, which touch prikk-facing code or its tests.
+
+- **N-8 — The restore summary, in the program.** After D-3's sentence, add the request's proposed words, tightened:
+  > *Moderation hides, restrictions, protections, role grants and invitations are as they were at the backup's time:
+  > a hide or a restriction made since is gone, a grant taken away since is back, and an invitation used since can be
+  > used again until it expires. Check them.*
+
+  The guide quotes the program's constant, and its test holds it.
+  - **Invitations:** append-only, with no withdrawal in the product, so a restore takes nothing away that was taken.
+    The words are enough.
+- **N-9 — A backup id:** 128 random bits in the manifest (covered by the HMAC), printed by `backup` on its last line
+  and by `restore` in its summary, beside the backup's time. **No instance id.** The manifest format gains one field
+  before any release has it.
+- **N-10 — An empty `lost+found`** at the top of the data or key directory does not make it *not empty*. A refusal
+  for a non-empty directory names up to five of the entries that make it so.
+- **N-11 — The free-space check counts the archive too** when `--to` is a file on the data directory's filesystem.
+- **N-12 — Real pipes and a real kill: in the release rehearsal, by a script.**
+  - **`scripts/rehearse-operations.sh`** (the dev team's to write), run by `release.yml`'s rehearsal mode in a job
+    that uses the image built from the `Dockerfile` (prikk on `PATH`, user 10001, `/var/lib/inklkunn` a volume):
+    1. a wiki made;
+    2. `serve` started;
+    3. `backup --to - | age -r … | age -d … | restore --from -` into a fresh volume;
+    4. a second `restore` **killed with SIGKILL** mid-way, `serve` refusing over `.restoring/`, then the restore run
+       again;
+    5. `serve` on the restored volume;
+    6. `/-/health` answering `ok`, and a page read.
+  - `age` is installed from a pinned, checksummed release.
+  - **No test exemption of the spawn gate.**
+  - **The architect rehearses it before approving.**
+- **N-13 — D-7 covers the start-up lines.** `admin::start_up`, the acceptor notes and the configuration warnings
+  become `Line`s. Recovery text and error detail go to an operator sentence by its constant, or are dropped. The
+  capture test starts the server with a planted marker in each place that can reach a start-up line.
+- **N-14 — Authorization before `Keyed`.** An account that may not accept is told what it would be told on a sound
+  wiki. Only an account that may accept learns *this wiki cannot take changes*.
+- **N-15 — Keys missing gives no `Retry-After`:** retrying helps only after the operator acts. Keep code `unavailable`
+  with reason `keys-missing`, without the header. Test it.
+- **N-16 — The request line gains `method=`.**
+- **N-18 — The reset in the upgrade test.** Find why this tree's server reset the connection on the hidden file's
+  content-origin request (`tests.rs:418`, `read_to_end`).
+  - **If it is the server** (a 410 answered and the socket closed with data unread, a connection limit, a shutdown
+    race), fix the server.
+  - **Only if it is the test's helper,** fix the helper, and say which, with the evidence.
+  - The test runs 30 times under the load rules, logs kept.

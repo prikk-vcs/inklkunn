@@ -823,3 +823,28 @@ binds every task here:**
 - soaks of at most 30 runs.
 
 **M64 – M67** need three passes: none of them touches prikk-facing code.
+
+## The 0.6.0 build's N round (2026-11-29; binding, one request back before R-5)
+
+The build at `c546aa77` is **Conditionally Approved** (`.git-exclude/reviewed/0.6.0-build-review-result.md`) and is on
+`main`. These corrections are this handoff's share (N-1, N-2, N-17); N-3 – N-7 are in handoff 011's and N-8 – N-16 and N-18 in handoff 012's. The local-load rules (`../README.md`) apply: three passes, and five for N-2,
+N-17 and N-18, which touch prikk-facing code or its tests.
+
+- **N-1 — M67, the import notice on a page's own view, from the writes index.**
+  - **Source:** no `touches_of` and no `show`. The page has an imported change when one of the writers of its path,
+    following its renames back as `authorship_of` does, is a block whose message records an import (the provenance the
+    history page reads), looked up in the log window held per tip.
+  - **When the index cannot decide** (being built, `more`, opaque), the notice is omitted. That lasts only while the
+    index settles, never for good.
+  - **Tests:**
+    - an imported page;
+    - a page made after the import;
+    - an imported page edited later;
+    - an imported page renamed;
+    - the index unsettled.
+  - **State the cost per view.** Reuse `import.notice*`.
+- **N-2 — M69:** 0.55 – 0.58's *i/o error … absent: FORMAT* classifies as a lost marker, from its measured sentence
+  only.
+- **N-17 — PK-93: read back what was adopted.** After `trust maintainer add` in `writes.rs`'s `trust_maintainer`, read
+  `trust maintainer list` and refuse, as a damaged adoption, unless the id is listed with exactly the public key
+  given. **Tests:** the read-back and a mismatched stand-in. Ledger PK-93's action names it.

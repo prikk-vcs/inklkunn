@@ -51,8 +51,10 @@ and a long run at full load is not acceptable. On that machine (32 cores):
    `CARGO_BUILD_JOBS=8` and `RUST_TEST_THREADS=8`, under `nice -n 19` (and `ionice -c 3` where available).
 2. **One heavy run at a time.** Never two workspace builds or test passes at once, in any worktree or agent. Passes
    against several prikk versions run one after another.
-3. **One target directory, reused.** Builds share one `CARGO_TARGET_DIR`, so a new worktree never rebuilds from
-   nothing. Remove a target only for a stated reason.
+3. **One target directory per tree, reused.** Each worktree that gives evidence keeps its own `CARGO_TARGET_DIR` and
+   reuses it from run to run, so it never rebuilds from nothing. **Never share one target between worktrees:** a
+   shared target once gave a stale build its evidence (corrected 2026-11-29). Remove a target only for a stated
+   reason, and remove a worktree's target with the worktree.
 4. **Run what the change needs, and no more.**
    - **A request's evidence is three passes:** the whole workspace on prikk 0.55.0 first, shimmed off, and on the
      newest prikk.
