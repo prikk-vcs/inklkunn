@@ -3867,7 +3867,8 @@ fn an_acceptance_while_a_retirement_is_unfinished_fails_with_its_own_word_and_th
     let Some(w) = World::new("retiring-accept", LeaseConfig::default()) else {
         return;
     };
-    w.control("failafter-trust", "2");
+    // trust calls: adopt the new key (0), read it back (1, N-17), read the list (2), remove the old key (3: refused)
+    w.control("failafter-trust", "3");
     let rotation = w
         .signer
         .rotate_keys(&KeyAuthority::for_tests(), &w.repo, OldKey::Retire)
@@ -4172,8 +4173,8 @@ fn recovery_does_not_seal_a_queued_patch_while_a_retirement_is_unfinished_and_na
         &[("pages/Other.md", Some(&OTHER.replace("Hello.", "Hola.")))],
     );
     w.queued_acceptance(&q);
-    // trust calls: adopt the new key (0), read the list (1), remove the old key (2: refused)
-    w.control("failafter-trust", "2");
+    // trust calls: adopt the new key (0), read it back (1, N-17), read the list (2), remove the old key (3: refused)
+    w.control("failafter-trust", "3");
     let rotation = w
         .signer
         .rotate_keys(&KeyAuthority::for_tests(), &w.repo, OldKey::Retire)
