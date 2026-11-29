@@ -78,8 +78,9 @@ Keep the age identity (the private key) **somewhere else than the backups and th
 A restore brings a backup back **only if it can prove it is this server's, unchanged, and all of it or none of it**.
 
 1. **Stop the server.** A restore goes into the data directory and the key directory the settings name (`serve` looks
-   there), and each must be **empty or absent**. A non-empty one is refused, so nothing is ever mixed with what was
-   there. Move a damaged directory aside instead of deleting it.
+   there), and each must be **empty or absent**. A non-empty one is refused, naming up to five of the entries that make it so, and nothing is ever
+   mixed with what was there. (An empty `lost+found`, which a file system makes when it is formatted, does not count, and is left
+   where it is.) Move a damaged directory aside instead of deleting it.
 2. **Have the same secret file**, byte for byte (without trailing line breaks), at `INKLKUNN_SECRET_FILE`, and prikk and
    bubblewrap working on the host: the restore runs `prikk verify` on every repository.
 3. **Run it as the service's user:**
