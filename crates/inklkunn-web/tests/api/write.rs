@@ -2042,7 +2042,7 @@ async fn an_account_that_may_not_accept_is_told_the_same_with_no_signer_as_with_
         acceptor: Some(std::sync::Arc::new(inklkunn_web::NoSigner)),
         ..(*without.w.services).clone()
     });
-    let mut answers = Vec::new();
+    let mut answers = std::collections::BTreeSet::new();
     for (c, p) in [(&with, &p_with), (&without, &p_without)] {
         let a = post(
             &c.w,
@@ -2053,9 +2053,9 @@ async fn an_account_that_may_not_accept_is_told_the_same_with_no_signer_as_with_
         .await;
         assert_eq!(a.status, 403, "{}", a.text());
         assert_eq!(problem_type(&a), urn("forbidden"));
-        answers.push(told(&a));
+        answers.insert(format!("{:?}", told(&a)));
     }
-    assert_eq!(answers[0], answers[1], "the two servers tell it alike");
+    assert_eq!(answers.len(), 1, "the two servers tell it alike: {answers:?}");
     // The same account on the server with no signer, once it may accept, hears what is missing.
     let a = post(
         &without.w,
