@@ -1109,10 +1109,14 @@
 
   The re-baseline is **M70**. prikk 0.61.0 will refuse key ids that are not the key's own, and every inklkunn wiki uses its own labels,
   so **M71** moves new keys to prikk's id form. **A letter for the owner to send** asks whether label keys can still sign on 0.61.0.
+- **2026-12-01 — M71 withdrawn.** The owner sent the letter of 2026-11-30. prikk's correction of the same day narrows 0.61.0's rule:
+  it refuses only an id **in the derived shape** (`ed25519-` and 16 hex digits) that is not the key's own prefix, and a public key that
+  cannot verify. **Any other label stays accepted.** Every inklkunn id starts `inklkunn-`, and the bootstrap signer's ids are the ones
+  prikk itself wrote, so 0.61.0 refuses nothing of inklkunn's: **existing and new keys keep their labels.** Our letter's §1 (that new keys
+  would move to prikk's form) is corrected in the next bundled letter. M70 stands.
 
 ## Pending on the owner
 
-- **The letter to prikk** (`.git-exclude/upstream/prikk/send/draft/2026-11-30-our-keys-are-labelled-and-what-0-60-0-changed-for-us.md`).
 - **The Japanese list's two term questions** (`.git-exclude/ja-review/0.6.0-messages-since-0.5.0.md`).
 
 - **After the 0.5.0 release:** publish the nine crates by hand, once, from the tag. Then set up Trusted Publishing on

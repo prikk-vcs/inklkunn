@@ -920,3 +920,13 @@ handoff's share of what comes back:
       `remove`.
   - **Words:** the guide and `KEYS.md` say what the id is. No catalog message names the old form.
   - **Load:** prikk-facing (the signer), so five passes; with M70, one run of six covers both.
+
+## M71 withdrawn (2026-12-01; binding)
+
+**Do not build M71.** prikk corrected its 0.60.0 notice the same day (ledger PK-54 (f), v1.18). 0.61.0 refuses only:
+- an id **in the derived shape** (`ed25519-` and 16 hex digits) that is not the key's own prefix;
+- a public key that cannot verify anything.
+
+Any other label stays accepted. Every id inklkunn chooses starts `inklkunn-`, and the bootstrap signer uses the ids prikk wrote in
+`.key-id`, so nothing inklkunn does is refused. **Keys keep their labels, at creation, rotation and restoration alike,** and
+`rotated_id` stays as it is. If any M71 work has started, drop it. M70 and the S round are unchanged.
