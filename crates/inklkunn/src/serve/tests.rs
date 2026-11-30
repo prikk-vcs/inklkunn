@@ -266,8 +266,21 @@ fn a_started_server_answers_over_a_socket_with_its_headers_and_stops_when_told()
         return;
     }
     // The version this test found: the banner says the prikk the server runs, whichever one is first on `PATH`.
-    let (major, minor, patch) = inklkunn_prikk::probe_version(&OsString::from("prikk"))
-        .expect("the prikk on PATH says its version");
+    let driver = inklkunn_prikk::PrikkCli::open(
+        OsString::from("prikk"),
+        inklkunn_prikk::Sandbox::Unconfined,
+        inklkunn_prikk::Admission::new(1 << 30, 64 << 20, std::time::Duration::from_millis(200)),
+    )
+    .expect("the prikk on PATH opens");
+    let said = driver.version().to_owned();
+    let found: String = said
+        .trim()
+        .strip_prefix("prikk ")
+        .expect("`prikk <version>`")
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    assert!(found.split('.').count() == 3, "{said}");
     let d = dir("socket");
     let (app, content) = super::test_ports::two_free_ports();
     let s = settings(&d.0, true);
@@ -346,7 +359,7 @@ fn a_started_server_answers_over_a_socket_with_its_headers_and_stops_when_told()
     assert!(
         banner.contains("event=start.server")
             && banner.contains(&format!("bind=127.0.0.1:{app}"))
-            && banner.contains(&format!("prikk={major}.{minor}.{patch}"))
+            && banner.contains(&format!("prikk={found}"))
             && banner.contains("confined=no"),
         "{banner}"
     );
