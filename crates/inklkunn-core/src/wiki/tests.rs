@@ -165,6 +165,7 @@ impl Storage for Repo {
         Ok(Verification {
             schema_version: "verify-report-v1".to_owned(),
             failed_objects: None,
+            received_unadopted: None,
             verdict: Verdict {
                 ok: true,
                 failed_conditions: Vec::new(),

@@ -377,6 +377,26 @@ pub struct Verification {
     /// [`Verification::block_seals_are_whole`]).
     #[serde(default, deserialize_with = "list_or_none")]
     pub failed_objects: Option<Vec<serde_json::Value>>,
+    /// Received history signed by a key this repository has not adopted (`verify-report-v1`, prikk 0.60.0): a list that is
+    /// **information to prikk, and exit 0 with `verdict.ok` true when it is the only finding**; before 0.60.0 the same state
+    /// was a `publication-trust` failure. Kept as sent: `None` where the report has no such field (prikk before 0.60.0),
+    /// and anything that is not a list is kept too, so that nothing unreadable is taken for "none"
+    /// ([`Verification::received_history_is_unverified`]).
+    #[serde(
+        default,
+        deserialize_with = "value_when_present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub received_unadopted: Option<serde_json::Value>,
+}
+
+/// A field's value as `Some` whenever the field is there, `null` included (`None` is only for a field that is absent, by
+/// `#[serde(default)]`): a field that says `null` is not a field that is not there.
+fn value_when_present<'de, D>(d: D) -> std::result::Result<Option<serde_json::Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    serde_json::Value::deserialize(d).map(Some)
 }
 
 /// A JSON list as `Some`, anything else (`null`, a string, a number, an object) as `None`.
@@ -391,6 +411,26 @@ where
 }
 
 impl Verification {
+    /// Does the report name received history that is **not verified** (prikk 0.60.0's `received_unadopted[]`: history only
+    /// `remotes/` refs reach, signed by a key this repository has not adopted)? A report with no such field is a prikk
+    /// that has none (before 0.60.0 the state fails the verdict itself); an empty list is none; a list with an item, or a
+    /// value that is not a list, is **yes** (fail closed: nothing unreadable is taken for "none").
+    pub fn received_history_is_unverified(&self) -> bool {
+        match &self.received_unadopted {
+            None => false,
+            Some(serde_json::Value::Array(items)) => !items.is_empty(),
+            Some(_) => true,
+        }
+    }
+
+    /// Does the repository verify **and** hold no received history that is not verified? This, and never `verdict.ok` alone
+    /// (prikk 0.60.0 exits 0 with `verdict.ok` true for received history signed by an unadopted key, which it reports as
+    /// information), is what a caller means by "the repository is verified": a received history that is not verified is
+    /// never shown as verified. `verdict.ok` stays prikk's own verdict, kept as it sent it.
+    pub fn all_verified(&self) -> bool {
+        self.verdict.ok && !self.received_history_is_unverified()
+    }
+
     /// Whether some stage did not run to an outcome about the repository, so that a failing verdict from
     /// this report would blame the repository for something it did not do (ledger PK-22, PL-7).
     ///

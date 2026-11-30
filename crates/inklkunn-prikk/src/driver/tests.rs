@@ -135,6 +135,152 @@ fn verify_run(code: i32, stdout: &str) -> Run {
     }
 }
 
+#[test]
+fn a_value_that_names_no_point_never_reaches_prikk_so_exit_2_of_prikk_0_60_0_is_not_a_path_of_the_driver()
+ {
+    // prikk 0.60.0: `log --ref <value>` and `worktree-status --ref <value>` exit **2**, nothing on stdout, for a value that
+    // is neither a ref name (`heads/…`, `tags/…`, `remotes/…`) nor a block id of 64 lower-case hex characters. Measured with
+    // these values on the published binaries: exit 2 on 0.60.0; exit 1 and `invalid name: <value> is not a point this
+    // command reads` on 0.59.0 (the empty value was already exit 2); and exit 0 with an **empty history** on 0.54.0 and
+    // 0.55.0 (ledger PK-36), which is why the driver has always checked the shape first. It never sends such a value; a
+    // point of the right shape that names nothing is still exit 1, a `refusal-v1` `point-not-found` on 0.60.0 and the same
+    // sentence alone on stderr before.
+    let block = "2fa0fa4014ae2cda7c048f2c4f8ef7ebd4973d69d4c571d0337f4eda3a692266";
+    for value in [
+        "x y",
+        "main",
+        "HEADS/main",
+        "",
+        "abc",
+        "-x",
+        &block[..63],
+        &block.to_uppercase(),
+    ] {
+        for point in [
+            Point::View(value.to_owned()),
+            Point::Block(value.to_owned()),
+        ] {
+            assert!(
+                matches!(
+                    check_point("log", &point),
+                    Err(StorageError::InvalidArgument { verb: "log", .. })
+                ),
+                "{value:?}"
+            );
+        }
+    }
+    assert!(check_point("log", &Point::View("heads/main".to_owned())).is_ok());
+    assert!(check_point("log", &Point::View("heads/nothere".to_owned())).is_ok());
+    assert!(check_point("log", &Point::Block(block.to_owned())).is_ok());
+    // And if prikk answered exit 2 all the same (a later prikk that reads a value differently), the call is the driver's
+    // misuse and says so: never a missing point, and never an empty history.
+    let e = PrikkCli::failure(
+        ReadVerb::Log,
+        &failed_run(
+            2,
+            "",
+            "error: log --ref \"x y\" is neither a ref name (heads/…, tags/… or remotes/…) nor a block id (64 lowercase hex characters)\n",
+        ),
+        None,
+        Duration::from_secs(120),
+        Some((0, 60, 0)),
+    );
+    assert!(
+        matches!(e, StorageError::Driver { verb: "log", .. }),
+        "{e:?}"
+    );
+    // A well-formed point that names nothing: exit 1 and the refusal document (0.60.0, measured) or the sentence alone
+    // (0.54 - 0.59), the same typed refusal either way.
+    let (document, stderr) = (
+        r#"{"schema_version": "refusal-v1", "command": "log", "refusal": "point-not-found", "reason": null, "message": "precondition not met: ref heads/nothere does not exist in this repository", "details": null}"#,
+        "error: precondition not met: ref heads/nothere does not exist in this repository\n",
+    );
+    for (what, stdout, running) in [
+        ("0.60.0", document, Some((0, 60, 0))),
+        ("0.59.0", "", Some((0, 59, 0))),
+    ] {
+        let e = PrikkCli::failure(
+            ReadVerb::Log,
+            &failed_run(1, stdout, stderr),
+            None,
+            Duration::from_secs(120),
+            running,
+        );
+        match e {
+            StorageError::Refused { message, kind, .. } => {
+                assert_eq!(
+                    message,
+                    "precondition not met: ref heads/nothere does not exist in this repository",
+                    "{what}"
+                );
+                assert_eq!(kind.as_deref(), (stdout != "").then_some("point-not-found"));
+            }
+            other => panic!("{what}: {other:?}"),
+        }
+    }
+}
+
+/// What `prikk verify --format json` printed for a repository that holds received history signed by a key it has not
+/// adopted (a bundle imported without `--adopt`), measured on the published 0.59.0 and 0.60.0 with the same two
+/// repositories: exit 1 and a failing verdict by `publication-trust` on 0.59.0; **exit 0, a passing verdict and the
+/// finding in `received_unadopted[]`** on 0.60.0 (ledger PK-54 (c)).
+const RECEIVED_UNADOPTED_0_59: &str =
+    include_str!("../../tests/fixtures/verify-received-unadopted-0.59.0.json");
+const RECEIVED_UNADOPTED_0_60: &str =
+    include_str!("../../tests/fixtures/verify-received-unadopted-0.60.0.json");
+
+#[test]
+fn a_received_history_that_is_not_verified_is_never_read_as_a_verified_repository() {
+    // 0.59.0: the finding fails the verdict, as it always did before 0.60.0.
+    let old = match PrikkCli::verdict_of(&verify_run(1, RECEIVED_UNADOPTED_0_59), Some(1)) {
+        Some(Ok(report)) => report,
+        other => panic!("{other:?}"),
+    };
+    assert!(!old.verdict.ok);
+    assert!(
+        !old.received_history_is_unverified(),
+        "the field is not there"
+    );
+    assert!(!old.all_verified());
+    // 0.60.0: exit 0 and a passing verdict. The report is the driver's answer, as prikk sent it; what it says is read
+    // from `received_unadopted[]`, and the repository is not called verified.
+    let new = match PrikkCli::verdict_of(&verify_run(0, RECEIVED_UNADOPTED_0_60), Some(1)) {
+        Some(Ok(report)) => report,
+        other => panic!("{other:?}"),
+    };
+    assert!(new.verdict.ok, "prikk's own verdict is kept as it sent it");
+    assert!(new.received_history_is_unverified());
+    assert!(!new.all_verified());
+    // The same report with the list empty (prikk's answer when nothing received is unverified) is verified; so is a
+    // report from a prikk that has no such field.
+    let mut doc: serde_json::Value = serde_json::from_str(RECEIVED_UNADOPTED_0_60).unwrap();
+    doc["received_unadopted"] = serde_json::json!([]);
+    let verified: Verification = serde_json::from_value(doc.clone()).unwrap();
+    assert!(verified.all_verified() && !verified.received_history_is_unverified());
+    doc.as_object_mut().unwrap().remove("received_unadopted");
+    let before_0_60: Verification = serde_json::from_value(doc.clone()).unwrap();
+    assert!(before_0_60.all_verified());
+    // A field that is there and is not a list is not "none": nothing unreadable is read as verified.
+    for odd in [
+        serde_json::Value::Null,
+        serde_json::json!("none"),
+        serde_json::json!({}),
+        serde_json::json!(0),
+    ] {
+        doc["received_unadopted"] = odd.clone();
+        let unreadable: Verification = serde_json::from_value(doc.clone()).unwrap();
+        assert!(unreadable.verdict.ok);
+        assert!(!unreadable.all_verified(), "{odd}");
+    }
+    // A failing verdict is not verified whatever the list says.
+    let failing = report_with(
+        false,
+        &["item-failure"],
+        r#"{"stage":"objects","status":"evaluated"}"#,
+    );
+    assert!(!failing.all_verified());
+}
+
 /// A failing `verify-report-v1` over the given stages (JSON objects, comma-separated).
 fn failing(stages: &str) -> String {
     format!(

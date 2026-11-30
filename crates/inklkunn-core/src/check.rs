@@ -353,7 +353,7 @@ fn classify(
     result: Result<inklkunn_prikk::Verification, StorageError>,
 ) -> (CheckOutcome, Option<String>) {
     match result {
-        Ok(report) if report.verdict.ok => (CheckOutcome::Verified, None),
+        Ok(report) if report.all_verified() => (CheckOutcome::Verified, None),
         Ok(report) => (
             CheckOutcome::Failed {
                 stages: report

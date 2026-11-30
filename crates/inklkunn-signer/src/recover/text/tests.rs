@@ -995,6 +995,46 @@ fn prikk_0_56_and_0_57_report_unreached_content_in_shapes_recovery_does_not_stop
     assert!(r.others().is_empty());
 }
 
+/// The `doctor` of prikk 0.60.0 over a repository that holds received history signed by a key it has not adopted
+/// (measured: a bundle of another repository imported without `--adopt`; ledger PK-54 (c)): two **information** lines of one
+/// new code, where 0.59.0 said errors of `PRIKK-TRUST-PUBLICATION-UNTRUSTED`.
+const DOCTOR_RECEIVED_UNADOPTED_0_60: &str = "\
+doctor repository: /srv/r/.prikk
+verified repository: /srv/r/.prikk
+checked publication trust records: 2
+publication trust issues: 0
+received history signed by unadopted keys: 2
+received-unadopted [PRIKK-TRUST-RECEIVED-UNADOPTED]: received history signed by ed25519-3ab1cd61bbd85e10, which this repository has not adopted, is not verified
+received-unadopted [PRIKK-TRUST-RECEIVED-UNADOPTED]: received history signed by ed25519-3ab1cd61bbd85e10, which this repository has not adopted, is not verified
+info [PRIKK-TRUST-RECEIVED-UNADOPTED]: received history signed by ed25519-3ab1cd61bbd85e10, which this repository has not adopted, is not verified (block 094153d69039ac52a5521ef165819fd10c029be7cd12865c59229d0e2f3d28be); to trust it, adopt the key with `prikk trust maintainer add --key-id ed25519-3ab1cd61bbd85e10 --public-key <hex>` and run `prikk verify` again, or forget it with `prikk received remove`
+  recommendation: nothing to repair: adopting the key (the owner's act) is the only change, and doctor will not auto-trust keys
+info [PRIKK-TRUST-RECEIVED-UNADOPTED]: received history signed by ed25519-3ab1cd61bbd85e10, which this repository has not adopted, is not verified (ref-state a8f2f8ef44abaaba7653c11f728be1ed95cb4779092b4c27cb05fd01fdc61382); to trust it, adopt the key with `prikk trust maintainer add --key-id ed25519-3ab1cd61bbd85e10 --public-key <hex>` and run `prikk verify` again, or forget it with `prikk received remove`
+  recommendation: nothing to repair: adopting the key (the owner's act) is the only change, and doctor will not auto-trust keys
+info [PRIKK-DOCTOR-VERIFY-OK]: repository structural verification scan completed
+  recommendation: review the remaining diagnostics before deciding whether action is required
+issue summary: errors=0, warnings=0, info=3
+";
+
+#[test]
+fn received_history_from_an_unadopted_key_is_information_for_doctor_and_never_a_finding_that_recovery_acts_on()
+ {
+    let r = parse_doctor_output(DOCTOR_RECEIVED_UNADOPTED_0_60).unwrap();
+    assert_eq!((r.errors, r.warnings, r.info), (0, 0, 3));
+    assert_eq!(r.diagnostics.len(), 3);
+    assert_eq!(
+        r.diagnostics.first().map(|d| d.severity),
+        Some(Severity::Info)
+    );
+    // Nothing in it is an interrupted publication, an excused publication finding or an error: recovery has nothing to
+    // do about it (the repository is not called verified for it all the same: that is `verify`'s reading, in the driver).
+    assert_eq!(r.only_ref_lead(), None);
+    assert!(r.is_clean_for_recovery());
+    assert!(r.others().is_empty());
+    let (without, taken) = r.without_excused_publication_findings(|_, _| true);
+    assert_eq!(taken, 0);
+    assert_eq!(without, r);
+}
+
 /// The listing of prikk 0.57.0 for a lock it wrote itself: one more detail line, the holder's start time, between the
 /// pid and the liveness (0.55.0 and 0.56.0 print none).
 const UNLOCK_0_57: &str = "\

@@ -1,0 +1,146 @@
+{
+  "schema_version": "verify-report-v1",
+  "verdict": {
+    "ok": true,
+    "failed_conditions": []
+  },
+  "active_sessions": {
+    "count": 1,
+    "verified_count": 1
+  },
+  "stages": [
+    {
+      "stage": "objects",
+      "status": "evaluated"
+    },
+    {
+      "stage": "refs",
+      "status": "evaluated"
+    },
+    {
+      "stage": "ref-update-schema-trust",
+      "status": "evaluated"
+    },
+    {
+      "stage": "wal-replay",
+      "status": "evaluated"
+    },
+    {
+      "stage": "wal-persistence",
+      "status": "evaluated"
+    },
+    {
+      "stage": "rollback-drafts",
+      "status": "evaluated"
+    },
+    {
+      "stage": "wal-record-schema",
+      "status": "evaluated"
+    },
+    {
+      "stage": "active-wal-metadata",
+      "status": "evaluated"
+    },
+    {
+      "stage": "commit-witness",
+      "status": "evaluated"
+    },
+    {
+      "stage": "publication-reclassification",
+      "status": "evaluated"
+    },
+    {
+      "stage": "commit-index",
+      "status": "evaluated"
+    },
+    {
+      "stage": "lifecycle-cache",
+      "status": "evaluated"
+    },
+    {
+      "stage": "wal-ordering",
+      "status": "evaluated"
+    },
+    {
+      "stage": "received-refs",
+      "status": "evaluated"
+    },
+    {
+      "stage": "local-tag-trust",
+      "status": "evaluated"
+    },
+    {
+      "stage": "object-connectivity",
+      "status": "evaluated"
+    },
+    {
+      "stage": "appended-file-tails",
+      "status": "evaluated"
+    }
+  ],
+  "unreached_objects": [],
+  "non_ascii_paths_in_old_format": [],
+  "sealed_path_collisions": [],
+  "object_items": {
+    "scanned": 5,
+    "failed": 0
+  },
+  "failed_objects": [],
+  "unverifiable_author_signatures": 0,
+  "block_seals": [
+    {
+      "block_id": "094153d69039ac52a5521ef165819fd10c029be7cd12865c59229d0e2f3d28be",
+      "sealed_by": [
+        "ed25519-3ab1cd61bbd85e10"
+      ],
+      "trusted_by": null,
+      "sealed_by_signatures": [
+        {
+          "key_id": "ed25519-3ab1cd61bbd85e10",
+          "outcome": "unverifiable"
+        }
+      ]
+    }
+  ],
+  "publication_trust_issues": [],
+  "ref_publication_issues": [],
+  "ways_out": [],
+  "warning_counts": {
+    "block_state_unreached": 0,
+    "object_temp_files": 0,
+    "unreferenced_remnants": 0,
+    "non_ascii_paths_in_old_format": 0,
+    "sealed_path_collisions": 0,
+    "unreached_objects": 0,
+    "interrupted_appends": 0,
+    "wal_trailing_partial": 0,
+    "object_index_trailing_partial": 0,
+    "object_index_interior_damage": 0,
+    "pointer_index_trailing_partial": 0,
+    "appended_file_tails": 0,
+    "object_container_tails": 0,
+    "generation_log_deductions": 0,
+    "retired_slot_tails": 0,
+    "current_branch_unresolved": 0,
+    "signature_envelope": 0,
+    "commit_witness_unreadable": 0
+  },
+  "trailing_partial_bytes": [],
+  "unreached_withheld": false,
+  "received_unadopted": [
+    {
+      "code": "PRIKK-TRUST-RECEIVED-UNADOPTED",
+      "object_type": "block",
+      "object_id": "094153d69039ac52a5521ef165819fd10c029be7cd12865c59229d0e2f3d28be",
+      "key_id": "ed25519-3ab1cd61bbd85e10",
+      "message": "received history signed by ed25519-3ab1cd61bbd85e10, which this repository has not adopted, is not verified (block 094153d69039ac52a5521ef165819fd10c029be7cd12865c59229d0e2f3d28be); to trust it, adopt the key with `prikk trust maintainer add --key-id ed25519-3ab1cd61bbd85e10 --public-key <hex>` and run `prikk verify` again, or forget it with `prikk received remove`"
+    },
+    {
+      "code": "PRIKK-TRUST-RECEIVED-UNADOPTED",
+      "object_type": "ref-state",
+      "object_id": "a8f2f8ef44abaaba7653c11f728be1ed95cb4779092b4c27cb05fd01fdc61382",
+      "key_id": "ed25519-3ab1cd61bbd85e10",
+      "message": "received history signed by ed25519-3ab1cd61bbd85e10, which this repository has not adopted, is not verified (ref-state a8f2f8ef44abaaba7653c11f728be1ed95cb4779092b4c27cb05fd01fdc61382); to trust it, adopt the key with `prikk trust maintainer add --key-id ed25519-3ab1cd61bbd85e10 --public-key <hex>` and run `prikk verify` again, or forget it with `prikk received remove`"
+    }
+  ]
+}

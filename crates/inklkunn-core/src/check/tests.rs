@@ -100,6 +100,7 @@ fn report(ok: bool, stages: &[(&str, &str)]) -> Report {
     Report {
         schema_version: "verify-report-v1".to_owned(),
         failed_objects: None,
+        received_unadopted: None,
         verdict: Verdict {
             ok,
             failed_conditions: Vec::new(),
@@ -151,6 +152,41 @@ fn a_clean_run_is_verified_and_recorded() {
     assert!(c.recorded && c.operator.is_none());
     assert_eq!(after.verification.state, VerificationState::Verified);
     assert_eq!(after.verification.at, Some(1_700_000_000));
+}
+
+#[test]
+fn received_history_that_is_not_verified_never_makes_a_verified_wiki_whatever_the_verdict_says() {
+    // prikk 0.60.0 (ledger PK-54 (c)): received history signed by a key the repository has not adopted is listed in
+    // `received_unadopted[]`, and the verdict passes (exit 0). Before 0.60.0 the same state failed the verdict. It is
+    // recorded as it was recorded then: failed, with no stage to name (every stage evaluated).
+    let mut received = report(
+        true,
+        &[("objects", "evaluated"), ("received-refs", "evaluated")],
+    );
+    received.received_unadopted = Some(serde_json::json!([{
+        "code": "PRIKK-TRUST-RECEIVED-UNADOPTED",
+        "object_type": "block",
+        "object_id": "094153d69039ac52a5521ef165819fd10c029be7cd12865c59229d0e2f3d28be",
+        "key_id": "ed25519-3ab1cd61bbd85e10",
+        "message": "received history signed by ed25519-3ab1cd61bbd85e10, which this repository has not adopted, is not verified"
+    }]));
+    let (c, after, _) = run(Ok(received));
+    assert_eq!(
+        c.outcome,
+        CheckOutcome::Failed {
+            stages: Vec::new(),
+            explained_by_retirement: Vec::new(),
+        }
+    );
+    assert_eq!(after.verification.state, VerificationState::Failed);
+    // An empty list is a verified wiki, as is a report with no such field (prikk before 0.60.0).
+    for listed in [None, Some(serde_json::json!([]))] {
+        let mut clean = report(true, &[("objects", "evaluated")]);
+        clean.received_unadopted = listed;
+        let (c, after, _) = run(Ok(clean));
+        assert_eq!(c.outcome, CheckOutcome::Verified);
+        assert_eq!(after.verification.state, VerificationState::Verified);
+    }
 }
 
 #[test]

@@ -1340,8 +1340,14 @@ impl Recovery {
             Step::EndSealed { act, .. } => self.end_sealed(wiki, act),
             Step::Verify => {
                 let v = p.storage.verify(&repo).map_err(|e| e.to_string())?;
-                if v.verdict.ok {
+                if v.all_verified() {
                     Ok("the repository verifies".to_owned())
+                } else if v.verdict.ok {
+                    // prikk 0.60.0 passes the verdict for received history signed by a key this repository has not
+                    // adopted and lists it apart (`received_unadopted[]`): that history is not verified, so the
+                    // repository is not called verified and the flag is kept, as it was on every earlier prikk (where
+                    // the same state failed the verdict by publication trust). No retired key accounts for it.
+                    Err("prikk verify passes, but reports received history signed by a key this repository has not adopted, which is not verified; the flag is kept".to_owned())
                 } else {
                     // A retired key never freezes the wiki (P2, DR-10): a verify that fails exactly and only by
                     // publication trust for what a retired key sealed passes, with a note. Anything else, or a

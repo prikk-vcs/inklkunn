@@ -1,0 +1,126 @@
+{
+  "schema_version": "verify-report-v1",
+  "verdict": {
+    "ok": false,
+    "failed_conditions": [
+      {
+        "id": "publication-trust",
+        "message": "repository has publication-trust issues"
+      }
+    ]
+  },
+  "active_sessions": {
+    "count": 1,
+    "verified_count": 1
+  },
+  "stages": [
+    {
+      "stage": "objects",
+      "status": "evaluated"
+    },
+    {
+      "stage": "refs",
+      "status": "evaluated"
+    },
+    {
+      "stage": "ref-update-schema-trust",
+      "status": "evaluated"
+    },
+    {
+      "stage": "wal-replay",
+      "status": "evaluated"
+    },
+    {
+      "stage": "wal-persistence",
+      "status": "evaluated"
+    },
+    {
+      "stage": "rollback-drafts",
+      "status": "evaluated"
+    },
+    {
+      "stage": "wal-record-schema",
+      "status": "evaluated"
+    },
+    {
+      "stage": "active-wal-metadata",
+      "status": "evaluated"
+    },
+    {
+      "stage": "commit-witness",
+      "status": "evaluated"
+    },
+    {
+      "stage": "publication-reclassification",
+      "status": "evaluated"
+    },
+    {
+      "stage": "commit-index",
+      "status": "evaluated"
+    },
+    {
+      "stage": "lifecycle-cache",
+      "status": "evaluated"
+    },
+    {
+      "stage": "wal-ordering",
+      "status": "evaluated"
+    },
+    {
+      "stage": "received-refs",
+      "status": "evaluated"
+    },
+    {
+      "stage": "local-tag-trust",
+      "status": "evaluated"
+    },
+    {
+      "stage": "object-connectivity",
+      "status": "evaluated"
+    },
+    {
+      "stage": "appended-file-tails",
+      "status": "evaluated"
+    }
+  ],
+  "unreached_objects": [],
+  "non_ascii_paths_in_old_format": [],
+  "sealed_path_collisions": [],
+  "object_items": {
+    "scanned": 5,
+    "failed": 0
+  },
+  "failed_objects": [],
+  "unverifiable_author_signatures": 0,
+  "block_seals": [
+    {
+      "block_id": "e6c9206c8815733845ad58f12f9893e34ca17166b6c607b615b8ee5d0ded2492",
+      "sealed_by": [
+        "ed25519-46679f022d22f310"
+      ],
+      "trusted_by": null,
+      "sealed_by_signatures": [
+        {
+          "key_id": "ed25519-46679f022d22f310",
+          "outcome": "unverifiable"
+        }
+      ]
+    }
+  ],
+  "publication_trust_issues": [
+    {
+      "code": "PRIKK-TRUST-PUBLICATION-UNTRUSTED",
+      "object_type": "block",
+      "object_id": "e6c9206c8815733845ad58f12f9893e34ca17166b6c607b615b8ee5d0ded2492",
+      "key_id": "ed25519-46679f022d22f310",
+      "outcome": "unverifiable"
+    },
+    {
+      "code": "PRIKK-TRUST-PUBLICATION-UNTRUSTED",
+      "object_type": "ref-state",
+      "object_id": "b6c9c97da1ef942f36f55eb72442edba6adbd0552dd8f389159dedc5bde559ea",
+      "key_id": "ed25519-46679f022d22f310",
+      "outcome": "unverifiable"
+    }
+  ]
+}

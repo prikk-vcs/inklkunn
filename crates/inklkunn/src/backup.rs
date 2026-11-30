@@ -715,7 +715,7 @@ pub(crate) fn check_copy(storage: &dyn Storage, repo: &Path, default_view: &str)
         .and_then(|h| h.blocks.into_iter().next())
         .map(|b| b.block_id);
     match storage.verify(repo) {
-        Ok(v) if v.verdict.ok => CopyCheck::Passed { tip },
+        Ok(v) if v.all_verified() => CopyCheck::Passed { tip },
         Ok(v) => {
             let mut conditions: Vec<String> = v
                 .verdict
@@ -724,6 +724,11 @@ pub(crate) fn check_copy(storage: &dyn Storage, repo: &Path, default_view: &str)
                 .filter_map(|c| c.get("id").and_then(serde_json::Value::as_str))
                 .map(plain_word)
                 .collect();
+            // prikk 0.60.0 passes the verdict for received history signed by an unadopted key and lists it apart: the copy is
+            // not verified all the same, and the condition says why (before 0.60.0 the verdict named `publication-trust`).
+            if v.verdict.ok && v.received_history_is_unverified() {
+                conditions.push("received-history-not-verified".to_owned());
+            }
             if conditions.is_empty() {
                 conditions.push("verdict-failed".to_owned());
             }

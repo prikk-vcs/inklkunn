@@ -495,7 +495,7 @@ impl VerifyFault {
 /// Step 8: a repository that does not verify is not a wiki.
 pub(crate) fn verify_repository(storage: &dyn Storage, repo: &Path) -> Result<(), VerifyFault> {
     match storage.verify(repo) {
-        Ok(v) if v.verdict.ok => Ok(()),
+        Ok(v) if v.all_verified() => Ok(()),
         Ok(_) => Err(VerifyFault::Failed),
         Err(e) => Err(VerifyFault::Could(Box::new(e))),
     }
