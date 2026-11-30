@@ -105,16 +105,18 @@ pub trait BaseSource: Send + Sync {
 
     /// **The pages at the tip of `view` that embed or link to any of the attachments `files`** (repository paths, no sidecar), as repository
     /// paths: what the **protections** of a removal of a file are asked of (the 0.6.0 build's N-5; RFC 011 D-6), **at the tip as it is
-    /// now**, not at the proposal's base. A source that cannot say fails (`Unavailable`), never answers *none*. **The default is no
-    /// page**, which is right for a source that has no link graph (a double); [`ReadService`] reads the graph.
+    /// now**, not at the proposal's base. A source that cannot say fails (`Unavailable`), never answers *none*. **`Ok(None)` is *too many to
+    /// list***: a file's list in the link graph is full ([`crate::read::MAX_BACKLINKS`] pages, S-2), which is no failure and no answer of
+    /// *these are all*. **The default is no page**, which is right for a source that has no link graph (a double); [`ReadService`] reads
+    /// the graph.
     fn embedding_pages(
         &self,
         wiki: &WikiRecord,
         view: &str,
         files: &[String],
-    ) -> std::result::Result<Vec<String>, BaseError> {
+    ) -> std::result::Result<Option<Vec<String>>, BaseError> {
         let _ = (wiki, view, files);
-        Ok(Vec::new())
+        Ok(Some(Vec::new()))
     }
 
     /// The text of the file at `path` at `base`; `None` when there was no such file then, or it is not text.
@@ -239,14 +241,9 @@ impl BaseSource for ReadService {
         wiki: &WikiRecord,
         view: &str,
         files: &[String],
-    ) -> std::result::Result<Vec<String>, BaseError> {
-        match ReadService::embedding_pages_of(self, wiki, Some(view), files) {
-            Ok(Some(pages)) => Ok(pages),
-            Ok(None) => Err(BaseError::Unavailable(
-                "a file is embedded by more pages than the link graph lists".to_owned(),
-            )),
-            Err(e) => Err(BaseError::Unavailable(e.to_string())),
-        }
+    ) -> std::result::Result<Option<Vec<String>>, BaseError> {
+        ReadService::embedding_pages_of(self, wiki, Some(view), files)
+            .map_err(|e| BaseError::Unavailable(e.to_string()))
     }
 
     fn pages_with_id(
@@ -361,6 +358,12 @@ pub enum Invalid {
     /// **A path under `attachments/` that is not the name of a file** (N-7): a name a file may have is the one rule of the file route and of
     /// a link ([`crate::read::attachment_path`]).
     AttachmentName,
+    /// **A file is removed that [`MAX_BACKLINKS`](crate::read::MAX_BACKLINKS) or more pages show or link to** (the 0.6.0 build's S-2; N-5):
+    /// the link graph lists at most that many pages for a file, so the pages whose protections the removal must meet cannot all be named,
+    /// and it is never passed on a guess. Nothing failed and asking again will not help: the removal can be accepted when fewer pages
+    /// show the file. Said by the acceptance (it asks the protections of the pages at the tip, at the proposal's acceptance and again
+    /// under the lease), and by the pages that show a removal before it is accepted.
+    AttachmentOnTooManyPages,
     /// A page that is not at the base has a path other than the one its title gives (P4).
     PathNotCanonical,
     /// A new path collides, on a case-insensitive file system, with a page that stays or with another new path;
@@ -1016,13 +1019,15 @@ impl ProposalService {
         if files.is_empty() {
             return Ok(paths);
         }
+        // A file shown by too many pages to list them is **its own refusal** (S-2): nothing failed, and asking again will not help.
         let pages = self
             .bases
             .embedding_pages(wiki, view, &files)
             .map_err(|e| match e {
                 BaseError::NoSuchView(v) => ProposalError::BaseUnavailable(v),
                 BaseError::Unavailable(why) => ProposalError::BaseUnavailable(why),
-            })?;
+            })?
+            .ok_or(Invalid::AttachmentOnTooManyPages)?;
         paths.extend(pages);
         paths.sort();
         paths.dedup();

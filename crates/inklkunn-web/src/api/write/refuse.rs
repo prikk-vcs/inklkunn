@@ -44,6 +44,7 @@ pub(crate) const fn invalid_word(why: Invalid) -> &'static str {
         Invalid::AttachmentSidecarLeft => "attachment-sidecar-left",
         Invalid::AttachmentNotThere => "attachment-not-there",
         Invalid::AttachmentName => "attachment-name",
+        Invalid::AttachmentOnTooManyPages => "attachment-on-too-many-pages",
         Invalid::PathNotCanonical => "path-not-canonical",
         Invalid::PathCollides => "path-collides",
         Invalid::FrontUnreadable => "front-unreadable",

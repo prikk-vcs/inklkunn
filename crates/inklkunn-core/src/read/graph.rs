@@ -37,8 +37,10 @@ use crate::governance::Interwiki;
 const MAX_LINKS_PER_PAGE: usize = 1_000;
 /// The most characters kept of the line a link stands in.
 const CONTEXT_CHARS: usize = 240;
-/// The most backlinks kept for one target (the count is of all of them).
-pub(super) const MAX_BACKLINKS: usize = 500;
+/// The most backlinks kept for one target (the count is of all of them). **A list of this length is full**: it may have left pages
+/// out, so it can say *these pages* and never *only these pages* (what a removal's protections are decided from, N-5; the words of
+/// [`Invalid::AttachmentOnTooManyPages`](crate::proposal::Invalid) name this number).
+pub const MAX_BACKLINKS: usize = 500;
 /// The most graphs kept in memory at once, over all wikis.
 const MAX_MEMORY_GRAPHS: usize = 8;
 

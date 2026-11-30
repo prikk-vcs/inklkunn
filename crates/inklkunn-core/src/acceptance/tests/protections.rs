@@ -1359,3 +1359,60 @@ fn a_page_that_stopped_showing_the_file_before_the_acceptance_no_longer_guards_i
         Ok(Accepted::Signed(_))
     ));
 }
+
+// ------------------------------------------------------------------------------- a file shown by too many pages (S-2)
+
+/// `Home`-like pages, `count` of them, each of which shows the file `tray.png`, written with the file and its sidecar.
+fn shown_by(count: usize, policy: &str) -> Cast {
+    let pages: Vec<(String, String)> = (0..count)
+        .map(|n| {
+            (
+                format!("pages/Tray {n:04}.md"),
+                format!("---\ntitle: Tray {n:04}\nid: p-tray-{n:04}\n---\n\nSee ![[tray.png]].\n"),
+            )
+        })
+        .collect();
+    let mut files: Vec<(&str, &str)> = pages
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+    files.push((FILE, "the bytes of the tray"));
+    files.push((SIDECAR, "license: CC0\n"));
+    cast(&files, policy)
+}
+
+/// S-2: **a file that [`MAX_BACKLINKS`](crate::read::MAX_BACKLINKS) or more pages show is its own refusal at acceptance**, not *the tip
+/// could not be read*: an `Invalid` value, its own acceptance word, nothing signed, the proposal as it was, and the same again under
+/// the lease. One page fewer is decided as any removal is.
+#[test]
+fn the_removal_of_a_file_that_the_link_graph_cannot_list_all_the_pages_of_is_its_own_refusal_and_one_fewer_is_decided()
+ {
+    use crate::proposal::{Invalid, ProposalError};
+    use crate::read::MAX_BACKLINKS;
+    static NOW: AtomicI64 = AtomicI64::new(T0);
+    fn clock() -> i64 {
+        NOW.load(Ordering::SeqCst)
+    }
+    let c = shown_by(MAX_BACKLINKS, "");
+    let p = c.propose_removal();
+    for who in [&c.maintainer, &c.admin] {
+        let failure = refused(c.accept(clock, who, &p));
+        assert!(
+            matches!(
+                failure,
+                AcceptFailure::Proposal(ProposalError::Invalid(Invalid::AttachmentOnTooManyPages))
+            ),
+            "{failure:?}"
+        );
+        assert_eq!(failure.word(), words::ATTACHMENT_ON_TOO_MANY_PAGES);
+    }
+    assert!(c.rig.double.calls().is_empty(), "nothing was signed");
+    assert_eq!(c.rig.state(&p.id), ProposalState::HeldForReview);
+    // One page fewer, and the list is not full: the removal is decided like any other.
+    let c = shown_by(MAX_BACKLINKS - 1, "");
+    let p = c.propose_removal();
+    assert!(matches!(
+        c.accept(clock, &c.maintainer, &p),
+        Ok(Accepted::Signed(_))
+    ));
+}

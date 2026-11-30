@@ -287,12 +287,10 @@ impl BaseSource for FakeBase {
         wiki: &WikiRecord,
         view: &str,
         files: &[String],
-    ) -> Result<Vec<String>, BaseError> {
-        match self.1.embedding_pages_of(wiki, Some(view), files) {
-            Ok(Some(pages)) => Ok(pages),
-            Ok(None) => Err(BaseError::Unavailable("too many pages".to_owned())),
-            Err(e) => Err(BaseError::Unavailable(e.to_string())),
-        }
+    ) -> Result<Option<Vec<String>>, BaseError> {
+        self.1
+            .embedding_pages_of(wiki, Some(view), files)
+            .map_err(|e| BaseError::Unavailable(e.to_string()))
     }
 
     fn base(&self, _: &WikiRecord, _: &str) -> Result<Base, BaseError> {

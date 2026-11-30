@@ -148,6 +148,10 @@ pub mod words {
     /// A new page is titled in a namespace the wiki's interwiki map has taken (RFC 007 D-8; correction W-5): refused before the signer is
     /// asked. Nothing was committed and the proposal stays open.
     pub const NAMESPACE_MAPPED: &str = "namespace-mapped";
+    /// A file the change removes is shown or linked by [`MAX_BACKLINKS`](crate::read::MAX_BACKLINKS) or more pages, too many to ask their
+    /// protections (the 0.6.0 build's S-2): refused before the signer is asked. It is the word of
+    /// [`Invalid::AttachmentOnTooManyPages`](crate::proposal::Invalid). Nothing failed, nothing was committed, and the proposal stays open.
+    pub const ATTACHMENT_ON_TOO_MANY_PAGES: &str = "attachment-on-too-many-pages";
 
     /// **Every word an acceptance that ended without its change in the history carries as a failure**: the words of
     /// [`AcceptFailure::Failed`](super::AcceptFailure) (what the signer's answer settles to: [`REFUSED`], [`UNAVAILABLE`],
@@ -452,6 +456,9 @@ impl AcceptFailure {
             AcceptFailure::Failed { word, .. } => word,
             AcceptFailure::Proposal(ProposalError::Invalid(Invalid::GovernanceMixed)) => {
                 words::GOVERNANCE_MIXED
+            }
+            AcceptFailure::Proposal(ProposalError::Invalid(Invalid::AttachmentOnTooManyPages)) => {
+                words::ATTACHMENT_ON_TOO_MANY_PAGES
             }
             AcceptFailure::Proposal(ProposalError::GovernanceInvalid(_)) => {
                 words::GOVERNANCE_INVALID

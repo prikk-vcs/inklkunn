@@ -1781,6 +1781,7 @@ keys! {
     InvalidAttachmentSidecarLeft => "invalid.attachment_sidecar_left",
     InvalidAttachmentNotThere => "invalid.attachment_not_there",
     InvalidAttachmentName => "invalid.attachment_name",
+    InvalidAttachmentOnTooManyPages => "invalid.attachment_on_too_many_pages",
     InvalidNamespaceMapped => "invalid.namespace_mapped",
     ProposalApprovalsUnreachable => "proposal.approvals_unreachable",
     // governance: the refusals of acceptance and the approvals warning (RFC 006 D-1, D-4; handoff G-T1 part C): end

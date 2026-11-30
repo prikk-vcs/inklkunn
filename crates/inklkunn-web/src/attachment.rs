@@ -654,6 +654,16 @@ fn embedding_pages(ctx: &Ctx, t: T, path: &str) -> (String, Vec<LinkView>) {
             let links = pages_of(t, ctx.slug(), &backlinks);
             if links.is_empty() {
                 (t.get(Key::AttachmentPagesNone), links)
+            } else if embedding_page_paths(ctx, None, &[path]).too_many {
+                // The list is full (S-2): the sentence says so before it, and that the removal cannot be accepted.
+                let said = crate::proposals::words::invalid_text(
+                    t,
+                    inklkunn_core::proposal::Invalid::AttachmentOnTooManyPages,
+                );
+                (
+                    format!("{said} {}", t.get(Key::AttachmentPagesIntro)),
+                    links,
+                )
             } else {
                 (t.get(Key::AttachmentPagesIntro), links)
             }
@@ -665,26 +675,44 @@ fn embedding_pages(ctx: &Ctx, t: T, path: &str) -> (String, Vec<LinkView>) {
     }
 }
 
+/// What [`embedding_page_paths`] found.
+pub(crate) struct EmbeddingPages {
+    /// The repository paths of the pages that show or link to the files, each once, in path order.
+    pub(crate) paths: Vec<String>,
+    /// A file is shown or linked by so many pages that the link graph's list for it is full (S-2): the acceptance refuses the removal
+    /// ([`inklkunn_core::proposal::Invalid::AttachmentOnTooManyPages`]), and the page says so. That file's pages are not in `paths`.
+    pub(crate) too_many: bool,
+}
+
 /// **The repository paths of the pages at the tip of `view` that embed or link to the files (repository paths, no sidecar) a change removes**:
-/// the pages whose protections the removal meets (the 0.6.0 build's N-5; the acceptance asks the same of the same graph). What cannot be
-/// listed is left out: this is the display of what is asked, which decides nothing (the acceptance does, and fails closed).
-pub(crate) fn embedding_page_paths(ctx: &Ctx, view: Option<&str>, removed: &[&str]) -> Vec<String> {
-    let mut paths: Vec<String> = removed
+/// the pages whose protections the removal meets (the 0.6.0 build's N-5; the acceptance asks the same of the same graph, by the same
+/// question, `ReadService::embedding_pages_of`, whose *full list* is `too_many` here). What cannot be read is left out: this is the
+/// display of what is asked, which decides nothing (the acceptance does, and fails closed).
+pub(crate) fn embedding_page_paths(
+    ctx: &Ctx,
+    view: Option<&str>,
+    removed: &[&str],
+) -> EmbeddingPages {
+    let mut paths: Vec<String> = Vec::new();
+    let mut too_many = false;
+    for file in removed
         .iter()
         .filter(|p| inklkunn_core::proposal::files::is_attachment_path(p))
         .filter(|p| !p.ends_with(inklkunn_core::read::SIDECAR_SUFFIX))
-        .filter_map(|p| {
-            ctx.services
-                .read
-                .attachment_backlinks(&ctx.wiki, view, p)
-                .ok()
-        })
-        .flatten()
-        .map(|b| b.from_path)
-        .collect();
+    {
+        match ctx
+            .services
+            .read
+            .embedding_pages_of(&ctx.wiki, view, &[(*file).to_owned()])
+        {
+            Ok(Some(pages)) => paths.extend(pages),
+            Ok(None) => too_many = true,
+            Err(_) => {}
+        }
+    }
     paths.sort();
     paths.dedup();
-    paths
+    EmbeddingPages { paths, too_many }
 }
 
 /// The pages of `backlinks`, each once, as links to them.
@@ -723,7 +751,7 @@ fn remove_form(
         None => (t.get(Key::AttachmentPagesNone), Vec::new()),
     };
     let embedding = path_of(rel)
-        .map(|path| embedding_page_paths(ctx, None, &[path.as_str()]))
+        .map(|path| embedding_page_paths(ctx, None, &[path.as_str()]).paths)
         .unwrap_or_default();
     let protections = crate::protections::views(
         t,

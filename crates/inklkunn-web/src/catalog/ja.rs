@@ -3585,6 +3585,10 @@ pub const CATALOG: &[Entry] = &[
         "これは Wiki のファイルの名前ではないため、削除できません。",
     ),
     msg(
+        "invalid.attachment_on_too_many_pages",
+        "このファイルは {limit} 件以上のページで表示またはリンクされています。保護を確認しきれないため、このファイルの削除は受け入れられません。",
+    ),
+    msg(
         "invalid.namespace_mapped",
         "{prefix} は、この Wiki の Wiki 間リンクの対応表で {host} につながる接頭辞です。この接頭辞で始まるタイトルのページは、そのタイトルでは開けなくなるため、別のタイトルにしてください。",
     ),

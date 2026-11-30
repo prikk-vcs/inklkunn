@@ -598,6 +598,7 @@ fn every_reason_a_write_is_refused_with_is_described_by_the_operations_that_can_
         Comment,
         Decision,
         Reason,
+        Accept,
         NoEndpoint,
     }
     // Exhaustive: a new refusal of a proposal is a compile error until it is said where the API can answer it.
@@ -638,6 +639,8 @@ fn every_reason_a_write_is_refused_with_is_described_by_the_operations_that_can_
             | I::AttachmentSidecarLeft
             | I::AttachmentNotThere
             | I::AttachmentName => vec![Where::NoEndpoint],
+            // The acceptance asks the protections of the pages that show a file it removes (N-5), and says this one (S-2).
+            I::AttachmentOnTooManyPages => vec![Where::Accept],
         }
     }
     let document = document(&real_table(), &docs()).unwrap();
@@ -659,6 +662,7 @@ fn every_reason_a_write_is_refused_with_is_described_by_the_operations_that_can_
         I::AttachmentSidecarLeft,
         I::AttachmentNotThere,
         I::AttachmentName,
+        I::AttachmentOnTooManyPages,
         I::PathNotCanonical,
         I::PathCollides,
         I::FrontUnreadable,
@@ -692,6 +696,7 @@ fn every_reason_a_write_is_refused_with_is_described_by_the_operations_that_can_
                 Where::Comment => &["commentOnProposal"],
                 Where::Decision => &["decideOnProposal"],
                 Where::Reason => &["declineProposal", "withdrawProposal"],
+                Where::Accept => &["acceptProposal"],
                 Where::NoEndpoint => &[],
             };
             for op in ops {

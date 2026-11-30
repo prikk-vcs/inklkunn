@@ -3531,6 +3531,10 @@ pub const CATALOG: &[Entry] = &[
         "This is not the name of a file of the wiki, so it cannot be removed.",
     ),
     msg(
+        "invalid.attachment_on_too_many_pages",
+        "This file is shown or linked on {limit} or more pages, too many to check their protections, so its removal cannot be accepted.",
+    ),
+    msg(
         "invalid.namespace_mapped",
         "{prefix} is a prefix of this wiki's interwiki map and leads to {host}. A page whose title begins with it (as {prefix}/ or {prefix}:) could not be reached by its own title, so choose another title.",
     ),

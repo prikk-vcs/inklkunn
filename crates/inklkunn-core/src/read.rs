@@ -124,7 +124,8 @@ pub use compare::{
 };
 pub use counting::{Calls, CountingStorage};
 pub use graph::{
-    Backlink, BacklinkKind, GraphPage, LinkGraph, RedirectIssue, RedirectIssueKind, Wanted,
+    Backlink, BacklinkKind, GraphPage, LinkGraph, MAX_BACKLINKS, RedirectIssue, RedirectIssueKind,
+    Wanted,
 };
 pub use history::{
     AtOutcome, ChangeDetail, ChangeInfo, ChangeKind as HistoryChangeKind, ChangeOutcome, Did,

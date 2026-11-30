@@ -159,6 +159,11 @@ pub(crate) fn invalid_text(t: T, why: Invalid) -> String {
         Invalid::AttachmentSidecarLeft => t.get(Key::InvalidAttachmentSidecarLeft),
         Invalid::AttachmentNotThere => t.get(Key::InvalidAttachmentNotThere),
         Invalid::AttachmentName => t.get(Key::InvalidAttachmentName),
+        // The bound is the link graph's own number, never a copy of it: the sentence stays true if the bound changes.
+        Invalid::AttachmentOnTooManyPages => t
+            .msg(Key::InvalidAttachmentOnTooManyPages)
+            .with("limit", inklkunn_core::read::MAX_BACKLINKS)
+            .text(),
         Invalid::BadPath
         | Invalid::PathOutsidePages
         | Invalid::PathNotCanonical
