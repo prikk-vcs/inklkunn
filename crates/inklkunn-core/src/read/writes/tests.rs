@@ -114,7 +114,7 @@ fn config() -> ReadConfig {
     }
 }
 
-fn service_of(w: &World) -> ReadService {
+pub(in crate::read) fn service_of(w: &World) -> ReadService {
     World::service_over(&w.counting, &w.store, &w.layout, config())
         .with_tombstones(Arc::new(Tombstones::new(w.store.clone(), w.store.clone())))
 }

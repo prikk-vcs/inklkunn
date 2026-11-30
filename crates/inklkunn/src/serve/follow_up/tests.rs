@@ -207,6 +207,58 @@ fn a_job_that_panics_is_a_line_and_the_next_job_still_runs() {
     );
 }
 
+/// What a seal asks of the read service, in order.
+#[derive(Default)]
+struct Sealed {
+    asked: Mutex<Vec<&'static str>>,
+    title_index_fails: bool,
+}
+
+impl SealedReads for Sealed {
+    fn warm_title_index(&self, _: &WikiRecord) -> Result<(), ReadError> {
+        self.asked.lock().unwrap().push("title index");
+        if self.title_index_fails {
+            return Err(ReadError::NotCheckedYet);
+        }
+        Ok(())
+    }
+
+    fn ask_writes_after_seal(&self, _: &WikiRecord) {
+        self.asked.lock().unwrap().push("writes index");
+    }
+}
+
+#[test]
+fn the_job_after_a_seal_warms_the_title_index_and_asks_for_the_writes_index_even_when_the_warming_failed()
+ {
+    let records = wikis(1);
+    let record = records.first().unwrap();
+    let (heard, log) = lines();
+    let sealed = Sealed::default();
+    warm_after_seal(&sealed, record, &*log);
+    assert_eq!(
+        *sealed.asked.lock().unwrap(),
+        vec!["title index", "writes index"]
+    );
+    assert!(heard.lock().unwrap().is_empty(), "nothing to say");
+    // A title index that could not be warmed is said, and the writes index is asked for all the same.
+    let failing = Sealed {
+        title_index_fails: true,
+        ..Sealed::default()
+    };
+    warm_after_seal(&failing, record, &*log);
+    assert_eq!(
+        *failing.asked.lock().unwrap(),
+        vec!["title index", "writes index"]
+    );
+    assert_eq!(
+        heard.lock().unwrap().len(),
+        1,
+        "{:?}",
+        heard.lock().unwrap()
+    );
+}
+
 #[test]
 fn a_closed_queue_is_said_once_not_at_every_ask() {
     let (heard, log) = lines();

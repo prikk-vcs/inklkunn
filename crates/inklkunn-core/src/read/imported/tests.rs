@@ -1,20 +1,24 @@
-//! Whether a page has an imported change (maintenance N-1; M67): from the writes index and the held log window, never a `show` of
-//! the view's own. An imported page, a page made after the import, an imported page edited later and one renamed, the index not
-//! built yet, and the cost of a view in calls of prikk. The repository is the read tests' double with its changes derived; the
-//! imports are messages as the import writes them.
+//! Whether a page has an imported change (maintenance N-1; M67; S-1): from the writes index and the held log window, never a `show`
+//! of the view's own, and **never an index build in a page view**: a view of a page whose wiki's log holds an import asks the background
+//! build, once, and leaves the notice out until the background has built. An imported page, a page made after the import, an imported
+//! page edited later and one renamed, the index not built yet (asked, not built), the asks at start-up and after a seal, and the cost
+//! of a view in calls of prikk. The repository is the read tests' double with its changes derived; the imports are messages as the
+//! import writes them; the background build is a step of the core, taken here by the test.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use inklkunn_prikk::Operation;
+use inklkunn_store::DerivedStore;
 use inklkunn_prikk::storage::PathRef;
 
-use super::super::writes::tests::{Rig, op, rig, rig_with, shows, ticking};
+use super::super::writes::tests::{Rig, op, rig, rig_with, service_of, shows};
 use super::*;
 use crate::message::{
     ChecksState, ImportNotice, ImportSource, LicenseWord, Message, SourceAuthorKind,
     SourceRevision, Summary, SystemLabel,
 };
+use crate::read::{BackgroundStep, WritesBackground};
 
 const HOME: &str = "pages/Home.md";
 const OTHER: &str = "pages/Other.md";
@@ -58,6 +62,26 @@ fn files() -> Vec<(&'static str, String)> {
     ]
 }
 
+/// A background build that only remembers what it was asked for (the test takes the steps itself).
+#[derive(Default)]
+struct Asked(Mutex<Vec<AskedFor>>);
+
+impl WritesBackground for Asked {
+    fn ask(&self, _: &WikiRecord, why: AskedFor) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(why);
+    }
+}
+
+impl Asked {
+    /// What was asked for since the last call.
+    fn taken(&self) -> Vec<AskedFor> {
+        std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
 fn rig_of(adjust: impl FnOnce(ReadService) -> ReadService) -> Rig {
     let files = files();
     let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (*p, t.as_str())).collect();
@@ -69,6 +93,18 @@ fn imports() -> PageImport {
 }
 
 impl Rig {
+    /// What the background does: steps until it is idle (the index reaches the tip), and says how many steps it took.
+    fn build(&self) -> usize {
+        for step in 0..100 {
+            match self.service.background_step(&self.w.wiki) {
+                BackgroundStep::Idle => return step,
+                BackgroundStep::Progress => {}
+                BackgroundStep::Failed(e) => panic!("a step failed: {e}"),
+            }
+        }
+        panic!("the background did not end");
+    }
+
     /// The page's answer at the default view's tip.
     fn import_of(&self, path: &str) -> PageImport {
         self.service.page_import(&self.w.wiki, None, path)
@@ -90,6 +126,7 @@ impl Rig {
 fn an_imported_page_has_the_notice_of_its_import() {
     let r = rig_of(|s| s);
     r.write(HOME, "imported", &imported());
+    r.build();
     assert_eq!(r.import_of(HOME), imports());
     // The page the import did not write has none.
     assert_eq!(r.import_of(OTHER), PageImport::NotImported);
@@ -100,6 +137,7 @@ fn a_page_made_after_the_import_has_none() {
     let r = rig_of(|s| s);
     r.write(OTHER, "imported", &imported());
     r.write("pages/Later.md", "made after", "A page");
+    r.build();
     assert_eq!(r.import_of("pages/Later.md"), PageImport::NotImported);
     assert_eq!(
         r.import_of(HOME),
@@ -115,6 +153,7 @@ fn an_imported_page_edited_later_still_has_the_notice() {
     r.write(HOME, "imported", &imported());
     r.write(HOME, "edited", "An edit");
     r.write(HOME, "edited again", "Another edit");
+    r.build();
     assert_eq!(r.import_of(HOME), imports());
     // The newest imported writer's notice is the one given.
     let other = ImportNotice::new(
@@ -133,6 +172,7 @@ fn an_imported_page_edited_later_still_has_the_notice() {
     .to_text();
     r.write(HOME, "imported again", &again);
     r.write(HOME, "and edited", "An edit");
+    r.build();
     assert_eq!(r.import_of(HOME), PageImport::Imported(Box::new(other)));
 }
 
@@ -147,6 +187,7 @@ fn an_imported_page_that_was_renamed_has_the_notice_under_its_new_title() {
     r.w.fake().say(version, "Move Home");
     r.w.fake()
         .show(version, shows(vec![op("rename-path", &[HOME, MOVED])]));
+    r.build();
     assert_eq!(r.import_of(MOVED), imports());
     // A page that was moved onto a title the import never touched has none.
     r.service.forget_wiki(&r.w.wiki);
@@ -160,6 +201,7 @@ fn an_imported_page_that_was_renamed_has_the_notice_under_its_new_title() {
         version,
         shows(vec![op("rename-path", &[OTHER, "pages/Elsewhere.md"])]),
     );
+    r.build();
     assert_eq!(r.import_of("pages/Elsewhere.md"), PageImport::NotImported);
 }
 
@@ -178,41 +220,78 @@ fn a_log_without_an_import_says_none_and_makes_no_call_of_prikk_for_the_page() {
 }
 
 #[test]
-fn a_view_of_an_imported_page_asks_prikk_for_nothing_once_the_index_and_the_window_are_held() {
-    let r = rig_of(|s| s);
+fn a_view_of_an_imported_page_with_no_index_yet_omits_the_notice_asks_the_background_once_and_makes_no_show()
+ {
+    let asked = Arc::new(Asked::default());
+    let r = rig_of(|s| s.with_writes_background(asked.clone()));
     r.write(HOME, "imported", &imported());
     r.write(HOME, "edit", "An edit");
-    // The first view builds the index to the tip: one `show` for each block that the index did not hold (the block of the creation
-    // too), and reads the log once.
+    asked.taken();
     let (first, calls) = r.w.counted(|| r.import_of(HOME));
-    assert_eq!(first, imports());
-    assert_eq!(calls.change, 3, "the three blocks of the log: {calls:?}");
+    assert_eq!(first, PageImport::Unsettled, "no index yet: no notice");
+    assert_eq!(
+        asked.taken(),
+        vec![AskedFor::Reader],
+        "one ask of the background build"
+    );
+    assert_eq!(calls.change, 0, "no `show` in the request: {calls:?}");
     assert_eq!(calls.history, 2, "the tip, and the window: {calls:?}");
-    // The second finds both held.
+    assert_eq!(
+        r.w.store
+            .writes_state(&r.w.wiki.id, &r.w.wiki.default_view)
+            .unwrap(),
+        None,
+        "the request built no block of the index"
+    );
+    // The next view asks again (the build is the background's, which hears an ask once a pause) and still builds nothing.
     let (second, calls) = r.w.counted(|| r.import_of(HOME));
-    assert_eq!(second, imports());
+    assert_eq!(second, PageImport::Unsettled);
+    assert_eq!(asked.taken(), vec![AskedFor::Reader]);
+    assert_eq!(calls.total(), 0, "the window is held: {calls:?}");
+}
+
+#[test]
+fn the_same_page_once_the_background_has_built_has_the_notice_and_a_view_then_asks_prikk_for_nothing()
+ {
+    let asked = Arc::new(Asked::default());
+    let r = rig_of(|s| s.with_writes_background(asked.clone()));
+    r.write(HOME, "imported", &imported());
+    r.write(HOME, "edit", "An edit");
+    assert_eq!(r.import_of(HOME), PageImport::Unsettled);
+    asked.taken();
+    // The background builds: one `show` for each block that the index did not hold (the block of the creation too).
+    let (steps, calls) = r.w.counted(|| r.build());
+    assert_eq!(steps, 1, "three blocks are one step");
+    assert_eq!(calls.change, 3, "the three blocks of the log: {calls:?}");
+    let (answer, calls) = r.w.counted(|| r.import_of(HOME));
+    assert_eq!(answer, imports());
     assert_eq!(calls.total(), 0, "no call of prikk's: {calls:?}");
-    // A new block costs the index one `show` and the window one `log`, once.
+    assert_eq!(asked.taken(), vec![], "nothing is asked once it answers");
+    // A new block: the view omits the notice and asks (it never builds the one `show`), and the background builds it.
     r.write(OTHER, "edit", "An edit");
-    let (third, calls) = r.w.counted(|| r.import_of(HOME));
-    assert_eq!(third, imports());
-    assert_eq!(calls.change, 1, "{calls:?}");
+    let (answer, calls) = r.w.counted(|| r.import_of(HOME));
+    assert_eq!(answer, PageImport::Unsettled);
+    assert_eq!(calls.change, 0, "{calls:?}");
     assert_eq!(calls.history, 2, "the tip, and the window: {calls:?}");
-    let (_, calls) = r.w.counted(|| r.import_of(HOME));
+    assert_eq!(asked.taken(), vec![AskedFor::Reader]);
+    let (_, calls) = r.w.counted(|| r.build());
+    assert_eq!(
+        calls.change, 1,
+        "the new block costs the background one `show`: {calls:?}"
+    );
+    let (answer, calls) = r.w.counted(|| r.import_of(HOME));
+    assert_eq!(answer, imports());
     assert_eq!(calls.total(), 0, "{calls:?}");
 }
 
 #[test]
-fn an_index_that_does_not_reach_the_tip_omits_the_notice_while_it_settles_and_never_for_good() {
-    // Each look at the clock is 100 ms and a request has 1 ms: it builds one block that costs a `show`, and then stops.
-    let r = rig_of(|s| {
-        s.with_writes_budget(
-            Duration::from_millis(1),
-            ticking(Duration::from_millis(100)),
-        )
-    });
+fn an_index_that_does_not_reach_the_tip_omits_the_notice_while_it_is_asked_for_and_never_for_good()
+{
+    let asked = Arc::new(Asked::default());
+    let r = rig_of(|s| s.with_writes_background(asked.clone()));
     r.write(HOME, "imported", &imported());
-    for i in 0..5 {
+    // More blocks than one background step builds (sixteen that cost a `show`).
+    for i in 0..40 {
         r.write(OTHER, &format!("edit {i}"), "An edit");
     }
     let mut answers = Vec::new();
@@ -222,6 +301,11 @@ fn an_index_that_does_not_reach_the_tip_omits_the_notice_while_it_settles_and_ne
         if answer == imports() {
             break;
         }
+        // The background takes one step between two views.
+        assert!(matches!(
+            r.service.background_step(&r.w.wiki),
+            BackgroundStep::Progress
+        ));
     }
     assert_eq!(
         answers.first(),
@@ -234,10 +318,100 @@ fn an_index_that_does_not_reach_the_tip_omits_the_notice_while_it_settles_and_ne
             .all(|a| matches!(a, PageImport::Unsettled | PageImport::Imported(_))),
         "never a wrong absence while it settles: {answers:?}"
     );
+    assert!(answers.len() > 2, "it took more than one step: {answers:?}");
     assert_eq!(
         answers.last(),
         Some(&imports()),
-        "the index settles, and the notice is there: {answers:?}"
+        "the background settles the index, and the notice is there: {answers:?}"
+    );
+    assert_eq!(
+        asked.taken().len(),
+        answers.len() - 1,
+        "each view that found the index short asked once, and the one that answered asked nothing"
+    );
+}
+
+#[test]
+fn a_service_with_no_background_build_asks_nothing_builds_nothing_and_omits_the_notice() {
+    let r = rig_of(|s| s);
+    r.write(HOME, "imported", &imported());
+    let (answer, calls) = r.w.counted(|| r.import_of(HOME));
+    assert_eq!(answer, PageImport::Unsettled);
+    assert_eq!(calls.change, 0, "{calls:?}");
+}
+
+#[test]
+fn a_start_asks_for_a_wiki_whose_held_window_records_an_import_and_reads_nothing() {
+    let asked = Arc::new(Asked::default());
+    let r = rig_of(|s| s.with_writes_background(asked.clone()));
+    r.write(HOME, "imported", &imported());
+    // Nothing is held: a start asks nothing, and reads nothing.
+    let (resumed, calls) =
+        r.w.counted(|| r.service.resume_writes_for_imports(&r.w.wiki));
+    assert!(!resumed);
+    assert_eq!(asked.taken(), vec![]);
+    assert_eq!(calls.total(), 0, "{calls:?}");
+    // A window that records an import is held (a page view read it): the start asks, and reads nothing.
+    assert_eq!(r.import_of(HOME), PageImport::Unsettled);
+    asked.taken();
+    let (resumed, calls) =
+        r.w.counted(|| r.service.resume_writes_for_imports(&r.w.wiki));
+    assert!(resumed);
+    assert_eq!(asked.taken(), vec![AskedFor::Import]);
+    assert_eq!(calls.total(), 0, "{calls:?}");
+    // A window that records none: nothing is asked.
+    let quiet = Arc::new(Asked::default());
+    let none = rig_of(|s| s.with_writes_background(quiet.clone()));
+    none.write(HOME, "edit", "An edit");
+    assert_eq!(none.import_of(HOME), PageImport::NotImported);
+    assert!(!none.service.resume_writes_for_imports(&none.w.wiki));
+    assert_eq!(quiet.taken(), vec![]);
+    // A server that has just started holds no window, so such a wiki is asked for by its first view of a page.
+    let restarted = Arc::new(Asked::default());
+    let again = service_of(&r.w).with_writes_background(restarted.clone());
+    assert!(!again.resume_writes_for_imports(&r.w.wiki));
+    assert_eq!(restarted.taken(), vec![]);
+    assert_eq!(
+        again.page_import(&r.w.wiki, None, HOME),
+        PageImport::Unsettled
+    );
+    assert_eq!(restarted.taken(), vec![AskedFor::Reader]);
+}
+
+#[test]
+fn a_seal_asks_for_a_wiki_whose_log_records_an_import_and_for_no_other() {
+    let asked = Arc::new(Asked::default());
+    let r = rig_of(|s| s.with_writes_background(asked.clone()));
+    r.write(HOME, "imported", &imported());
+    // The seal dropped the held windows (`write` forgets the wiki): the ask reads the log once, and builds nothing.
+    let (_, calls) = r.w.counted(|| r.service.ask_writes_after_seal(&r.w.wiki));
+    assert_eq!(asked.taken(), vec![AskedFor::Import]);
+    assert_eq!(calls.change, 0, "no `show`: {calls:?}");
+    assert_eq!(calls.history, 2, "the tip, and the window: {calls:?}");
+    // The window it read is held: the next page view finds it.
+    let (_, calls) = r.w.counted(|| r.import_of(HOME));
+    assert_eq!(calls.history, 0, "{calls:?}");
+    // The background does what it was asked for, and the first view after it has the notice.
+    r.build();
+    assert_eq!(r.import_of(HOME), imports());
+
+    // A wiki whose log holds no import is not asked for.
+    let quiet = Arc::new(Asked::default());
+    let none = rig_of(|s| s.with_writes_background(quiet.clone()));
+    none.write(HOME, "edit", "An edit");
+    none.service.ask_writes_after_seal(&none.w.wiki);
+    assert_eq!(quiet.taken(), vec![]);
+    // And the background, asked or not, builds nothing for it.
+    assert!(matches!(
+        none.service.background_step(&none.w.wiki),
+        BackgroundStep::Idle
+    ));
+    assert_eq!(
+        none.w
+            .store
+            .writes_state(&none.w.wiki.id, &none.w.wiki.default_view)
+            .unwrap(),
+        None
     );
 }
 
@@ -256,6 +430,7 @@ fn an_import_that_may_have_written_the_page_and_cannot_be_told_to_has_not_is_not
             }],
         }]),
     );
+    r.build();
     assert_eq!(
         r.import_of(HOME),
         PageImport::Unsettled,
@@ -270,16 +445,15 @@ fn an_import_older_than_the_first_window_is_found_by_widening_the_log_once() {
     for i in 0..230 {
         r.write(OTHER, &format!("edit {i}"), "An edit");
     }
-    let (answer, calls) = r.w.counted(|| r.import_of(HOME));
-    assert_eq!(answer, imports());
-    assert_eq!(
-        calls.history, 3,
-        "the tip's own read, the 200 newest blocks, then the log once more: {calls:?}"
-    );
+    // The background builds the index to the tip (the view's own read of the log is the only call a view makes).
+    let (_, calls) = r.w.counted(|| r.build());
     assert_eq!(calls.change, 232, "the index built to the tip: {calls:?}");
     let (answer, calls) = r.w.counted(|| r.import_of(HOME));
     assert_eq!(answer, imports());
-    assert_eq!(calls.history, 0, "held: {calls:?}");
+    assert_eq!(calls.change, 0, "{calls:?}");
+    let (answer, calls) = r.w.counted(|| r.import_of(HOME));
+    assert_eq!(answer, imports());
+    assert_eq!(calls.total(), 0, "held: {calls:?}");
 }
 
 #[test]
@@ -304,6 +478,11 @@ fn the_default_service_has_the_same_answers_for_a_view_it_is_not_asked_about_by_
     // A view named in full is the same view as the default one asked for with `None`.
     let r = rig(&[(HOME, &text("Home", "Home."))]);
     r.write(HOME, "imported", &imported());
+    let named = r
+        .service
+        .page_import(&r.w.wiki, Some(r.w.wiki.default_view.as_str()), HOME);
+    assert_eq!(named, PageImport::Unsettled, "asked, not built");
+    r.build();
     let named = r
         .service
         .page_import(&r.w.wiki, Some(r.w.wiki.default_view.as_str()), HOME);

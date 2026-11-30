@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use inklkunn_core::read::ReadError;
 use inklkunn_core::{AfterSeal, ReadService, Verifier};
 use inklkunn_store::WikiRecord;
 use inklkunn_web::logline::Line;
@@ -40,6 +41,41 @@ pub(crate) enum Kind {
 pub(crate) struct Job {
     pub kind: Kind,
     pub wiki: WikiRecord,
+}
+
+/// What the job after a seal asks of the read service (a seam, so that a test says what a seal asks).
+pub(crate) trait SealedReads {
+    /// Build the title index of the wiki's tip.
+    fn warm_title_index(&self, wiki: &WikiRecord) -> Result<(), ReadError>;
+    /// Ask the background build for the wiki's writes index when its log records an import (S-1).
+    fn ask_writes_after_seal(&self, wiki: &WikiRecord);
+}
+
+impl SealedReads for ReadService {
+    fn warm_title_index(&self, wiki: &WikiRecord) -> Result<(), ReadError> {
+        self.title_index(wiki, None).map(|_| ())
+    }
+
+    fn ask_writes_after_seal(&self, wiki: &WikiRecord) {
+        ReadService::ask_writes_after_seal(self, wiki);
+    }
+}
+
+/// **What a seal makes the server do for reading** (off the request path): warm the title index of the new tip, and ask the
+/// background build for the writes index of a wiki whose log records an import, so that the notice of its pages is there when the next
+/// reader comes (S-1). The ask is made whether or not the title index could be warmed (a page view asks when this did not).
+pub(crate) fn warm_after_seal(
+    read: &dyn SealedReads,
+    wiki: &WikiRecord,
+    log: &(dyn Fn(&str) + Send + Sync),
+) {
+    if let Err(e) = read.warm_title_index(wiki) {
+        Line::warn(event::FOLLOWUP_TITLE_INDEX_NOT_WARMED)
+            .wiki(&wiki.id)
+            .kind(e.log_kind())
+            .emit(log);
+    }
+    read.ask_writes_after_seal(wiki);
 }
 
 /// The follow-ups of an acceptance, run one at a time on one thread.
@@ -70,17 +106,7 @@ impl FollowUp {
         let line = log.clone();
         Self::with_runner_logging(
             move |job: &Job| match job.kind {
-                Kind::WarmTitleIndex => {
-                    if let Err(e) = read.title_index(&job.wiki, None) {
-                        Line::warn(event::FOLLOWUP_TITLE_INDEX_NOT_WARMED)
-                            .wiki(&job.wiki.id)
-                            .kind(e.log_kind())
-                            .emit(&*log);
-                    }
-                    // A wiki whose log records an import has its writes index built in the background, so that the notice of its
-                    // pages is there when the next reader comes (S-1); best effort, and a page view asks when this did not.
-                    read.ask_writes_after_seal(&job.wiki);
-                }
+                Kind::WarmTitleIndex => warm_after_seal(&*read, &job.wiki, &*log),
                 Kind::Verify => {
                     let checked = verifier.check(&job.wiki);
                     if checked.operator.is_some() {
