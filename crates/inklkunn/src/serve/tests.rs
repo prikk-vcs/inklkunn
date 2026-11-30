@@ -265,6 +265,9 @@ fn a_started_server_answers_over_a_socket_with_its_headers_and_stops_when_told()
         println!("skipping: prikk not on PATH");
         return;
     }
+    // The version this test found: the banner says the prikk the server runs, whichever one is first on `PATH`.
+    let (major, minor, patch) = inklkunn_prikk::probe_version(&OsString::from("prikk"))
+        .expect("the prikk on PATH says its version");
     let d = dir("socket");
     let (app, content) = super::test_ports::two_free_ports();
     let s = settings(&d.0, true);
@@ -343,7 +346,7 @@ fn a_started_server_answers_over_a_socket_with_its_headers_and_stops_when_told()
     assert!(
         banner.contains("event=start.server")
             && banner.contains(&format!("bind=127.0.0.1:{app}"))
-            && banner.contains("prikk=0.5")
+            && banner.contains(&format!("prikk={major}.{minor}.{patch}"))
             && banner.contains("confined=no"),
         "{banner}"
     );
