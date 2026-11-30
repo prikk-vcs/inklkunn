@@ -222,8 +222,7 @@ impl ReadService {
 
     /// Whether a window **held now** for the view records an import (memory only: no call of prikk's, no tip).
     pub(super) fn held_import_in(&self, wiki: &WikiRecord, view: &str) -> bool {
-        self.history
-            .held_window_records_import(&wiki.id, view)
+        self.history.held_window_records_import(&wiki.id, view)
     }
 
     /// **A seal moved the wiki's tip: ask the background build for the wiki's writes index if its log records an import** (S-1), so

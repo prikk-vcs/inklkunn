@@ -9,8 +9,8 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use inklkunn_prikk::Operation;
-use inklkunn_store::DerivedStore;
 use inklkunn_prikk::storage::PathRef;
+use inklkunn_store::DerivedStore;
 
 use super::super::writes::tests::{Rig, op, rig, rig_with, service_of, shows};
 use super::*;

@@ -295,6 +295,16 @@ async fn an_imported_page_says_where_it_came_from_where_it_is_read_in_both_langu
         } else {
             world(&message)
         };
+        // A view never builds the writes index (S-1): until the background has built it, the page is shown without the notice.
+        let (status, body) = get(&w, "/handbook/Home", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(
+            !main_of(&body).contains("Imported from") && !main_of(&body).contains("import-notice"),
+            "later={later}: the notice waits for the index: {}",
+            main_of(&body)
+        );
+        // What the background does.
+        assert!(w.services.read.warm_writes(&w.wiki).unwrap());
         let (status, body) = get(&w, "/handbook/Home", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let main = main_of(&body);
