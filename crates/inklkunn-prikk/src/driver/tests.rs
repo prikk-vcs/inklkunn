@@ -467,6 +467,104 @@ fn format_failure(stderr: &str, prikk: Option<(u64, u64, u64)>) -> StorageError 
     )
 }
 
+/// What prikk 0.60.0 prints for a refusal under `--format json`: the document on stdout, the prose on stderr beside it
+/// (measured on the release binary, 2026-12-01).
+fn refusal_0_60(id: &str, message: &str) -> (String, String) {
+    (
+        format!(
+            r#"{{"schema_version": "refusal-v1", "command": "tree", "refusal": "{id}", "reason": null, "message": {}, "details": null}}"#,
+            serde_json::to_string(message).unwrap()
+        ),
+        format!("error: {message}\n"),
+    )
+}
+
+#[test]
+fn prikk_0_60_0s_refusal_document_does_not_turn_a_damaged_marker_into_an_ordinary_refusal() {
+    // Every marker case, measured: the document's id is `refused` for prikk's `unsupported format version` and the
+    // killed `init`, `damaged-repository` for its integrity errors. The classification is the one the sentences gave on
+    // 0.54 - 0.59, with the running prikk's version deciding mismatch against marker.
+    let integrity = "integrity error: the repository format marker .prikk/FORMAT holds \"8\\r\", which is not a format number this version reads (it reads formats 6, 7 and 8)";
+    for (message, id, running, want) in [
+        (
+            "unsupported format version: 8",
+            "refused",
+            Some((0, 60, 0)),
+            "marker 8",
+        ),
+        (
+            "unsupported format version: 9",
+            "refused",
+            Some((0, 60, 0)),
+            "marker 9",
+        ),
+        (
+            "unsupported format version: 8",
+            "refused",
+            V056,
+            "mismatch 8",
+        ),
+        (integrity, "damaged-repository", Some((0, 60, 0)), "marker"),
+        (
+            "precondition not met: the format marker .prikk/FORMAT is absent: an `init` did not finish here: `prikk init` finishes it",
+            "refused",
+            Some((0, 60, 0)),
+            "marker",
+        ),
+    ] {
+        let (stdout, stderr) = refusal_0_60(id, message);
+        let e = PrikkCli::failure(
+            ReadVerb::Tree,
+            &failed_run(1, &stdout, &stderr),
+            None,
+            Duration::from_secs(120),
+            running,
+        );
+        match (want, &e) {
+            (
+                "marker 8",
+                StorageError::FormatMarker {
+                    version: Some(8), ..
+                },
+            )
+            | (
+                "marker 9",
+                StorageError::FormatMarker {
+                    version: Some(9), ..
+                },
+            )
+            | ("mismatch 8", StorageError::UnsupportedFormat { version: 8, .. })
+            | ("marker", StorageError::FormatMarker { version: None, .. }) => {}
+            _ => panic!("{message}: {e:?}"),
+        }
+    }
+    // A refusal about the thing asked keeps its id, its reason and its words; so does one whose document says another
+    // sentence than stderr's.
+    for (stdout, stderr) in [
+        refusal_0_60("point-not-found", "no such point: heads/x"),
+        (
+            refusal_0_60("refused", "something else").0,
+            "error: unsupported format version: 8\n".to_owned(),
+        ),
+    ] {
+        let e = format_failure_with(&stdout, &stderr, Some((0, 60, 0)));
+        assert!(
+            matches!(&e, StorageError::Refused { kind: Some(_), .. }),
+            "{e:?}"
+        );
+    }
+}
+
+fn format_failure_with(stdout: &str, stderr: &str, prikk: Option<(u64, u64, u64)>) -> StorageError {
+    PrikkCli::failure(
+        ReadVerb::Tree,
+        &failed_run(1, stdout, stderr),
+        None,
+        Duration::from_secs(120),
+        prikk,
+    )
+}
+
 /// prikk 0.59.0's line while a writer waits for a lock, as the release letter gives it (maintenance M69 (c)).
 const WAITING: &str = "waiting for the active lock held by pid 4242 (it appears to be running); giving up after 5 s (PRIKK_LOCK_WAIT_SECONDS sets this)\n";
 

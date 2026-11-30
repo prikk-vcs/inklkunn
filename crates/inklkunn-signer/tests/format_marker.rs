@@ -65,6 +65,19 @@ impl Repo {
         std::fs::write(self.repo.join(".prikk/FORMAT"), bytes).unwrap();
     }
 
+    /// The marker file is removed (a lost marker).
+    fn lose_marker(&self) {
+        std::fs::remove_file(self.repo.join(".prikk/FORMAT")).unwrap();
+    }
+
+    /// What the signer makes of `prikk worktree-status --format json` by `reader`: a verb whose report is the answer even
+    /// on exit 1, so its refusals are read from the document prikk 0.60.0 prints on stdout (and from stderr before).
+    fn worktree_by(&self, reader: &Path) -> Result<(), SignerError> {
+        Witnesses::new(reader, Sandbox::Unconfined, self.root.clone())
+            .worktree(&self.wiki)
+            .map(|_| ())
+    }
+
     /// What the driver and the signer each make of one read by `reader`.
     fn read_by(&self, reader: &Path) -> (Result<(), StorageError>, Result<(), SignerError>) {
         let driver = PrikkCli::open(
@@ -112,6 +125,12 @@ fn a_marker_prikk_0_57_0_will_not_read_is_a_damaged_or_unknown_marker_for_the_dr
                 assert_eq!(version, Some(format), "{what}")
             }
             other => panic!("{what}: the signer said {other:?}"),
+        }
+        match repo.worktree_by(&new) {
+            Err(SignerError::FormatMarker { version }) => {
+                assert_eq!(version, Some(format), "{what}: worktree-status")
+            }
+            other => panic!("{what}: the signer's worktree-status said {other:?}"),
         }
         let said = StorageError::FormatMarker {
             verb: "status",
@@ -197,6 +216,11 @@ fn unreadable_markers_are_damaged_markers(maker: &Path, reader: &Path, tag: &str
             matches!(signer, Err(SignerError::FormatMarker { version: None })),
             "{what}: the signer said {signer:?}"
         );
+        let worktree = repo.worktree_by(reader);
+        assert!(
+            matches!(worktree, Err(SignerError::FormatMarker { version: None })),
+            "{what}: the signer's worktree-status said {worktree:?}"
+        );
         for said in [
             driver.unwrap_err().to_string(),
             signer.unwrap_err().to_string(),
@@ -212,10 +236,31 @@ fn unreadable_markers_are_damaged_markers(maker: &Path, reader: &Path, tag: &str
             );
         }
     }
+    // A marker that is gone: prikk's `i/o error: required root-relative file is absent: FORMAT` up to 0.58.0, its lost-marker
+    // integrity error from 0.59.0 (and, on 0.60.0, both beside a `refusal-v1` document); a damaged marker on every prikk.
+    repo.lose_marker();
+    let (driver, signer) = repo.read_by(reader);
+    assert!(
+        matches!(
+            driver,
+            Err(StorageError::FormatMarker { version: None, .. })
+        ),
+        "an absent marker: the driver said {driver:?}"
+    );
+    assert!(
+        matches!(signer, Err(SignerError::FormatMarker { version: None })),
+        "an absent marker: the signer said {signer:?}"
+    );
+    let worktree = repo.worktree_by(reader);
+    assert!(
+        matches!(worktree, Err(SignerError::FormatMarker { version: None })),
+        "an absent marker: the signer's worktree-status said {worktree:?}"
+    );
     repo.marker(&sound);
     let (driver, signer) = repo.read_by(reader);
     assert!(driver.is_ok(), "{driver:?}");
     assert!(signer.is_ok(), "{signer:?}");
+    assert!(repo.worktree_by(reader).is_ok());
 }
 
 #[test]

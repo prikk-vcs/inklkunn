@@ -486,3 +486,179 @@ fn the_lost_marker_of_prikk_before_0_59_is_matched_whole_and_under_the_same_cond
         );
     }
 }
+
+/// What prikk 0.60.0 prints on **stdout** for a refusing command with a JSON form (`status`, `log`, `verify`, ...):
+/// the `refusal-v1` document, with `message` the prose of stderr without its `error: ` prefix. Built the way prikk
+/// writes it (one line, the keys in this order), the message escaped by JSON as prikk escapes it.
+fn refusal_document_0_60(id: &str, message: &str) -> String {
+    let message = serde_json::to_string(message).unwrap();
+    format!(
+        r#"{{"schema_version": "refusal-v1", "command": "status", "refusal": "{id}", "reason": null, "message": {message}, "details": null}}"#
+    )
+}
+
+/// One refusal of a damaged or unknown format marker: what it is called, the stderr sentence, the id of the document
+/// beside it on 0.60.0, and what the sentence is.
+type MarkerCase = (&'static str, String, &'static str, Option<FormatError>);
+
+/// The refusals of a damaged or unknown format marker as the published prikk 0.60.0 gave them over `status --format
+/// json`, `log` and `verify` alike (measured 2026-12-01 on the release binary `632adade…`): the stderr sentence, the
+/// id of the document beside it, and what the sentence is. `8` without its newline says `unsupported format version: 8`
+/// on 0.59.0 and 0.60.0 alike, and both read format 8.
+fn markers_0_60() -> Vec<MarkerCase> {
+    let integrity = |holds: &str| {
+        format!(
+            "error: integrity error: the repository format marker .prikk/FORMAT holds \"{holds}\", which is not a format number this version reads (it reads formats 6, 7 and 8)\n"
+        )
+    };
+    let no_number = Some(FormatError::Marker { format: None });
+    vec![
+        (
+            "8 without its newline",
+            "error: unsupported format version: 8\n".to_owned(),
+            "refused",
+            Some(FormatError::Marker { format: Some(8) }),
+        ),
+        (
+            "9",
+            "error: unsupported format version: 9\n".to_owned(),
+            "refused",
+            Some(FormatError::Marker { format: Some(9) }),
+        ),
+        (
+            "8 with a carriage return",
+            integrity(r"8\r"),
+            "damaged-repository",
+            no_number,
+        ),
+        (
+            "8 with a leading space",
+            integrity(" 8"),
+            "damaged-repository",
+            no_number,
+        ),
+        ("a word", integrity("x"), "damaged-repository", no_number),
+        (
+            "an empty file",
+            lost_marker("empty"),
+            "damaged-repository",
+            no_number,
+        ),
+        (
+            "an absent file",
+            lost_marker("absent"),
+            "damaged-repository",
+            no_number,
+        ),
+        (
+            "what a killed init leaves",
+            KILLED_INIT.to_owned(),
+            "refused",
+            no_number,
+        ),
+    ]
+}
+
+/// The prose of a stderr, as the document carries it.
+fn message_of(stderr: &str) -> &str {
+    let stderr = stderr.trim();
+    stderr.strip_prefix("error:").map_or(stderr, str::trim)
+}
+
+#[test]
+fn prikk_0_60_0s_refusal_document_beside_the_sentence_leaves_every_marker_classification_as_it_was()
+{
+    for (what, stderr, id, expected) in markers_0_60() {
+        let document = refusal_document_0_60(id, message_of(&stderr));
+        // The same classification with the document (0.60.0) and without it (0.54.0 - 0.59.0), on every prikk.
+        for running in [
+            None,
+            Some(V057),
+            Some(V058),
+            Some((0, 59, 0)),
+            Some((0, 60, 0)),
+        ] {
+            let with = classify_format_error(Some(1), document.as_bytes(), &stderr, running);
+            let without = classify_format_error(Some(1), b"", &stderr, running);
+            assert_eq!(with, without, "{what} on {running:?}");
+            assert_eq!(with, expected, "{what} on {running:?}");
+        }
+    }
+    // The one number a prikk can be known to refuse is still the mismatch, with the document beside it.
+    let document = refusal_document_0_60("refused", "unsupported format version: 8");
+    assert_eq!(
+        classify_format_error(Some(1), document.as_bytes(), SAYS_8, Some(V055)),
+        Some(FormatError::Mismatch { format: 8 })
+    );
+}
+
+#[test]
+fn a_refusal_document_that_says_something_else_decides_nothing_and_one_that_is_not_a_report_changes_nothing()
+ {
+    let stderr = SAYS_8;
+    let ordinary = refusal_document_0_60("point-not-found", "no such point: heads/x");
+    let agreeing = refusal_document_0_60("refused", message_of(stderr));
+    // A document whose message is another sentence: a refusal about the thing asked, never a format error, whatever
+    // stderr holds beside it.
+    let upper = refusal_document_0_60("refused", &message_of(stderr).to_uppercase());
+    let longer = refusal_document_0_60("refused", &format!("{} and more", message_of(stderr)));
+    // Or one whose id is another refusal's, though it holds the same words.
+    let another_id = refusal_document_0_60("point-not-found", message_of(stderr));
+    for (what, document) in [
+        ("another refusal", &ordinary),
+        ("another id", &another_id),
+        ("another case", &upper),
+        ("more words", &longer),
+    ] {
+        assert_eq!(
+            classify_format_error(Some(1), document.as_bytes(), stderr, Some(V057)),
+            None,
+            "{what}"
+        );
+    }
+    // A document that agrees is read; one with no message (or an empty one) leaves stderr's sentence as the whole of it;
+    // a text that is no JSON, a document of another schema, a message that is no string and an unknown schema
+    // version are not refusal reports and decide nothing (the sentence stands, as before 0.60.0).
+    let marker = Some(FormatError::Marker { format: Some(8) });
+    for (what, stdout) in [
+        ("agreeing", agreeing.clone().into_bytes()),
+        (
+            "no message",
+            br#"{"schema_version": "refusal-v1", "refusal": "refused"}"#.to_vec(),
+        ),
+        (
+            "an empty message",
+            br#"{"schema_version": "refusal-v1", "refusal": "refused", "message": ""}"#.to_vec(),
+        ),
+        (
+            "truncated",
+            b"{\"schema_version\": \"refusal-v1\", \"refusal\": ".to_vec(),
+        ),
+        ("not json", b"unsupported".to_vec()),
+        (
+            "another schema",
+            br#"{"schema_version": "verify-report-v1", "message": "x"}"#.to_vec(),
+        ),
+        (
+            "an unknown refusal schema",
+            br#"{"schema_version": "refusal-v2", "message": "x"}"#.to_vec(),
+        ),
+        (
+            "a message that is no string",
+            br#"{"schema_version": "refusal-v1", "message": 7}"#.to_vec(),
+        ),
+    ] {
+        assert_eq!(
+            classify_format_error(Some(1), &stdout, stderr, Some(V057)),
+            marker,
+            "{what}"
+        );
+    }
+    // Nothing about the exit code moves with the document.
+    for code in [Some(0), Some(2), None] {
+        assert_eq!(
+            classify_format_error(code, agreeing.as_bytes(), stderr, Some(V057)),
+            None
+        );
+    }
+}

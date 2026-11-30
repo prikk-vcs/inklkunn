@@ -52,18 +52,25 @@ pub enum FormatError {
 /// Whether a failed run of prikk is its `unsupported format version: N` or its integrity error for a marker that is not
 /// a format number ([`unreadable_format_marker`]), and what that is.
 ///
-/// The conditions are the same for every caller: the exit code is 1, stdout holds no `refusal-v1` report (a refusal
-/// about the thing asked is not this), and `stderr` is, whole, prikk's sentence with a decimal number of at most nine
-/// digits and no leading zero ([`unsupported_format_version`]), or prikk's integrity-error sentence whole. `prikk` is
-/// the running prikk's version when it is known; **an unknown version is never read as one that refuses**. The integrity
-/// error is a damaged marker on every prikk: it names no format that another could read.
+/// The conditions are the same for every caller: the exit code is 1, and `stderr` is, whole, prikk's sentence with a
+/// decimal number of at most nine digits and no leading zero ([`unsupported_format_version`]), or one of the marker
+/// sentences ([`unreadable_format_marker`]) whole. **A `refusal-v1` document on stdout** (prikk 0.60.0 prints one for
+/// every refusing command with a JSON form, the marker's refusals included, always beside the same prose on stderr) **is
+/// read, and must agree**: its `message` is, whole, the sentence stderr holds (prikk's own `message` is the prose
+/// without `error: `), and its `refusal` id is one of the two prikk 0.60.0 gives these sentences (measured: `refused` for
+/// `unsupported format version` and the killed `init`, `damaged-repository` for the integrity errors); the id set is
+/// open, so any other id, like a message that says something else, is a refusal about the thing asked and is not this.
+/// A document that is not JSON, that is of another schema, or whose shape is not a refusal's, is not a refusal report and
+/// decides nothing (the sentence stands, as it did on every prikk before 0.60.0). `prikk` is the running prikk's
+/// version when it is known; **an unknown version is never read as one that refuses**. The integrity error is a damaged
+/// marker on every prikk: it names no format that another could read.
 pub fn classify_format_error(
     code: Option<i32>,
     stdout: &[u8],
     stderr: &str,
     prikk: Option<Version>,
 ) -> Option<FormatError> {
-    if code != Some(1) || is_refusal_report(stdout) {
+    if code != Some(1) || !refusal_document_agrees(stdout, stderr) {
         return None;
     }
     let Some(format) = unsupported_format_version(stderr) else {
@@ -82,13 +89,41 @@ pub fn classify_format_error(
     })
 }
 
-/// Is `stdout` prikk's `refusal-v1` report?
-pub(crate) fn is_refusal_report(stdout: &[u8]) -> bool {
+/// The ids prikk 0.60.0 prints for the format marker's sentences (measured on the release binary, over `status`, `log`
+/// and `verify`).
+const MARKER_REFUSAL_IDS: [&str; 2] = ["refused", "damaged-repository"];
+
+/// Is `stdout` free of a `refusal-v1` report that says something other than `stderr` does? No report: yes. A report
+/// with no message (or an empty one) or no id: that part is not held against it, stderr is all there is to read. A
+/// report whose `message` is `stderr`'s sentence, whole and without its `error: ` prefix, and whose id is one of
+/// [`MARKER_REFUSAL_IDS`]: yes. Any other report: no.
+fn refusal_document_agrees(stdout: &[u8], stderr: &str) -> bool {
     #[derive(serde::Deserialize)]
     struct Head {
         schema_version: String,
+        #[serde(default)]
+        refusal: Option<String>,
+        #[serde(default)]
+        message: Option<String>,
     }
-    serde_json::from_slice::<Head>(stdout).is_ok_and(|h| h.schema_version == "refusal-v1")
+    let Ok(head) = serde_json::from_slice::<Head>(stdout) else {
+        return true;
+    };
+    if head.schema_version != "refusal-v1" {
+        return true;
+    }
+    let said = stderr.trim();
+    let said = said.strip_prefix("error:").map_or(said, str::trim);
+    let message_agrees = head
+        .message
+        .as_deref()
+        .map(str::trim)
+        .is_none_or(|m| m.is_empty() || m == said);
+    let id_agrees = head
+        .refusal
+        .as_deref()
+        .is_none_or(|id| MARKER_REFUSAL_IDS.contains(&id));
+    message_agrees && id_agrees
 }
 
 /// What an operator is told of a repository a prikk that is known not to read it was asked to open. It names the

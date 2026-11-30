@@ -978,15 +978,24 @@ fn the_same_sentence_from_a_prikk_that_reads_the_format_is_a_damaged_or_unknown_
             "{what}: {e:?}"
         );
     }
-    let mut with_report = run_of(1 << 8, "error: unsupported format version: 8\n");
-    with_report.stdout = br#"{"schema_version":"refusal-v1","refusal":"x","reason":null,"message":"unsupported format version: 8"}"#.to_vec();
-    let e = outcome(&new.binary(), "commit", with_report, 1 << 30).unwrap_err();
+    // prikk 0.60.0 prints a `refusal-v1` document for this refusal too, with the same prose: it agrees with stderr and
+    // the classification stands. A document that says another sentence is a refusal about the thing asked.
+    let mut agreeing = run_of(1 << 8, "error: unsupported format version: 8\n");
+    agreeing.stdout = br#"{"schema_version": "refusal-v1", "command": "status", "refusal": "refused", "reason": null, "message": "unsupported format version: 8", "details": null}"#.to_vec();
+    let e = outcome(&new.binary(), "commit", agreeing, 1 << 30).unwrap_err();
+    assert!(
+        matches!(e, SignerError::FormatMarker { version: Some(8) }),
+        "a refusal-v1 report that says the same: {e:?}"
+    );
+    let mut other = run_of(1 << 8, "error: unsupported format version: 8\n");
+    other.stdout = br#"{"schema_version":"refusal-v1","refusal":"x","reason":null,"message":"something else"}"#.to_vec();
+    let e = outcome(&new.binary(), "commit", other, 1 << 30).unwrap_err();
     assert!(
         !matches!(
             e,
             SignerError::FormatMarker { .. } | SignerError::UnsupportedFormat { .. }
         ),
-        "a refusal-v1 report: {e:?}"
+        "a refusal-v1 report that says another sentence: {e:?}"
     );
 }
 
@@ -1068,6 +1077,53 @@ fn a_refusal_v1_on_exit_1_is_the_refusal_for_verify_worktree_status_and_status_a
             Some(SignerError::Refused(
                 "the queue is not readable: x".to_owned()
             )),
+            "{verb}"
+        );
+    }
+}
+
+/// What prikk 0.60.0 printed for a damaged or unknown format marker over `verify --format json`, `worktree-status
+/// --format json` and `status --format json` (measured on the release binary, 2026-12-01): the document on stdout and
+/// the same prose on stderr. The signer reads it as it read the prose alone on 0.54 - 0.59.
+#[test]
+fn a_refusal_v1_for_a_damaged_marker_is_a_damaged_marker_for_verify_worktree_status_and_status() {
+    let integrity = "integrity error: the repository format marker .prikk/FORMAT holds \"8\\r\", which is not a format number this version reads (it reads formats 6, 7 and 8)";
+    let document = |id: &str, message: &str| {
+        format!(
+            r#"{{"schema_version": "refusal-v1", "command": "verify", "refusal": "{id}", "reason": null, "message": {}, "details": null}}"#,
+            serde_json::to_string(message).unwrap()
+        )
+    };
+    for (id, message, version) in [
+        ("refused", "unsupported format version: 8", Some(8)),
+        ("refused", "unsupported format version: 9", Some(9)),
+        ("damaged-repository", integrity, None),
+    ] {
+        let f = SaysFixture::new(
+            "marker",
+            &document(id, message),
+            &format!("error: {message}\n"),
+            1,
+        );
+        for (verb, answer) in f.answers() {
+            assert_eq!(
+                answer,
+                Some(SignerError::FormatMarker { version }),
+                "{verb}: {message}"
+            );
+        }
+    }
+    // A refusal that is about something else keeps its words.
+    let f = SaysFixture::new(
+        "marker-else",
+        &document("point-not-found", "no such point: heads/x"),
+        "error: no such point: heads/x\n",
+        1,
+    );
+    for (verb, answer) in f.answers() {
+        assert_eq!(
+            answer,
+            Some(SignerError::Refused("no such point: heads/x".to_owned())),
             "{verb}"
         );
     }

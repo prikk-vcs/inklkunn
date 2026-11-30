@@ -366,6 +366,22 @@ fn scrub(text: &str) -> String {
     out
 }
 
+/// prikk's `unsupported format version: N` or its integrity error for a marker that is not a format number: the driver's
+/// classifier, with the same conditions (exit 1, the sentence whole on `stderr`, and a `refusal-v1` report on stdout
+/// agreeing with it, as prikk 0.60.0 prints one). Whether it is a mismatch or a damaged marker depends on the running
+/// prikk's version, which is asked only now (M17).
+fn format_error(binary: &std::ffi::OsStr, run: &Run, stderr: &str) -> Option<SignerError> {
+    let code = run.status.code();
+    classify_format_error(code, &run.stdout, stderr, None)?;
+    let running = inklkunn_prikk::probe_version(binary);
+    match classify_format_error(code, &run.stdout, stderr, running)? {
+        FormatError::Mismatch { format } => {
+            Some(SignerError::UnsupportedFormat { version: format })
+        }
+        FormatError::Marker { format } => Some(SignerError::FormatMarker { version: format }),
+    }
+}
+
 /// The outcome of a confined call, read in the signer's terms.
 fn outcome(
     binary: &std::ffi::OsStr,
@@ -404,21 +420,8 @@ fn outcome(
             .strip_prefix("error:")
             .map_or(stderr.as_str(), str::trim)
             .to_owned();
-        // prikk's `unsupported format version: N`: the driver's classifier, with the same conditions (exit 1, no
-        // `refusal-v1` report, the sentence whole). Whether it is a mismatch or a damaged marker depends on the running
-        // prikk's version, which is asked only now (M17).
-        let code = run.status.code();
-        if classify_format_error(code, &run.stdout, &stderr, None).is_some() {
-            let running = inklkunn_prikk::probe_version(binary);
-            match classify_format_error(code, &run.stdout, &stderr, running) {
-                Some(FormatError::Mismatch { format }) => {
-                    return Err(SignerError::UnsupportedFormat { version: format });
-                }
-                Some(FormatError::Marker { format }) => {
-                    return Err(SignerError::FormatMarker { version: format });
-                }
-                None => {}
-            }
+        if let Some(e) = format_error(binary, &run, &stderr) {
+            return Err(e);
         }
         return Err(SignerError::Refused(if text.is_empty() {
             format!("`{verb}` exited {} without a reason", run.status)
@@ -784,6 +787,13 @@ fn report_outcome(
         if let Some(r) = refusal
             && !run.died_of_ceiling()
         {
+            // prikk 0.60.0 prints this document for a refusal of the format marker too, with the same prose on stderr:
+            // what the sentences say is classified before the document's words are taken for the whole of it.
+            let stderr =
+                scrub(without_lock_wait_lines(String::from_utf8_lossy(&run.stderr).trim()).trim());
+            if let Some(e) = format_error(binary, &run, &stderr) {
+                return Err(e);
+            }
             let message = scrub(r.message.trim());
             if !message.is_empty() {
                 return Err(SignerError::Refused(message));
