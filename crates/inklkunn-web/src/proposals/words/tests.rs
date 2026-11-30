@@ -95,3 +95,40 @@ fn each_refusal_of_a_files_removal_says_what_is_wrong_in_its_own_sentence_and_ne
     japanese.dedup();
     assert_eq!(japanese.len(), 5);
 }
+
+/// S-2: the refusal of a removal of a file that too many pages show says so in its own sentence in both languages, **with the link graph's
+/// own bound** (the constant, never a copy of it), and is none of the generic refusals (*could not be read now*, *the form was not
+/// complete*).
+#[test]
+fn the_refusal_for_a_file_on_too_many_pages_names_the_graphs_own_bound_in_both_languages_and_is_no_generic_one()
+ {
+    use inklkunn_core::proposal::Invalid;
+    let bound = inklkunn_core::read::MAX_BACKLINKS.to_string();
+    let refused = ProposalError::Invalid(Invalid::AttachmentOnTooManyPages);
+    let en = T::new(EN);
+    let page = refusal(en, &refused).expect("a page of its own");
+    assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        page.paragraphs,
+        [format!(
+            "This file is shown or linked on {bound} or more pages, too many to check their protections, so its removal cannot be accepted."
+        )]
+    );
+    let ja = T::new(Lang::from_def(&JA_DEF));
+    let page = refusal(ja, &refused).expect("a page of its own");
+    assert_eq!(
+        page.paragraphs,
+        [format!(
+            "このファイルは {bound} 件以上のページで表示またはリンクされています。保護を確認しきれないため、このファイルの削除は受け入れられません。"
+        )]
+    );
+    // Not the words of a tip that could not be read, and not the form's.
+    for lang in [en, ja] {
+        let said = refusal(lang, &refused).expect("a page").paragraphs;
+        assert!(!said.contains(&lang.get(Key::UnavailableBody)), "{said:?}");
+        assert!(
+            !said.contains(&lang.get(Key::InvalidIncomplete)),
+            "{said:?}"
+        );
+    }
+}

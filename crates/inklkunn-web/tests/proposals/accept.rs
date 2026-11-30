@@ -608,6 +608,21 @@ fn cases() -> Vec<Case> {
             ],
         },
         Case {
+            name: "a file shown or linked by too many pages to check their protections (S-2)",
+            answer: || {
+                Err(AcceptFailure::Proposal(ProposalError::Invalid(
+                    Invalid::AttachmentOnTooManyPages,
+                )))
+            },
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            english: &[
+                "This file is shown or linked on 500 or more pages, too many to check their protections, so its removal cannot be accepted.",
+            ],
+            japanese: &[
+                "このファイルは 500 件以上のページで表示またはリンクされています。保護を確認しきれないため、このファイルの削除は受け入れられません。",
+            ],
+        },
+        Case {
             name: "the rules of the wiki cannot be read",
             answer: || {
                 Err(AcceptFailure::RulesUnreadable(ReadFault::from_stored(

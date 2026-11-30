@@ -2055,7 +2055,11 @@ async fn an_account_that_may_not_accept_is_told_the_same_with_no_signer_as_with_
         assert_eq!(problem_type(&a), urn("forbidden"));
         answers.insert(format!("{:?}", told(&a)));
     }
-    assert_eq!(answers.len(), 1, "the two servers tell it alike: {answers:?}");
+    assert_eq!(
+        answers.len(),
+        1,
+        "the two servers tell it alike: {answers:?}"
+    );
     // The same account on the server with no signer, once it may accept, hears what is missing.
     let a = post(
         &without.w,
@@ -2139,6 +2143,102 @@ async fn the_accept_handler_asks_the_acceptors_authorization_before_it_says_the_
     .await;
     assert_eq!(a.status, 403, "{}", a.text());
     assert_eq!(problem_type(&a), urn("forbidden"));
+}
+
+/// S-2: **the removal of a file that [`MAX_BACKLINKS`](inklkunn_core::read::MAX_BACKLINKS) or more pages show is told for what it is**: `422
+/// unacceptable` with its own `reason`, the sentence in the caller's language with the bound, and **no `proposal.base_unreadable` line**
+/// (nothing failed, and asking again will not help). The real acceptor over a repository of that many pages; the proposal is made through
+/// the service (the API has no endpoint that removes a file).
+#[tokio::test]
+async fn a_file_shown_by_too_many_pages_is_refused_at_acceptance_as_its_own_reason_and_logs_no_unreadable_base()
+ {
+    use inklkunn_core::proposal::ProposalEdit;
+    use inklkunn_core::read::MAX_BACKLINKS;
+    let pages: Vec<(String, String)> = (0..MAX_BACKLINKS)
+        .map(|n| {
+            (
+                format!("pages/Tray {n:04}.md"),
+                format!("---\ntitle: Tray {n:04}\n---\n\nSee ![[tray.png]].\n"),
+            )
+        })
+        .collect();
+    let mut extra: Vec<(&str, &str)> = pages
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+    extra.push(("attachments/tray.png", "the bytes of the tray"));
+    extra.push(("attachments/tray.png.meta.yaml", "license: CC0\n"));
+    let (c, _dir) = with_acceptor(cast_over(&extra));
+    let held =
+        c.w.services
+            .proposals
+            .create_and_submit(
+                &principal(&c.contributor),
+                &c.w.wiki,
+                None,
+                ProposalEdit {
+                    summary: "Remove the tray".to_owned(),
+                    files: ["attachments/tray.png", "attachments/tray.png.meta.yaml"]
+                        .iter()
+                        .map(|path| inklkunn_store::FileChange {
+                            path: (*path).to_owned(),
+                            text: None,
+                        })
+                        .collect(),
+                    ..ProposalEdit::default()
+                },
+            )
+            .unwrap();
+    let accept = format!("{API}/proposals/{}/acceptances", held.id);
+    let tag = quoted(&format!("{}-r1", held.id));
+    let bound = MAX_BACKLINKS.to_string();
+    for (language, sentence) in [
+        (
+            "en",
+            format!(
+                "This file is shown or linked on {bound} or more pages, too many to check their protections, so its removal cannot be accepted."
+            ),
+        ),
+        (
+            "ja",
+            format!(
+                "このファイルは {bound} 件以上のページで表示またはリンクされています。保護を確認しきれないため、このファイルの削除は受け入れられません。"
+            ),
+        ),
+    ] {
+        let a = post(
+            &c.w,
+            &accept,
+            &[
+                token("accept", &c.maintainer),
+                tag.clone(),
+                ("accept-language", language.to_owned()),
+            ],
+            "{}".to_owned(),
+        )
+        .await;
+        assert_eq!(a.status, 422, "{}", a.text());
+        assert_eq!(problem_type(&a), urn("unacceptable"));
+        assert_eq!(a.json().at("/reason"), "attachment-on-too-many-pages");
+        assert!(
+            a.json().at("/detail").as_str().unwrap().contains(&sentence),
+            "{language}: {}",
+            a.text()
+        );
+    }
+    // Nothing failed: no warning that the tip could not be read, and no line of that event at all.
+    let logged = c.w.logged();
+    assert!(
+        logged.iter().all(|line| !line.contains("base_unreadable")),
+        "{logged:?}"
+    );
+    // The proposal is where it was.
+    let record =
+        c.w.services
+            .proposals
+            .get(&principal(&c.maintainer), &c.w.wiki, &held.id)
+            .unwrap();
+    assert_eq!(record.state, inklkunn_store::ProposalState::HeldForReview);
 }
 
 // ------------------------------------------------------------------------------------ what only curation sets (K-T5)

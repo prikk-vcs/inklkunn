@@ -720,6 +720,77 @@ async fn the_removal_form_and_the_proposal_say_what_the_protection_of_a_page_tha
     );
 }
 
+/// S-2: **a file that the link graph cannot list all the pages of** (`MAX_BACKLINKS` or more) says so on the removal's form and on the
+/// proposal's page, in each language, before anyone tries to accept it: *its removal cannot be accepted*. A file on fewer pages says
+/// nothing of the kind. (What the acceptance does is `inklkunn-core`'s `acceptance::tests::protections`, and the API's own test.)
+#[tokio::test]
+async fn the_removal_form_and_the_proposal_say_that_a_file_on_too_many_pages_cannot_be_removed() {
+    use inklkunn_core::read::MAX_BACKLINKS;
+    let sentence = format!(
+        "This file is shown or linked on {MAX_BACKLINKS} or more pages, too many to check their protections, so its removal cannot be accepted."
+    );
+    let japanese = format!(
+        "このファイルは {MAX_BACKLINKS} 件以上のページで表示またはリンクされています。保護を確認しきれないため、このファイルの削除は受け入れられません。"
+    );
+    let pages_of = |count: usize| -> Vec<(String, String)> {
+        (0..count)
+            .map(|n| {
+                (
+                    format!("pages/Tray {n:04}.md"),
+                    format!("---\ntitle: Tray {n:04}\n---\n\nSee ![[tray.png]].\n"),
+                )
+            })
+            .collect()
+    };
+    for (count, said) in [(MAX_BACKLINKS - 1, false), (MAX_BACKLINKS, true)] {
+        let e = with_attachment().await;
+        let pages = pages_of(count);
+        let files: Vec<(&str, &str)> = pages
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect();
+        e.w.fake.set_files(&files);
+        let form = get_as(
+            &e.w,
+            "/handbook/-/attachment-remove/tray.png",
+            Some(&e.author),
+        )
+        .await;
+        assert_eq!(form.status, StatusCode::OK, "{}", form.body());
+        let body = form.body();
+        assert_eq!(body.contains(&sentence), said, "{count}: {body}");
+        assert!(
+            body.contains("Pages at the tip that show or link to this file:"),
+            "{body}"
+        );
+        // The proposal is made all the same (a page may stop showing the file before it is accepted); its page says it.
+        let made = post_form(
+            &e.w,
+            "/handbook/-/attachment-remove/tray.png",
+            Some(&e.author),
+            &[("summary", ""), ("tip", &tip_of(&body))],
+        )
+        .await;
+        assert_eq!(made.status, StatusCode::SEE_OTHER, "{}", made.body());
+        let at = made.header("location").unwrap().to_owned();
+        let page = get_as(&e.w, &at, Some(&e.author)).await;
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body());
+        assert_eq!(page.body().contains(&sentence), said, "{count}");
+        let ja = crate::common::request(
+            &e.w,
+            crate::common::APP,
+            "GET",
+            &at,
+            &[
+                ("x-test-account", e.author.as_str()),
+                ("cookie", "inklkunn_lang=ja"),
+            ],
+        )
+        .await;
+        assert_eq!(ja.body().contains(&japanese), said, "{count}");
+    }
+}
+
 /// N-6: each of the two actions on the page about a file is offered to whoever the route behind it serves, and to no one else: *propose
 /// removal* to whoever may propose, *hide this file* to the `moderate` rung. Asked of nobody signed in, an observer, a contributor and the
 /// moderator, on the page of a file and of a file that is hidden; and each offer is checked against the route it leads to.

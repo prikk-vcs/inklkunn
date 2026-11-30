@@ -660,10 +660,7 @@ fn embedding_pages(ctx: &Ctx, t: T, path: &str) -> (String, Vec<LinkView>) {
                     t,
                     inklkunn_core::proposal::Invalid::AttachmentOnTooManyPages,
                 );
-                (
-                    format!("{said} {}", t.get(Key::AttachmentPagesIntro)),
-                    links,
-                )
+                ([said, t.get(Key::AttachmentPagesIntro)].join(" "), links)
             } else {
                 (t.get(Key::AttachmentPagesIntro), links)
             }

@@ -1184,11 +1184,10 @@ pub(crate) fn draw(
             crate::attachment::embedding_page_paths(ctx, Some(record.view.as_str()), &removed);
         // A file shown by too many pages to list them cannot be removed by an acceptance (S-2): said here, before anyone tries.
         if embedding.too_many {
-            notes.push(
-                t.msg(Key::InvalidAttachmentOnTooManyPages)
-                    .with("limit", inklkunn_core::read::MAX_BACKLINKS)
-                    .html(),
-            );
+            notes.push(crate::catalog::plain(&words::invalid_text(
+                t,
+                inklkunn_core::proposal::Invalid::AttachmentOnTooManyPages,
+            )));
         }
         let touched: Vec<String> = touched.iter().cloned().chain(embedding.paths).collect();
         crate::protections::views(
