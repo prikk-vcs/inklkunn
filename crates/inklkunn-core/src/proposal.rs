@@ -1933,7 +1933,11 @@ impl ProposalService {
     /// *Accept* on the proposal, **first and before anything else is read** (RFC 004 D-4: the acceptance
     /// authorizes before it takes the lease): the account that may accept it, or *not allowed*. Only an
     /// account accepts; the system principal's changes have no proposal.
-    pub(crate) fn authorize_accept(
+    ///
+    /// **The one question** "may this principal accept this proposal?": the acceptance asks it as its step 0, and a surface that
+    /// must know the answer before it says anything else about accepting (the write API's handler, which says that the server
+    /// cannot sign only to an account that may accept) asks the same, never a copy of it.
+    pub fn authorize_accept(
         &self,
         principal: &Principal,
         wiki: &WikiRecord,

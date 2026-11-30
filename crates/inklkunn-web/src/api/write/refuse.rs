@@ -268,6 +268,7 @@ pub(crate) fn acceptance_problem(failure: AcceptFailure, log: &dyn Fn(Line)) -> 
             Problem::new(Code::Unavailable)
                 .named("reason", "keys-missing")
                 .detailed(Key::ProblemKeysMissingDetail)
+                .hinted(Key::ProblemKeysMissingHint)
                 .without_retry_after()
         }
         AcceptFailure::NeedsRecovery(flag) => {

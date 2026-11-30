@@ -1056,6 +1056,10 @@ pub const CATALOG: &[Entry] = &[
         "problem.keys_missing.detail",
         "This wiki cannot take changes until the operator restores its keys. Nothing was done.",
     ),
+    msg(
+        "problem.keys_missing.hint",
+        "The person who runs this wiki has to restore its keys. Sending the request again does not help until they have.",
+    ),
     msg("problem.needs_recovery.title", "The wiki needs recovery"),
     msg(
         "problem.needs_recovery.detail",

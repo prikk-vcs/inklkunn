@@ -444,6 +444,8 @@ pub(crate) struct Problem {
     no_waiting: bool,
     /// A sentence that stands in for the code's own `detail`.
     detail: Option<Key>,
+    /// A sentence that stands in for the code's own `hint`.
+    hint: Option<Key>,
 }
 
 impl Problem {
@@ -456,6 +458,7 @@ impl Problem {
             retry_after: None,
             no_waiting: false,
             detail: None,
+            hint: None,
         }
     }
 
@@ -473,6 +476,14 @@ impl Problem {
     #[must_use]
     pub(crate) fn detailed(mut self, detail: Key) -> Problem {
         self.detail = Some(detail);
+        self
+    }
+
+    /// This sentence for the `hint`, in place of the code's own: for a case whose `reason` the general hint contradicts (the
+    /// general `unavailable` hint says to try again, which is no advice where only the operator's act mends it).
+    #[must_use]
+    pub(crate) fn hinted(mut self, hint: Key) -> Problem {
+        self.hint = Some(hint);
         self
     }
 
@@ -518,6 +529,7 @@ impl Problem {
     pub(crate) fn body(&self, t: T) -> Value {
         let (title, detail, hint) = self.code.keys();
         let detail = self.detail.unwrap_or(detail);
+        let hint = self.hint.unwrap_or(hint);
         let say = |key: Key| {
             let mut msg = t.msg(key);
             for (name, value) in self.named.iter().chain(&self.said) {

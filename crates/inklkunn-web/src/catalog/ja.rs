@@ -1133,6 +1133,10 @@ pub const CATALOG: &[Entry] = &[
         "problem.keys_missing.detail",
         "この Wiki を運営している人が鍵を復元するまで、この Wiki は変更を受け付けられません。何も行われていません。",
     ),
+    msg(
+        "problem.keys_missing.hint",
+        "この Wiki を運営している人が鍵を復元する必要があります。復元されるまで、同じリクエストをもう一度送っても結果は変わりません。",
+    ),
     msg("problem.needs_recovery.title", "Wiki の復旧が必要です"),
     msg(
         "problem.needs_recovery.detail",

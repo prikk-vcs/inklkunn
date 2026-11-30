@@ -200,13 +200,23 @@ pub(crate) async fn accept(
         |req, fields| {
             fields.end()?;
             let id = req.proposal()?;
+            // The acceptor's own authorization, asked first: the question the acceptance asks as its step 0
+            // (`ProposalService::authorize_accept`), not a copy of it. An account that may not accept hears
+            // *forbidden* (or *restricted*) whatever the build or the server lacks, so a server with no signer
+            // tells it nothing a server with one would not; only an account that may accept learns what is
+            // missing below.
+            req.services
+                .proposals
+                .authorize_accept(&req.principal, &req.wiki, &id)
+                .map_err(|error| req.refusal(error))?;
             let revision = req.based_on(&id)?;
-            // Not served by this build: said after the checks an acceptance makes first, so a caller who may
-            // not accept hears *forbidden*, not what the build lacks.
+            // Not served by this build: said after that authorization, so a caller who may not accept hears
+            // *forbidden*, not what the build lacks.
             let acceptor = req.services.acceptor.as_ref().ok_or_else(|| {
                 Problem::new(Code::NotAvailable).member("feature", json!("accept"))
             })?;
             // Served, but started without the means to sign: its own problem, so a caller can tell the two apart.
+            // Said only to an account that may accept (above).
             if !acceptor.is_configured() {
                 return Err(Problem::new(Code::SigningNotConfigured));
             }

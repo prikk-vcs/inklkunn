@@ -220,6 +220,52 @@ async fn keys_missing_is_unavailable_and_does_not_say_to_retry_where_the_other_u
     );
 }
 
+/// The `hint` of the problem the failure comes to, in the language asked for.
+async fn hint_of(failure: &AcceptFailure, language: &str) -> String {
+    let mut c = cast();
+    let p = open(&c, &c.contributor, true).await;
+    serving(&mut c, failure.clone());
+    let accept = format!("{API}/proposals/{}/acceptances", id_of(&p));
+    let a = post(
+        &c.w,
+        &accept,
+        &[
+            token("accept", &c.maintainer),
+            tag_header(&p),
+            ("accept-language", language.to_owned()),
+        ],
+        "{}".to_owned(),
+    )
+    .await;
+    a.json()
+        .pointer("/hint")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned)
+        .unwrap_or_default()
+}
+
+/// S-4: **the hint of a wiki whose keys are missing says who has to act**, in both languages, in the catalog's words for that person;
+/// it does not say to try again (the answer has no `Retry-After`), which the other `unavailable` answer's hint does.
+#[tokio::test]
+async fn keys_missing_has_its_own_hint_that_names_the_person_who_runs_the_wiki_in_both_languages() {
+    let en = hint_of(&AcceptFailure::KeysMissing, "en").await;
+    assert_eq!(
+        en,
+        "The person who runs this wiki has to restore its keys. Sending the request again does not help until they have."
+    );
+    let ja = hint_of(&AcceptFailure::KeysMissing, "ja").await;
+    assert_eq!(
+        ja,
+        "この Wiki を運営している人が鍵を復元する必要があります。復元されるまで、同じリクエストをもう一度送っても結果は変わりません。"
+    );
+    assert!(!en.contains("Try again"), "{en}");
+    // The other `unavailable` answer keeps the general hint.
+    let general = hint_of(&AcceptFailure::Unavailable("the store".to_owned()), "en").await;
+    assert_eq!(general, "Try again in a little while.");
+    let general_ja = hint_of(&AcceptFailure::Unavailable("the store".to_owned()), "ja").await;
+    assert_ne!(ja, general_ja);
+}
+
 #[tokio::test]
 async fn each_code_and_each_name_of_a_refusal_is_written_in_the_description_of_the_api() {
     let w = cast().w;

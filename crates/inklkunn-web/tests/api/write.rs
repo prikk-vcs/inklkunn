@@ -2015,6 +2015,132 @@ async fn a_server_started_without_the_means_to_sign_answers_signing_not_configur
     assert_eq!(record.state, inklkunn_store::ProposalState::HeldForReview);
 }
 
+/// What the API says of a refusal that does not depend on the request: its type, status, title, detail and hint.
+fn told(a: &Answer) -> (u16, Value, Value, Value, Value) {
+    let json = a.json();
+    (
+        a.status.as_u16(),
+        json.at("/type").clone(),
+        json.at("/title").clone(),
+        json.at("/detail").clone(),
+        json.at("/hint").clone(),
+    )
+}
+
+/// S-3: **an account that may not accept hears the same thing on a server with no signer as on one with a signer**: *forbidden*,
+/// never what the server lacks. Only an account that may accept hears `signing-not-configured`.
+#[tokio::test]
+async fn an_account_that_may_not_accept_is_told_the_same_with_no_signer_as_with_one() {
+    // The contributor's token carries the scope `accept`, and the account's role is below it.
+    let (with, _dir) = with_acceptor(cast());
+    let mut without = cast();
+    let (p_with, p_without) = (
+        open(&with, &with.contributor, true).await,
+        open(&without, &without.contributor, true).await,
+    );
+    without.w.services = std::sync::Arc::new(inklkunn_web::Services {
+        acceptor: Some(std::sync::Arc::new(inklkunn_web::NoSigner)),
+        ..(*without.w.services).clone()
+    });
+    let mut answers = Vec::new();
+    for (c, p) in [(&with, &p_with), (&without, &p_without)] {
+        let a = post(
+            &c.w,
+            &format!("{API}/proposals/{}/acceptances", id_of(p)),
+            &[token("accept", &c.contributor), tag_header(p)],
+            "{}".to_owned(),
+        )
+        .await;
+        assert_eq!(a.status, 403, "{}", a.text());
+        assert_eq!(problem_type(&a), urn("forbidden"));
+        answers.push(told(&a));
+    }
+    assert_eq!(answers[0], answers[1], "the two servers tell it alike");
+    // The same account on the server with no signer, once it may accept, hears what is missing.
+    let a = post(
+        &without.w,
+        &format!("{API}/proposals/{}/acceptances", id_of(&p_without)),
+        &[token("accept", &without.maintainer), tag_header(&p_without)],
+        "{}".to_owned(),
+    )
+    .await;
+    assert_eq!(a.status, 503, "{}", a.text());
+    assert_eq!(problem_type(&a), urn("signing-not-configured"));
+}
+
+/// An authorization source that holds no grant for anyone (a wiki's visibility, restrictions and rules are the store's own).
+struct NoGrants(inklkunn_core::StoreAuthz);
+
+impl inklkunn_core::AuthzSource for NoGrants {
+    fn visibility(
+        &self,
+        wiki: &inklkunn_store::WikiId,
+    ) -> Result<Option<Visibility>, inklkunn_core::SourceError> {
+        self.0.visibility(wiki)
+    }
+    fn role(
+        &self,
+        _: &AccountId,
+        _: &inklkunn_store::WikiId,
+    ) -> Result<Option<Role>, inklkunn_core::SourceError> {
+        Ok(None)
+    }
+    fn restriction(
+        &self,
+        account: &AccountId,
+        wiki: &inklkunn_store::WikiId,
+        at: i64,
+    ) -> Result<Option<inklkunn_store::RestrictionEvent>, inklkunn_core::SourceError> {
+        self.0.restriction(account, wiki, at)
+    }
+    fn rules(
+        &self,
+        wiki: &inklkunn_store::WikiId,
+    ) -> Result<std::sync::Arc<inklkunn_core::governance::Rules>, inklkunn_core::SourceError> {
+        self.0.rules(wiki)
+    }
+}
+
+/// S-3: **the handler asks the acceptor's own authorization** (`ProposalService::authorize_accept`, the question the acceptance asks as
+/// its step 0), not only the shared start's: where the proposal service refuses the account, a server with no signer answers
+/// *forbidden*, not `signing-not-configured`.
+#[tokio::test]
+async fn the_accept_handler_asks_the_acceptors_authorization_before_it_says_the_server_cannot_sign()
+{
+    let mut c = cast();
+    let p = open(&c, &c.contributor, true).await;
+    let accept = format!("{API}/proposals/{}/acceptances", id_of(&p));
+    let authorizer = inklkunn_core::Authorizer::new(
+        std::sync::Arc::new(NoGrants(inklkunn_core::StoreAuthz::new(
+            c.w.store.clone(),
+            c.w.store.clone(),
+        ))),
+        c.w.audit.clone(),
+    );
+    let proposals = inklkunn_core::proposal::ProposalService::new(
+        c.w.store.clone(),
+        c.w.store.clone(),
+        c.w.store.clone(),
+        authorizer,
+        c.w.services.read.clone(),
+        QuotaConfig::default(),
+    );
+    c.w.services = std::sync::Arc::new(inklkunn_web::Services {
+        acceptor: Some(std::sync::Arc::new(inklkunn_web::NoSigner)),
+        proposals: std::sync::Arc::new(proposals),
+        ..(*c.w.services).clone()
+    });
+    let a = post(
+        &c.w,
+        &accept,
+        &[token("accept", &c.maintainer), tag_header(&p)],
+        "{}".to_owned(),
+    )
+    .await;
+    assert_eq!(a.status, 403, "{}", a.text());
+    assert_eq!(problem_type(&a), urn("forbidden"));
+}
+
 // ------------------------------------------------------------------------------------ what only curation sets (K-T5)
 
 #[tokio::test]

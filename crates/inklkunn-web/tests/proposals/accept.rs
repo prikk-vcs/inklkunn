@@ -1197,3 +1197,45 @@ async fn a_server_started_without_the_means_to_sign_reads_and_refuses_an_accept_
     let page = read(&c, &p, Some(&c.maintainer)).await.body();
     assert!(page.contains("<strong>Held for review</strong>"), "{page}");
 }
+
+/// S-3: **a visitor who may not accept is told the same on a server with no signer as on one with a signer**, and one who may is
+/// told what is missing. The API's handler is held to the same by `tests/api/write.rs`, so the form and the API cannot drift.
+#[tokio::test]
+async fn a_visitor_who_may_not_accept_is_told_the_same_with_no_signer_as_with_one() {
+    let mut with = cast();
+    let p = propose(&with, &with.contributor, "Improve").await;
+    let double = serving(&mut with, Err(AcceptFailure::NotAllowed));
+    let mut without = cast();
+    let q = propose(&without, &without.contributor, "Improve").await;
+    without_a_signer(&mut without);
+    for (a, b) in [
+        (&with.contributor, &without.contributor),
+        (&with.observer, &without.observer),
+    ] {
+        let on_one_with = accept(&with, &p, Some(a), SAME_SITE, "revision=1").await;
+        let on_one_without = accept(&without, &q, Some(b), SAME_SITE, "revision=1").await;
+        assert_eq!(on_one_with.status, StatusCode::FORBIDDEN);
+        assert_eq!(on_one_without.status, StatusCode::FORBIDDEN);
+        for body in [on_one_with.body(), on_one_without.body()] {
+            assert!(body.contains("<h1>Not allowed</h1>"), "{body}");
+            assert!(!body.contains("not set up"), "{body}");
+        }
+    }
+    assert_eq!(double.calls(), 0, "the acceptor was not asked");
+    // An account that may accept is told what is missing.
+    let a = accept(
+        &without,
+        &q,
+        Some(&without.maintainer),
+        SAME_SITE,
+        "revision=1",
+    )
+    .await;
+    assert_eq!(a.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(
+        a.body()
+            .contains("<h1>Accepting is not set up on this server</h1>"),
+        "{}",
+        a.body()
+    );
+}

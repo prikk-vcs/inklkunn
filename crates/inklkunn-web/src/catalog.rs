@@ -781,6 +781,7 @@ keys! {
     ProblemBusyHint => "problem.busy.hint",
     ProblemBackupDetail => "problem.backup.detail",
     ProblemKeysMissingDetail => "problem.keys_missing.detail",
+    ProblemKeysMissingHint => "problem.keys_missing.hint",
     ProblemNeedsRecoveryTitle => "problem.needs_recovery.title",
     ProblemNeedsRecoveryDetail => "problem.needs_recovery.detail",
     ProblemNeedsRecoveryHint => "problem.needs_recovery.hint",
