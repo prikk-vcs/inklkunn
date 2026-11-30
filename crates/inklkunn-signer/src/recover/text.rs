@@ -555,8 +555,43 @@ fn is_id(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// Read the stdout of ``prikk ref complete <ref> --plan-only``: eight lines, in prikk's order, nothing else.
-pub fn parse_completion_plan(stdout: &str) -> Result<CompletionPlan, String> {
+/// The first prikk whose ``ref complete <ref> --plan-only`` prints a ninth line, *the real run needs: the maintainer seed
+/// at <path> (…), which signs as <key id>* (prikk 0.60.0, RFC 172 §2; ledger PK-54 (a)). A plan of an older prikk with
+/// that line is not a text any of them prints, and is refused like any other line that is not prikk's.
+pub const SEED_LINE_FROM: (u64, u64, u64) = (0, 60, 0);
+
+/// The words of the ninth line before the seed's path.
+const SEED_LINE_BEFORE_PATH: &str = "the real run needs: the maintainer seed at ";
+/// The words of the ninth line between the seed's path and the key id, when prikk found the seed: **measured** on prikk
+/// 0.60.0. (When it did not, prikk says `(not found)` there; the signer put the seed in prikk's reach, so a plan that
+/// cannot find it is not read.)
+const SEED_LINE_AFTER_PATH: &str =
+    " (found; a plan does not read it, and the real run refuses if it cannot), which signs as ";
+
+/// Does `line` read, whole, as prikk 0.60.0's ninth line for a plan whose completing key is `key_id`? **The path is not
+/// read** (the signer knows where its seed is; nothing is concluded from what prikk prints of it): it must only be there,
+/// on this one line, with no control character.
+fn is_seed_line(line: &str, key_id: &str) -> bool {
+    let Some(rest) = line.strip_prefix(SEED_LINE_BEFORE_PATH) else {
+        return false;
+    };
+    let Some(path) = rest
+        .strip_suffix(key_id)
+        .and_then(|r| r.strip_suffix(SEED_LINE_AFTER_PATH))
+    else {
+        return false;
+    };
+    !key_id.is_empty() && !path.is_empty() && !path.chars().any(char::is_control)
+}
+
+/// Read the stdout of ``prikk ref complete <ref> --plan-only``: eight lines, in prikk's order, and nothing else, **except
+/// that from prikk 0.60.0 on** (`prikk`, the running prikk's version; an unknown one is never read as that one) **one
+/// ninth line** is read and dropped: the seed line of [`SEED_LINE_FROM`]. Anything else after the eighth line is refused,
+/// as is that line before 0.60.0, or twice, or for another key than the one the plan names.
+pub fn parse_completion_plan(
+    stdout: &str,
+    prikk: Option<(u64, u64, u64)>,
+) -> Result<CompletionPlan, String> {
     let bad = |what: &str| format!("unreadable `ref complete --plan-only` output: {what}");
     let mut lines = stdout.lines().filter(|l| !l.trim().is_empty());
     let mut field = |name: &str| -> Result<String, String> {
@@ -573,10 +608,13 @@ pub fn parse_completion_plan(stdout: &str) -> Result<CompletionPlan, String> {
     let target_line = field("target")?;
     let log_tip = field("log tip")?;
     let sequence = field("sequence")?;
-    let _completing_key = field("completing key")?;
+    let completing_key = field("completing key")?;
     let tail = field("partial tail to remove")?;
-    if lines.next().is_some() {
-        return Err(bad("text after the last line"));
+    if let Some(ninth) = lines.next() {
+        let reads_it = prikk.is_some_and(|v| v >= SEED_LINE_FROM);
+        if !reads_it || !is_seed_line(ninth, &completing_key) || lines.next().is_some() {
+            return Err(bad("text after the last line"));
+        }
     }
     let (target, kind) = target_line
         .split_once(" (")

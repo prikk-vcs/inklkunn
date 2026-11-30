@@ -1256,7 +1256,20 @@ impl Writes {
             0,
             &["ref", "complete", name, "--plan-only"],
         )?;
-        parse_completion_plan(&String::from_utf8_lossy(&out)).map_err(SignerError::Damaged)
+        // The running prikk's version decides whether its ninth line (0.60.0) is part of its plan; an unknown one never
+        // is (the line is then text after the last line). Asked after the plan, only when the plan has a ninth line.
+        let text = String::from_utf8_lossy(&out);
+        let version = if text
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .nth(8)
+            .is_some()
+        {
+            inklkunn_prikk::probe_version(&self.binary)
+        } else {
+            None
+        };
+        parse_completion_plan(&text, version).map_err(SignerError::Damaged)
     }
 
     /// `prikk ref complete <name>` under the maintainer seed: finish another publication's interrupted tail (the one

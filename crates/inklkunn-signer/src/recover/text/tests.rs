@@ -803,7 +803,7 @@ partial tail to remove: 0 byte(s)
 
 #[test]
 fn what_ref_complete_would_write_is_read_strictly() {
-    let p = parse_completion_plan(COMPLETION_PLAN).unwrap();
+    let p = parse_completion_plan(COMPLETION_PLAN, None).unwrap();
     assert_eq!(p.ref_name, "heads/draft");
     assert_eq!(
         p.target,
@@ -818,7 +818,7 @@ fn what_ref_complete_would_write_is_read_strictly() {
         .replace("(none -- first publication for this ref)", &"c".repeat(64))
         .replace("sequence: 1", "sequence: 4")
         .replace("0 byte(s)", "17 byte(s)");
-    let later = parse_completion_plan(&later).unwrap();
+    let later = parse_completion_plan(&later, None).unwrap();
     assert_eq!(later.log_tip, Some("c".repeat(64)));
     assert_eq!((later.sequence, later.partial_tail_bytes), (4, 17));
     // Every shape that is not exactly this is refused, and nothing is concluded from it.
@@ -870,7 +870,84 @@ fn what_ref_complete_would_write_is_read_strictly() {
             "error: heads/draft has no pointer; nothing to complete\n".to_owned(),
         ),
     ] {
-        assert!(parse_completion_plan(&text).is_err(), "{what}");
+        assert!(parse_completion_plan(&text, None).is_err(), "{what}");
+    }
+}
+
+/// The ninth line prikk 0.60.0 prints after those eight (RFC 172 §2; ledger PK-54 (a)), **as measured** on the released
+/// binary by the signer's own call (the seed in the signer's directory, the key id inklkunn's label for the wiki's
+/// maintainer key).
+const SEED_LINE_0_60: &str = "the real run needs: the maintainer seed at /dev/shm/inklkunn-rc-1176327-view-lead/inklkunn-seeds-599963f0a468ac1395fcbf229a36b39e/maintainer.seed (found; a plan does not read it, and the real run refuses if it cannot), which signs as inklkunn-01a22ea9-5ef7-76d7-96e3-2579fcb0b6dc-maintainer";
+/// The label that line names.
+const LABEL_0_60: &str = "inklkunn-01a22ea9-5ef7-76d7-96e3-2579fcb0b6dc-maintainer";
+
+/// The plan of prikk 0.60.0: [`COMPLETION_PLAN`] for the label key, then the measured ninth line.
+fn plan_0_60() -> String {
+    format!(
+        "{}{SEED_LINE_0_60}\n",
+        COMPLETION_PLAN.replace(
+            "completing key: ed25519-d03c81318ad222b9",
+            &format!("completing key: {LABEL_0_60}"),
+        )
+    )
+}
+
+#[test]
+fn the_ninth_line_of_prikk_0_60_0_is_read_from_0_60_0_and_nowhere_else() {
+    let v = |minor| Some((0, minor, 0));
+    let text = plan_0_60();
+    // From 0.60.0 on, the one line is read and dropped: the plan is the one the eight lines say. The path in it is
+    // not read.
+    for running in [v(60), Some((0, 60, 3)), Some((0, 61, 0)), Some((1, 0, 0))] {
+        let p = parse_completion_plan(&text, running).unwrap();
+        assert_eq!(p, parse_completion_plan(COMPLETION_PLAN, None).unwrap());
+    }
+    let elsewhere = text.replace("/dev/shm/", "/srv/keys with spaces/");
+    assert!(parse_completion_plan(&elsewhere, v(60)).is_ok());
+    // Before 0.60.0 no prikk prints it, so a text with it is not prikk's: refused, on every older prikk, and where the
+    // version is not known (an unknown prikk is never read as a new one).
+    for older in [v(54), v(55), v(57), v(58), v(59), Some((0, 59, 9))] {
+        assert!(parse_completion_plan(&text, older).is_err(), "{older:?}");
+    }
+    assert!(parse_completion_plan(&text, None).is_err());
+    // The eight lines alone stay readable on every prikk, 0.60.0 included (a stand-in's text, or a later prikk that
+    // drops the line).
+    assert!(parse_completion_plan(COMPLETION_PLAN, v(60)).is_ok());
+}
+
+#[test]
+fn nothing_but_that_one_line_is_read_after_the_eighth() {
+    let v = Some((0, 60, 0));
+    let text = plan_0_60();
+    let other_key = text.replace(
+        &format!("signs as {LABEL_0_60}"),
+        "signs as ed25519-0000000000000000",
+    );
+    let not_found = text.replace(
+        "(found; a plan does not read it, and the real run refuses if it cannot)",
+        "(not found)",
+    );
+    for (what, bad) in [
+        ("the line twice", format!("{text}{SEED_LINE_0_60}\n")),
+        ("another line after it", format!("{text}note: something\n")),
+        ("another line instead of it", format!("{}note: something\n", text.replace(SEED_LINE_0_60, ""))),
+        ("a key the plan does not name", other_key),
+        ("a seed prikk did not find", not_found),
+        (
+            "no path",
+            text.replace("seed at /dev/shm/inklkunn-rc-1176327-view-lead/inklkunn-seeds-599963f0a468ac1395fcbf229a36b39e/maintainer.seed (", "seed at ("),
+        ),
+        ("a path with a control character", text.replace("maintainer.seed", "maintainer\u{7}.seed")),
+        ("a line that only starts as it does", text.replace(", which signs as", ", which also signs as")),
+        ("the words changed", text.replace("the real run needs:", "the real run requires:")),
+        ("the line before the eighth", {
+            let mut lines: Vec<&str> = text.lines().collect();
+            let ninth = lines.pop().unwrap();
+            lines.insert(7, ninth);
+            format!("{}\n", lines.join("\n"))
+        }),
+    ] {
+        assert!(parse_completion_plan(&bad, v).is_err(), "{what}");
     }
 }
 
