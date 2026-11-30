@@ -623,6 +623,27 @@ impl State {
             .unwrap_or_else(PoisonError::into_inner)
             .retain(|w| w.wiki != *wiki);
     }
+
+    /// Whether a log window **held now** for this wiki's view records an import (an answer from memory: nothing is read, no call of
+    /// prikk's is made, and a window that is not held says no). What a start asks, when it must not read a log.
+    pub(super) fn held_window_records_import(&self, wiki: &WikiId, view: &str) -> bool {
+        self.windows
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|w| w.wiki == *wiki && w.view == view)
+            .any(|w| {
+                w.blocks.iter().any(|change| {
+                    matches!(
+                        change.provenance,
+                        Provenance::Recorded {
+                            imported: Some(_),
+                            ..
+                        }
+                    )
+                })
+            })
+    }
 }
 
 // ------------------------------------------------------------------------------------ reading blocks

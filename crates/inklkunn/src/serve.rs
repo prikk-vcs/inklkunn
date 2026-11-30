@@ -355,6 +355,9 @@ fn prepare_probing(
     // background (the index is derived and kept; a wiki in which nothing is hidden builds nothing).
     // A store that cannot be looked at is said in a line, and the start goes on.
     notes.extend(index_warm::resume_notes(store.list(), |wiki| {
+        // A wiki whose log holds an import is asked for as well (S-1), without a line: nothing is read here, only a window that is
+        // already held is looked at, and a start holds none, so such a wiki is asked for by its first seal or its first page view.
+        read.resume_writes_for_imports(wiki);
         read.resume_writes_background(wiki)
     }));
     let services = Arc::new(Services {

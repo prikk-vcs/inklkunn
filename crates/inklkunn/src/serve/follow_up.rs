@@ -77,6 +77,9 @@ impl FollowUp {
                             .kind(e.log_kind())
                             .emit(&*log);
                     }
+                    // A wiki whose log records an import has its writes index built in the background, so that the notice of its
+                    // pages is there when the next reader comes (S-1); best effort, and a page view asks when this did not.
+                    read.ask_writes_after_seal(&job.wiki);
                 }
                 Kind::Verify => {
                     let checked = verifier.check(&job.wiki);

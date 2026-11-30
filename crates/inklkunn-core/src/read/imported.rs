@@ -24,15 +24,31 @@
 //! read, with its message already read once and kept per tip, the history page's own) says whether a block's message records an
 //! import. A change's number is the key of both.
 //!
-//! # When the index cannot decide, the notice is omitted
+//! # When the index cannot answer, the notice is omitted
 //!
-//! [`PageImport::Unsettled`] is **never a wrong notice and never a wrong absence**: the page is shown without the notice, as
-//! it was before M67, and the next view tries again. It is the answer while the index is **being built** (it does not reach the view's
-//! tip yet: the view builds on within the request's budget and the requests after it go on, so it lasts a few views, not for ever), and
-//! for a path that **more changes than the index lists may have written** (`more`) or that an **import block may or may not have
-//! written** (an unreadable operation, a change too large to list), which are answered only when an imported writer is found anyway.
-//! The bounds below make it the answer too, and say so in their words; **none of them is reached by a page that is not
-//! written more than [`MAX_IMPORT_LINEAGE`] times, in a log not longer than [`MAX_WINDOW`] blocks**.
+//! [`PageImport::Unsettled`] is **never a wrong notice and never a wrong absence**: the page is shown without the notice, as it
+//! was before M67, and the next view tries again. It is the answer while the index is **not built to the view's tip** (a view of the
+//! page **asks** the background build, once, and never builds: S-1; the notice appears on the first view after the background has
+//! built, a few views, not for ever), and for a path that **more changes than the index lists may have written** (`more`) or that an
+//! **import block may or may not have written** (an unreadable operation, a change too large to list), which are answered only when an
+//! imported writer is found anyway. The bounds below make it the answer too, and say so in their words; **none of them is reached by a
+//! page that is not written more than [`MAX_IMPORT_LINEAGE`] times, in a log not longer than [`MAX_WINDOW`] blocks**.
+//!
+//! # A reader never waits for an index build (S-1)
+//!
+//! **A page view does not build the writes index, not a block of it, not within a budget.** It asks, and it does not wait:
+//!
+//! - **The reader's ask.** When the log holds an import and the index does not reach the view's tip, the view calls
+//!   [`WritesBackground::ask`](super::WritesBackground::ask) once with [`AskedFor::Reader`] (the same ask a reader who met *not
+//!   checked yet* makes) and answers [`PageImport::Unsettled`]. The binary's worker builds the index in short bounded steps, niced,
+//!   one prikk process at a time, and hears a reader's ask once a pause. A service **with no background build** (a service no server
+//!   runs) asks nothing and builds nothing: the page is shown without the notice.
+//! - **Before any view.** The background build is also asked **after a seal** ([`ReadService::ask_writes_after_seal`]: off the
+//!   request path, by the follow-up worker) and **at start-up** ([`ReadService::resume_writes_for_imports`]) for a wiki whose log
+//!   window records an import ([`AskedFor::Import`]). At start-up **nothing is read**: the held windows are in memory and none is
+//!   held yet, so a wiki that holds an import and has no hide in force is asked for by **the first view of one of its pages** (the
+//!   reader's ask above) after a restart; that is the price of not reading one log per wiki before the server listens. A seal drops the
+//!   wiki's held windows, so the seal's ask reads the log once for the new tip (one `log`; held, so the next view finds it).
 //!
 //! # The cost of one view, stated
 //!
@@ -43,25 +59,28 @@
 //!   the index's own build hold as well and which is read **once per tip** (one `log`, 200 blocks, shared); a wiki of more than 200
 //!   blocks reads the log once more, to its [`MAX_WINDOW`] blocks, **once per tip**, because an import may be older than the first
 //!   200. Nothing of the index is asked: the answer is *no*, and **no further prikk call is made for the view**.
-//! - **A wiki whose log holds an import**: the same window, and the writes index **brought to the view's tip** within a request's budget
-//!   ([`super::DEFAULT_REQUEST_BUDGET`] and [`super::MAX_INDEXED_SHOWS`]: about a second at the most, and the blocks it builds are
-//!   kept for ever, one `show` for each block that the index did not hold), then at most [`MAX_IMPORT_LINEAGE`] indexed lookups
-//!   of the store (no process) and as many reads of the held window. Once the index reaches the tip, a view costs those lookups and
-//!   **no prikk call**, and a new block costs the index one `show` and the window one `log` per tip.
-//! - **A page view therefore costs at most: one `log` per tip (two for a log of over 200 blocks), a request's one-second budget of the
-//!   index's own build until it reaches the tip, and [`MAX_IMPORT_LINEAGE`] store lookups.** The window is held per tip, the index per
-//!   block, and a view that finds both held makes no call of prikk's. **Nothing is cached per view**: the answer is recomputed from the
-//!   held window and the stored index each time (a few lookups), so a hide, a restore or a rebuilt index is never answered from a stale
+//! - **A wiki whose log holds an import, the index not at the tip yet:** the same window, one indexed read of the store (the index's
+//!   head, no process), and **one ask of the background build** (a call that never blocks). **No `show`, no `log` beyond the window,
+//!   no index block is built, and the view does not wait**: the notice is omitted. The index is built **by the background**, in steps of
+//!   [`BACKGROUND_STEP_SHOWS`](super::BACKGROUND_STEP_SHOWS) blocks that cost a process (one `show` each), kept for ever.
+//! - **A wiki whose log holds an import, the index at the tip:** the same window, then at most [`MAX_IMPORT_LINEAGE`] indexed lookups
+//!   of the store (no process) and as many reads of the held window. **No prikk call.** A new block costs the window one `log` per tip
+//!   and the background one `show` (it is asked after the seal).
+//! - **A page view therefore costs at most: one `log` per tip (two for a log of over 200 blocks), one ask of the background and
+//!   [`MAX_IMPORT_LINEAGE`] store lookups: never an index build, never a `show`.** The window is held per tip, the index per block, and
+//!   a view that finds both held makes no call of prikk's. **Nothing is cached per view**: the answer is recomputed from the held
+//!   window and the stored index each time (a few lookups), so a hide, a restore or a rebuilt index is never answered from a stale
 //!   result.
 //!
-//! The index is built here **whether or not anything is hidden**, as for the form of a hide (it is derived and kept). Only a wiki
-//! whose log holds an import ever asks for it, and the notice of a page of such a wiki is omitted until the index reaches the tip.
+//! The index is built here **whether or not anything is hidden**, as for the form of a hide (it is derived and kept), and only for a
+//! wiki whose log holds an import: the notice of a page of such a wiki is omitted until the background has brought the index to the
+//! tip.
 
 use inklkunn_signer::message::ImportNotice;
 use inklkunn_store::{LastWrite, MaybeWriter, WikiRecord, WriteKind};
 
 use super::history::{ChangeInfo, DEFAULT_WINDOW, Hold, MAX_WINDOW, Provenance, Window};
-use super::{ReadError, ReadService};
+use super::{AskedFor, ReadError, ReadService};
 
 /// The most writers of one path (and the most may-have-written changes that are looked at) one view follows back. A page written more
 /// often is [`PageImport::Unsettled`], unless an imported change is found before the bound.
@@ -171,6 +190,73 @@ impl ReadService {
             .unwrap_or(PageImport::Unsettled)
     }
 
+    /// The log window of `tip` (read once per tip, held as `hold` says) and the number of the oldest change in it that records an
+    /// import: the window of the default size, then, when it holds none and does not reach the log's first block, the log to its
+    /// bound, once for the tip.
+    pub(super) fn import_window(
+        &self,
+        wiki: &WikiRecord,
+        tip: &super::Tip,
+        hold: Hold,
+    ) -> Result<(std::sync::Arc<Window>, Option<u64>), ReadError> {
+        let mut window = self.window_held(wiki, tip, DEFAULT_WINDOW, hold)?;
+        let mut oldest = oldest_import(&window);
+        if oldest.is_none() && !window.is_complete() {
+            // An import may be older than the newest blocks the window holds: the log is read to its bound, once for the tip.
+            window = self.window_held(wiki, tip, MAX_WINDOW, hold)?;
+            oldest = oldest_import(&window);
+        }
+        Ok((window, oldest))
+    }
+
+    /// Whether the log of `tip` records an import, **as the background build decides whether a wiki with no hide in force is its
+    /// work** (S-1): the held window of the tip, read once for the tip when it is not held (the window a page view wants too). A log
+    /// longer than the bound whose first blocks hold none is *no*.
+    pub(super) fn log_records_import(
+        &self,
+        wiki: &WikiRecord,
+        tip: &super::Tip,
+    ) -> Result<bool, ReadError> {
+        Ok(self.import_window(wiki, tip, Hold::Keep)?.1.is_some())
+    }
+
+    /// Whether a window **held now** for the view records an import (memory only: no call of prikk's, no tip).
+    pub(super) fn held_import_in(&self, wiki: &WikiRecord, view: &str) -> bool {
+        self.history
+            .held_window_records_import(&wiki.id, view)
+    }
+
+    /// **A seal moved the wiki's tip: ask the background build for the wiki's writes index if its log records an import** (S-1), so
+    /// that the notice of its pages is there when the next reader comes and no reader waits for it. Meant for the worker that runs
+    /// after a seal, **off the request path**: the seal dropped the wiki's held windows, so this reads the log once for the new tip
+    /// (one `log` of the default view's window, widened once for a log longer than that; held, and the next page view finds it).
+    /// Nothing is asked of a wiki whose log holds no import, and nothing when this service has no background build. Best effort: a read
+    /// that fails asks nothing, and the first page view of the wiki asks.
+    pub fn ask_writes_after_seal(&self, wiki: &WikiRecord) {
+        if self.writes_background.is_none() {
+            return;
+        }
+        let imported = self
+            .tip(wiki, None)
+            .and_then(|tip| self.log_records_import(wiki, &tip));
+        if matches!(imported, Ok(true)) {
+            self.ask_writes_background(wiki, AskedFor::Import);
+        }
+    }
+
+    /// **The server is starting: ask for the background build of the wiki if a log window it holds records an import** (S-1), as
+    /// [`ReadService::resume_writes_background`] does for a hide. `true` when it was asked for. **Nothing is read** (no `branch list`,
+    /// no `log`): only a window already held is looked at, and a service that has just started holds none, so for a wiki of an
+    /// import and no hide the real asks are a seal's ([`ReadService::ask_writes_after_seal`]) and the first view of a page (the reader's
+    /// ask). That is a decision: a read of one log for each wiki before the server listens would cost a process each.
+    pub fn resume_writes_for_imports(&self, wiki: &WikiRecord) -> bool {
+        if self.writes_background.is_none() || !self.held_import_in(wiki, &wiki.default_view) {
+            return false;
+        }
+        self.ask_writes_background(wiki, AskedFor::Import);
+        true
+    }
+
     fn page_import_of(
         &self,
         wiki: &WikiRecord,
@@ -179,13 +265,7 @@ impl ReadService {
     ) -> Result<PageImport, ReadError> {
         let tip = self.tip(wiki, view)?;
         let view = tip.view().to_owned();
-        let mut window = self.window_held(wiki, &tip, DEFAULT_WINDOW, Hold::Keep)?;
-        let mut oldest = oldest_import(&window);
-        if oldest.is_none() && !window.is_complete() {
-            // An import may be older than the newest blocks the window holds: the log is read to its bound, once for the tip.
-            window = self.window_held(wiki, &tip, MAX_WINDOW, Hold::Keep)?;
-            oldest = oldest_import(&window);
-        }
+        let (window, oldest) = self.import_window(wiki, &tip, Hold::Keep)?;
         if oldest.is_none() {
             // No import in the log: nothing of the index is asked. A log longer than the bound may hold one beyond it.
             return Ok(if window.is_complete() {
@@ -194,17 +274,15 @@ impl ReadService {
                 PageImport::Unsettled
             });
         }
-        let budget = self.request_budget();
-        if !self.warm_writes_of(wiki, &view, &budget)? {
-            return Ok(PageImport::Unsettled);
-        }
         let failed = |e| self.writes_failed(e);
         // The generation is read before anything of the index, and again after its rows (see the writes module's account).
         let generation = self
             .derived
             .writes_generation(&wiki.id, &view)
             .map_err(failed)?;
+        // The index is asked, never built: a view that finds it short asks the background build and leaves the notice out (S-1).
         let Some(state) = self.derived.writes_state(&wiki.id, &view).map_err(failed)? else {
+            self.ask_writes_background(wiki, AskedFor::Reader);
             return Ok(PageImport::Unsettled);
         };
         let Some(at) = self
@@ -212,8 +290,13 @@ impl ReadService {
             .indexed_block(&wiki.id, &view, tip.block_id())
             .map_err(failed)?
         else {
+            self.ask_writes_background(wiki, AskedFor::Reader);
             return Ok(PageImport::Unsettled);
         };
+        if state.head_block != tip.block_id() {
+            self.ask_writes_background(wiki, AskedFor::Reader);
+            return Ok(PageImport::Unsettled);
+        }
         let mut log = Log {
             service: self,
             wiki,

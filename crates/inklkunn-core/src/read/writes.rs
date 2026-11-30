@@ -63,7 +63,10 @@
 //!   view to be built to the view's tip ([`WritesBackground`], [`ReadService::background_step`]), one small step at a time, so that
 //!   an old version of a page answers with its text or its tombstone **without any reader having walked the history to make it**.
 //!   A step is bounded ([`BACKGROUND_STEP_SHOWS`] blocks that cost a process, [`BACKGROUND_STEP_TIME`]), holds the view's lock only
-//!   for itself, and is **resumable**: the index is derived and kept, so a restart, a failure or a shutdown loses nothing.
+//!   for itself, and is **resumable**: the index is derived and kept, so a restart, a failure or a shutdown loses nothing. It is also
+//!   asked for a wiki whose log records an import ([`ReadService::ask_writes_after_seal`], [`ReadService::resume_writes_for_imports`]
+//!   and the reader's ask of a page view: see [`ReadService::page_import`]), and the page's notice waits for it: **a page view never
+//!   builds the index** (S-1).
 //! - **By a request.** **A request's own part is bounded by time** ([`DEFAULT_REQUEST_BUDGET`], about a second, **one budget for
 //!   the whole request** and every view it asks; correction Q-3), with [`MAX_INDEXED_SHOWS`] blocks that cost a process as a hard
 //!   backstop (blocks the service already holds cost none): it indexes what it may and answers *not checked yet* for what it could
@@ -228,7 +231,11 @@ pub trait WritesBackground: Send + Sync {
 pub enum AskedFor {
     /// A content hide was recorded, or one is in force as the server starts: the work is due.
     Hide,
-    /// A reader met *not checked yet* while a hide is in force: it may be that nothing is building (an earlier build failed).
+    /// A wiki's log records an import, as the server starts or after a seal (S-1): the work is due, so that the notice of an imported
+    /// page is there before a reader asks for it.
+    Import,
+    /// A reader met an index that is short: *not checked yet* while a hide is in force, or a page view of a wiki whose log records
+    /// an import (S-1). It may be that nothing is building (an earlier build failed), and the reader never waits for the build.
     Reader,
 }
 
@@ -1265,10 +1272,15 @@ impl ReadService {
     /// A reader could not be answered because the index is short, while a hide is in force: say so to the background build (it may
     /// be that nothing is building) and give the reader its answer, *not checked yet*.
     fn starved(&self, wiki: &WikiRecord) -> ReadError {
-        if let Some(background) = &self.writes_background {
-            background.ask(wiki, AskedFor::Reader);
-        }
+        self.ask_writes_background(wiki, AskedFor::Reader);
         ReadError::NotCheckedYet
+    }
+
+    /// Ask the background build for the wiki's index, when this service has one: never blocks, never waits for the work.
+    pub(super) fn ask_writes_background(&self, wiki: &WikiRecord, why: AskedFor) {
+        if let Some(background) = &self.writes_background {
+            background.ask(wiki, why);
+        }
     }
 
     /// How many times a **request** built something of an index, since the service was made: what the background build yields to (a
@@ -1282,8 +1294,8 @@ impl ReadService {
     /// further, or for [`BACKGROUND_STEP_TIME`] (and never less than one block). The step holds the view's lock for itself only: a
     /// reader that needs the same view waits for one step, not for the build.
     ///
-    /// [`BackgroundStep::Idle`] when no change of the wiki has its content hidden, or every view's index reaches its tip: the caller
-    /// stops asking. [`BackgroundStep::Failed`] builds nothing wrong, and the next step retries. **Never panics, never poisons**: a
+    /// [`BackgroundStep::Idle`] when every view's index reaches its tip, or no change of the wiki has its content hidden and no view
+    /// of it has a log that records an import (S-1): the caller stops asking. [`BackgroundStep::Failed`] builds nothing wrong, and the next step retries. **Never panics, never poisons**: a
     /// step touches the same locks a reader does, and each lock is taken the way a reader takes it.
     pub fn background_step(&self, wiki: &WikiRecord) -> BackgroundStep {
         match self.background_step_inner(wiki) {
@@ -1293,16 +1305,14 @@ impl ReadService {
     }
 
     fn background_step_inner(&self, wiki: &WikiRecord) -> Result<BackgroundStep, ReadError> {
-        let Some(tombstones) = &self.tombstones else {
-            return Ok(BackgroundStep::Idle);
+        // A hide in force makes every view the build's work; without one, a view is its work only when its log records an import (S-1).
+        let hidden = match &self.tombstones {
+            Some(tombstones) => tombstones
+                .content_hide_in_force(&wiki.id)
+                .map_err(|e| self.tombstone_failed(e))?
+                .is_some(),
+            None => false,
         };
-        if tombstones
-            .content_hide_in_force(&wiki.id)
-            .map_err(|e| self.tombstone_failed(e))?
-            .is_none()
-        {
-            return Ok(BackgroundStep::Idle);
-        }
         let views = self.open_views_held(wiki)?;
         for view in views.iter().take(MAX_BACKGROUND_VIEWS) {
             let tip = match self.tip(wiki, Some(view)) {
@@ -1324,6 +1334,18 @@ impl ReadService {
                 .is_some_and(|(_, block)| block == tip.block_id())
             {
                 continue;
+            }
+            // Where nothing is hidden, the work is the views whose log records an import: the default view's window is read once for
+            // its tip (held, as a page view's is), and another view's only when a page view of it holds one (nothing is read for it).
+            if !hidden {
+                let imported = if *view == wiki.default_view {
+                    self.log_records_import(wiki, &tip)?
+                } else {
+                    self.held_import_in(wiki, view)
+                };
+                if !imported {
+                    continue;
+                }
             }
             let mut budget = Budget {
                 until: Some((self.monotonic)() + BACKGROUND_STEP_TIME),
