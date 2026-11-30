@@ -213,7 +213,10 @@ fn a_value_that_names_no_point_never_reaches_prikk_so_exit_2_of_prikk_0_60_0_is_
                     "precondition not met: ref heads/nothere does not exist in this repository",
                     "{what}"
                 );
-                assert_eq!(kind.as_deref(), (stdout != "").then_some("point-not-found"));
+                assert_eq!(
+                    kind.as_deref(),
+                    (!stdout.is_empty()).then_some("point-not-found")
+                );
             }
             other => panic!("{what}: {other:?}"),
         }
@@ -254,7 +257,9 @@ fn a_received_history_that_is_not_verified_is_never_read_as_a_verified_repositor
     // The same report with the list empty (prikk's answer when nothing received is unverified) is verified; so is a
     // report from a prikk that has no such field.
     let mut doc: serde_json::Value = serde_json::from_str(RECEIVED_UNADOPTED_0_60).unwrap();
-    doc["received_unadopted"] = serde_json::json!([]);
+    doc.as_object_mut()
+        .unwrap()
+        .insert("received_unadopted".to_owned(), serde_json::json!([]));
     let verified: Verification = serde_json::from_value(doc.clone()).unwrap();
     assert!(verified.all_verified() && !verified.received_history_is_unverified());
     doc.as_object_mut().unwrap().remove("received_unadopted");
@@ -267,7 +272,9 @@ fn a_received_history_that_is_not_verified_is_never_read_as_a_verified_repositor
         serde_json::json!({}),
         serde_json::json!(0),
     ] {
-        doc["received_unadopted"] = odd.clone();
+        doc.as_object_mut()
+            .unwrap()
+            .insert("received_unadopted".to_owned(), odd.clone());
         let unreadable: Verification = serde_json::from_value(doc.clone()).unwrap();
         assert!(unreadable.verdict.ok);
         assert!(!unreadable.all_verified(), "{odd}");

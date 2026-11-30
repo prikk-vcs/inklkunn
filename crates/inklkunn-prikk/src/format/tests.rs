@@ -491,7 +491,7 @@ fn the_lost_marker_of_prikk_before_0_59_is_matched_whole_and_under_the_same_cond
 /// the `refusal-v1` document, with `message` the prose of stderr without its `error: ` prefix. Built the way prikk
 /// writes it (one line, the keys in this order), the message escaped by JSON as prikk escapes it.
 fn refusal_document_0_60(id: &str, message: &str) -> String {
-    let message = serde_json::to_string(message).unwrap();
+    let message = serde_json::Value::String(message.to_owned()).to_string();
     format!(
         r#"{{"schema_version": "refusal-v1", "command": "status", "refusal": "{id}", "reason": null, "message": {message}, "details": null}}"#
     )
