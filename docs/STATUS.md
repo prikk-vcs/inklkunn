@@ -1098,8 +1098,22 @@
   - the cause of the upgrade test's connection reset.
 
   The local-load rule's target directory is corrected to one per tree.
+- **2026-11-30 — the N round Conditionally Approved and on `main` (`f1f05d97`).**
+  - **Gates:** 4,731 tests pass on prikk 0.55.0, 0.57.0, 0.58.0 and 0.59.0 and shimmed off (475 skips).
+  - **Rehearsal:** 46356980575, with N-12's operations rehearsal (real pipes, a real SIGKILL), green on its first attempt.
+  - **Back before R-5:** the S round (S-1 – S-4).
+- **2026-11-30 — prikk 0.60.0 released** (ledger v1.17, PK-54). **31 of 4,731 tests fail on it, all fail-closed:**
+  - a ninth line in `ref complete --plan-only`;
+  - `refusal-v1` on stdout for a damaged marker;
+  - a banner test.
+
+  The re-baseline is **M70**. prikk 0.61.0 will refuse key ids that are not the key's own, and every inklkunn wiki uses its own labels,
+  so **M71** moves new keys to prikk's id form. **A letter for the owner to send** asks whether label keys can still sign on 0.61.0.
 
 ## Pending on the owner
+
+- **The letter to prikk** (`.git-exclude/upstream/prikk/send/draft/2026-11-30-our-keys-are-labelled-and-what-0-60-0-changed-for-us.md`).
+- **The Japanese list's two term questions** (`.git-exclude/ja-review/0.6.0-messages-since-0.5.0.md`).
 
 - **After the 0.5.0 release:** publish the nine crates by hand, once, from the tag. Then set up Trusted Publishing on
   crates.io, and tell the architect: the release workflow follows it in 0.6.0's R-0 (M68).

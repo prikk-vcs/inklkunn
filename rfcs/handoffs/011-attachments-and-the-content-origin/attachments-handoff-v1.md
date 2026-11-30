@@ -234,3 +234,21 @@ N-17 and N-18, which touch prikk-facing code or its tests.
   - a path the base lacks.
 
   Never the generic *incomplete*. The words go to the owner's list.
+
+## The N round reviewed; S-2 (2026-11-30; binding, before R-5)
+
+The N round is **Conditionally Approved** and on `main` (`f1f05d97`; `.git-exclude/reviewed/0.6.0-n-round-review-result.md`). N-3 – N-7
+are approved: the dropped page-source link (N-3) is N-3's own rule, and N-7's fifth value is accepted. This handoff's share of what comes
+back:
+
+- **S-2 — The 500 refusal says what it is.**
+  - **The problem:** a removal of a file that 500 or more pages embed (the link graph's cap) is refused as `BaseUnavailable`. That shows
+    the generic *could not be read now* and logs `proposal.base_unreadable` as a warning. Both are false: nothing failed, and retrying
+    never helps.
+  - **The fix:**
+    - **its own `Invalid` value and sentence,** in both languages, at proposal and at acceptance. For example: *This file is shown on
+      500 or more pages, too many to check their protections, so its removal cannot be accepted.*
+    - its own API reason word;
+    - no warning line.
+  - **Tests:** the sentence at proposal and at acceptance; no `base_unreadable` line.
+  - The words go to the owner's list.

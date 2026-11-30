@@ -250,3 +250,26 @@ N-17 and N-18, which touch prikk-facing code or its tests.
     race), fix the server.
   - **Only if it is the test's helper,** fix the helper, and say which, with the evidence.
   - The test runs 30 times under the load rules, logs kept.
+
+## The N round reviewed; S-3 and S-4 (2026-11-30; binding, before R-5)
+
+The N round is **Conditionally Approved** and on `main` (`f1f05d97`; `.git-exclude/reviewed/0.6.0-n-round-review-result.md`).
+
+**Approved:**
+- N-8 – N-16;
+- N-12's rehearsal, run by the architect (46356980575, green on its first attempt);
+- N-18: the reset was in the 0.5.0 release binary's server, not this tree's. The hardened helper stands, and the cause stays open.
+
+**This handoff's share of what comes back:**
+
+- **S-3 — N-14 made whole in the API.**
+  - **The fix:** in the API accept handler, ask the acceptor's authorization **before** `is_configured()`. An account that may not
+    accept then gets the same 403 on a server with no signer as on one with a signer. Correct the comment above it.
+  - **Tests:** a contributor's token on a server with no signer gets 403; an account that may accept gets *signing not configured*.
+  - **The web form is already right:** add the same test there, so the two cannot drift.
+- **S-4 — Keys missing has its own hint.**
+  - **The problem:** the API problem's hint for `keys-missing` reads *Try again in a little while.* That contradicts the missing
+    `Retry-After` (N-15).
+  - **The fix:** a new hint saying the person who runs the wiki has to restore its keys. Use the catalog's current words for that
+    person: the term is an open question with the owner. Mark the message for the list.
+  - **Tests:** the hint, in both languages.

@@ -848,3 +848,75 @@ N-17 and N-18, which touch prikk-facing code or its tests.
 - **N-17 — PK-93: read back what was adopted.** After `trust maintainer add` in `writes.rs`'s `trust_maintainer`, read
   `trust maintainer list` and refuse, as a damaged adoption, unless the id is listed with exactly the public key
   given. **Tests:** the read-back and a mismatched stand-in. Ledger PK-93's action names it.
+
+## The N round reviewed; S-1, M70 and M71 (2026-11-30; binding, before R-5)
+
+The N round is **Conditionally Approved** and on `main` (`f1f05d97`; `.git-exclude/reviewed/0.6.0-n-round-review-result.md`). This
+handoff's share of what comes back:
+
+- **S-1 — N-1: the page view asks, and never builds.**
+  - **The rule:** a reader must not wait for an index build. The page view **asks the background build** (the reader's ask, which
+    exists) and shows the import notice only once the index answers. Until then the notice is omitted, as it already is while
+    unsettled.
+  - **Also asked:** the background build is asked **at start-up and after a seal** for any wiki whose held log window records an
+    import, as it already is for a wiki with a hide in force.
+  - **Tests:**
+    - a view of an imported page with no index yet: no notice, one background ask, no `show` in the request;
+    - the same page once the background has built: the notice;
+    - start-up asks for such a wiki;
+    - a seal asks for one.
+  - **State the request's cost again,** now with no index build in it.
+
+- **M70 — prikk 0.60.0's re-baseline** (released 2026-11-30; ledger PK-54). Measured by the architect on `f1f05d97`: **31 of 4,731
+  tests fail on 0.60.0, all fail-closed.**
+  - **(a) The completion plan's ninth line** (26 tests). `ref complete --plan-only` now prints *the real run needs: the maintainer
+    seed at <path> …* after its eight lines.
+    - Accept **exactly** that one line, from 0.60.0 on, as measured.
+    - Anything else after the eighth line is still refused.
+    - Don't read the path out of it: the signer knows where its seed is.
+  - **(b) `refusal-v1` on stdout for every refusing command with a JSON form** (4 marker tests, and whatever else it reaches).
+    - Where the driver reads a refusal, read the document's `refusal` / `reason` / `message` when it is there, and keep every
+      classification the sentences gave on 0.54 – 0.59: a damaged marker, an unknown newer format, a damaged repository, a lock, a
+      missing point.
+    - Measure each marker case on 0.60.0.
+    - A marker of `8` with no newline says *unsupported format version: 8* on 0.59.0 and 0.60.0 alike, while both read format 8. Keep
+      classifying it as a damaged marker by its exact sentence, and say so in the ledger row.
+  - **(c) Exit codes.**
+    - `log --ref` / `worktree-status --ref` with a value that is no point now exit 2, with nothing on stdout.
+    - `verify` exits 0 when its only finding is received history signed by an unadopted key (`received_unadopted[]`).
+    - **List every path that reads either exit** (delivery, import, recovery, the readers), measure each on 0.60.0, and change only what
+      changed meaning. A received history that is not verified must still never be shown as verified.
+  - **(d) The banner test** asserts `prikk=0.5`: assert the version the test found instead.
+  - **(e) CI and the release workflow** gain prikk 0.60.0 as the newest test version (`PRIKK_TEST_VERSION`, with its checksum) once the
+    suite passes on it. The floor and the image stay at 0.54.0.
+  - **(f) Not now:** rebuilding the writes index on `log --paths` / `log --after` (PK-52, PK-54 (e)) needs the floor at 0.60.0. It is
+    recorded for the next plan.
+  - **Load:** a re-baseline, so all six passes (0.55.0, shimmed, 0.57.0, 0.58.0, 0.59.0, 0.60.0), one after another. The ledger row
+    PK-54 gets the dev team's measurements beside the architect's.
+
+- **M71 — inklkunn's new keys take the key's own id** (ledger PK-54 (f)).
+  - **Why:** prikk 0.61.0 will refuse `trust maintainer add` for an id that is not `ed25519-` and the key's first 16 hex digits. Every
+    wiki's key is adopted today under `inklkunn-<wiki>-maintainer`, and a rotated one under `inklkunn-<wiki>-<role>-<generation>-<8
+    hex>`. On 0.61.0, creation and rotation would be refused.
+  - **The rule:** every key inklkunn makes from now on, at creation, rotation or restoration, author and maintainer alike, has exactly
+    the id prikk's rule gives: `ed25519-` and the first 16 lower-case hex digits of its public key.
+    - It is computed from the public key prikk printed, and checked against the id `key generate` wrote (`.key-id`) where that prikk
+      writes one.
+    - N-17's read-back stays.
+    - **One id per key, the one prikk prints everywhere**, so a person reading `prikk` output, a log and inklkunn's `keys status`
+      sees the same string.
+  - **What the id carried goes to the sealed record:** role and generation are already in the key store's record. Find every place that
+    reads either one out of an id, and remove it. `keys status` and the operator's lines show the generation and the role beside the
+    id. `rotated_id`'s reason (a retried rotation gets fresh ids) holds by itself, since a fresh key has a fresh id.
+  - **Existing wikis keep their labels.** Nothing is re-adopted or renamed, and an old wiki's first rotation gives own-id keys beside
+    its old label.
+    - Whether a label key can still **sign** on 0.61.0 is asked of prikk in the architect's letter (drafted 2026-11-30, the owner
+      sends).
+    - If prikk answers no, a re-key becomes 0.61.0's re-baseline. It is not this item.
+  - **Tests:**
+    - creation and rotation on 0.55.0 – 0.60.0 give own-form ids;
+    - a wiki made by the 0.5.0 release binary rotates into an own-form id and keeps verifying;
+    - no source file outside the key-id function formats an `inklkunn-…-author` / `-maintainer` id. A scan, as planeter's for
+      `remove`.
+  - **Words:** the guide and `KEYS.md` say what the id is. No catalog message names the old form.
+  - **Load:** prikk-facing (the signer), so five passes; with M70, one run of six covers both.
