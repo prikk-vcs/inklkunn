@@ -257,6 +257,29 @@ impl World {
     }
 }
 
+/// A deployment of fresh directories under the same secret, to restore into: a world with the source's secret file and prikk, and
+/// no wiki yet.
+fn fresh_world(source: &World, tag: &str) -> World {
+    let tmp = dir(&std::env::temp_dir(), tag);
+    let shm = dir(Path::new("/dev/shm"), tag);
+    let data_dir = tmp.0.join("data");
+    let settings = Settings {
+        key_dir: data_dir.join("keys"),
+        data_dir,
+        secret_file: source.settings.secret_file.clone(),
+        seed_dir: shm.0.clone(),
+        prikk: source.settings.prikk.clone(),
+        dev_unconfined: true,
+    };
+    World {
+        tmp,
+        _shm: shm,
+        settings,
+        store: Arc::new(SqliteStore::open_in_memory().unwrap()),
+        wiki: source.wiki.clone(),
+    }
+}
+
 /// The server, started as `serve` starts it: the binary's `prepare` with its own `Identify` (nothing replaced).
 struct Running {
     port: u16,
@@ -1421,6 +1444,7 @@ mod measure;
 mod observability;
 mod readiness;
 mod readiness_0_5_0;
+mod readiness_0_6_0;
 mod rehearsal;
 mod upgrade;
 mod upgrade_0_3_0;

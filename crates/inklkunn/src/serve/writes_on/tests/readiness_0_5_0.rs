@@ -55,10 +55,10 @@ mod roundtrip;
 mod sha;
 mod surfaces;
 
-const FIXTURES: &str = "../inklkunn-core/tests/fixtures/interchange";
+pub(super) const FIXTURES: &str = "../inklkunn-core/tests/fixtures/interchange";
 
 /// A fixture directory of the committed interchange fixtures.
-fn fixture(rel: &str) -> PathBuf {
+pub(super) fn fixture(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(FIXTURES)
         .join(rel)
@@ -67,37 +67,37 @@ fn fixture(rel: &str) -> PathBuf {
 // ------------------------------------------------------------------------------------ the transcript
 
 /// The step-numbered, human-readable log of the run. Every line is printed when it is written.
-struct Transcript {
+pub(super) struct Transcript {
     lines: Vec<String>,
-    steps: usize,
+    pub(super) steps: usize,
 }
 
 impl Transcript {
-    fn new() -> Transcript {
+    pub(super) fn new() -> Transcript {
         Transcript {
             lines: Vec::new(),
             steps: 0,
         }
     }
 
-    fn say(&mut self, line: String) {
+    pub(super) fn say(&mut self, line: String) {
         eprintln!("{line}");
         self.lines.push(line);
     }
 
     /// A part of the story.
-    fn part(&mut self, name: &str) {
+    pub(super) fn part(&mut self, name: &str) {
         self.say(format!("\n== {name}"));
     }
 
     /// A step: what was done.
-    fn did(&mut self, what: &str) {
+    pub(super) fn did(&mut self, what: &str) {
         self.steps += 1;
         self.say(format!("step {:>3}: {what}", self.steps));
     }
 
     /// What was seen, asserted. `context` is shown when it is not so.
-    fn saw(&mut self, ok: bool, what: &str, context: &str) {
+    pub(super) fn saw(&mut self, ok: bool, what: &str, context: &str) {
         assert!(
             ok,
             "step {}: expected to see: {what}\n{context}",
@@ -107,7 +107,7 @@ impl Transcript {
     }
 
     /// A fact that is not an assertion of its own: a number, an address.
-    fn note(&mut self, what: &str) {
+    pub(super) fn note(&mut self, what: &str) {
         self.say(format!("          note: {what}"));
     }
 }
@@ -115,7 +115,7 @@ impl Transcript {
 // ------------------------------------------------------------------------------------ helpers
 
 /// The text of a whole page as the person reads it: tags become spaces and the app's own escaping is read back.
-fn plain(html: &str) -> String {
+pub(super) fn plain(html: &str) -> String {
     let mut out = String::new();
     let mut in_tag = false;
     for c in html.chars() {
@@ -139,7 +139,7 @@ fn plain(html: &str) -> String {
 }
 
 /// The part of a page between `<main` and `</main>`: what the page says, not its chrome.
-fn main_of(reply: &Reply) -> &str {
+pub(super) fn main_of(reply: &Reply) -> &str {
     let from = reply.body.find("<main").unwrap_or(0);
     let to = reply.body.rfind("</main>").unwrap_or(reply.body.len());
     reply.body.get(from..to).unwrap_or_default()
@@ -182,16 +182,70 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 /// The address of a proposal's page in the wiki `slug`.
-fn proposal_path(slug: &str, id: &str) -> String {
+pub(super) fn proposal_path(slug: &str, id: &str) -> String {
     format!("/{slug}/-/proposals/{id}")
 }
 
 /// The accept form of a proposal of the wiki `slug`, sent by `person`: the reply (200, *Signed into the history*).
-fn accept_in(slug: &str, person: &mut Person, id: &str) -> Reply {
+pub(super) fn accept_in(slug: &str, person: &mut Person, id: &str) -> Reply {
     let page = person.browser.get(&proposal_path(slug, id));
     assert_eq!(page.status, 200, "{}", page.body);
     let form = form_to(&page, &format!("{}/accept", proposal_path(slug, id)));
     person.browser.submit(&form, None)
+}
+
+/// The operator's `account invite --role <role> --wiki <slug>`: the link's path.
+pub(super) fn invite_to(world: &World, slug: &str, role: Role) -> String {
+    let env = world.env();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let status = crate::account::run_with(
+        &["invite", "--role", role.as_str(), "--wiki", slug],
+        &|k| env.get(k).cloned(),
+        now(),
+        &mut out,
+        &mut err,
+        || Some(IdentityAuthority::for_tests()),
+    );
+    let (out, err) = (
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap(),
+    );
+    assert_eq!(status, 0, "{err}");
+    out.lines()
+        .find(|l| l.starts_with("/-/invite/"))
+        .unwrap_or_else(|| panic!("no link in {out}"))
+        .trim()
+        .to_owned()
+}
+
+/// A person who comes by invitation to the wiki `slug` and signs in (`join`, for a wiki that is not `handbook`).
+pub(super) fn join_in(
+    world: &World,
+    running: &Running,
+    slug: &str,
+    login: &'static str,
+    name: &'static str,
+    role: Role,
+) -> Person {
+    let link = invite_to(world, slug, role);
+    let password = password_for(login);
+    let mut opener = running.browser();
+    let page = opener.get(&link);
+    assert_eq!(page.status, 200, "{}", page.body);
+    let mut form = form_to(&page, &link);
+    form.set("login", login)
+        .set("name", name)
+        .set("password", &password);
+    let made = opener.submit(&form, None);
+    assert_eq!(made.status, 303, "{}\n{}", made.head, made.body);
+    let mut browser = running.browser();
+    sign_in(&mut browser, login, &password, "/");
+    Person {
+        login,
+        name,
+        password,
+        browser,
+    }
 }
 
 // ------------------------------------------------------------------------------------ the proof
@@ -228,51 +282,9 @@ impl Proof {
             .collect()
     }
 
-    /// The operator's `account invite --role <role> --wiki <slug>`: the link's path.
-    fn invite_to(&self, slug: &str, role: Role) -> String {
-        let env = self.world.env();
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let status = crate::account::run_with(
-            &["invite", "--role", role.as_str(), "--wiki", slug],
-            &|k| env.get(k).cloned(),
-            now(),
-            &mut out,
-            &mut err,
-            || Some(IdentityAuthority::for_tests()),
-        );
-        let (out, err) = (
-            String::from_utf8(out).unwrap(),
-            String::from_utf8(err).unwrap(),
-        );
-        assert_eq!(status, 0, "{err}");
-        out.lines()
-            .find(|l| l.starts_with("/-/invite/"))
-            .unwrap_or_else(|| panic!("no link in {out}"))
-            .trim()
-            .to_owned()
-    }
-
     /// A person who comes by invitation to the wiki `slug` and signs in (`join`, for a wiki that is not `handbook`).
     fn join_in(&self, slug: &str, login: &'static str, name: &'static str, role: Role) -> Person {
-        let link = self.invite_to(slug, role);
-        let password = password_for(login);
-        let mut opener = self.running.browser();
-        let page = opener.get(&link);
-        assert_eq!(page.status, 200, "{}", page.body);
-        let mut form = form_to(&page, &link);
-        form.set("login", login)
-            .set("name", name)
-            .set("password", &password);
-        let made = opener.submit(&form, None);
-        assert_eq!(made.status, 303, "{}\n{}", made.head, made.body);
-        let mut browser = self.running.browser();
-        sign_in(&mut browser, login, &password, "/");
-        Person {
-            login,
-            name,
-            password,
-            browser,
-        }
+        join_in(&self.world, &self.running, slug, login, name, role)
     }
 
     /// What the operator's `wiki import-bundle` says and does for `slug` from `bundle`, with `extra` options.
