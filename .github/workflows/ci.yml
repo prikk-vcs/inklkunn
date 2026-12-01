@@ -26,9 +26,9 @@ env:
   # when that one has the verb. The with-prikk run fails on either line. It goes on PATH after the floor, so the
   # floor stays the prikk every other test uses. The checksum is the architect's measurement of the release asset against its `.sha256` (floor-check
   # holds it equal to release.yml's). `0.57.0` in those lines is the release that added what the tests exercise (a
-  # threshold: they run on any newer prikk, today the test-only one, 0.59.0), not the version installed below.
-  PRIKK_TEST_VERSION: "0.59.0"
-  PRIKK_TEST_SHA256_X86_64: "a5c8a34aaf246c18127e5d383bc8f5717b1ee4cf115b3c59b633721f739be153"
+  # threshold: they run on any newer prikk, today the test-only one, 0.60.0), not the version installed below.
+  PRIKK_TEST_VERSION: "0.60.0"
+  PRIKK_TEST_SHA256_X86_64: "60228b79b354687535f14abdff90b9c653c84d9d4f4bee72766410714ea2beb8"
   # The releases the upgrade tests start from (0.3.0 readiness R-3; 0.4.0 G-T1; 0.6.0 CI5; held by floor-check): the 0.2.0, the
   # 0.3.0, the 0.4.0 and the 0.5.0 release binaries of this project, pinned release assets like the test-only prikk, the version spelled in each
   # variable's name. Each upgrade test has its binary make a data directory (a wiki, accounts, a key store, accepted
@@ -50,7 +50,7 @@ env:
   UPGRADE_FROM_0_5_0_SHA256_X86_64: "81f581bcdd702651fce3008599d2e8c253eee3d564c2219090a010dfc6e2043f"
   # The number of prikk-dependent tests: each prints `skipping: prikk not on PATH` when prikk is shimmed
   # off, and the shimmed run fails unless exactly this many do (a new such test updates this number).
-  EXPECTED_SKIPS: "475"
+  EXPECTED_SKIPS: "476"
 
 jobs:
   build:

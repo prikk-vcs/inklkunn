@@ -556,7 +556,7 @@ fn is_id(s: &str) -> bool {
 }
 
 /// The first prikk whose ``ref complete <ref> --plan-only`` prints a ninth line, *the real run needs: the maintainer seed
-/// at <path> (…), which signs as <key id>* (prikk 0.60.0, RFC 172 §2; ledger PK-54 (a)). A plan of an older prikk with
+/// at `<path>` (…), which signs as `<key id>`* (prikk 0.60.0, RFC 172 §2; ledger PK-54 (a)). A plan of an older prikk with
 /// that line is not a text any of them prints, and is refused like any other line that is not prikk's.
 pub const SEED_LINE_FROM: (u64, u64, u64) = (0, 60, 0);
 
