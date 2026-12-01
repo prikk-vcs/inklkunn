@@ -302,7 +302,12 @@ adopts no history, so it needs no `verify`.
 
 ## When the key store is lost
 
-Restore it from a backup of the key directory (keep that backup **apart from** the operator's secret). **Back up the key
+Restore it from a backup of the key directory (keep that backup **apart from** the operator's secret). `inklkunn backup`
+takes the key records **together with** the repositories and the store, at one moment, and never the secret; `inklkunn restore`
+puts all three back, **all or nothing**, into a data directory and a key directory that are both empty or absent. **It cannot
+restore the key directory alone, or one wiki's records, and it cannot restore over a key directory that holds records**: a copy
+of the key directory made by hand is put back by hand, as before; the tool does not do it. A restore needs the
+secret file that made the backup, since the records in it are sealed under it. **Back up the key
 directory after every key command** (`create`, `rotate`, `retire`, `finish-retirement`, `abandon-retirement`). A backup is a
 moment in time: a record restored from before a retirement finished still says that retirement is unfinished, and
 `abandon-retirement` refuses to trust that key again because the audit trail knows better (above). Restore from a backup

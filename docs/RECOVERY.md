@@ -6,6 +6,17 @@ what that means, what keeps working, the commands that look and the one that act
 **stops** and leaves the decision to you. Nothing here rewrites a wiki's history, and nothing here needs you to
 touch prikk's files by hand.
 
+## What `inklkunn backup` and `inklkunn restore` do, and what they do not
+
+Where this page says *restore from a backup*, the tool for a whole server is `inklkunn backup` and `inklkunn restore`
+(the operator's guide, `docs/src/operator-backup-and-restore.md`, has the steps). **A backup** is one archive of every wiki's
+repository, the service store and the key records, **taken together at one moment**; it never holds the secret file. **A restore**
+is **all or nothing**: it goes only into a data directory and a key directory that are both empty or absent, checks the
+archive before it moves anything, runs `prikk verify` on every repository, and, if it is killed, leaves `serve` and `backup`
+refusing to run until the next restore has finished. **It cannot restore one wiki, or the key directory alone, and it
+cannot restore into a directory that already holds data.** A wiki that was flagged when the backup was made is restored
+flagged, and what recovery does for it is on this page. A restore needs the secret file that made the backup.
+
 ## What a flagged wiki does
 
 - **Reads, search, history and exports keep working.** The wiki's sealed history is exactly as it was.
