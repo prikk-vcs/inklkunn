@@ -235,7 +235,7 @@ const RECEIVED_UNADOPTED_0_60: &str =
 #[test]
 fn a_received_history_that_is_not_verified_is_never_read_as_a_verified_repository() {
     // 0.59.0: the finding fails the verdict, as it always did before 0.60.0.
-    let old = match PrikkCli::verdict_of(&verify_run(1, RECEIVED_UNADOPTED_0_59), Some(1)) {
+    let old = match PrikkCli::verdict_of(&verify_run(1, RECEIVED_UNADOPTED_0_59), Some(1), V059) {
         Some(Ok(report)) => report,
         other => panic!("{other:?}"),
     };
@@ -247,7 +247,11 @@ fn a_received_history_that_is_not_verified_is_never_read_as_a_verified_repositor
     assert!(!old.all_verified());
     // 0.60.0: exit 0 and a passing verdict. The report is the driver's answer, as prikk sent it; what it says is read
     // from `received_unadopted[]`, and the repository is not called verified.
-    let new = match PrikkCli::verdict_of(&verify_run(0, RECEIVED_UNADOPTED_0_60), Some(1)) {
+    let new = match PrikkCli::verdict_of(
+        &verify_run(0, RECEIVED_UNADOPTED_0_60),
+        Some(1),
+        Some((0, 60, 0)),
+    ) {
         Some(Ok(report)) => report,
         other => panic!("{other:?}"),
     };
@@ -288,6 +292,99 @@ fn a_received_history_that_is_not_verified_is_never_read_as_a_verified_repositor
     assert!(!failing.all_verified());
 }
 
+/// What prikk 0.60.0 printed for `verify --format json` over the fixture repository as it is (exit 0), and over a copy
+/// with eight bytes of one blob container overwritten (exit 1, a complete failing report: every stage evaluated, the
+/// verdict by `item-failure`). Measured on the release binary (T-5, 2026-12-01; the incomplete failing report of a
+/// damaged `trust/keys.container` printed `"received_unadopted": []` too): **both print the field, empty**.
+const CLEAN_0_60: &str = include_str!("../../tests/fixtures/verify-clean-0.60.0.json");
+const FAILING_0_60: &str = include_str!("../../tests/fixtures/verify-failing-0.60.0.json");
+
+/// `report` without its `received_unadopted` field.
+fn without_received_unadopted(report: &str) -> String {
+    let mut doc: serde_json::Value = serde_json::from_str(report).unwrap();
+    assert!(
+        doc.as_object_mut()
+            .unwrap()
+            .remove("received_unadopted")
+            .is_some(),
+        "the measured report prints the field"
+    );
+    doc.to_string()
+}
+
+#[test]
+fn from_prikk_0_60_0_on_a_verify_report_without_received_unadopted_is_never_a_verdict() {
+    // Measured on 0.60.0: the field is printed, empty, by a passing and by a failing (complete) report.
+    let printed = |code: i32, report: &str, prikk: Option<(u64, u64, u64)>| {
+        PrikkCli::verdict_of(&verify_run(code, report), Some(1), prikk)
+    };
+    match printed(0, CLEAN_0_60, Some((0, 60, 0))) {
+        Some(Ok(v)) => assert!(v.verdict.ok && v.all_verified()),
+        other => panic!("{other:?}"),
+    }
+    match printed(1, FAILING_0_60, Some((0, 60, 0))) {
+        Some(Ok(v)) => assert!(!v.verdict.ok && !v.is_partial()),
+        other => panic!("{other:?}"),
+    }
+    // Without the field, a passing and a failing report from a prikk that always prints it are refused as output that
+    // could not be read: never a verdict (so never "verified", never "failed"), whatever the exit code says.
+    let no_field_clean = without_received_unadopted(CLEAN_0_60);
+    let no_field_failing = without_received_unadopted(FAILING_0_60);
+    for running in [
+        Some((0, 60, 0)),
+        Some((0, 60, 1)),
+        Some((0, 61, 0)),
+        Some((1, 0, 0)),
+        None,
+    ] {
+        for (code, report) in [(0, &no_field_clean), (1, &no_field_failing)] {
+            assert!(
+                matches!(
+                    printed(code, report, running),
+                    Some(Err(StorageError::Damaged { verb: "verify", .. }))
+                ),
+                "{running:?} exit {code}"
+            );
+        }
+        // A report that prints it, empty, is a verdict.
+        assert!(
+            matches!(printed(0, CLEAN_0_60, running), Some(Ok(_))),
+            "{running:?}"
+        );
+    }
+    // Before 0.60.0 the field does not exist: an absent one stays "none", passing or failing.
+    for running in [
+        Some((0, 59, 0)),
+        Some((0, 58, 0)),
+        Some((0, 57, 0)),
+        Some((0, 55, 0)),
+        Some((0, 54, 0)),
+    ] {
+        match printed(0, &no_field_clean, running) {
+            Some(Ok(v)) => assert!(v.all_verified(), "{running:?}"),
+            other => panic!("{running:?}: {other:?}"),
+        }
+        match printed(1, &no_field_failing, running) {
+            Some(Ok(v)) => assert!(
+                !v.verdict.ok && !v.received_history_is_unverified(),
+                "{running:?}"
+            ),
+            other => panic!("{running:?}: {other:?}"),
+        }
+    }
+    // The refusal says what is missing, and is no statement about the repository.
+    let said = match printed(0, &no_field_clean, Some((0, 60, 0))) {
+        Some(Err(e)) => e.to_string(),
+        other => panic!("{other:?}"),
+    };
+    assert!(
+        said.contains("received_unadopted") && !said.to_lowercase().contains("repository is"),
+        "{said}"
+    );
+    // A report that is not a verdict stays what it was: exit 2 and the kill are read from the run, whatever the field.
+    assert!(printed(2, &no_field_failing, Some((0, 60, 0))).is_none());
+}
+
 /// A failing `verify-report-v1` over the given stages (JSON objects, comma-separated).
 fn failing(stages: &str) -> String {
     format!(
@@ -311,7 +408,7 @@ enum Read {
 }
 
 fn read(stages: &str, ceiling: Option<u64>) -> Read {
-    match PrikkCli::verdict_of(&verify_run(1, &failing(stages)), ceiling) {
+    match PrikkCli::verdict_of(&verify_run(1, &failing(stages)), ceiling, V059) {
         Some(Ok(v)) if !v.verdict.ok => Read::Verdict,
         Some(Err(StorageError::Unavailable {
             verb: "verify",
@@ -420,22 +517,23 @@ fn only_an_exit_one_failing_report_is_considered_and_everything_else_is_read_as_
     let good = r#"{"schema_version":"verify-report-v1","verdict":{"ok":true},"stages":[]}"#;
     // Exit 0: the report, whatever it says.
     assert!(
-        matches!(PrikkCli::verdict_of(&verify_run(0, good), Some(1)), Some(Ok(v)) if v.verdict.ok)
+        matches!(PrikkCli::verdict_of(&verify_run(0, good), Some(1), V059), Some(Ok(v)) if v.verdict.ok)
     );
     // A death by signal (bwrap's 128 + n) or an abort is never a verdict, even with a report on stdout.
     for code in [2, 127, 134, 139] {
         assert!(
-            PrikkCli::verdict_of(&verify_run(code, &report), Some(1)).is_none(),
+            PrikkCli::verdict_of(&verify_run(code, &report), Some(1), V059).is_none(),
             "exit {code}"
         );
     }
     // Exit 1 with a good verdict, with output that is not a report, and with a doctored schema.
-    assert!(PrikkCli::verdict_of(&verify_run(1, good), Some(1)).is_none());
-    assert!(PrikkCli::verdict_of(&verify_run(1, "error: nope"), Some(1)).is_none());
+    assert!(PrikkCli::verdict_of(&verify_run(1, good), Some(1), V059).is_none());
+    assert!(PrikkCli::verdict_of(&verify_run(1, "error: nope"), Some(1), V059).is_none());
     assert!(
         PrikkCli::verdict_of(
             &verify_run(1, &report.replace("verify-report-v1", "verify-report-v9")),
-            Some(1)
+            Some(1),
+            V059
         )
         .is_none()
     );
@@ -444,7 +542,7 @@ fn only_an_exit_one_failing_report_is_considered_and_everything_else_is_read_as_
         let mut run = verify_run(1, &report);
         run.timed_out = timed_out;
         run.output_exceeded = output_exceeded;
-        assert!(PrikkCli::verdict_of(&run, Some(1)).is_none());
+        assert!(PrikkCli::verdict_of(&run, Some(1), V059).is_none());
     }
 }
 
@@ -609,6 +707,7 @@ fn the_list_of_block_seals_is_whole_only_where_the_report_shows_nothing_left_out
 const V055: Option<(u64, u64, u64)> = Some((0, 55, 0));
 const V056: Option<(u64, u64, u64)> = Some((0, 56, 0));
 const V057: Option<(u64, u64, u64)> = Some((0, 57, 0));
+const V059: Option<(u64, u64, u64)> = Some((0, 59, 0));
 
 fn format_failure(stderr: &str, prikk: Option<(u64, u64, u64)>) -> StorageError {
     PrikkCli::failure(

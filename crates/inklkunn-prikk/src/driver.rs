@@ -75,6 +75,10 @@ pub fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
     Some((it.next()??, it.next()??, it.next()??))
 }
 
+/// The first prikk whose `verify` report always carries `received_unadopted` (a list, empty when nothing received is
+/// unverified): see [`PrikkCli::verdict_of`].
+const RECEIVED_UNADOPTED_FROM: Version = (0, 60, 0);
+
 /// The floor as a tuple; `floor-check` keeps the string in step with the workflows.
 pub const FLOOR: (u64, u64, u64) = crate::cost::BOUND_TO;
 
@@ -774,7 +778,7 @@ impl Storage for PrikkCli {
             &["verify", "--format", "json"],
             MAX_REPORT_BYTES,
         )?;
-        match Self::verdict_of(&run, ceiling) {
+        match Self::verdict_of(&run, ceiling, self.running()) {
             Some(read) => read,
             None => Err(self.failed(ReadVerb::Verify, &run, ceiling)),
         }
@@ -798,7 +802,19 @@ impl Storage for PrikkCli {
 impl PrikkCli {
     /// What a finished `verify` run says about the repository, or `None` when it says nothing and
     /// [`PrikkCli::failure`] must read the run instead (a kill, a bound, a death, a refusal, a report that is
-    /// not a report).
+    /// not a report). `prikk` is the running prikk's version when it is known.
+    ///
+    /// **From prikk 0.60.0 on, a report without `received_unadopted` is not a verified answer** (T-5). Measured on
+    /// the release binary: 0.60.0 prints `"received_unadopted": []` on a clean repository, and on a failing one too (a
+    /// complete failing report, an incomplete one). A report that lacks a field this prikk always prints is a defect or
+    /// a change of prikk, never "none": it cannot be called verified (the field is where received history that is not
+    /// verified is named) and it cannot be called failed (nothing in it was read whole). So it is refused the way a
+    /// report of the wrong shape is, as [`StorageError::Damaged`]: **a statement about prikk's output, never a verdict
+    /// and never a finding about the repository**. Before 0.60.0 the field does not exist and an absent one stays
+    /// "none". **A version the driver cannot read is never read as one that predates the field**: `None` is held to the
+    /// rule too (fail closed, as `parse_completion_plan` never reads an unknown version as the one that prints a plan's
+    /// ninth line); [`PrikkCli::open`] refuses a binary whose version it cannot read, so a production driver always
+    /// knows it.
     ///
     /// The verdict is read from the report on stdout, never from stderr text (prikk's rule: graded results
     /// are in the JSON report; exit 1 is any operational failure). A failing report is a verdict about the
@@ -806,7 +822,31 @@ impl PrikkCli {
     /// not abort but print a whole report whose `objects` stage failed for lack of memory (ledger PK-22), and
     /// that is the limit, not the repository. `ceiling` is `Some` on every production call (the driver costs
     /// one for each verb); a partial report with no ceiling to blame is `Damaged`, never a verdict.
-    fn verdict_of(run: &Run, ceiling: Option<u64>) -> Option<Result<Verification>> {
+    fn verdict_of(
+        run: &Run,
+        ceiling: Option<u64>,
+        prikk: Option<Version>,
+    ) -> Option<Result<Verification>> {
+        Some(
+            Self::read_verdict(run, ceiling)?.and_then(|report| Self::printed_whole(report, prikk)),
+        )
+    }
+
+    /// `report`, when it holds what the running prikk always prints ([`PrikkCli::verdict_of`]: `received_unadopted`
+    /// from 0.60.0 on), and [`StorageError::Damaged`] when it does not.
+    fn printed_whole(report: Verification, prikk: Option<Version>) -> Result<Verification> {
+        let always_printed = prikk.is_none_or(|running| running >= RECEIVED_UNADOPTED_FROM);
+        if always_printed && report.received_unadopted.is_none() {
+            return Err(StorageError::Damaged {
+                verb: "verify",
+                detail: "the report has no `received_unadopted` field, which prikk 0.60.0 and later always print (a version this driver cannot read is held to the same rule)".to_owned(),
+            });
+        }
+        Ok(report)
+    }
+
+    /// The reading of a finished `verify` run that [`PrikkCli::verdict_of`] then holds to what the running prikk prints.
+    fn read_verdict(run: &Run, ceiling: Option<u64>) -> Option<Result<Verification>> {
         if run.timed_out || run.output_exceeded {
             return None;
         }

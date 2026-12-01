@@ -1,0 +1,53 @@
+{
+  "schema_version": "verify-report-v1",
+  "verdict": {
+    "ok": false,
+    "failed_conditions": [
+      {"id": "item-failure", "message": "repository verification found at least one failed object, block, or ref; see item outcomes above"},
+      {"id": "lifecycle-cache-divergence", "message": "lifecycle-state cache disagrees with an independent replay"}
+    ]
+  },
+  "active_sessions": {"count": 1, "verified_count": 1},
+  "stages": [
+    {"stage": "objects", "status": "evaluated"},
+    {"stage": "refs", "status": "evaluated"},
+    {"stage": "ref-update-schema-trust", "status": "evaluated"},
+    {"stage": "wal-replay", "status": "evaluated"},
+    {"stage": "wal-persistence", "status": "evaluated"},
+    {"stage": "rollback-drafts", "status": "evaluated"},
+    {"stage": "wal-record-schema", "status": "evaluated"},
+    {"stage": "active-wal-metadata", "status": "evaluated"},
+    {"stage": "commit-witness", "status": "evaluated"},
+    {"stage": "publication-reclassification", "status": "evaluated"},
+    {"stage": "commit-index", "status": "evaluated"},
+    {"stage": "lifecycle-cache", "status": "evaluated"},
+    {"stage": "wal-ordering", "status": "evaluated"},
+    {"stage": "received-refs", "status": "evaluated"},
+    {"stage": "local-tag-trust", "status": "evaluated"},
+    {"stage": "object-connectivity", "status": "evaluated"},
+    {"stage": "appended-file-tails", "status": "evaluated"}
+  ],
+  "unreached_objects": [],
+  "non_ascii_paths_in_old_format": [],
+  "sealed_path_collisions": [],
+  "object_items": {"scanned": 13, "failed": 1},
+  "failed_objects": [
+    {"object_type": "blob", "object_id": null, "locator": "/scratch/repo/.prikk/containers/blob/a.container/#0", "class": "corrupt", "message": "container checksum mismatch at byte offset 0"}
+  ],
+  "unverifiable_author_signatures": 0,
+  "block_seals": [
+    {"block_id": "c31bb25e4edcb645545aa6f762da352ad4133158ccafc21a70c0d5ea42f9e518", "sealed_by": ["ed25519-55084eb53104c421"], "trusted_by": "ed25519-55084eb53104c421", "sealed_by_signatures": [{"key_id": "ed25519-55084eb53104c421", "outcome": "sound"}]},
+    {"block_id": "7f4208f0ac2bc942c6bcbc1d329bedc9220260cd14be826c08c2c8bb17ee7285", "sealed_by": ["ed25519-55084eb53104c421"], "trusted_by": "ed25519-55084eb53104c421", "sealed_by_signatures": [{"key_id": "ed25519-55084eb53104c421", "outcome": "sound"}]}
+  ],
+  "publication_trust_issues": [],
+  "ref_publication_issues": [],
+  "ways_out": [
+    {"kind": "stored-object", "message": "no command repairs a damaged stored object in place: restore a sound copy of the sealed history: `prikk setup <new-dir>`, then, in <new-dir>, `prikk archive verify <backup>` and `prikk archive import <backup> --adopt` (or `prikk bundle import --input <bundle>` for one branch); the key that sealed the history must be adopted in <new-dir> (`archive verify` reports it). Only sealed history travels in a backup: a commit still waiting for a `prikk seal` is made again there", "repair": {"action": "sound-copy", "argv": [], "plan_first": false}},
+    {"kind": "block-state", "message": "no command repairs a block whose state root does not verify in place: restore a sound copy of the sealed history: `prikk setup <new-dir>`, then, in <new-dir>, `prikk archive verify <backup>` and `prikk archive import <backup> --adopt` (or `prikk bundle import --input <bundle>` for one branch); the key that sealed the history must be adopted in <new-dir> (`archive verify` reports it). Only sealed history travels in a backup: a commit still waiting for a `prikk seal` is made again there", "repair": {"action": "sound-copy", "argv": [], "plan_first": false}},
+    {"kind": "lifecycle-cache", "message": "the lifecycle-state cache is derived state and holds no history, so nothing recorded in the repository is wrong, but `commit` trusts it for an incremental step (a full replay replaces it only every 64 steps): run `prikk doctor --rebuild-caches` before your next commit (`--plan-only` first to see what it reads)", "repair": {"action": "command", "argv": ["doctor", "--rebuild-caches"], "plan_first": true}}
+  ],
+  "warning_counts": {"block_state_unreached": 0, "object_temp_files": 0, "unreferenced_remnants": 0, "non_ascii_paths_in_old_format": 0, "sealed_path_collisions": 0, "unreached_objects": 0, "interrupted_appends": 0, "wal_trailing_partial": 0, "object_index_trailing_partial": 0, "object_index_interior_damage": 0, "pointer_index_trailing_partial": 0, "appended_file_tails": 0, "object_container_tails": 0, "generation_log_deductions": 0, "retired_slot_tails": 0, "current_branch_unresolved": 0, "signature_envelope": 0, "commit_witness_unreadable": 0},
+  "trailing_partial_bytes": [],
+  "unreached_withheld": false,
+  "received_unadopted": []
+}
