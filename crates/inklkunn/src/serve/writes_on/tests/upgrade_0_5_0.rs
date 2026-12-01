@@ -175,6 +175,314 @@ fn a_store_the_0_5_0_binary_made_gets_the_window_indexes_here_and_is_read_again_
     let _ = &world.tmp;
 }
 
+/// Every file and directory under `root` by its path from `root`: a file's bytes, a directory as `None`. What one run of a command
+/// left in a data directory is what differs between two of these.
+fn contents_of(root: &Path) -> std::collections::BTreeMap<String, Option<Vec<u8>>> {
+    fn walk(
+        root: &Path,
+        at: &Path,
+        into: &mut std::collections::BTreeMap<String, Option<Vec<u8>>>,
+    ) {
+        for entry in std::fs::read_dir(at).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.strip_prefix(root).unwrap().display().to_string();
+            if path.is_dir() {
+                into.insert(name, None);
+                walk(root, &path, into);
+            } else {
+                into.insert(name, Some(std::fs::read(&path).unwrap()));
+            }
+        }
+    }
+    let mut into = std::collections::BTreeMap::new();
+    walk(root, root, &mut into);
+    into
+}
+
+/// What a store file holds, as a reader of it sees it (through its write-ahead log, as a server does): every object of the schema
+/// (kind, name, SQL) and every row of every table, as text, sorted. **Two stores with equal contents are the same store**,
+/// whether or not the log has been folded into the file.
+fn logical_content(store: &Path) -> Vec<(String, Vec<String>)> {
+    let db =
+        rusqlite::Connection::open_with_flags(store, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+    let mut objects = db
+        .prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name")
+        .unwrap();
+    let mut content: Vec<(String, Vec<String>)> = objects
+        .query_map([], |row| {
+            let (kind, name, sql): (String, String, Option<String>) =
+                (row.get(0)?, row.get(1)?, row.get(2)?);
+            Ok((format!("{kind} {name}"), vec![sql.unwrap_or_default()]))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let tables: Vec<String> = content
+        .iter()
+        .filter_map(|(label, _)| label.strip_prefix("table "))
+        .filter(|name| !name.starts_with("sqlite_"))
+        .map(str::to_owned)
+        .collect();
+    for table in tables {
+        let mut rows = db.prepare(&format!("SELECT * FROM \"{table}\"")).unwrap();
+        let width = rows.column_count();
+        let mut found: Vec<String> = rows
+            .query_map([], |row| {
+                let mut line = String::new();
+                for column in 0..width {
+                    line.push_str(&format!("{:?}|", row.get_ref(column)?));
+                }
+                Ok(line)
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        found.sort();
+        content.push((format!("rows of {table}"), found));
+    }
+    content
+}
+
+/// Is `path` a file the backup is allowed to leave different? **The store's three files**: the backup opens the store read-write (a
+/// consistent copy needs it) and a store 0.5.0's server left has its write-ahead log folded into the file by that opening, which changes
+/// the file's bytes and not what it holds ([`logical_content`] is the proof of that); and **a wiki's write-lock file**, whose few bytes
+/// name the last holder of the lock the backup took and let go of. Nothing else may differ.
+fn may_differ_after_a_backup(path: &str) -> bool {
+    matches!(
+        path,
+        "store.sqlite" | "store.sqlite-wal" | "store.sqlite-shm"
+    ) || (path.starts_with("wikis/") && path.ends_with(".lock"))
+}
+
+/// The paths at which two [`contents_of`] differ: one that is in only one of them, or whose bytes differ.
+fn differences(
+    before: &std::collections::BTreeMap<String, Option<Vec<u8>>>,
+    after: &std::collections::BTreeMap<String, Option<Vec<u8>>>,
+) -> Vec<String> {
+    let mut paths: Vec<&String> = before.keys().chain(after.keys()).collect();
+    paths.sort();
+    paths.dedup();
+    paths
+        .into_iter()
+        .filter(|path| before.get(*path) != after.get(*path))
+        .cloned()
+        .collect()
+}
+
+/// Empty directories to restore into, under the same secret and prikk as `source`: a world with no wiki yet.
+fn restore_target(source: &World, tag: &str) -> World {
+    let tmp = dir(&std::env::temp_dir(), tag);
+    let shm = dir(Path::new("/dev/shm"), tag);
+    let data_dir = tmp.0.join("data");
+    let settings = Settings {
+        key_dir: data_dir.join("keys"),
+        data_dir,
+        secret_file: source.settings.secret_file.clone(),
+        seed_dir: shm.0.clone(),
+        prikk: source.settings.prikk.clone(),
+        dev_unconfined: true,
+    };
+    World {
+        tmp,
+        _shm: shm,
+        settings,
+        store: Arc::new(SqliteStore::open_in_memory().unwrap()),
+        wiki: source.wiki.clone(),
+    }
+}
+
+/// Plan criterion 6, its last clause: **a backup taken with this tree's binary before the first start of the new version** of a store
+/// the 0.5.0 binary made. `backup` opens the store as it is (it never migrates and never makes the two window indexes, which a store's
+/// opening makes), so the live directory is as 0.5.0 left it, the archive says schema 19, a restore gives the directory the same, this
+/// tree's server then makes the indexes, and the 0.5.0 binary serves the restored directory and lists what it listed.
+#[test]
+fn a_backup_taken_by_this_tree_of_the_store_the_0_5_0_binary_made_changes_nothing_and_restores_and_serves()
+ {
+    let Some(prikk) = crate::keys::tests::prikk_probes::prikk_first() else {
+        return;
+    };
+    let Some(old) = binary_0_5_0() else {
+        return;
+    };
+    let world = bare_world(&prikk, "upgrade-0-5-0-backup");
+    let store_file = world.settings.store_path();
+
+    // ---- 0.5.0 makes the wiki, two accounts and proposals, exactly as the first test does
+    say(&format!("the data directory is made by {}", old.display()));
+    let (status, _, err) = old_cli(
+        &old,
+        &world,
+        &[
+            "wiki",
+            "create",
+            "handbook",
+            "--name",
+            "Handbook",
+            "--visibility",
+            "public",
+        ],
+    );
+    assert_eq!(status, 0, "{err}");
+    let maintainer_link = old_invite(&old, &world, Role::Maintainer);
+    let contributor_link = old_invite(&old, &world, Role::Contributor);
+    let started = now();
+    let server = OldServer::start(&old, &world);
+    let mut maya = redeem(&server, &maintainer_link, "maya", "Maya Maintainer");
+    let mut noor = redeem(&server, &contributor_link, "noor", "Noor Contributor");
+    let decided = propose_edit(&mut noor, "Help", "Say which brackets", clarify_reading);
+    signed_into_history(&approve_and_accept(&mut maya, &decided));
+    let open = propose_edit(&mut noor, "Help", "Say that it says so", say_so);
+    let mut reader = server.browser();
+    settled(&mut reader, started);
+    let (listed_by_0_5_0, feed_by_0_5_0) = windows(&mut reader);
+    for id in [&decided, &open] {
+        assert!(listed_by_0_5_0.contains(id), "{listed_by_0_5_0:?}");
+        assert!(
+            feed_by_0_5_0.contains(&format!("/handbook/-/proposals/{id}")),
+            "{feed_by_0_5_0}"
+        );
+    }
+    let first_log = server.stop();
+    let window_indexes = ["proposals_sent_at", "proposals_closed_at"];
+    assert_eq!(schema_of(&store_file), 19, "0.5.0 writes store schema 19");
+    let before = indexes_on_proposals(&store_file);
+    assert!(
+        window_indexes
+            .iter()
+            .all(|index| !before.iter().any(|name| name == index)),
+        "0.5.0's store has a window index: {before:?}"
+    );
+    let content_before = logical_content(&store_file);
+    let live_before = contents_of(&world.settings.data_dir);
+    say(
+        "0.5.0's server is stopped: schema 19, neither window index; the directory's contents are kept",
+    );
+
+    // ---- this tree's backup, before this tree's server has ever started
+    let archive_file = world.tmp.0.join("before-the-first-start.tar");
+    let (status, out, err) = world.cli(&["backup", "--to", archive_file.to_str().unwrap()]);
+    assert_eq!(status, 0, "{out}\n{err}");
+    assert_eq!(err.matches(crate::backup::WARNING).count(), 1, "{err}");
+    let backup_id = err
+        .lines()
+        .last()
+        .and_then(|line| line.strip_prefix("backup id: "))
+        .unwrap_or_else(|| panic!("no backup id as the last line of {err}"))
+        .to_owned();
+
+    // ---- the backup changed nothing in the live directory: no migration, no index, no file added or taken away, and nothing
+    //      held differently (the store's log may be folded into its file, and a lock's few bytes name its last holder)
+    assert_eq!(schema_of(&store_file), 19, "the backup migrated the store");
+    let after_backup = indexes_on_proposals(&store_file);
+    assert!(
+        window_indexes
+            .iter()
+            .all(|index| !after_backup.iter().any(|name| name == index)),
+        "the backup opened the store as a server does and made a window index: {after_backup:?}"
+    );
+    let live_after = contents_of(&world.settings.data_dir);
+    let changed = differences(&live_before, &live_after);
+    let unexplained: Vec<&String> = changed
+        .iter()
+        .filter(|path| !may_differ_after_a_backup(path))
+        .collect();
+    assert!(
+        unexplained.is_empty(),
+        "the backup changed the live directory at: {unexplained:?}"
+    );
+    for path in &changed {
+        assert!(
+            live_before.contains_key(path) && live_after.contains_key(path),
+            "the backup added or removed {path}"
+        );
+    }
+    assert_eq!(
+        logical_content(&store_file),
+        content_before,
+        "the backup changed what the store holds"
+    );
+    // the manifest, authentic under the operator's secret, says schema 19 and the one wiki
+    let entries = crate::backup::testing::read_tar(&archive_file);
+    let manifest = {
+        let last = entries.last().expect("an entry");
+        assert_eq!(last.0, crate::backup::archive::MANIFEST);
+        let auth = inklkunn_core::BackupAuthenticator::open(&world.settings.secret_file).unwrap();
+        crate::backup::archive::open_signed(&last.3, &auth).expect("an authentic manifest")
+    };
+    assert_eq!(manifest.schema_version, 19, "the archive says schema 19");
+    assert_eq!(manifest.backup_id, backup_id);
+    assert_eq!(manifest.wikis.len(), 1, "{:?}", manifest.wikis);
+    say(
+        "this tree's backup: the live store holds what it held, no index and no file is added, and the archive says schema 19",
+    );
+
+    // ---- restored into empty directories: schema 19, still no window index
+    let restored = restore_target(&world, "upgrade-0-5-0-restored");
+    let restored_store = restored.settings.store_path();
+    let (status, out, err) = restored.cli(&["restore", "--from", archive_file.to_str().unwrap()]);
+    assert_eq!(status, 0, "{out}\n{err}");
+    assert!(out.contains("1 wiki(s)"), "{out}");
+    assert!(out.contains(&format!("backup id: {backup_id}")), "{out}");
+    assert_eq!(schema_of(&restored_store), 19, "the restore migrated");
+    let restored_indexes = indexes_on_proposals(&restored_store);
+    assert!(
+        window_indexes
+            .iter()
+            .all(|index| !restored_indexes.iter().any(|name| name == index)),
+        "the restore made a window index: {restored_indexes:?}"
+    );
+    say("restored: schema 19, neither window index yet");
+
+    // ---- this tree serves the restored directory: both indexes now, the same proposals
+    let running = Running::start(&restored);
+    assert_eq!(schema_of(&restored_store), 19);
+    let made = indexes_on_proposals(&restored_store);
+    for index in window_indexes {
+        assert!(
+            made.iter().any(|name| name == index),
+            "serving the restored directory made no {index}: {made:?}"
+        );
+    }
+    let (listed_here, feed_here) = windows(&mut running.browser());
+    assert_eq!(
+        listed_here, listed_by_0_5_0,
+        "the restored directory lists what 0.5.0 listed, in the same order"
+    );
+    for id in [&decided, &open] {
+        assert!(
+            feed_here.contains(&format!("/handbook/-/proposals/{id}")),
+            "{feed_here}"
+        );
+    }
+    let here_log = running.stop();
+    say("this tree served the restored directory: both indexes made, the same list and feed");
+
+    // ---- the 0.5.0 binary serves the restored directory (no sessions: the wiki is public and the list is read anonymously)
+    let again = OldServer::start(&old, &restored);
+    let (listed_again, feed_again) = windows(&mut again.browser());
+    assert_eq!(
+        listed_again, listed_by_0_5_0,
+        "0.5.0 reads the restored store and lists what it listed"
+    );
+    for id in [&decided, &open] {
+        assert!(
+            feed_again.contains(&format!("/handbook/-/proposals/{id}")),
+            "{feed_again}"
+        );
+    }
+    let second_log = again.stop();
+    assert_eq!(
+        schema_of(&restored_store),
+        19,
+        "0.5.0 left the version alone"
+    );
+    say("0.5.0 served the restored directory and listed the same proposals");
+    let printed = [first_log, here_log, second_log].join("\n");
+    assert!(!printed.contains(SECRET), "a secret reached a log");
+    let _ = (&world.tmp, &restored.tmp);
+}
+
 /// The rows of `tombstones` a store file holds: (kind, reference, hides content), in the order they were made.
 fn tombstone_rows(store: &Path) -> Vec<(String, Option<String>, bool)> {
     let db =
