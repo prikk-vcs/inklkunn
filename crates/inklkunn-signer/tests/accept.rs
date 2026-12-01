@@ -3071,25 +3071,10 @@ fn a_retirement_never_excuses_received_history_that_is_not_verified() {
         "the control: the retirement explains its own findings"
     );
     import_received_history(&f);
-    let version = inklkunn_prikk::probe_version(f.prikk.as_os_str()).expect("a prikk version");
-    if version >= (0, 60, 0) {
-        // The scenario is the one that was wrong: publication trust and nothing else fails, and the received history is
-        // listed apart.
-        let verdict = f.prikk_json(&["verify", "--format", "json"]);
-        assert_eq!(
-            field(field(&verdict, "verdict"), "ok"),
-            &serde_json::Value::Bool(false)
-        );
-        let conditions: Vec<&str> = field(field(&verdict, "verdict"), "failed_conditions")
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|c| field(c, "id").as_str())
-            .collect();
-        assert_eq!(conditions, ["publication-trust"], "{verdict}");
-        let listed = field(&verdict, "received_unadopted").as_array().unwrap();
-        assert!(!listed.is_empty(), "{verdict}");
-    }
+    // On prikk 0.60.0 and newer the scenario is the one that was wrong: publication trust and nothing else fails, and the
+    // received history is listed apart (the probe module says what each version shows).
+    let verdict = f.prikk_json(&["verify", "--format", "json"]);
+    prikk_probes::assert_verify_lists_received_history_apart(f.prikk.as_path(), &verdict);
     // Recovery's, the check's and `doctor`'s question (the plain one, and the one beside a killed seal's cleanup) is
     // never "a retirement explains it". (Measured: on 0.60.0 the answer is an *error*, not "no": the text of `verify`
     // names the received history as a finding of the condition `received-unadopted`, and `verify_run` refuses a text with a

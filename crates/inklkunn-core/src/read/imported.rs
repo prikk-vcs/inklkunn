@@ -45,7 +45,7 @@
 //!   runs) asks nothing and builds nothing: the page is shown without the notice.
 //! - **Before any view.** The background build is also asked **after a seal** ([`ReadService::ask_writes_after_seal`]: off the
 //!   request path, by the follow-up worker) for a wiki whose index is its work, a hide in force or a log that records an import, by
-//!   the one rule the background step decides by ([`ReadService::index_is_background_work`]); a seal drops the wiki's held windows, so
+//!   the one rule the background step decides by (`ReadService::index_is_background_work`); a seal drops the wiki's held windows, so
 //!   the seal's ask reads the log once for the new tip (one `log`; held, so the next view finds it). And **at start-up**
 //!   ([`ReadService::resume_writes_for_imports`]) it is asked for **every wiki** ([`AskedFor::Import`]), and **nothing is read before
 //!   the server listens**: the background step decides, one wiki at a time after the server listens, niced and one prikk process at
@@ -223,14 +223,14 @@ impl ReadService {
     }
 
     /// Whether a window **held now** for the view records an import (memory only: no call of prikk's, no tip). What the background
-    /// step looks at for a view other than the default one ([`ReadService::index_is_background_work`]).
+    /// step looks at for a view other than the default one (`ReadService::index_is_background_work`).
     pub(super) fn held_import_in(&self, wiki: &WikiRecord, view: &str) -> bool {
         self.history.held_window_records_import(&wiki.id, view)
     }
 
     /// **A seal moved the wiki's tip: ask the background build for the wiki's writes index if the index is its work** (S-1, T-2):
     /// **a hide in force or a log that records an import**, by the one rule the background step decides by
-    /// ([`ReadService::index_is_background_work`]), so that the notice of an imported page (and the old versions of a hidden
+    /// (`ReadService::index_is_background_work`), so that the notice of an imported page (and the old versions of a hidden
     /// wiki's pages) are there when the next reader comes and no reader waits for them. Meant for the worker that runs after a seal,
     /// **off the request path**: the seal dropped the wiki's held windows, so a wiki with no hide in force has its log read once for
     /// the new tip (one `log` of the default view's window, widened once for a log longer than that; held, and the next page view
@@ -260,7 +260,7 @@ impl ReadService {
     /// `false` for a service with no background build. **Nothing is read here** (no `branch list`, no `log`: a read of one log per
     /// wiki before the server listens would cost a process each): the question *is the index this wiki's work?* is the background
     /// step's, taken after the server listens, one wiki at a time, niced and one prikk process at a time. The step reads the default
-    /// view's window once ([`ReadService::index_is_background_work`]) and is [`BackgroundStep::Idle`](super::BackgroundStep::Idle)
+    /// view's window once (`ReadService::index_is_background_work`) and is [`BackgroundStep::Idle`](super::BackgroundStep::Idle)
     /// for a wiki whose log records no import and in which nothing is hidden: no index is built and no row written. A wiki in which a
     /// hide is in force is asked for here as well as by [`ReadService::resume_writes_background`]: the same task, asked for twice.
     pub fn resume_writes_for_imports(&self, wiki: &WikiRecord) -> bool {

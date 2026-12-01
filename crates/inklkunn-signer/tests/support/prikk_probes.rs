@@ -98,6 +98,40 @@ pub fn assert_status_json_shows_a_pending_cleanup(
     }
 }
 
+/// Asserts what `prikk verify --format json` (`verdict`, the parsed report) shows for a repository whose only finding is
+/// received history signed by a key it has not adopted, **beside a retired key's publication-trust findings**: from
+/// 0.60.0 on, publication trust fails (for the retired key alone) and the received history is listed apart in
+/// `received_unadopted[]`; before 0.60.0 the received history is one more publication-trust finding and the field is
+/// absent, so nothing is asserted there (T-4).
+pub fn assert_verify_lists_received_history_apart(
+    prikk: &std::path::Path,
+    verdict: &serde_json::Value,
+) {
+    let version =
+        inklkunn_prikk::probe_version(prikk.as_os_str()).expect("prikk's version is read");
+    if version < (0, 60, 0) {
+        return;
+    }
+    assert_eq!(
+        verdict.pointer("/verdict/ok"),
+        Some(&serde_json::Value::Bool(false)),
+        "{verdict}"
+    );
+    let conditions: Vec<&str> = verdict
+        .pointer("/verdict/failed_conditions")
+        .and_then(serde_json::Value::as_array)
+        .expect("a list of failed conditions")
+        .iter()
+        .filter_map(|c| c.get("id").and_then(serde_json::Value::as_str))
+        .collect();
+    assert_eq!(conditions, ["publication-trust"], "{verdict}");
+    let listed = verdict
+        .get("received_unadopted")
+        .and_then(serde_json::Value::as_array)
+        .expect("a list of received history");
+    assert!(!listed.is_empty(), "{verdict}");
+}
+
 /// The **first** prikk on `PATH`, when it is older than 0.57.0 (CI's is the floor): the tests of the answer *no verb*.
 /// A first prikk that has the verb prints the line CI fails on (the floor must be first), and the subject runs on the
 /// 0.57.0 side through [`prikk_057`] instead.
