@@ -19,10 +19,10 @@ embeds, block identifiers, tags, callouts, directives), keeps each wiki as a Por
 repository, and signs on the wiki's behalf with per-wiki keys it holds. It is designed to run alone and,
 later, as a module of the [planeter](https://github.com/prikk-vcs/planeter) forge.
 
-**Status: 0.3.0 (M3) — a page can say where its statements come from: claims, the sources they rest on, and
-views (named lines of the wiki) to compare, all made through proposals and review.** See [`CHANGELOG.md`](CHANGELOG.md)
-for what each release holds (and what to do before deploying 0.3.0),
-[`docs/STATUS.md`](docs/STATUS.md) for the read-first brief, and [`ROADMAP.md`](ROADMAP.md) for where it goes.
+**Status: 0.5.0 is the latest release; 0.6.0 (attachments served, backup and restore, an operator's guide) is the candidate in
+preparation and is not released.** Read [`CHANGELOG.md`](CHANGELOG.md) for what each release holds and what to do before upgrading, and
+[`docs/src/operator-guide.md`](docs/src/operator-guide.md) before running a server (it is for evaluation and private deployments).
+See [`docs/STATUS.md`](docs/STATUS.md) for the read-first brief, and [`ROADMAP.md`](ROADMAP.md) for where it goes.
 
 ## Why
 
