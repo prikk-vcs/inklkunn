@@ -988,3 +988,34 @@ back, in one request:
 **Load:** T-3 – T-6 are prikk-facing. Run six passes once, for the whole round, and follow rule 8 of `rfcs/handoffs/README.md` before
 the merge.
 
+
+## The T round reviewed; U-1 (2026-12-02; binding, with R-5's first request)
+
+The T round is **Conditionally Approved** (`4abcdfdb`; `.git-exclude/reviewed/0.6.0-t-round-review-result.md`). Gates: 4,773 passed on
+prikk 0.55.0, shimmed off (479 skips), 0.57.0, 0.58.0, 0.59.0 and 0.60.0.
+
+- **T-4, corrected.** The section above says the retirement excuse failed open on 0.60.0. It did not: `Writes::verify_run` refuses a
+  `verify` text that names a finding of any condition but publication trust (the Q3 rule), and on 0.60.0 the text names the received
+  history as a `received-unadopted` finding, so every caller answered *not explained* before the judge was asked. The judge alone was
+  checked, not the path to it. T-4 as built is **defence in depth**: the judgement no longer rests on a line of text. It is kept.
+- **U-1 — The signer's `verify` reader gets T-5's rule.** `Writes::verify_under` reads the same prikk report as the driver and must not
+  disagree with it about what a report is.
+  - **The rule:** when `received_unadopted` is absent, ask prikk its version (`probe_version(&self.binary)`, as the plan's ninth line
+    already does). From 0.60.0 on, or for a version that cannot be read, the report is `SignerError::Damaged`. Before 0.60.0, absent
+    stays *none*. When the field is present, nothing is asked.
+  - **The cost:** one `prikk --version` per signer `verify` on 0.54 – 0.59; nothing on 0.60.0.
+  - **Tests:** the measured 0.60.0 report with the field removed, on a 0.60.0 and on a 0.59.0 version (`Damaged`, then *none*); a version
+    that cannot be read (`Damaged`). Mutate the version gate and show a test fails.
+  - **When:** with R-5's first request; it is not a round of its own.
+
+**Rulings on the request's other points:** T-7's reason is not stored (accepted for 0.6.0; a stored reason is a 0.7.0 item if the owner
+finds a later load confusing); *only because of*, never *also* (accepted); the seal asks `Hide` for a hide and `Import` for an import
+(accepted); `777a2e83`'s message and the scrubbed stderr (noted, unchanged).
+
+**U-2 — A test that races its own writer (with U-1).**
+`status::file::tests::the_writer_writes_at_once_and_at_each_beat_and_removes_the_file_when_it_stops` asserts `!TEMPORARY.exists()` while
+the writer still beats every 20 ms. Every beat writes that same temporary file before its rename, so the assertion can see the writer's
+own file. It failed so on a slow rehearsal runner. Fix the test, not the writer: assert that no temporary file is left **after**
+`drop(writer)`, when no write is in flight (or another way that cannot race).
+
+**Then R-5, readiness.**
