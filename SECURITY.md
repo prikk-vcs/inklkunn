@@ -23,6 +23,18 @@
    others can read or change it, or when its owner is neither the service's user nor root.
 4. **The seed directory** is a tmpfs owned by the service's user (see below), and **an unclean stop is a reason to look
    at the host**.
+5. **Two hosts, and the content host's query is a credential.** From 0.6.0 the server answers on an application host and a
+   content host (`INKLKUNN_APP_ORIGIN`, `INKLKUNN_CONTENT_ORIGIN`). For a restricted wiki a file or a page's source is reached
+   by an address signed for the reader, whose query opens that file for ten to fifteen minutes, so **the proxy must not log
+   the content host's query** (inklkunn's own log never holds it). The operator's guide says how:
+   [`docs/src/operator-hosts-and-proxy.md`](docs/src/operator-hosts-and-proxy.md).
+6. **Backups are not encrypted, and the secret is kept apart from them.** `inklkunn backup` holds people's data and what
+   moderation hid, and never the secret file; a backup restores only under the secret that made it. Encrypt it before it
+   leaves the machine and keep the secret somewhere else:
+   [`docs/src/operator-backup-and-restore.md`](docs/src/operator-backup-and-restore.md).
+7. **Watch the server.** `GET /-/health` answers `ok` or `degraded` and nothing more to anyone, and `inklkunn status` says
+   which wiki is in what state and why: [`docs/src/operator-watching.md`](docs/src/operator-watching.md). The guide as a
+   whole is for evaluation and private deployments: [`docs/src/operator-guide.md`](docs/src/operator-guide.md).
 
 ## What inklkunn holds, and the risk it accepts
 
@@ -260,11 +272,11 @@ tests; the gate fails if a product crate enables it.
 a revision, or the body or the author of a comment, behind a tombstone: the wiki stops showing it, and says what kind of
 reason it was hidden for. What still holds the content: the repository (prikk keeps every object), the operator's backups
 and `archive export`, and any copy made before the hide. Removal from those is the operator's P-1 procedure, not offered
-yet (it is planned in the operations RFC and is not part of 0.4.0).
+yet: it is **0.7.0's, by itself**, and it still comes before any public deployment (`docs/releases/0.6.0-plan.md`, P-1).
 
 - **A person who must have content removed cannot get that from the moderation form.** The form hides; it does not
   erase. Content that must not exist (a court order, a leaked secret, personal data a law says to delete) needs the
-  operator's removal procedure (P-1), which is not offered yet; until it is, nothing inklkunn offers makes the repository
+  operator's removal procedure (P-1, 0.7.0), which is not offered yet; until it is, nothing inklkunn offers makes the repository
   forget it.
 - **Anyone who is given the repository can read what was hidden.** That is every clone, every backup and every archive
   made before the hide, and a read-only host of the repository, if the operator ever offers one.
@@ -281,12 +293,24 @@ yet (it is planned in the operations RFC and is not part of 0.4.0).
   folder, and it is the operator's act (never a web route). **Its checksums show that the files are the ones that were
   written, never who made them or that what they say is true**: anyone can write them. **The names a bundle's history
   carries become part of the repository's signed history**, as text and never as an account, and **nothing inklkunn
-  offers removes them** (only the operator's removal procedure, P-1, not offered yet, would): the dry run (`--dry-run`)
+  offers removes them** (only the operator's removal procedure, P-1, 0.7.0 and not offered yet, would): the dry run (`--dry-run`)
   says how many people the history names before anything is written, and a `users.yaml` entry with an e-mail address
   refuses the import.
 - **An import never sets what only a curation sets.** `wiki import-bundle` writes a claim or a source without its community status, its review day and its availability (the claim arrives unsettled, after the history, and a curation proposal can then set what it sets for any claim), says in the dry run, in the report and in the history how many it left out, and **leaves out a claim or a source that is retired** (retiring is a curation here: an import neither writes a retirement nor takes one back, and says how many it did not import).
-- **A tip's content cannot be hidden.** The files a wiki serves now are in every export as they are; its summary and its
-  author can be hidden, and its content is first reverted or removed by a proposal.
+- **What `inklkunn backup` holds.** A backup (`inklkunn backup --to <file | ->`, 0.6.0) is one archive of the repositories, the
+  service store and the key records, and it **holds what moderation hid**: the repositories in it keep every object, hidden or
+  not, as they do on disk. It is **not encrypted**, and says so on standard error
+  every time it is made (it holds people's names, password hashes and API token hashes besides); encrypt it before it leaves the
+  machine, and keep the secret file apart from it (the archive never holds the secret, and the key records in it are sealed
+  under it). **A restore brings back what was hidden after the backup was taken**: its summary says that moderation hides, restrictions, protections, role grants and invitations are as they were at the backup's
+  time, so a hide or a restriction made since is gone, and the operator is to check them. It also removes every session and
+  revokes every API token, so that no access taken away comes back (`docs/src/operator-backup-and-restore.md`).
+- **A tip's page content cannot be hidden; one attachment can.** The text of a page at the tip is in every export as it is: its
+  summary and its author can be hidden, and its content is first reverted or removed by a proposal. **One attachment at the tip can
+  be hidden, with its sidecar, by a moderator** (one file at a time, `410` and a tombstone where it was shown, threat model C-15i),
+  and `wiki export` made **after** the hide leaves the file and its sidecar out and says so in its manifest
+  (`inklkunn.tombstones.files`: how many, by reason, never a name). A bundle made before the hide, every `--archive`, and every
+  backup still hold the file.
 
 ## Reporting a vulnerability
 
