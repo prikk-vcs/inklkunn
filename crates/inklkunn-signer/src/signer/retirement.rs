@@ -205,6 +205,18 @@ pub(crate) enum Judgement {
     Unexplained(&'static str),
 }
 
+/// Why a failure is not a retirement's when the report also names received history that is not verified (T-4).
+/// Received history signed by a key the repository has not adopted (`received_unadopted[]`, prikk 0.60.0) is listed
+/// **apart from** publication trust, so the findings of a retirement can be all there is to `publication-trust` while
+/// the repository still holds history nobody verified; no retirement records that history, so it is never excused by
+/// one. A list that is not a list, or an item in it, is that history ([`Verification::received_history_is_unverified`]:
+/// nothing unreadable is read as "none").
+const RECEIVED_HISTORY_REASON: &str = "the report names received history that is not verified (received_unadopted), which no retirement records";
+
+/// As [`RECEIVED_HISTORY_REASON`], for [`judge_beside_cleanup`]: the pending cleanup of a killed seal and a retirement's
+/// findings are not all that stands in the way.
+const RECEIVED_HISTORY_BESIDE_CLEANUP_REASON: &str = "the report names received history that is not verified (received_unadopted) beside the cleanup of a killed seal, and no retirement records that history";
+
 /// The retired keys' recorded sets, one `(key id, set)` for each retired key.
 pub(crate) type Recorded<'a> = [(&'a str, &'a Excused)];
 
@@ -220,6 +232,9 @@ pub(crate) fn only_publication_trust(
     }
     if report.is_partial() {
         return Err("the verification did not run to the end");
+    }
+    if report.received_history_is_unverified() {
+        return Err(RECEIVED_HISTORY_REASON);
     }
     let conditions = &report.verdict.failed_conditions;
     let only_trust = conditions.len() == 1
@@ -284,6 +299,9 @@ pub(crate) fn judge_beside_cleanup(
     }
     if report.is_partial() {
         return Judgement::Unexplained("the verification did not run to the end");
+    }
+    if report.received_history_is_unverified() {
+        return Judgement::Unexplained(RECEIVED_HISTORY_BESIDE_CLEANUP_REASON);
     }
     let mut ids: Vec<&str> = report
         .verdict
@@ -599,6 +617,13 @@ impl Signer {
             if let Judgement::Unexplained(why) = judge(&run.report, &trust, &recorded) {
                 // A failure by publication trust alone, whose findings no retirement recorded, is not one recovery
                 // cures (Z2): the text must not send the operator there.
+                // Received history that is not verified (T-4) is no more a recovery's to cure, and no retirement
+                // records it: its own sentence, whatever else fails beside it.
+                if run.report.received_history_is_unverified() {
+                    return Err(SignerError::Refused(format!(
+                        "`prikk verify` fails, and the repository holds received history that is not verified (history signed by a key this repository has not adopted), which no retirement of this wiki records and `inklkunn wiki recover` does not cure (docs/KEYS.md, compromise); the key was not retired and is still trusted{NOTHING_CHANGED}"
+                    )));
+                }
                 if only_publication_trust(&run.report, &trust).is_ok() {
                     return Err(SignerError::Refused(format!(
                         "`prikk verify` fails by publication trust on findings no retirement of this wiki recorded ({why}), which `inklkunn wiki recover` does not cure (docs/KEYS.md, compromise); the key was not retired and is still trusted{NOTHING_CHANGED}"

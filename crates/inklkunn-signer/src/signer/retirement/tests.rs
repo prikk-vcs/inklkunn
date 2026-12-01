@@ -924,3 +924,85 @@ fn a_retirement_not_begun_after_a_rotation_does_not_say_nothing_was_changed() {
     // The command carries the flag that accepts the cost (Y6).
     assert!(retire_command(&wiki, "k").ends_with(" --accept-unverifiable-history"));
 }
+
+/// `report` with prikk 0.60.0's `received_unadopted` as given (`None`: the field is not there, as before 0.60.0).
+fn with_received(mut report: Verification, value: Option<serde_json::Value>) -> Verification {
+    report.received_unadopted = value;
+    report
+}
+
+/// One item of `received_unadopted[]`: the shape is prikk's, kept as sent (the judgement reads only whether there is one).
+fn received_item() -> serde_json::Value {
+    serde_json::json!({"ref": "remotes/origin/main", "reason": "signed by a key this repository has not adopted"})
+}
+
+#[test]
+fn received_history_that_is_not_verified_is_never_excused_by_a_retirement() {
+    let sets = [recorded_by("old-key")];
+    let t = trust(&[("block", 'a'), ("ref-state", '1')]);
+    // Without received history (the field absent before 0.60.0, or an empty list on 0.60.0) the retirement explains it.
+    for value in [None, Some(serde_json::json!([]))] {
+        let report = with_received(trust_only(), value.clone());
+        assert!(only_publication_trust(&report, &t).is_ok(), "{value:?}");
+        assert!(
+            matches!(judged(&report, &t, &sets), Judgement::Explained { .. }),
+            "{value:?}"
+        );
+    }
+    // With an item, or with a value that is not a list (nothing unreadable is read as none), it explains nothing: the
+    // retirement's findings are all there is to publication trust, and the repository still holds history nobody verified.
+    for value in [
+        serde_json::json!([received_item()]),
+        serde_json::json!([received_item(), received_item()]),
+        serde_json::Value::Null,
+        serde_json::json!("none"),
+        serde_json::json!({}),
+        serde_json::json!(0),
+    ] {
+        let report = with_received(trust_only(), Some(value.clone()));
+        assert_eq!(
+            only_publication_trust(&report, &t),
+            Err(RECEIVED_HISTORY_REASON),
+            "{value}"
+        );
+        assert_eq!(
+            judged(&report, &t, &sets),
+            Judgement::Unexplained(RECEIVED_HISTORY_REASON),
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn received_history_that_is_not_verified_is_never_excused_beside_a_pending_cleanup_either() {
+    let sets = [recorded_by("old-key")];
+    let t = text_beside_cleanup(&[("block", 'a'), ("ref-state", '1')]);
+    for value in [None, Some(serde_json::json!([]))] {
+        let report = with_received(beside_cleanup(), value.clone());
+        assert!(
+            matches!(
+                judged_beside(&report, &t, &sets),
+                Judgement::Explained { .. }
+            ),
+            "{value:?}"
+        );
+    }
+    for value in [
+        serde_json::json!([received_item()]),
+        serde_json::Value::Null,
+        serde_json::json!("none"),
+        serde_json::json!({}),
+    ] {
+        let report = with_received(beside_cleanup(), Some(value.clone()));
+        assert_eq!(
+            judged_beside(&report, &t, &sets),
+            Judgement::Unexplained(RECEIVED_HISTORY_BESIDE_CLEANUP_REASON),
+            "{value}"
+        );
+    }
+    // Each says its own thing.
+    assert_ne!(
+        RECEIVED_HISTORY_REASON,
+        RECEIVED_HISTORY_BESIDE_CLEANUP_REASON
+    );
+}
