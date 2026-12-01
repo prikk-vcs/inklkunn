@@ -2996,3 +2996,149 @@ fn a_key_record_that_cannot_be_read_refuses_an_acceptance_before_anything_else_i
         .expect("the held proposal is accepted");
     assert_eq!(f.history_len(MAIN), before + 1);
 }
+
+/// A bundle of one change sealed in another repository, under a key this wiki has not adopted, imported into the wiki's
+/// repository **without `--adopt`**: received history that is not verified (a `remotes/` ref). On prikk 0.60.0
+/// `verify` lists it in `received_unadopted[]` and keeps the verdict's failure to what else fails; before 0.60.0 it is one
+/// more `publication-trust` finding.
+fn import_received_history(f: &Fixture) {
+    let dir = f.ctl.join("foreign");
+    let (home, repo, wiki_home) = (dir.join("home"), dir.join("repo"), dir.join("wiki-home"));
+    for d in [&home, &repo, &wiki_home] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let foreign = |args: &[&str]| {
+        let out = Command::new(&f.real)
+            .args(args)
+            .current_dir(&repo)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", home.join("cfg"))
+            .output()
+            .expect("prikk runs");
+        assert!(out.status.success(), "{args:?}: {out:?}");
+    };
+    foreign(&["setup", repo.to_str().unwrap()]);
+    std::fs::write(repo.join("f.txt"), "hello\n").unwrap();
+    foreign(&["commit", "-m", "a change elsewhere"]);
+    foreign(&["seal", "--allow-no-audit"]);
+    let bundle = dir.join("bundle.pb");
+    foreign(&[
+        "bundle",
+        "export",
+        "--ref",
+        "heads/main",
+        "--output",
+        bundle.to_str().unwrap(),
+    ]);
+    prikk_in(
+        f,
+        &["bundle", "import", "--input", bundle.to_str().unwrap()],
+        &[("HOME", wiki_home.as_path())],
+    );
+}
+
+#[test]
+fn a_retirement_never_excuses_received_history_that_is_not_verified() {
+    // T-4, on the real prikk on `PATH` (0.60.0 and later are what it is for). After a finished retirement with recorded
+    // findings, a bundle is imported without `--adopt`. On 0.60.0 `verify` then fails by `publication-trust` for the
+    // retired key's findings **alone** and lists the received history apart in `received_unadopted[]`: the failure
+    // looks entirely the retirement's. It is not: nothing recorded that history. Before this rule the judgement was
+    // *Explained*, the acceptance confirmed, recovery's `verify` step cleared the flag and the check blamed the retired
+    // key. Before 0.60.0 the same history is one more publication-trust finding no retirement recorded, so the wiki
+    // is stopped there too: the answer is the same on every prikk.
+    let Some(f) = fixture("retired-received", Sandbox::Unconfined, false) else {
+        return;
+    };
+    retire_the_maintainer_key(&f);
+    an_ordinary_write_is_confirmed(&f, "one\n");
+    // A second key is rotated in and kept, so that a retirement is left to ask for.
+    f.signer
+        .rotate_keys(
+            &inklkunn_signer::KeyAuthority::for_tests(),
+            &f.repo,
+            inklkunn_signer::OldKey::Keep,
+        )
+        .expect("a rotation that keeps the old key");
+    an_ordinary_write_is_confirmed(&f, "two\n");
+    // Control: before the import the failure is the retirement's, and recovery's question says so.
+    assert!(
+        matches!(
+            Recover::verify_after_retirement(&f.signer, &f.wiki),
+            Ok(Some(_))
+        ),
+        "the control: the retirement explains its own findings"
+    );
+    import_received_history(&f);
+    let version = inklkunn_prikk::probe_version(f.prikk.as_os_str()).expect("a prikk version");
+    if version >= (0, 60, 0) {
+        // The scenario is the one that was wrong: publication trust and nothing else fails, and the received history is
+        // listed apart.
+        let verdict = f.prikk_json(&["verify", "--format", "json"]);
+        assert_eq!(
+            field(field(&verdict, "verdict"), "ok"),
+            &serde_json::Value::Bool(false)
+        );
+        let conditions: Vec<&str> = field(field(&verdict, "verdict"), "failed_conditions")
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| field(c, "id").as_str())
+            .collect();
+        assert_eq!(conditions, ["publication-trust"], "{verdict}");
+        let listed = field(&verdict, "received_unadopted").as_array().unwrap();
+        assert!(!listed.is_empty(), "{verdict}");
+    }
+    // Recovery's, the check's and `doctor`'s question (the plain one, and the one beside a killed seal's cleanup) is
+    // never "a retirement explains it". (Measured: on 0.60.0 the answer is an *error*, not "no": the text of `verify`
+    // names the received history as a finding of the condition `received-unadopted`, and `verify_run` refuses a text with a
+    // finding of any condition but publication trust. That guard is the text's; the judgement's own, on the report's
+    // `received_unadopted` list, is tested without prikk in `signer/retirement/tests.rs`. Every caller reads an error as
+    // "not explained".)
+    for answer in [
+        Recover::verify_after_retirement(&f.signer, &f.wiki),
+        Recover::verify_beside_cleanup(&f.signer, &f.wiki),
+    ] {
+        assert!(!matches!(answer, Ok(Some(_))), "{answer:?}");
+    }
+    // ... and so is the acceptance's confirmation: the change is sealed and not confirmed.
+    let p = f.prepare(MAIN, vec![file("pages/Edit.md", Some("after\n"))], vec![]);
+    let r = f.signer.accept(&f.wiki, MAIN, &p.token, &p.change);
+    assert!(
+        matches!(
+            &r,
+            Err(AcceptError::SealedUnconfirmed {
+                why: Unconfirmed::VerifyFailed,
+                ..
+            })
+        ),
+        "{r:?}"
+    );
+    // A further retirement is refused, and the key stays trusted.
+    let to_retire = f
+        .signer
+        .superseded_keys(&f.wiki)
+        .unwrap()
+        .into_iter()
+        .find(|k| !k.retired)
+        .expect("the kept key")
+        .maintainer_key_id;
+    let r = f.signer.retire_key(
+        &inklkunn_signer::KeyAuthority::for_tests(),
+        &f.repo,
+        &to_retire,
+    );
+    assert!(
+        matches!(
+            r,
+            Err(SignerError::Refused(_) | SignerError::NeedsRecovery(_))
+        ),
+        "a wiki that holds received history was retired from: {r:?}"
+    );
+    assert!(
+        f.prikk_text(&["trust", "maintainer", "list"])
+            .contains(&to_retire),
+        "the key is still trusted"
+    );
+}

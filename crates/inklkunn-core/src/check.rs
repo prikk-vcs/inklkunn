@@ -281,11 +281,17 @@ impl Verifier {
                 since: at,
             });
         }
+        // A report that names received history that is not verified (T-4) is not a retirement's failure, whatever the
+        // signer says of the publication-trust findings: no retirement records that history, so the badge must not
+        // blame the retired key for it.
+        let names_received_history =
+            matches!(&result, Ok(report) if report.received_history_is_unverified());
         let (mut outcome, operator) = classify(result);
         if let CheckOutcome::Failed {
             explained_by_retirement,
             ..
         } = &mut outcome
+            && !names_received_history
             && let Some(reader) = self.retirements.get()
         {
             *explained_by_retirement = reader.explained_by(&wiki.id);

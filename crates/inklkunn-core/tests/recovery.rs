@@ -3471,6 +3471,127 @@ fn a_failure_the_signer_does_not_excuse_keeps_the_flag_even_after_a_retirement()
     assert!(w.store.recovery_flag(&w.wiki.id).unwrap().is_some());
 }
 
+/// The real signer for everything but the one question of a retired key, which it answers with the excuse it gave once
+/// (before anything else was wrong), whatever `verify` says now: a signer that blames the retired key for everything.
+struct StillExcuses(Arc<Signer>, inklkunn_signer::recover::RetirementExcuse);
+
+impl Recover for StillExcuses {
+    fn verify_after_retirement(
+        &self,
+        _: &inklkunn_store::WikiId,
+    ) -> Result<Option<inklkunn_signer::recover::RetirementExcuse>, inklkunn_core::RecoverError>
+    {
+        Ok(Some(self.1.clone()))
+    }
+
+    fn seal_queued(
+        &self,
+        wiki: &inklkunn_store::WikiId,
+        view: &str,
+        act: &inklkunn_core::RecoveryToken,
+        acceptance: &AcceptanceToken,
+    ) -> Result<(), inklkunn_core::RecoverError> {
+        self.0.seal_queued(wiki, view, act, acceptance)
+    }
+
+    fn discard_damaged(
+        &self,
+        wiki: &inklkunn_store::WikiId,
+        act: &inklkunn_core::RecoveryToken,
+    ) -> Result<inklkunn_signer::recover::text::Discarded, inklkunn_core::RecoverError> {
+        self.0.discard_damaged(wiki, act)
+    }
+
+    fn clear_locks(
+        &self,
+        wiki: &inklkunn_store::WikiId,
+        act: &inklkunn_core::RecoveryToken,
+        locks: &[String],
+    ) -> Result<Vec<String>, inklkunn_core::RecoverError> {
+        self.0.clear_locks(wiki, act, locks)
+    }
+
+    fn restore_worktree(
+        &self,
+        wiki: &inklkunn_store::WikiId,
+        view: &str,
+        act: &inklkunn_core::RecoveryToken,
+    ) -> Result<usize, inklkunn_core::RecoverError> {
+        self.0.restore_worktree(wiki, view, act)
+    }
+}
+
+#[test]
+fn a_failing_verify_that_names_received_history_keeps_the_flag_whatever_the_signer_excuses() {
+    // T-4. After a retirement the recorded findings fail `verify` by publication trust and nothing else, and the signer
+    // (here: the excuse it gave before) says they are the retirement's. When the same report also lists received
+    // history that is not verified, no retirement accounts for that history: recovery's `verify` step stops and the flag
+    // is kept. Without the list the same answer passes, with its note (the control). The report is a canned one (the
+    // stand-in's `say-verify`), so the test needs no particular prikk.
+    let Some(w) = World::new("retired-received", LeaseConfig::default()) else {
+        return;
+    };
+    w.signer
+        .rotate_keys(&KeyAuthority::for_tests(), &w.repo, OldKey::Retire)
+        .expect("a rotation that retires the old key");
+    let excuse = w
+        .signer
+        .verify_after_retirement(&w.wiki.id)
+        .expect("asked")
+        .expect("the retirement's own findings");
+    let recovery = Recovery::new(RecoveryParts {
+        acceptances: w.store.clone(),
+        acts: w.store.clone(),
+        proposals: w.store.clone(),
+        storage: w.storage.clone(),
+        witnesses: Arc::new(Witnesses::new(
+            &w.standin,
+            Sandbox::Unconfined,
+            w.layout.clone(),
+        )),
+        signer: Arc::new(StillExcuses(w.signer.clone(), excuse)) as Arc<dyn Recover>,
+        leases: w.leases.clone(),
+        layout: w.layout.clone(),
+        audit: w.store.clone(),
+    });
+    let canned = |received: &str| {
+        format!(
+            r#"{{"schema_version":"verify-report-v1","verdict":{{"ok":false,"failed_conditions":[{{"id":"publication-trust","message":"repository has publication-trust issues"}}]}},"stages":[{{"stage":"objects","status":"evaluated"}},{{"stage":"refs","status":"evaluated"}}]{received}}}"#
+        )
+    };
+    // The control: the retirement's failure alone, as before.
+    w.flag(RecoveryReason::Interrupted);
+    w.control("say-verify", &canned(""));
+    let r = recovery.recover(&w.wiki, RecoveryMode::Run).unwrap();
+    assert_eq!(r.outcome, RecoveryOutcome::Recovered, "{:#?}", r.lines());
+    assert_eq!(w.store.recovery_flag(&w.wiki.id).unwrap(), None);
+    // With received history listed beside it: the step stops, and the flag is kept.
+    w.flag(RecoveryReason::Interrupted);
+    w.control(
+        "say-verify",
+        &canned(r#","received_unadopted":[{"code":"PRIKK-TRUST-RECEIVED-UNADOPTED"}]"#),
+    );
+    let r = recovery.recover(&w.wiki, RecoveryMode::Run).unwrap();
+    assert!(
+        matches!(
+            &r.outcome,
+            RecoveryOutcome::Stopped {
+                at: Some("verify"),
+                ..
+            }
+        ),
+        "{:#?}",
+        r.lines()
+    );
+    assert!(w.store.recovery_flag(&w.wiki.id).unwrap().is_some());
+    let said = r
+        .lines()
+        .into_iter()
+        .find(|l| l.contains("received history"))
+        .unwrap_or_default();
+    assert!(said.contains("which no retired key accounts for"), "{said}");
+}
+
 /// The real signer's answer about a retirement with the blocks left out of what it excuses: `doctor` still names them.
 struct ForgetsTheBlocks(Arc<Signer>);
 

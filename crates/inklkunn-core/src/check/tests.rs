@@ -626,6 +626,49 @@ fn a_failure_the_signer_does_not_explain_or_cannot_tell_is_reported_as_it_always
 }
 
 #[test]
+fn a_failure_that_names_received_history_is_never_marked_explained_by_a_retirement() {
+    // T-4: the signer says the publication-trust findings are a retirement's, but the report also lists received history
+    // that is not verified, which no retirement records: the badge must not blame the retired key for the failure, and
+    // the verdict is stored with no explanation. A list that is empty (or no such field) leaves the signer's word.
+    let with = |listed: Option<serde_json::Value>| {
+        let store = Arc::new(MemoryStore::new());
+        let wiki = new_wiki(&store, "handbook");
+        let mut failing = report(false, &[("refs", "failed")]);
+        failing.received_unadopted = listed;
+        let v = verifier(&store, Arc::new(Canned::of(vec![Ok(failing)])));
+        v.explain_retirements_with(Arc::new(Retirements(Ok(Some(excuse(&["old-key"]))))));
+        let checked = v.check(&wiki);
+        let CheckOutcome::Failed {
+            explained_by_retirement,
+            ..
+        } = checked.outcome
+        else {
+            panic!("{:?}", checked.outcome);
+        };
+        (
+            explained_by_retirement,
+            store.get(&wiki.id).unwrap().verification_explained_by,
+        )
+    };
+    for listed in [
+        serde_json::json!([{"code": "PRIKK-TRUST-RECEIVED-UNADOPTED"}]),
+        serde_json::Value::Null,
+        serde_json::json!("none"),
+    ] {
+        let (named, stored) = with(Some(listed.clone()));
+        assert!(named.is_empty() && stored.is_empty(), "{listed}");
+    }
+    for listed in [None, Some(serde_json::json!([]))] {
+        let (named, stored) = with(listed.clone());
+        assert_eq!(
+            (named, stored),
+            (vec!["old-key".to_owned()], vec!["old-key".to_owned()]),
+            "{listed:?}"
+        );
+    }
+}
+
+#[test]
 fn a_clean_check_never_asks_the_signer() {
     let store = Arc::new(MemoryStore::new());
     let wiki = new_wiki(&store, "handbook");

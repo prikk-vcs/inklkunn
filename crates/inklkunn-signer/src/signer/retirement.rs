@@ -617,13 +617,6 @@ impl Signer {
             if let Judgement::Unexplained(why) = judge(&run.report, &trust, &recorded) {
                 // A failure by publication trust alone, whose findings no retirement recorded, is not one recovery
                 // cures (Z2): the text must not send the operator there.
-                // Received history that is not verified (T-4) is no more a recovery's to cure, and no retirement
-                // records it: its own sentence, whatever else fails beside it.
-                if run.report.received_history_is_unverified() {
-                    return Err(SignerError::Refused(format!(
-                        "`prikk verify` fails, and the repository holds received history that is not verified (history signed by a key this repository has not adopted), which no retirement of this wiki records and `inklkunn wiki recover` does not cure (docs/KEYS.md, compromise); the key was not retired and is still trusted{NOTHING_CHANGED}"
-                    )));
-                }
                 if only_publication_trust(&run.report, &trust).is_ok() {
                     return Err(SignerError::Refused(format!(
                         "`prikk verify` fails by publication trust on findings no retirement of this wiki recorded ({why}), which `inklkunn wiki recover` does not cure (docs/KEYS.md, compromise); the key was not retired and is still trusted{NOTHING_CHANGED}"

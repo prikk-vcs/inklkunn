@@ -1348,6 +1348,11 @@ impl Recovery {
                     // repository is not called verified and the flag is kept, as it was on every earlier prikk (where
                     // the same state failed the verdict by publication trust). No retired key accounts for it.
                     Err("prikk verify passes, but reports received history signed by a key this repository has not adopted, which is not verified; the flag is kept".to_owned())
+                } else if v.received_history_is_unverified() {
+                    // A failing verdict with received history beside it (T-4): no retirement records that history, so
+                    // no retired key accounts for the failure, whatever the signer says of the publication-trust
+                    // findings. The flag is kept.
+                    Err("prikk verify fails, and reports received history signed by a key this repository has not adopted, which is not verified and which no retired key accounts for; the flag is kept".to_owned())
                 } else {
                     // A retired key never freezes the wiki (P2, DR-10): a verify that fails exactly and only by
                     // publication trust for what a retired key sealed passes, with a note. Anything else, or a
