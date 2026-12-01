@@ -155,8 +155,23 @@ fn the_writer_writes_at_once_and_at_each_beat_and_removes_the_file_when_it_stops
         );
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(!dir.0.join(TEMPORARY).exists());
+    // The writer is still beating every 20 ms, and every beat creates this very temporary file, writes it and renames it
+    // away, so "the file does not exist" is not a thing a running writer promises at any instant (a slow runner can
+    // catch the writer between its create and its rename). What cannot race is **whose** file it is: the writer's own
+    // temporary is always created fresh, so it never holds the leftover planted above. A temporary that exists now is
+    // either empty, partly written or whole JSON from a beat, and never `half`.
+    assert_ne!(
+        std::fs::read(dir.0.join(TEMPORARY)).ok().as_deref(),
+        Some(&b"half"[..]),
+        "the leftover of a killed server is gone"
+    );
     drop(writer);
+    // `drop` joined the writer's thread, so no write is in flight: nothing can create the temporary any more, and the
+    // assertion that none is left cannot race.
+    assert!(
+        !dir.0.join(TEMPORARY).exists(),
+        "a clean stop leaves no temporary file"
+    );
     assert_eq!(read(&dir.0), Ok(None), "a clean stop removes the file");
 }
 
