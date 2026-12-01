@@ -722,8 +722,9 @@ async fn an_older_version_shows_a_file_only_when_it_is_unchanged_since() {
 #[tokio::test]
 async fn a_restricted_wikis_images_are_not_served_to_a_reader_the_content_origin_cannot_tell_from_nobody()
  {
-    // The content origin has the reader's cookie only where it shares the host; a reader it cannot place is nobody, and a wiki nobody may
-    // read is not there (IS-18 stays what it was until signed addresses, A-T3).
+    // The content origin takes no credential (A-T3 closed IS-18): not the reader's cookie, not a token, even where it shares the host.
+    // It asks the authorizer about nobody, and a wiki nobody may read is not there. A restricted wiki's file is reached only through a
+    // signed address (the signed tests), and this request carries none, so the answer is the absent wiki's.
     let vault = world(Visibility::Restricted, "vault");
     let a = request(&vault, CONTENT, "GET", "/vault/-/file/tray.png", &[]).await;
     assert_eq!(a.status, StatusCode::NOT_FOUND);
