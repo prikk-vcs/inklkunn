@@ -179,11 +179,20 @@ What the probe needs:
   --security-opt systempaths=unconfined` (docker's names), as the user the image sets (`inklkunn`, uid 10001), on a
   host that allows user namespaces as above. Podman's names are `--security-opt seccomp=unconfined --security-opt
   unmask=ALL`, **measured on a host without AppArmor**: on Debian or Ubuntu podman's default AppArmor profile may refuse
-  the mounts too, and `--security-opt apparmor=unconfined` is then needed as well. Without these settings the probe says
-  `bwrap: Can't mount proc on /proc: Operation not permitted` (measured under podman) or `No permissions to create new
-  namespace`. The release workflow runs the built image once, with the docker names, before it pushes it: `wiki create`
-  on a scratch volume, which cannot succeed unless prikk is confined. Only podman's names have been measured by hand;
-  docker's are the ones that run is made with.
+  the mounts too, and `--security-opt apparmor=unconfined` is then needed as well. **Podman 6.2.1 also takes docker's name
+  for the third setting** (`--security-opt systempaths=unconfined` gave the same result as `unmask=ALL`), so one command
+  line runs under both. Without these settings the probe says `bwrap: Can't mount proc on /newroot/proc: Operation not
+  permitted` (measured under podman) or `No permissions to create new namespace`. The release workflow runs the built
+  image once, with the docker names, before it pushes it: `wiki create` on a scratch volume, which cannot succeed unless
+  prikk is confined. **Docker itself has not been run by hand**: what was run by hand is podman, and docker's names are the
+  ones the release workflow's run is made with.
+  **What each setting was measured to be needed for, under rootless podman 6.2.1** (crun 1.31, Linux 7.3, no AppArmor on
+  the host, the image built from this repository's `Dockerfile` on Debian 12, pasta networking): with none of the three
+  settings the probe fails as above; with the `/proc` setting alone (`systempaths=unconfined`, or `unmask=ALL`) `wiki
+  create` succeeds, and so it does with the `/proc` setting and either of the other two left out. So on that runtime and
+  host only the `/proc` setting was needed, because podman's default seccomp profile let bubblewrap through and the host
+  has no AppArmor profile to refuse it. That says nothing about docker's default seccomp profile or about AppArmor, which
+  this host cannot show; **all three stay in the settings above** until a host that has them has been measured.
   **What the three settings take away.** Each lifts a layer the container runtime puts around every process in the
   container: `seccomp=unconfined` drops docker's default seccomp filter, **which opens the whole system-call surface to
   the server** (it is network-facing), not only the namespace and mount calls bubblewrap makes; `apparmor=unconfined`

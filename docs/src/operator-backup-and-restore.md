@@ -45,12 +45,24 @@ terminal as standard output, too little free space, a lease not free within 30 s
 holds it, and no wiki has been changed), a repository missing from the data directory, and a copy that fails
 verification where the wiki was sound. **A wiki that was already flagged** (see
 [RECOVERY.md](https://github.com/prikk-vcs/inklkunn/blob/main/docs/RECOVERY.md)) is backed up as it is, with its
-findings in the manifest and in the summary. On success it prints one line to standard error:
+findings in the manifest and in the summary. It prints to standard error, first the sentence that says the backup is
+not encrypted (every time, before it begins), and on success the two lines that follow. This is what a run said, taken
+from a one-wiki server with one page:
 
 ```text
-backed up 3 wiki(s), 412 file(s) and 96 directories (18 MiB), store schema 19, to /srv/backups/inklkunn-2026-12-01.tar
-backup id: 3f9c1d0a7be24c56a8e0d5b1c97f2e84
+inklkunn does not encrypt backups: this one holds people's names, password hashes and API token hashes, and what moderation hides; encrypt it before it leaves this machine.
+backed up 1 wiki(s), 51 file(s) and 26 directories (810 KiB), store schema 19, to /srv/backups/inklkunn-2026-12-01.tar
+backup id: 896c7f3e245c6ab310f8220bd2ce7d16
 ```
+
+The file was made with mode `0600`. Run again with the same `--to`, it said ``inklkunn: `<path>` exists already; a
+backup never replaces a file``; with a path inside the data directory, *the destination `<path>` is inside the data
+directory: the archive would be lost with what it protects; choose a path elsewhere*; and with standard output a
+terminal, *standard output is a terminal, and a backup is not text: write it to a file with --to FILE, or pipe it into
+an encryptor with --to - | …*. In a container, the same command runs in the running container, writing to a directory
+you mounted for backups (the root is read-only, and `/tmp` is a tmpfs that goes with the container):
+`docker exec inklkunn inklkunn backup --to /srv/backups/inklkunn-2026-12-01.tar` (see
+[the container](operator-running.md#the-container)).
 
 Keep the lines: the schema and **the backup id** are what the restore will say back. The id is 128 random bits, made
 for this one backup and held in its manifest, which the HMAC covers, so it cannot be changed on an archive; it names a
@@ -58,8 +70,9 @@ backup and nothing of the server it came from. Write it beside the archive's nam
 
 ### Encrypt it as it is written
 
-`--to -` writes the archive to standard output, which is refused when it is a terminal. Pipe it into an encryptor, so no
-unencrypted copy is ever written. With [age](https://age-encryption.org):
+`--to -` writes the archive to standard output, which is refused when it is a terminal (`docker exec` has none unless
+you give it `-t`). Pipe it into an encryptor, so no unencrypted copy is ever written. With
+[age](https://age-encryption.org):
 
 ```sh
 set -o pipefail   # bash or zsh: the pipe's status is the first failure's
@@ -67,9 +80,20 @@ sudo -u inklkunn inklkunn backup --to - --config /etc/inklkunn/inklkunn.conf \
   | age -R /etc/inklkunn/backup-recipients.txt > /srv/backups/inklkunn-2026-12-01.tar.age
 ```
 
-**Look at the exit status.** A backup that fails part-way leaves a truncated stream, and the encryptor will still
-produce a file from it. (A restore refuses such an archive: it has no manifest at its end.) Where a redirect makes the
-archive a file in the data or key directory, the backup refuses; a file others could read is made `0600`, and it says so.
+**Look at the exit status.** The encryptor produces a file from whatever it is given, a failed backup's stream
+included: a backup refused at its start (the data directory held an unfinished restore) went through `gzip` as a file
+of 20 bytes, and the pipeline's status was 1 only because of `set -o pipefail`. (A backup that fails part-way, and
+leaves a stream that stops short, was not made to happen for this page.) A restore refuses a stream that stops short,
+since it has no manifest at its end: *the archive is cut short or cannot be read: a backup that ends before its
+manifest is not a backup*. Where a redirect makes the archive a file in the data or key
+directory, the backup refuses (*standard output is a file inside the data directory (`<path>`): the archive would be
+lost with what it protects; redirect it elsewhere*, and the empty file the shell made stays there for you to remove); a
+file others could read is made `0600`, and it says so: *standard output is a file that others could read (mode 644); it
+was made owner-only (0600), as a backup is*.
+
+**What was run with a pipe:** `backup --to - | gzip` and `gunzip | restore --from -`, with `gzip` standing in for the
+encryptor. The age commands above were not run for this page (age was not installed there); the release workflow's
+rehearsal mode (started by hand, never by a release tag) pipes a backup through age and back into a restore.
 
 Keep the age identity (the private key) **somewhere else than the backups and the secret**.
 
@@ -100,18 +124,39 @@ only then moves the entries into place. Anything that fails leaves the directori
 under another secret, or changed after it was made, is refused before anything is written:
 
 ```text
-this backup was not made with this server's secret file, or it was changed after it was made
+inklkunn: this backup was not made with this server's secret file, or it was changed after it was made
 ```
 
-**A restore that is killed** leaves `.restoring/`. `serve` and every other command refuse to start over it, saying *a
-restore did not finish: run `inklkunn restore` again*, and the next restore clears it first.
+A data directory that is not empty is refused too, naming what is in it:
+
+```text
+inklkunn: the data directory /var/lib/inklkunn/data is not empty (it holds `keys`, `store.sqlite`, `wikis`): a restore goes only into a directory that is empty or absent, so that nothing is mixed with what is there
+```
+
+In a container the restore needs the same settings as the server (it runs prikk, confined), the secret file, and the
+archive, either through a mounted directory or on standard input; the volume is the one the server will use, or an empty
+one to try it in:
+
+```sh
+docker run --rm -i --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
+  --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp \
+  -v inklkunn-restored:/var/lib/inklkunn -v /etc/inklkunn/secret:/run/secrets/inklkunn-secret:ro \
+  --env-file /etc/inklkunn/inklkunn.env \
+  ghcr.io/prikk-vcs/inklkunn:<version> restore --from - < /srv/backups/inklkunn-2026-12-01.tar
+```
+
+**A restore that is killed** leaves `.restoring/`. `serve` and every other command except `status` refuse to start
+over it, saying *a restore did not finish: run `inklkunn restore` again (`<data dir>/.restoring` is what it left)*, and
+the next restore clears it first. (`status` reads the store, which a killed restore into an empty directory has not made
+yet, and says *the store at `<data dir>/store.sqlite` could not be read*.)
 
 ### The summary
 
-When it is done the restore says, for example:
+When it is done the restore says, on standard output (this is what the restore of the backup above said, run in a
+container, whose data directory is `/var/lib/inklkunn/data`):
 
 ```text
-restored the backup made at 2026-12-01 03:00:00 UTC (backup id: 3f9c1d0a7be24c56a8e0d5b1c97f2e84) into /var/lib/inklkunn (3 wiki(s), store schema 19).
+restored the backup made at 2026-12-01 23:35:32 UTC (backup id: 896c7f3e245c6ab310f8220bd2ce7d16) into /var/lib/inklkunn/data (1 wiki(s), store schema 19).
 everyone signs in again; API tokens must be issued again; an account disabled or a password changed since the backup's time is as it was then: check them.
 Moderation hides, restrictions, protections, role grants and invitations are as they were at the backup's time: a hide or a restriction made since is gone, a grant taken away since is back, and an invitation used since can be used again until it expires. Check them.
 ```
@@ -140,7 +185,10 @@ the accounts, and at any invitation you remember using since. The older the back
 
 ### Rehearse a restore
 
-Restore into scratch directories, under the real secret, as often as you take backups seriously:
+Restore into scratch directories, under the real secret, as often as you take backups seriously. (In a container, the
+flags above and only `-e INKLKUNN_DATA_DIR=…`, `-e INKLKUNN_KEY_DIR=…` and `-e INKLKUNN_SECRET_FILE=…`, the first two
+pointing into the volume, worked: a restore reads no origins, and it put `store.sqlite` and `wikis/` in the data
+directory and the key records in the key directory.)
 
 ```sh
 sudo -u inklkunn mkdir -p /var/tmp/rehearsal
@@ -198,3 +246,21 @@ gives the older schema back. So:
 
 If something is wrong, the way back is the backup: restore it into empty directories with the new binary, and the
 store is the older schema as it was.
+
+## What was run for this page
+
+**Run**, in the container described on [the running page](operator-running.md#what-was-run-and-what-was-not) (podman
+6.2.1, rootless; the server's own settings through an env file, and `--config` with a file of the same lines for `backup`
+and `restore`): a backup to a file while the server ran, with `--to -` into `gzip`, with a refused existing file, a
+refused path in the data directory, a refused terminal and a refused redirect into the data and key directories, and a
+redirect into a file others could read; a restore from a file and from standard input into an empty volume, into a
+volume that was not empty, under another secret, from a stream cut short, and from a restore that was killed (the
+refusal of `serve` and the other commands over `.restoring/`, then the restore run again); `status` on a restored
+volume; `serve` on a restored volume, which answered `ok` and read the page; and the restore in scratch directories. The
+output shown above is copied from those runs; where something machine-specific is shown as `<path>`, `<data dir>`,
+`<version>` or `<token>`, that is the only change.
+
+**Not run:** age (the commands that name it); the `sudo -u inklkunn` forms on a host; a backup that fails part-way; the
+free-space, lease-wait, missing-repository and failed-verification refusals; a wiki that was already flagged; a
+backup of a store with an older schema and a restore refused for a newer one; an empty `lost+found`; and the upgrade
+steps.

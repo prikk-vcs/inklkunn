@@ -366,7 +366,7 @@ fn what_the_guide_quotes_of_the_program_is_the_programs() {
     // The backup's own one line, which the guide says is said.
     assert!(backup.contains("inklkunn does not encrypt backups"));
     assert!(all.contains(
-        "backed up 3 wiki(s), 412 file(s) and 96 directories (18 MiB), store schema 19, to "
+        "backed up 1 wiki(s), 51 file(s) and 26 directories (810 KiB), store schema 19, to "
     ));
     assert!(backup.contains(
         "backed up {} wiki(s), {} file(s) and {} directories ({}), store schema {}, to {to}"
@@ -374,7 +374,7 @@ fn what_the_guide_quotes_of_the_program_is_the_programs() {
     // N-9: the backup's id, on the backup's last line and in the restore's summary, and the guide's example lines show both.
     assert!(backup.contains("\"\\nbackup id: {}\""));
     assert!(restore.contains("(backup id: {})"));
-    let example_id = "backup id: 3f9c1d0a7be24c56a8e0d5b1c97f2e84";
+    let example_id = "backup id: 896c7f3e245c6ab310f8220bd2ce7d16";
     assert!(
         all.contains(&format!(
             "to /srv/backups/inklkunn-2026-12-01.tar {example_id}"
@@ -382,7 +382,7 @@ fn what_the_guide_quotes_of_the_program_is_the_programs() {
         "the guide's backup example ends with the id line"
     );
     assert!(
-        all.contains("UTC (backup id: 3f9c1d0a7be24c56a8e0d5b1c97f2e84) into /var/lib/inklkunn"),
+        all.contains("UTC (backup id: 896c7f3e245c6ab310f8220bd2ce7d16) into /var/lib/inklkunn"),
         "the guide's restore example shows the id beside the time"
     );
     // What a write meets while a backup holds its lease.
@@ -472,7 +472,7 @@ fn the_log_the_guide_describes_is_the_programs() {
     );
     assert!(
         watching.contains("event=request request=")
-            && watching.contains(" method=GET route=/{slug}/{title} status=200 ms=4"),
+            && watching.contains(" method=GET route=/{slug}/{*title} status=200 ms=45"),
         "the guide shows the request line"
     );
     for word in [

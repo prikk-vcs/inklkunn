@@ -18,6 +18,20 @@ kept between them, so no number of probes can make the server start a process.
 
 When the answer is `degraded`, the reason is the operator's, not the visitor's: ask `inklkunn status`.
 
+The probe names the application host, as every request to the server does; a request that names another host is
+answered `421 Misdirected Request`. Run in the container, against the published port:
+
+```text
+$ curl -s -i -H 'Host: wiki.example' http://127.0.0.1:8080/-/health
+HTTP/1.1 200 OK
+…
+ok
+```
+
+With the key records of the one wiki taken away, the same request answered `HTTP/1.1 200 OK` and `degraded`, and the
+log said `event=keys.missing wiki=<wiki id>` and `event=health.degraded store=ok prikk=ok keys=missing`. The `503`
+answers (the store not answering, prikk missing or older than the floor) were not run for this page.
+
 ## `inklkunn status`
 
 Run as the service's user with the server's settings. It lists every wiki: its prikk format; its verification state;
@@ -30,13 +44,38 @@ are missing: restore the key directory from a backup (KEYS.md); re-keying is not
 write is refused for that reason is told something else, in their own words: *this wiki cannot take changes until the
 operator restores its keys.*
 
+What it said for a server that was running, with one wiki:
+
+```text
+inklkunn status: 1 wiki(s); the store's schema is version 19
+server: counters written 5 s ago by process 1
+  admissions 3; refusals: busy 0, too large 0; acceptances 0; builder queue 0; prikk calls 3
+wiki handbook (01a233ef-8812-7b08-8667-f70a8e81594d)
+  prikk format: 7 (the repository's marker); recorded 7
+  verification: verified
+  flagged: no
+  writes index: nothing queued
+  key records: present
+```
+
+With the key records of that wiki taken away, its last line read `key records: MISSING. the key records of wiki handbook
+are missing: restore the key directory from a backup (KEYS.md); re-keying is not available yet`.
+
 ### The counters
 
 The running server writes its counters every ten seconds to `<data dir>/status.json` (atomically, readable by its
 owner alone), and `status` shows them **with their age**: the admissions, the refusals (by kind), the
 acceptances, the background builder's queue and the number of prikk calls. There is **no endpoint** that serves them.
 When the file is **older than a minute**, `status` says that the server may not be running, and shows no counter as
-current. The file is not part of a backup.
+current. The file is not part of a backup. Eighty seconds after the server was killed, the line read:
+
+```text
+server: no counters shown as current. The status file was written 86 s ago, which is more than 60 s: the server may not be running.
+```
+
+and its wiki's `writes index:` line read `not known (no current counters)`. A server stopped with `SIGTERM` removes the
+file: `status` then says `server: no counters. The server is not running, or has not written its status file yet
+(status.json).`, as it does on a data directory no server has run on (a restored one).
 
 ## The log
 
@@ -46,7 +85,7 @@ logged by its method, its route's declared pattern (the placeholders as declared
 and its time:
 
 ```
-level=info event=request request=0123456789abcdef method=GET route=/{slug}/{title} status=200 ms=4
+level=info event=request request=6b0f57fb00000001 method=GET route=/{slug}/{*title} status=200 ms=45
 ```
 
 The method is one of `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS`, or `other` for any method outside
@@ -65,7 +104,7 @@ the query string that carries a signed address; what it keeps is your choice, an
 **A start's lines are the same kind of line, and hold nothing you set.** The first is `event=start.server`:
 
 ```
-level=info event=start.server version=0.6.0 bind=127.0.0.1:8080 confined=yes signing=yes floor=0.54.0 prikk=0.59.0 wikis=3
+level=info event=start.server version=<version> bind=0.0.0.0:8080 confined=yes signing=yes floor=0.54.0 prikk=0.54.0 wikis=1
 ```
 
 The address is the one the server binds, prikk's version is read as three numbers, `floor` is the oldest prikk this

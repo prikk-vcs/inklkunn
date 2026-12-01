@@ -36,7 +36,7 @@ The other commands (`wiki create`, `wiki keys`, `account`, `audit export`) read 
 file like the one above (values with no spaces or quotes) the shell can load it for them:
 
 ```sh
-sudo -u inklkunn sh -c 'set -a; . /etc/inklkunn/inklkunn.conf; exec inklkunn wiki keys status docs'
+sudo -u inklkunn sh -c 'set -a; . /etc/inklkunn/inklkunn.conf; exec inklkunn wiki keys status handbook'
 ```
 
 ## The secret
@@ -66,8 +66,18 @@ useradd --system --home-dir /var/lib/inklkunn --shell /usr/sbin/nologin inklkunn
 install -d -m 0700 -o inklkunn -g inklkunn /var/lib/inklkunn
 ```
 
-Start with `inklkunn --version` (it names the prikk it finds), then confirm the host can confine prikk: the first
-`wiki create` below refuses, with bubblewrap's own words, if it cannot.
+Start with `inklkunn --version` (it names the prikk it finds):
+
+```text
+inklkunn <version> (commit <commit>; requires prikk >= 0.54.0, bubblewrap, prlimit; found prikk 0.54.0)
+```
+
+Then confirm the host can confine prikk: the first `wiki create` below refuses, with bubblewrap's own words, if it
+cannot. In a container that has none of [the settings below](#the-container) it said:
+
+```text
+inklkunn: bubblewrap cannot confine a process here (`bwrap`): bwrap: Can't mount proc on /newroot/proc: Operation not permitted; install bubblewrap and allow user namespaces, or, for development only, start with --dev-unconfined
+```
 
 ## The first start
 
@@ -75,14 +85,39 @@ Make the first wiki, and an invitation for its administrator. Both are run as th
 
 ```sh
 sudo -u inklkunn sh -c 'set -a; . /etc/inklkunn/inklkunn.conf; \
-  inklkunn wiki create docs --name "Documentation" --visibility public'
+  inklkunn wiki create handbook --name "Documentation" --visibility public'
 sudo -u inklkunn sh -c 'set -a; . /etc/inklkunn/inklkunn.conf; \
-  inklkunn account invite --role admin --wiki docs'
+  inklkunn account invite --role admin --wiki handbook'
 ```
 
-`wiki create` makes the wiki's repository and its keys (and the key store, if this is the first). `account invite`
-prints **a one-time link, once**, under the application origin, valid for seven days; the person opens it and makes
-their account. Then start the server (below), with the proxy in front.
+`wiki create` makes the wiki's repository and its keys (and the key store, if this is the first), and says:
+
+```text
+inklkunn: made a new store at <data dir>/store.sqlite
+created wiki handbook (01a233ef-8812-7b08-8667-f70a8e81594d)
+  name:            Documentation
+  repository:      <data dir>/wikis/01/01a233ef-8812-7b08-8667-f70a8e81594d
+  first block:     52d9587dd21851cf723421c8e31fa87f7b8b00847a6d88d015b9126357bbdc20
+  author key:      inklkunn-01a233ef-8812-7b08-8667-f70a8e81594d-author
+  maintainer key:  inklkunn-01a233ef-8812-7b08-8667-f70a8e81594d-maintainer
+```
+
+`account invite` prints **a one-time link, once**, under the application origin, valid for seven days; the person opens
+it and makes their account:
+
+```text
+An invitation was made. It works once and ends at 2026-12-08T23:27:46Z (UTC).
+https://wiki.example/-/invite/inv_<token>
+This link is shown only now and cannot be shown again. Pass it on to the person it is for.
+```
+
+(`<data dir>` and `<token>` stand for what a run puts there; the wiki id, the times and the block id are one run's.) A
+wiki's slug cannot be a word the service keeps for itself (among them `api`, `admin`, `docs`, `help`, `search`, `static`,
+`users` and `wikis`): `wiki create docs` says *`docs` is not a usable slug (that name is reserved for the service)*.
+Then start the server (below), with the proxy in front. **Make the first wiki before the server's first start**: the
+server opens its signing keys when it starts, and one started before any wiki exists says `signing=no` and
+`start.signer_off` (see [the log](operator-watching.md#what-a-start-says)) and refuses every change to the history until
+it is started again.
 
 ## The data directory's layout
 
@@ -143,14 +178,15 @@ prikk. `systemctl stop` sends `SIGTERM`, which the server takes as the request t
 
 ## The container
 
-The image `ghcr.io/prikk-vcs/inklkunn:<version>` holds `inklkunn`, a pinned prikk, bubblewrap, `prlimit`, `curl` and
-the CA bundle. It runs as the user `inklkunn` (uid 10001), keeps its data in the volume `/var/lib/inklkunn` and
-listens on port 8080; its entry point is `inklkunn`, so the command is `serve`.
+The image `ghcr.io/prikk-vcs/inklkunn:<version>` holds `inklkunn`, a pinned prikk (the floor, 0.54.0), bubblewrap,
+`prlimit`, `curl` and the CA bundle. It runs as the user `inklkunn` (uid 10001), keeps its data in the volume
+`/var/lib/inklkunn` and listens on port 8080; its entry point is `inklkunn`, so the command is `serve`.
 
 **Bubblewrap needs three `--security-opt` settings in a container**, which lift the runtime's default seccomp, AppArmor
 and `/proc` protections. What that costs, what to add back, and what was measured under which runtime is in
 [SECURITY.md](https://github.com/prikk-vcs/inklkunn/blob/main/SECURITY.md) (*What a host needs for confinement*);
-read it before you accept it. With docker's names, and with what the release workflow runs the image with:
+read it before you accept it. With docker's names, which are the ones the release workflow runs the image with (podman
+takes the same names, as [the end of this section](#what-was-run-and-what-was-not) says):
 
 ```sh
 # /etc/inklkunn/inklkunn.env   (paths are the container's)
@@ -173,11 +209,54 @@ docker run -d --name inklkunn --restart on-failure \
   ghcr.io/prikk-vcs/inklkunn:<version> serve
 ```
 
-- **The secret file on the host is owned by uid 10001** (`chown 10001 /etc/inklkunn/secret`, mode `0400`), so the
-  server does not warn about its owner.
+- **The secret file must be readable by the image's user, uid 10001**: owned by it, mode `0400`
+  (`chown 10001 /etc/inklkunn/secret`). A file the user cannot read does not stop the server: it starts, says
+  `signing=no` and `start.signer_off`, serves pages and refuses every change to the history. A file owned by a user who
+  is neither uid 10001 nor root, or open to group or others, makes the server warn at start
+  (`start.secret_file_exposed`). **Under rootless podman a host user id is not the container's**: `chown 10001` on the
+  host names another user inside the container. Use `podman unshare chown 10001:10001 /etc/inklkunn/secret` (the file
+  then belongs to uid 10001 in the container), or add `:U` to the volume option (`...:/run/secrets/inklkunn-secret:ro,U`),
+  which makes podman do it.
 - **`INKLKUNN_TRUSTED_PROXIES` is the proxy's address as the container sees it.** With a proxy on the host and a
-  published port, that is the bridge network's gateway (`172.17.0.1` on docker's default bridge; check yours with
-  `docker network inspect bridge`). The server warns at start while none is declared.
+  published port, on docker's default bridge that is the bridge network's gateway, `172.17.0.1` (check yours with
+  `docker network inspect bridge`; docker has not been run for this page). **Under rootless podman there is no such
+  gateway**: with its default `pasta` network a connection made from the host reached the server from the container's own
+  address (read in `/proc/net/tcp` inside the container: the peer's address was the container's own), so look at what
+  your setup shows before you declare an address. The server warns at start while none is declared.
 - **The data directory is a directory inside the volume** (`data`), so a restore finds it absent or empty. The key
   directory is `data/keys`, inside the volume, so a backup and a restore see both.
-- The other commands run in the same container: `docker exec inklkunn inklkunn account invite --role admin --wiki docs`.
+- **The other commands run in the same container**, as the same user, while the server runs. On a new volume the
+  server was started before any wiki existed, so make the first wiki and the invitation, and restart the container once,
+  so that the server opens the signing keys that now exist (see [the first start](#the-first-start)):
+
+  ```sh
+  docker exec inklkunn inklkunn wiki create handbook --name "Documentation" --visibility public
+  docker exec inklkunn inklkunn account invite --role admin --wiki handbook
+  docker restart inklkunn
+  ```
+
+  Without the restart the server's start line says `signing=no`; with it, `signing=yes`.
+- **Backups need a directory that is not the data directory and that outlives the container** (the root is read-only,
+  and `/tmp` is a tmpfs): mount one, owned by uid 10001 (`:U` under rootless podman), such as
+  `-v /srv/backups:/srv/backups`, and see [the backup page](operator-backup-and-restore.md).
+- **`docker stop` sends `SIGTERM`**, which the server takes as the request to stop: under podman it ended at once with
+  exit status 0.
+
+### What was run, and what was not
+
+**Run (podman 6.2.1, rootless, crun 1.31, on a Linux 7.3 host with no AppArmor, pasta networking):** the image built from
+this repository's `Dockerfile`, with the release build of these sources in it, and with the guide's flags above
+(`docker` replaced by `podman`; the volume, the secret file and the env file are the ones shown here, with the
+secret file owned as the first bullet says). The server started and its first line says what the next page shows;
+`/-/health` answered `ok`; `wiki create`, `wiki import-folder`, `account invite`, `backup` and `status` ran by `exec` in
+the running container, and a page was created and read, which needs prikk to be confined by bubblewrap in the
+container; the container's capability sets were empty, `NoNewPrivs` was 1 and `/usr` was read-only; and the backup and
+restore commands on [the backup page](operator-backup-and-restore.md) were run in that image and their output is
+copied from those runs. Podman took docker's `systempaths=unconfined` as well as its own `unmask=ALL`. The image
+bundled prikk 0.54.0, the floor.
+
+**Not run:** docker (the release workflow runs the built image under docker once, before it pushes it, and that is what
+the docker names rest on); the image as the release builds it (the release's own binaries are built on Ubuntu 22.04,
+for an older C library than a recent workstation's, so the build here ran with its own copy of the C library laid over
+the image: nothing else differed); a container behind a proxy; the systemd unit and the host install above;
+`serve --config` (the `--config` of `backup` and `restore` was read, in a container); and a host with AppArmor.
