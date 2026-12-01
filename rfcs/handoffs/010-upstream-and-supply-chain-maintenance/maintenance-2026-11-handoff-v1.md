@@ -930,3 +930,61 @@ handoff's share of what comes back:
 Any other label stays accepted. Every id inklkunn chooses starts `inklkunn-`, and the bootstrap signer uses the ids prikk wrote in
 `.key-id`, so nothing inklkunn does is refused. **Keys keep their labels, at creation, rotation and restoration alike,** and
 `rotated_id` stays as it is. If any M71 work has started, drop it. M70 and the S round are unchanged.
+
+## The S round and M70 reviewed; the T round (2026-12-01; binding, before R-5)
+
+The S round and M70 are **Conditionally Approved** (`b6454178`; `.git-exclude/reviewed/0.6.0-s-round-and-m70-review-result.md`). Gates:
+4,755 passed on prikk 0.55.0, shimmed off (476 skips), 0.57.0, 0.58.0, 0.59.0 and 0.60.0. Rehearsal 46609275858 green. What comes
+back, in one request:
+
+- **T-1 — The start-up asks for every wiki; the background decides.** `resume_writes_for_imports` cannot act in production (no window
+  is held at start-up), so it goes as it is.
+  - **The rule:** at start-up, ask the background build (`AskedFor::Import`) for **every** wiki. Nothing is read before the server
+    listens.
+  - **The background step decides:** it reads the default view's window (one `log`, niced, one prikk process at a time) and is `Idle`
+    for a wiki whose log records no import.
+  - **Tests:** the start-up asks for a wiki with no hide; the step reads one `log` and is `Idle` for a wiki with no import; the
+    `serve.rs` call is mutation-checked.
+- **T-2 — A seal asks whenever the index is the build's work:** a hide in force **or** a log that records an import, by one rule in
+  `ask_writes_after_seal`. **Test:** a seal asks for a wiki with a hide in force.
+- **T-3 — The format marker is classified by prikk's sentence; the document's id is not checked.** `message` equal to the sentence is
+  what tells a marker error from a refusal about the thing asked. A new id from a later prikk must not turn a damaged marker into an
+  ordinary refusal and drop the flag. Drop the `refused` / `damaged-repository` list, and turn around the test that asserts a new id
+  stays unclassified.
+- **T-4 — The retirement excuse ignores received history that is not verified (fail-open).** `only_publication_trust` and
+  `judge_beside_cleanup` (`signer/retirement.rs`) never look at `received_unadopted`.
+  - **The failure, on 0.60.0:** with a finished retirement and a bundle imported without `--adopt`, `verify` fails by publication trust
+    for the retired key alone. The judgement is then *Explained*. Recovery's `Verify` step clears the flag, the check blames the
+    retired key, and the accept confirmation and `doctor`'s excuse pass.
+  - **The fix:** both answer *Unexplained*, with their own reason, when `received_history_is_unverified()`.
+  - **Tests:**
+    - `judge` and `judge_beside_cleanup` on a report the retirement explains, plus a non-empty list;
+    - recovery's `Verify` step keeps the flag;
+    - the check is not marked explained;
+    - the accept confirmation is refused;
+    - a real-0.60.0 test (a retired key, then a bundle imported without `--adopt`) if one test can build it. If not, say why, and use
+      the measured report as a fixture.
+- **T-5 — From prikk 0.60.0 on, a `verify` report without `received_unadopted` is not verified.** Measured by the architect: 0.60.0
+  prints `"received_unadopted": []` on a clean repository. Before 0.60.0, an absent field stays *none*.
+- **T-6 — Tests for the sites that have none:**
+  - recovery's `Step::Verify` branch for `verdict.ok` true with received history;
+  - the backup copy check's `received-history-not-verified`;
+  - wiki creation with a non-empty list.
+
+  Mutate each back to `verdict.ok`.
+- **T-7 — Say why.**
+  - The backup copy check names the received history **whenever** the report has it, not only when the verdict passes.
+  - A check that fails only because of received history carries its reason for the badge and the operator's line, in both languages.
+    A new message goes to the owner's list.
+
+**Rulings on the request's other points:**
+- the cost restated: accepted;
+- S-2 refusing at acceptance only: accepted;
+- *shown or linked*: accepted;
+- `verdict.ok` kept where it is true at accept confirmation, retirement and checkpoint refresh: accepted (T-4 is the false side);
+- the `(not found)` plan refused: accepted;
+- *the operator* / *the person who runs the wiki*: the owner's open term question, unified when answered.
+
+**Load:** T-3 – T-6 are prikk-facing. Run six passes once, for the whole round, and follow rule 8 of `rfcs/handoffs/README.md` before
+the merge.
+

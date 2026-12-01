@@ -65,5 +65,8 @@ and a long run at full load is not acceptable. On that machine (32 cores):
 6. **Soaks and kill matrices are bounded:** at most 30 runs locally, under rules 1 and 2. A longer soak is asked for
    in the request, with its reason, before it runs.
 7. **Say the load in the request:** which passes ran, and the longest single run's wall time.
+8. **Compile the whole workspace before a merge** (2026-12-01). An agent that worked on some crates runs `cargo check --workspace
+   --all-targets` (compile only, under rules 1 and 2) before its work is merged. A shared test double in another crate is then
+   caught before the full run, not by it.
 
 An independent reviewer or a subagent follows the same rules, and the architect's gates (`gates.sh`) apply them.

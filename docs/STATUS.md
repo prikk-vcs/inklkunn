@@ -1113,11 +1113,21 @@
   it refuses only an id **in the derived shape** (`ed25519-` and 16 hex digits) that is not the key's own prefix, and a public key that
   cannot verify. **Any other label stays accepted.** Every inklkunn id starts `inklkunn-`, and the bootstrap signer's ids are the ones
   prikk itself wrote, so 0.61.0 refuses nothing of inklkunn's: **existing and new keys keep their labels.** Our letter's §1 (that new keys
-  would move to prikk's form) is corrected in the next bundled letter. M70 stands.
+  would move to prikk's form) needs no correction: prikk's letter of 2026-12-01 says the move is our choice and harmless either way. M70 stands.
+- **2026-12-01 — the S round and M70 Conditionally Approved (`b6454178`).**
+  - **Gates:** 4,755 tests pass on prikk 0.55.0, 0.57.0, 0.58.0, 0.59.0 and **0.60.0**, and shimmed off (476 skips). prikk 0.60.0 is
+    now the test-only version in CI and the release; the floor and the image stay 0.54.0.
+  - **Rehearsal:** 46609275858, green.
+  - **Back before R-5:** the T round (T-1 – T-7). Its core is **T-4**, found by an independent reviewer: on prikk 0.60.0 a finished
+    key retirement excuses received history that is not verified, so recovery could clear a flag it must keep. `main` already had it
+    on 0.60.0, and this round closed the larger hole beside it.
+  - **prikk's letter of 2026-12-01** (ledger v1.20): our labels measured on 0.61.0's development build, all accepted; the no-newline
+    marker sentence is fixed in 0.61.0. No reply is needed.
+  - **A load rule:** compile the whole workspace before a merge (`rfcs/handoffs/README.md`, rule 8).
 
 ## Pending on the owner
 
-- **The Japanese list's two term questions** (`.git-exclude/ja-review/0.6.0-messages-since-0.5.0.md`).
+- **The Japanese list's two term questions, and the two S-round messages** (`problem.keys_missing.hint`, `invalid.attachment_on_too_many_pages`; `.git-exclude/ja-review/0.6.0-messages-since-0.5.0.md`).
 
 - **After the 0.5.0 release:** publish the nine crates by hand, once, from the tag. Then set up Trusted Publishing on
   crates.io, and tell the architect: the release workflow follows it in 0.6.0's R-0 (M68).
