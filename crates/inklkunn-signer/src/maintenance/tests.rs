@@ -64,8 +64,8 @@ case "$1" in
     ;;
   verify)
     case "$M" in
-      partial) echo '{{"schema_version":"verify-report-v1","verdict":{{"ok":false}},"stages":[{{"stage":"objects","status":"failed","message":"i/o error: out of memory"}}]}}' ;;
-      *) echo '{{"schema_version":"verify-report-v1","verdict":{{"ok":true}},"stages":[{{"stage":"objects","status":"evaluated"}}]}}' ;;
+      partial) echo '{{"schema_version":"verify-report-v1","verdict":{{"ok":false}},"stages":[{{"stage":"objects","status":"failed","message":"i/o error: out of memory"}}],"received_unadopted":[]}}' ;;
+      *) echo '{{"schema_version":"verify-report-v1","verdict":{{"ok":true}},"stages":[{{"stage":"objects","status":"evaluated"}}],"received_unadopted":[]}}' ;;
     esac
     ;;
 esac
