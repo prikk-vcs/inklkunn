@@ -1,7 +1,9 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 //! RFC 012 D-5 – D-8 end to end, on the real server over a real prikk: **what the log holds** (criterion 7: the capture test), **what
-//! `/-/health` and `inklkunn status` say** with a wiki's keys gone (criteria 5 and 6), and **the status file** the running server writes.
+//! `/-/health` and `inklkunn status` say** with a wiki's keys gone (criteria 5 and 6), **a prikk under the floor and a flagged wiki** on the real server, and **the status file** the running server writes.
 //! Every test needs prikk and prints `skipping: prikk not on PATH` without it.
+
+use inklkunn_store::ActStore;
 
 use super::api::{API, api, json_field};
 use super::knowledge::signed_into_history;
@@ -493,5 +495,138 @@ fn a_wiki_whose_keys_are_gone_is_degraded_with_200_named_to_the_operator_and_ref
     let shown = maya.browser.get(&proposal_page(&id));
     let accept = form_to(&shown, &format!("{}/accept", proposal_page(&id)));
     signed_into_history(&maya.browser.submit(&accept, None));
+    let _ = running.stop();
+}
+
+/// A `prikk` that is the real one until the test makes `<dir>/old` exist, and then answers `--version` as a release under the floor
+/// (`prikk 0.50.0`) and every other call as the real one does: the binary the health check asks is the real one's, and its version
+/// is the only thing that changes.
+fn under_the_floor_on_demand(world: &mut World) -> PathBuf {
+    let flag = world.tmp.0.join("old");
+    let wrapper = world.tmp.0.join("prikk-old-version");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = \"--version\" ] && [ -e '{}' ]; then echo 'prikk 0.50.0'; exit 0; fi\nexec '{}' \"$@\"\n",
+            flag.display(),
+            world.settings.prikk.to_string_lossy()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    world.settings.prikk = wrapper.into_os_string();
+    flag
+}
+
+/// Criterion 5 (`503`) and criterion 6 (a flagged wiki) on the real server over a real prikk, and the line between them: **a prikk under
+/// the floor makes the server `degraded` with `503`; a flagged wiki makes `status` say so and does not touch `/-/health`** (D-5).
+///
+/// The wrapper answers `--version` as a release under the floor while its flag file exists, and as the real prikk otherwise: the
+/// server's start-up probe runs with no flag. The health check is made at most every ten seconds, so each answer after a change is
+/// waited for by asking again, and **every answer waited for is a check made after the change** (the first request of a check is
+/// the one that makes it; the kept answer is at most ten seconds old, and the wait is for a different one).
+///
+/// The store not answering is not shown here (it cannot be done to a running server without breaking it): the probe's own test
+/// `each_check_has_its_answer_and_the_body_is_the_one_word` holds that answer.
+#[test]
+fn a_server_whose_prikk_falls_under_the_floor_is_degraded_with_503_and_a_flagged_wiki_is_named_by_status()
+ {
+    let Some(mut world) = World::new("under-the-floor") else {
+        return;
+    };
+    let old_version = under_the_floor_on_demand(&mut world);
+    let running = Running::start(&world);
+    let health = |running: &Running| wire(running.port, "GET", "/-/health", &[], b"");
+    let said = |what: &str, running: &Running, status: u16, body: &str| {
+        until_seeing(what, || {
+            let now = health(running);
+            if (now.status, now.body.as_str()) == (status, body) {
+                Ok(())
+            } else {
+                Err(format!("{} {}", now.status, now.body))
+            }
+        });
+    };
+
+    // ---- a sound server: ok, and status says its wiki is verified and not flagged
+    let first = health(&running);
+    assert_eq!(
+        (first.status, first.body.as_str()),
+        (200, "ok\n"),
+        "{}",
+        first.head
+    );
+    let (status, out, err) = world.cli(&["status"]);
+    assert_eq!(status, 0, "{err}");
+    assert!(out.contains("wiki handbook ("), "{out}");
+    assert!(out.contains("  verification: verified"), "{out}");
+    assert!(out.contains("  flagged: no"), "{out}");
+
+    // ---- the wiki is flagged (its last check failed): status says so and what to read
+    world
+        .store
+        .set_verification(
+            &world.wiki.id,
+            inklkunn_store::Verification {
+                state: inklkunn_store::VerificationState::Failed,
+                at: Some(now()),
+            },
+        )
+        .unwrap();
+    let (status, out, err) = world.cli(&["status"]);
+    assert_eq!(status, 0, "{err}");
+    assert!(out.contains("  verification: failed"), "{out}");
+    assert!(
+        out.contains("  flagged: yes: the last check failed; `inklkunn wiki recover handbook --plan` and docs/RECOVERY.md say what to do"),
+        "{out}"
+    );
+
+    // ---- and the wiki flagged for recovery (a change committed and not sealed): RECOVERY.md's words, which come before the check's
+    assert!(
+        world
+            .store
+            .set_recovery_flag(&inklkunn_store::RecoveryFlag {
+                wiki: world.wiki.id.clone(),
+                reason: inklkunn_store::RecoveryReason::Queued,
+                act: None,
+                since: now(),
+            })
+            .unwrap()
+    );
+    let (status, out, err) = world.cli(&["status"]);
+    assert_eq!(status, 0, "{err}");
+    assert!(
+        out.contains("  flagged: yes: needs recovery: a change was committed and not sealed (a patch is queued); `inklkunn wiki recover handbook --plan` says what it would do (docs/RECOVERY.md)"),
+        "{out}"
+    );
+
+    // ---- prikk falls under the floor: `503 degraded`, and the head and the body name no wiki, no path and no count
+    std::fs::write(&old_version, b"").unwrap();
+    said(
+        "health to say degraded with 503",
+        &running,
+        503,
+        "degraded\n",
+    );
+    let degraded = health(&running);
+    assert_eq!(degraded.body, "degraded\n");
+    for word in ["handbook", "0.50", "wikis"] {
+        assert!(
+            !degraded.head.contains(word) && !degraded.body.contains(word),
+            "{word} in {}\n{}",
+            degraded.head,
+            degraded.body
+        );
+    }
+    // The server answers its readers all the same: only the answer to a monitor changed.
+    assert_eq!(running.browser().get("/handbook/Help").status, 200);
+
+    // ---- prikk is back at its version: `200 ok` again **with the wiki still flagged for recovery**: the check that said so was made
+    //      after the flag, and a flagged wiki is no degraded server
+    std::fs::remove_file(&old_version).unwrap();
+    said("health to say ok again", &running, 200, "ok\n");
+    let (status, out, err) = world.cli(&["status"]);
+    assert_eq!(status, 0, "{err}");
+    assert!(out.contains("  flagged: yes: needs recovery"), "{out}");
     let _ = running.stop();
 }
