@@ -507,6 +507,52 @@ async fn a_failure_a_retirement_recorded_is_said_so_beside_a_badge_that_still_sa
 }
 
 #[tokio::test]
+async fn a_check_that_failed_only_for_received_history_says_why_in_both_languages() {
+    // T-7 (b). prikk 0.60.0 passes the verdict for history received from another wiki and signed by a key this wiki does not
+    // trust, and lists it apart: the check fails, the badge says *Verification failed* (it changes no label), and the page
+    // that answers the check says why, in the visitor's language. A check that failed for anything else says nothing of it.
+    const EN: &str = "this wiki holds history received from another wiki, signed by a key this wiki does not trust";
+    const JA: &str =
+        "ほかの Wiki から受け取った履歴のうち、この Wiki が信頼していない鍵で署名されたものがあり";
+    let mut received = clean();
+    received.received_unadopted =
+        Some(serde_json::json!([{ "code": "PRIKK-TRUST-RECEIVED-UNADOPTED" }]));
+    for (cookie, failed, why, absent) in [
+        ("inklkunn_lang=en", ">Verification failed</a>", EN, JA),
+        ("inklkunn_lang=ja", ">検証に失敗</a>", JA, EN),
+    ] {
+        let w = handbook();
+        w.fake.verify_says(Ok(received.clone()));
+        let a = send(
+            &w,
+            Method::POST,
+            "/handbook/-/verification",
+            &[
+                ("content-type", "application/x-www-form-urlencoded"),
+                ("sec-fetch-site", "same-origin"),
+                ("cookie", cookie),
+            ],
+        )
+        .await;
+        assert_eq!(a.status, StatusCode::OK);
+        assert!(a.body.contains(why), "{cookie}: {}", a.body);
+        assert!(!a.body.contains(absent), "{cookie}");
+        assert!(a.body.contains(failed), "{cookie}: {}", a.body);
+        assert_eq!(
+            w.store.get(&w.wiki.id).unwrap().verification.state,
+            VerificationState::Failed
+        );
+    }
+    // A failure of another kind, and a check that found nothing, do not say it.
+    for report in [damaged(), clean()] {
+        let w = handbook();
+        w.fake.verify_says(Ok(report));
+        let a = post_form(&w, "/handbook/-/verification", true).await;
+        assert!(!a.body.contains("received from another wiki"), "{}", a.body);
+    }
+}
+
+#[tokio::test]
 async fn a_failed_check_names_the_stages_and_a_check_that_could_not_run_is_not_a_failure() {
     let w = handbook();
     w.fake.verify_says(Ok(damaged()));

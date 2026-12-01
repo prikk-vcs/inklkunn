@@ -87,6 +87,13 @@ pub enum CheckOutcome {
         /// *Verification failed* as before (DR-10); the verification page only adds the sentence. It is **stored with
         /// the verdict** (store schema 15, Q5), so the page says it on every load.
         explained_by_retirement: Vec<String>,
+        /// Prikk's own verdict passes and **the only thing** that keeps the repository from being verified is received
+        /// history that is not verified (prikk 0.60.0's `received_unadopted[]`: history from another wiki, signed by a key
+        /// this wiki has not adopted). `false` when any condition of the verdict fails (the stages say which), and for a
+        /// check that could not read the repository at all. It changes no label (the badge says *Verification failed*); it is
+        /// what lets the page and the operator say why. **Not stored** (the store's schema holds no such reason): it is
+        /// said with the result of the check that found it.
+        only_received_history_unverified: bool,
     },
     /// The check did not run to completion. Not a verdict, and the last verdict stands.
     CouldNotBeChecked(NotChecked),
@@ -366,6 +373,8 @@ fn classify(
                     })
                     .collect(),
                 explained_by_retirement: Vec::new(),
+                only_received_history_unverified: report.verdict.ok
+                    && report.received_history_is_unverified(),
             },
             None,
         ),
@@ -375,6 +384,7 @@ fn classify(
             CheckOutcome::Failed {
                 stages: Vec::new(),
                 explained_by_retirement: Vec::new(),
+                only_received_history_unverified: false,
             },
             Some(e.to_string()),
         ),

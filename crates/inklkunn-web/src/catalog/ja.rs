@@ -237,6 +237,10 @@ pub const CATALOG: &[Entry] = &[
         "verification.explained_by_retirement",
         "確認に失敗した箇所は、鍵 {key} の廃止時に記録されたものだけです。その鍵はこの Wiki が信頼する鍵から外されたため、その鍵が署名した部分は確認できなくなっています。ほかに失敗はありません。",
     ),
+    msg(
+        "verification.received_history_not_verified",
+        "この確認で調べられた範囲に問題はありません。ただし、この Wiki には、ほかの Wiki から受け取った履歴のうち、この Wiki が信頼していない鍵で署名されたものがあり、その履歴は確認できません。そのため、この確認は失敗として記録されています。",
+    ),
     // about, and the list of wikis
     msg("title.about", "{wiki} について · {product}"),
     msg("about.heading", "{wiki} について"),

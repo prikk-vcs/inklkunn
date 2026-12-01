@@ -416,6 +416,7 @@ keys! {
     VerificationAttemptAt => "verification.attempt_at",
     VerificationRunning => "verification.running",
     VerificationExplainedByRetirement => "verification.explained_by_retirement",
+    VerificationReceivedHistoryNotVerified => "verification.received_history_not_verified",
     // about, and the list of wikis
     TitleAbout => "title.about",
     AboutHeading => "about.heading",

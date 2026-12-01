@@ -936,10 +936,7 @@ fn refresh_verdict(
             let _ = writeln!(
                 out,
                 "a fresh verification was recorded: {}",
-                match checked.outcome {
-                    inklkunn_core::CheckOutcome::Verified => "the repository verifies",
-                    _ => "the repository does not verify (the badge says Verification failed)",
-                }
+                fresh_verdict_words(&checked.outcome)
             );
         }
         other => {
@@ -962,6 +959,22 @@ fn refresh_verdict(
                 );
             }
         }
+    }
+}
+
+/// What the operator is told of a fresh verdict that was recorded. A repository that fails **only** for history received
+/// from another wiki and signed by a key this wiki does not trust (prikk 0.60.0 passes the verdict and lists it apart) says
+/// so: the rest of it is in order, and the page's badge still says *Verification failed* (T-7).
+fn fresh_verdict_words(outcome: &inklkunn_core::CheckOutcome) -> &'static str {
+    match outcome {
+        inklkunn_core::CheckOutcome::Verified => "the repository verifies",
+        inklkunn_core::CheckOutcome::Failed {
+            only_received_history_unverified: true,
+            ..
+        } => {
+            "the repository does not verify only because it holds history received from another wiki, signed by a key this wiki does not trust, which cannot be checked (the badge says Verification failed)"
+        }
+        _ => "the repository does not verify (the badge says Verification failed)",
     }
 }
 

@@ -1124,8 +1124,14 @@ pub(crate) async fn check_now(
             CheckOutcome::Failed {
                 stages: found,
                 explained_by_retirement,
+                only_received_history_unverified,
             } => {
                 lines.push(t.get(Key::VerificationStateFailed));
+                // The label stays; when received history that is not verified is all that failed, the page says why (T-7).
+                // The check's own result carries it: nothing stores it, so a later load of the page says the label alone.
+                if *only_received_history_unverified {
+                    lines.push(t.get(Key::VerificationReceivedHistoryNotVerified));
+                }
                 // The label stays; when a retirement recorded every failure, the page says so (P2′, DR-10) from the
                 // stored verdict, below the label, on this page and on every later load (Q5). Said here only when the
                 // verdict could not be stored, since then the page below has nothing to read it from.

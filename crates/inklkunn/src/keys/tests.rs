@@ -1767,3 +1767,30 @@ fn status_says_when_the_record_calls_a_key_retired_but_the_repository_trusts_it_
         "{shown}"
     );
 }
+
+#[test]
+fn a_fresh_verdict_that_failed_only_for_received_history_says_why_to_the_operator() {
+    // T-7 (b): the operator's line after a retirement's fresh check. A failure with nothing but received history that is not
+    // verified says so; any other failure keeps the plain line; a verified repository says that.
+    use inklkunn_core::CheckOutcome;
+    let failed = |only| CheckOutcome::Failed {
+        stages: Vec::new(),
+        explained_by_retirement: Vec::new(),
+        only_received_history_unverified: only,
+    };
+    assert_eq!(
+        fresh_verdict_words(&CheckOutcome::Verified),
+        "the repository verifies"
+    );
+    assert_eq!(
+        fresh_verdict_words(&failed(false)),
+        "the repository does not verify (the badge says Verification failed)"
+    );
+    let why = fresh_verdict_words(&failed(true));
+    assert!(
+        why.contains("only because it holds history received from another wiki")
+            && why.contains("signed by a key this wiki does not trust")
+            && why.ends_with("(the badge says Verification failed)"),
+        "{why}"
+    );
+}

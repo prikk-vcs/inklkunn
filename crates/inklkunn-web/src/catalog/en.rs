@@ -205,6 +205,10 @@ pub const CATALOG: &[Entry] = &[
         "verification.explained_by_retirement",
         "The only failures are those the retirement of key {key} recorded. That key was removed from this wiki's trust, so what it signed can no longer be checked; nothing else failed.",
     ),
+    msg(
+        "verification.received_history_not_verified",
+        "Everything this check could examine is in order. But this wiki holds history received from another wiki, signed by a key this wiki does not trust, and that history cannot be checked. That is why the check is marked as failed.",
+    ),
     // about, and the list of wikis
     msg("title.about", "About {wiki} · {product}"),
     msg("about.heading", "About {wiki}"),

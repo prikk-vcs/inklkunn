@@ -176,6 +176,8 @@ fn received_history_that_is_not_verified_never_makes_a_verified_wiki_whatever_th
         CheckOutcome::Failed {
             stages: Vec::new(),
             explained_by_retirement: Vec::new(),
+            // T-7 (b): the outcome says why, for the page and the operator.
+            only_received_history_unverified: true,
         }
     );
     assert_eq!(after.verification.state, VerificationState::Failed);
@@ -186,6 +188,43 @@ fn received_history_that_is_not_verified_never_makes_a_verified_wiki_whatever_th
         let (c, after, _) = run(Ok(clean));
         assert_eq!(c.outcome, CheckOutcome::Verified);
         assert_eq!(after.verification.state, VerificationState::Verified);
+    }
+}
+
+#[test]
+fn a_check_that_fails_only_for_received_history_says_so_and_one_that_fails_for_more_does_not() {
+    // T-7 (b). The outcome carries why the check failed when received history that is not verified is all there is: prikk's
+    // verdict passes, the list is there (a value that is not a list included: it is not "none"). A verdict that fails, or a
+    // stage that did not come out well, is something else, and the flag is not set (the page would otherwise say the rest is
+    // in order); a clean report and an empty list say nothing of it.
+    let item = serde_json::json!([{ "code": "PRIKK-TRUST-RECEIVED-UNADOPTED" }]);
+    let cases = [
+        (true, "evaluated", Some(item.clone()), true),
+        (true, "evaluated", Some(serde_json::json!("none")), true),
+        (false, "failed", Some(item.clone()), false),
+        (false, "evaluated", Some(item), false),
+        (false, "failed", None, false),
+    ];
+    for (ok, status, listed, only) in cases {
+        let mut r = report(ok, &[("objects", status)]);
+        r.received_unadopted = listed.clone();
+        let (c, after, _) = run(Ok(r));
+        let CheckOutcome::Failed {
+            only_received_history_unverified,
+            ..
+        } = &c.outcome
+        else {
+            panic!("{ok} {status} {listed:?}: {:?}", c.outcome);
+        };
+        assert_eq!(
+            *only_received_history_unverified, only,
+            "{ok} {status} {listed:?}"
+        );
+        assert_eq!(after.verification.state, VerificationState::Failed);
+        assert!(
+            c.operator.is_none(),
+            "the check ran to its end: nothing went wrong to tell the operator"
+        );
     }
 }
 
@@ -213,6 +252,7 @@ fn a_finding_is_a_failure_that_names_the_stages_that_did_not_come_out_well() {
                 },
             ],
             explained_by_retirement: Vec::new(),
+            only_received_history_unverified: false,
         }
     );
     assert_eq!(after.verification.state, VerificationState::Failed);
