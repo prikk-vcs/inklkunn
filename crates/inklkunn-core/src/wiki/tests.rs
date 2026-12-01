@@ -32,6 +32,9 @@ struct Repo {
     fail_history: bool,
     /// What `prikk init` leaves in `.prikk/FORMAT`, when it leaves anything.
     format_marker: Option<Vec<u8>>,
+    /// What `verify` says in `received_unadopted` (`None`: the report has no such field) and whether its verdict passes.
+    received_unadopted: Option<serde_json::Value>,
+    verdict_ok: bool,
 }
 
 impl Repo {
@@ -40,6 +43,8 @@ impl Repo {
             sealed: Mutex::new(None),
             fail_history: false,
             format_marker: None,
+            received_unadopted: None,
+            verdict_ok: true,
         }
     }
 
@@ -165,9 +170,9 @@ impl Storage for Repo {
         Ok(Verification {
             schema_version: "verify-report-v1".to_owned(),
             failed_objects: None,
-            received_unadopted: None,
+            received_unadopted: self.received_unadopted.clone(),
             verdict: Verdict {
-                ok: true,
+                ok: self.verdict_ok,
                 failed_conditions: Vec::new(),
             },
             stages: vec![Stage {
@@ -548,4 +553,60 @@ fn the_format_prikk_wrote_is_recorded_at_creation_for_information_and_only_when_
     let rig = rig("format-marker-none");
     let created = rig.create(&Repo::new(), &*rig.store, &|_| {}).unwrap();
     assert_eq!(created.record.prikk_format_version, None);
+}
+
+#[test]
+fn a_repository_that_holds_received_history_that_is_not_verified_is_not_a_wiki() {
+    // T-6 (3). prikk 0.60.0 passes the verdict for received history signed by an unadopted key and lists it in
+    // `received_unadopted[]`: a fresh repository with such a list is refused as one whose verdict fails is, and the
+    // attempt is removed whole. A value that is not a list is refused the same way; an empty list and a report with
+    // no such field create the wiki.
+    let refused = [
+        (
+            "received-list",
+            Some(serde_json::json!([{"block_id": "b"}])),
+            true,
+        ),
+        ("received-not-a-list", Some(serde_json::json!("none")), true),
+        ("verdict-fails", None, false),
+    ];
+    for (tag, listed, verdict_ok) in refused {
+        let rig = rig(tag);
+        let repo = Repo {
+            received_unadopted: listed,
+            verdict_ok,
+            ..Repo::new()
+        };
+        let steps = RefCell::new(Vec::new());
+        let err = rig
+            .create(&repo, &*rig.store, &|s| steps.borrow_mut().push(s))
+            .unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                CreateWikiError::Verification {
+                    error: None,
+                    cleanup: Cleanup::Removed
+                }
+            ),
+            "{tag}: {err:?}"
+        );
+        assert!(!steps.borrow().contains(&CreationStep::Verified), "{tag}");
+        assert!(rig.store.list().unwrap().is_empty(), "{tag}: no record");
+        assert!(
+            rig.layout.creation_marks().unwrap().is_empty(),
+            "{tag}: no mark"
+        );
+    }
+    for (tag, listed) in [
+        ("received-empty", Some(serde_json::json!([]))),
+        ("received-absent", None),
+    ] {
+        let rig = rig(tag);
+        let repo = Repo {
+            received_unadopted: listed,
+            ..Repo::new()
+        };
+        assert!(rig.create(&repo, &*rig.store, &|_| {}).is_ok(), "{tag}");
+    }
 }

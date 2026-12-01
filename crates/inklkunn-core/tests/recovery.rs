@@ -2879,6 +2879,78 @@ fn a_step_that_fails_stops_the_recovery_keeps_the_flag_and_records_it() {
     assert_eq!(w.store.recovery_flag(&w.wiki.id).unwrap(), None);
 }
 
+/// What `prikk verify --format json` says (prikk 0.60.0, exit 0) of a repository whose only finding is received history
+/// signed by a key it has not adopted: a passing verdict, and the finding in `received_unadopted[]` (made up through the
+/// stand-in so that every prikk meets it; the measured report is `inklkunn-prikk`'s fixture).
+fn canned_verify_with_received_history(received_unadopted: &serde_json::Value) -> String {
+    serde_json::json!({
+        "schema_version": "verify-report-v1",
+        "verdict": {"ok": true, "failed_conditions": []},
+        "stages": [{"stage": "objects", "status": "evaluated"}],
+        "received_unadopted": received_unadopted,
+    })
+    .to_string()
+}
+
+#[test]
+fn a_verify_that_passes_with_received_history_that_is_not_verified_does_not_pass_the_step() {
+    // T-6 (1). prikk 0.60.0 exits 0 with `verdict.ok` true for history received from another wiki and signed by a key
+    // this repository has not adopted, and lists it in `received_unadopted[]`. The recovery's `verify` step is the
+    // verdict that clears the flag: it must not pass, as it did not on every earlier prikk (where the same state failed
+    // the verdict). A value that is not a list stops it the same way (nothing unreadable is taken for "none").
+    let Some(w) = World::new("verify-received", LeaseConfig::default()) else {
+        return;
+    };
+    let p = w.propose(
+        "Half done",
+        &[("pages/Home.md", Some(&HOME.replace("Two.", "Dos.")))],
+    );
+    w.queued_acceptance(&p);
+    for listed in [
+        serde_json::json!([{"block_id": "b", "signer": "unadopted"}]),
+        serde_json::json!("not a list"),
+    ] {
+        w.control("say-verify", &canned_verify_with_received_history(&listed));
+        let r = w.recover();
+        w.uncontrol("say-verify");
+        assert!(
+            matches!(
+                &r.outcome,
+                RecoveryOutcome::Stopped {
+                    at: Some("verify"),
+                    ..
+                }
+            ),
+            "{listed}: {:#?}",
+            r.lines()
+        );
+        assert!(
+            r.lines().iter().any(|l| l.contains("not verified")),
+            "{listed}: the stop says why: {:#?}",
+            r.lines()
+        );
+        assert!(
+            w.store.recovery_flag(&w.wiki.id).unwrap().is_some(),
+            "{listed}: the flag is kept"
+        );
+        assert!(
+            w.audit()
+                .iter()
+                .any(|(a, o, d)| a == "recovery-step" && o == "failed" && d == "verify failed"),
+            "{listed}: the failed step is in the audit trail"
+        );
+    }
+    // The same report with the list empty is the plain verdict: the step passes and the flag is cleared.
+    w.control(
+        "say-verify",
+        &canned_verify_with_received_history(&serde_json::json!([])),
+    );
+    let r = w.recover();
+    w.uncontrol("say-verify");
+    assert_eq!(r.outcome, RecoveryOutcome::Recovered, "{:#?}", r.lines());
+    assert_eq!(w.store.recovery_flag(&w.wiki.id).unwrap(), None);
+}
+
 #[test]
 fn a_recovery_that_was_itself_interrupted_is_ended_and_the_next_one_goes_on() {
     let Some(w) = World::new("interrupted", LeaseConfig::default()) else {

@@ -17,6 +17,7 @@ use super::testing::{SECRET, World, ids, now, read_tar, tree};
 use super::*;
 use crate::cli;
 
+mod copy_check;
 mod hardening;
 mod refusals;
 mod stalled;
