@@ -246,7 +246,7 @@ fn logical_content(store: &Path) -> Vec<(String, Vec<String>)> {
 
 /// Is `path` a file the backup is allowed to leave different? **The store's three files**: the backup opens the store read-write (a
 /// consistent copy needs it) and a store 0.5.0's server left has its write-ahead log folded into the file by that opening, which changes
-/// the file's bytes and not what it holds ([`logical_content`] is the proof of that); and **a wiki's write-lock file**, whose few bytes
+/// the file's bytes and not what it holds (`logical_content` is the proof of that); and **a wiki's write-lock file**, whose few bytes
 /// name the last holder of the lock the backup took and let go of. Nothing else may differ.
 fn may_differ_after_a_backup(path: &str) -> bool {
     matches!(
@@ -255,7 +255,7 @@ fn may_differ_after_a_backup(path: &str) -> bool {
     ) || (path.starts_with("wikis/") && path.ends_with(".lock"))
 }
 
-/// The paths at which two [`contents_of`] differ: one that is in only one of them, or whose bytes differ.
+/// The paths at which two `contents_of` differ: one that is in only one of them, or whose bytes differ.
 fn differences(
     before: &std::collections::BTreeMap<String, Option<Vec<u8>>>,
     after: &std::collections::BTreeMap<String, Option<Vec<u8>>>,
