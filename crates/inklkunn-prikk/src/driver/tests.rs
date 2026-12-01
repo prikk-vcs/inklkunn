@@ -658,6 +658,14 @@ fn prikk_0_60_0s_refusal_document_does_not_turn_a_damaged_marker_into_an_ordinar
             "mismatch 8",
         ),
         (integrity, "damaged-repository", Some((0, 60, 0)), "marker"),
+        // T-3: the document's id is not checked; an id prikk has not used before changes nothing.
+        (
+            "unsupported format version: 9",
+            "a-new-id",
+            Some((0, 61, 0)),
+            "marker 9",
+        ),
+        (integrity, "a-new-id", Some((0, 61, 0)), "marker"),
         (
             "precondition not met: the format marker .prikk/FORMAT is absent: an `init` did not finish here: `prikk init` finishes it",
             "refused",
@@ -867,9 +875,15 @@ fn prikks_unsupported_format_sentence_is_a_mismatch_only_where_the_running_prikk
         ),
         (1, "", "error: unsupported format version: -1"),
         (2, "", "error: unsupported format version: 8"),
+        // A report whose message is something else than the sentence stderr holds, under any id.
         (
             1,
-            r#"{"schema_version":"refusal-v1","refusal":"precondition-not-met","reason":null,"message":"unsupported format version: 8"}"#,
+            r#"{"schema_version":"refusal-v1","refusal":"precondition-not-met","reason":null,"message":"something else"}"#,
+            "error: unsupported format version: 8",
+        ),
+        (
+            1,
+            r#"{"schema_version":"refusal-v1","refusal":"refused","reason":null,"message":"unsupported format version: 9"}"#,
             "error: unsupported format version: 8",
         ),
     ];
@@ -890,6 +904,26 @@ fn prikks_unsupported_format_sentence_is_a_mismatch_only_where_the_running_prikk
                 "{stderr}: {e:?}"
             );
         }
+    }
+    // T-3, turned around: a report whose message IS the sentence classifies as the sentence does, whatever its id
+    // (here one prikk has not used for these sentences); the id is not what tells a marker error from a refusal.
+    let same_words = r#"{"schema_version":"refusal-v1","refusal":"precondition-not-met","reason":null,"message":"unsupported format version: 8"}"#;
+    for (prikk, expect_mismatch) in [(V055, true), (V057, false)] {
+        let e = PrikkCli::failure(
+            ReadVerb::Tree,
+            &failed_run(1, same_words, "error: unsupported format version: 8"),
+            None,
+            Duration::from_secs(120),
+            prikk,
+        );
+        let ok = match &e {
+            StorageError::UnsupportedFormat { version: 8, .. } => expect_mismatch,
+            StorageError::FormatMarker {
+                version: Some(8), ..
+            } => !expect_mismatch,
+            _ => false,
+        };
+        assert!(ok, "{prikk:?}: {e:?}");
     }
     // And the parser itself: with and without the prefix, padded, 9 digits at most.
     assert_eq!(

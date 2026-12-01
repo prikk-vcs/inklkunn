@@ -57,9 +57,11 @@ pub enum FormatError {
 /// sentences ([`unreadable_format_marker`]) whole. **A `refusal-v1` document on stdout** (prikk 0.60.0 prints one for
 /// every refusing command with a JSON form, the marker's refusals included, always beside the same prose on stderr) **is
 /// read, and must agree**: its `message` is, whole, the sentence stderr holds (prikk's own `message` is the prose
-/// without `error: `), and its `refusal` id is one of the two prikk 0.60.0 gives these sentences (measured: `refused` for
-/// `unsupported format version` and the killed `init`, `damaged-repository` for the integrity errors); the id set is
-/// open, so any other id, like a message that says something else, is a refusal about the thing asked and is not this.
+/// without `error: `). **The document's `refusal` id is not looked at.** prikk 0.60.0 gives `refused` for `unsupported
+/// format version` and the killed `init`, and `damaged-repository` for the integrity errors, but the id set is prikk's
+/// and open: an id a later prikk has not used before, on a document whose `message` is the sentence, must not turn a
+/// damaged marker into an ordinary refusal (which would drop the flag). The sentence classifies; a document whose
+/// `message` says something else, whatever its id, is a refusal about the thing asked and is not this.
 /// A document that is not JSON, that is of another schema, or whose shape is not a refusal's, is not a refusal report and
 /// decides nothing (the sentence stands, as it did on every prikk before 0.60.0). `prikk` is the running prikk's
 /// version when it is known; **an unknown version is never read as one that refuses**. The integrity error is a damaged
@@ -89,20 +91,14 @@ pub fn classify_format_error(
     })
 }
 
-/// The ids prikk 0.60.0 prints for the format marker's sentences (measured on the release binary, over `status`, `log`
-/// and `verify`).
-const MARKER_REFUSAL_IDS: [&str; 2] = ["refused", "damaged-repository"];
-
 /// Is `stdout` free of a `refusal-v1` report that says something other than `stderr` does? No report: yes. A report
-/// with no message (or an empty one) or no id: that part is not held against it, stderr is all there is to read. A
-/// report whose `message` is `stderr`'s sentence, whole and without its `error: ` prefix, and whose id is one of
-/// [`MARKER_REFUSAL_IDS`]: yes. Any other report: no.
+/// with no message (or an empty one): that part is not held against it, stderr is all there is to read. A report whose
+/// `message` is `stderr`'s sentence, whole and without its `error: ` prefix: yes, **whatever its id** (the id is prikk's
+/// open set and decides nothing). Any other report: no.
 fn refusal_document_agrees(stdout: &[u8], stderr: &str) -> bool {
     #[derive(serde::Deserialize)]
     struct Head {
         schema_version: String,
-        #[serde(default)]
-        refusal: Option<String>,
         #[serde(default)]
         message: Option<String>,
     }
@@ -114,16 +110,10 @@ fn refusal_document_agrees(stdout: &[u8], stderr: &str) -> bool {
     }
     let said = stderr.trim();
     let said = said.strip_prefix("error:").map_or(said, str::trim);
-    let message_agrees = head
-        .message
+    head.message
         .as_deref()
         .map(str::trim)
-        .is_none_or(|m| m.is_empty() || m == said);
-    let id_agrees = head
-        .refusal
-        .as_deref()
-        .is_none_or(|id| MARKER_REFUSAL_IDS.contains(&id));
-    message_agrees && id_agrees
+        .is_none_or(|m| m.is_empty() || m == said)
 }
 
 /// What an operator is told of a repository a prikk that is known not to read it was asked to open. It names the

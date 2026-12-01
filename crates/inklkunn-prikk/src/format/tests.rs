@@ -602,11 +602,11 @@ fn a_refusal_document_that_says_something_else_decides_nothing_and_one_that_is_n
     // stderr holds beside it.
     let upper = refusal_document_0_60("refused", &message_of(stderr).to_uppercase());
     let longer = refusal_document_0_60("refused", &format!("{} and more", message_of(stderr)));
-    // Or one whose id is another refusal's, though it holds the same words.
-    let another_id = refusal_document_0_60("point-not-found", message_of(stderr));
+    // Whatever its id: a document whose message is not the sentence is never a marker error.
+    let other_id = refusal_document_0_60("a-new-id", "no such point: heads/x");
     for (what, document) in [
         ("another refusal", &ordinary),
-        ("another id", &another_id),
+        ("another refusal under a new id", &other_id),
         ("another case", &upper),
         ("more words", &longer),
     ] {
@@ -614,6 +614,24 @@ fn a_refusal_document_that_says_something_else_decides_nothing_and_one_that_is_n
             classify_format_error(Some(1), document.as_bytes(), stderr, Some(V057)),
             None,
             "{what}"
+        );
+    }
+    // T-3: the document's id is not looked at. A document whose message is the sentence word for word classifies as
+    // the sentence does under an id prikk has not used before (a later prikk renames `refused`), under one another
+    // refusal uses, and under none.
+    for id in ["a-new-id", "point-not-found", "", "damaged-repository"] {
+        let document = refusal_document_0_60(id, message_of(stderr));
+        for running in [None, Some(V055), Some(V057)] {
+            assert_eq!(
+                classify_format_error(Some(1), document.as_bytes(), stderr, running),
+                classify_format_error(Some(1), b"", stderr, running),
+                "id {id:?} on {running:?}"
+            );
+        }
+        assert_eq!(
+            classify_format_error(Some(1), document.as_bytes(), stderr, Some(V057)),
+            Some(FormatError::Marker { format: Some(8) }),
+            "id {id:?}"
         );
     }
     // A document that agrees is read; one with no message (or an empty one) leaves stderr's sentence as the whole of it;

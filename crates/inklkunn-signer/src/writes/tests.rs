@@ -1098,6 +1098,9 @@ fn a_refusal_v1_for_a_damaged_marker_is_a_damaged_marker_for_verify_worktree_sta
         ("refused", "unsupported format version: 8", Some(8)),
         ("refused", "unsupported format version: 9", Some(9)),
         ("damaged-repository", integrity, None),
+        // T-3: the document's id is not checked; an id prikk has not used before changes nothing.
+        ("a-new-id", "unsupported format version: 8", Some(8)),
+        ("a-new-id", integrity, None),
     ] {
         let f = SaysFixture::new(
             "marker",
