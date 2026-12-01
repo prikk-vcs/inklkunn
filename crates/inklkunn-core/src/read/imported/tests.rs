@@ -341,45 +341,98 @@ fn a_service_with_no_background_build_asks_nothing_builds_nothing_and_omits_the_
 }
 
 #[test]
-fn a_start_asks_for_a_wiki_whose_held_window_records_an_import_and_reads_nothing() {
+fn a_start_asks_for_every_wiki_whatever_it_holds_and_reads_nothing() {
+    // A wiki that records an import.
     let asked = Arc::new(Asked::default());
     let r = rig_of(|s| s.with_writes_background(asked.clone()));
     r.write(HOME, "imported", &imported());
-    // Nothing is held: a start asks nothing, and reads nothing.
-    let (resumed, calls) =
-        r.w.counted(|| r.service.resume_writes_for_imports(&r.w.wiki));
-    assert!(!resumed);
-    assert_eq!(asked.taken(), vec![]);
-    assert_eq!(calls.total(), 0, "{calls:?}");
-    // A window that records an import is held (a page view read it): the start asks, and reads nothing.
-    assert_eq!(r.import_of(HOME), PageImport::Unsettled);
-    asked.taken();
     let (resumed, calls) =
         r.w.counted(|| r.service.resume_writes_for_imports(&r.w.wiki));
     assert!(resumed);
     assert_eq!(asked.taken(), vec![AskedFor::Import]);
     assert_eq!(calls.total(), 0, "{calls:?}");
-    // A window that records none: nothing is asked.
+    // A wiki that records none, and has no hide in force: asked for all the same (the background step decides), and nothing is read.
     let quiet = Arc::new(Asked::default());
     let none = rig_of(|s| s.with_writes_background(quiet.clone()));
     none.write(HOME, "edit", "An edit");
-    assert_eq!(none.import_of(HOME), PageImport::NotImported);
-    assert!(!none.service.resume_writes_for_imports(&none.w.wiki));
-    assert_eq!(quiet.taken(), vec![]);
-    // A server that has just started holds no window, so such a wiki is asked for by its first view of a page.
+    let (resumed, calls) = none
+        .w
+        .counted(|| none.service.resume_writes_for_imports(&none.w.wiki));
+    assert!(resumed);
+    assert_eq!(quiet.taken(), vec![AskedFor::Import]);
+    assert_eq!(calls.total(), 0, "{calls:?}");
+    // A wiki in which a hide is in force: asked as an import, and by `resume_writes_background` as a hide (one task for the worker).
+    let hidden = Arc::new(Asked::default());
+    let hide = rig_of(|s| s.with_writes_background(hidden.clone()));
+    hide.hide(1);
+    assert!(hide.service.resume_writes_for_imports(&hide.w.wiki));
+    assert!(hide.service.resume_writes_background(&hide.w.wiki).unwrap());
+    assert_eq!(hidden.taken(), vec![AskedFor::Import, AskedFor::Hide]);
+    // A server that has just started holds no window: it is asked for, and the first view of a page asks as well.
     let restarted = Arc::new(Asked::default());
     let again = service_of(&r.w).with_writes_background(restarted.clone());
-    assert!(!again.resume_writes_for_imports(&r.w.wiki));
-    assert_eq!(restarted.taken(), vec![]);
+    assert!(again.resume_writes_for_imports(&r.w.wiki));
+    assert_eq!(restarted.taken(), vec![AskedFor::Import]);
     assert_eq!(
         again.page_import(&r.w.wiki, None, HOME),
         PageImport::Unsettled
     );
     assert_eq!(restarted.taken(), vec![AskedFor::Reader]);
+    // A service with no background build asks nothing.
+    let without = rig_of(|s| s);
+    assert!(!without.service.resume_writes_for_imports(&without.w.wiki));
 }
 
 #[test]
-fn a_seal_asks_for_a_wiki_whose_log_records_an_import_and_for_no_other() {
+fn the_background_step_of_a_wiki_with_no_import_and_no_hide_reads_one_log_and_is_idle_and_with_an_import_it_builds()
+ {
+    // No import, no hide: the start-up asked, and the step is idle after reading the default view's window once.
+    let quiet = Arc::new(Asked::default());
+    let none = rig_of(|s| s.with_writes_background(quiet.clone()));
+    none.write(HOME, "edit", "An edit");
+    assert!(none.service.resume_writes_for_imports(&none.w.wiki));
+    quiet.taken();
+    // The tip is held (a step that reads it costs the same as any read of it): what is left is the window's one `log`.
+    none.service.tip(&none.w.wiki, None).unwrap();
+    let (step, calls) = none
+        .w
+        .counted(|| none.service.background_step(&none.w.wiki));
+    assert!(matches!(step, BackgroundStep::Idle), "{step:?}");
+    assert_eq!(calls.history, 1, "one `log`, the window's: {calls:?}");
+    assert_eq!(calls.change, 0, "no `show`: {calls:?}");
+    assert_eq!(
+        none.w
+            .store
+            .writes_state(&none.w.wiki.id, &none.w.wiki.default_view)
+            .unwrap(),
+        None,
+        "no index built, no row written"
+    );
+    assert_eq!(quiet.taken(), vec![], "nothing is left asked");
+    // The window is held for the tip: the next step reads nothing, and is idle again.
+    let (step, calls) = none
+        .w
+        .counted(|| none.service.background_step(&none.w.wiki));
+    assert!(matches!(step, BackgroundStep::Idle), "{step:?}");
+    assert_eq!(calls.history, 0, "{calls:?}");
+
+    // An import: the same one `log`, and the step builds.
+    let asked = Arc::new(Asked::default());
+    let r = rig_of(|s| s.with_writes_background(asked.clone()));
+    r.write(HOME, "imported", &imported());
+    assert!(r.service.resume_writes_for_imports(&r.w.wiki));
+    r.service.tip(&r.w.wiki, None).unwrap();
+    let (step, calls) = r.w.counted(|| r.service.background_step(&r.w.wiki));
+    assert!(matches!(step, BackgroundStep::Progress), "{step:?}");
+    assert_eq!(calls.history, 1, "one `log`, the window's: {calls:?}");
+    assert!(calls.change > 0, "it built: {calls:?}");
+    r.build();
+    assert_eq!(r.import_of(HOME), imports());
+}
+
+#[test]
+fn a_seal_asks_for_a_wiki_whose_log_records_an_import_or_in_which_a_hide_is_in_force_and_for_no_other()
+ {
     let asked = Arc::new(Asked::default());
     let r = rig_of(|s| s.with_writes_background(asked.clone()));
     r.write(HOME, "imported", &imported());
@@ -395,7 +448,19 @@ fn a_seal_asks_for_a_wiki_whose_log_records_an_import_and_for_no_other() {
     r.build();
     assert_eq!(r.import_of(HOME), imports());
 
-    // A wiki whose log holds no import is not asked for.
+    // A wiki in which a hide is in force is asked for, whatever its log holds (T-2), and its log is not read for it.
+    let hidden = Arc::new(Asked::default());
+    let hide = rig_of(|s| s.with_writes_background(hidden.clone()));
+    hide.write(HOME, "edit", "An edit");
+    hide.hide(1);
+    let (_, calls) = hide
+        .w
+        .counted(|| hide.service.ask_writes_after_seal(&hide.w.wiki));
+    assert_eq!(hidden.taken(), vec![AskedFor::Hide]);
+    assert_eq!(calls.history, 1, "the tip only, no window: {calls:?}");
+    assert_eq!(calls.change, 0, "no `show`: {calls:?}");
+
+    // A wiki that has neither is not asked for.
     let quiet = Arc::new(Asked::default());
     let none = rig_of(|s| s.with_writes_background(quiet.clone()));
     none.write(HOME, "edit", "An edit");

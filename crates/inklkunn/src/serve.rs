@@ -8,13 +8,13 @@ use std::time::Duration;
 
 use inklkunn_auth::{AuthConfig, Authenticator, ProxyPolicy};
 use inklkunn_core::proposal::{ProposalService, QuotaConfig};
-use inklkunn_core::read::ReadService;
+use inklkunn_core::read::{ReadError, ReadService};
 use inklkunn_core::{
     Authorizer, IdentityAuthority, Inbox, Notifier, PeopleService, StoreAuthz, Verifier,
 };
 use inklkunn_prikk::sandbox::{Sandbox, probe_bwrap};
 use inklkunn_prikk::{Admission, PrikkCli, SizeHints, Storage};
-use inklkunn_store::{AuditSink, RootLayout, SqliteStore, WikiStore};
+use inklkunn_store::{AuditSink, RootLayout, SqliteStore, WikiRecord, WikiStore};
 use inklkunn_web::logline::Line;
 use inklkunn_web::logline::vocabulary::{event, field, sentence};
 use inklkunn_web::serve::{Shutdown, run_blocking};
@@ -351,15 +351,8 @@ fn prepare_probing(
             None
         }
     };
-    // A restart goes on where the last run stopped: a wiki in which a content hide is in force has its index built on in the
-    // background (the index is derived and kept; a wiki in which nothing is hidden builds nothing).
-    // A store that cannot be looked at is said in a line, and the start goes on.
-    notes.extend(index_warm::resume_notes(store.list(), |wiki| {
-        // A wiki whose log holds an import is asked for as well (S-1), without a line: nothing is read here, only a window that is
-        // already held is looked at, and a start holds none, so such a wiki is asked for by its first seal or its first page view.
-        read.resume_writes_for_imports(wiki);
-        read.resume_writes_background(wiki)
-    }));
+    // A restart goes on where the last run stopped, and asks the background build for every wiki (T-1): see `start_up_notes`.
+    notes.extend(start_up_notes(store.list(), &*read));
     let services = Arc::new(Services {
         wikis: store.clone(),
         read,
@@ -530,6 +523,40 @@ pub(crate) fn run(
         crate::status::file::INTERVAL,
     );
     run_blocking(&prepared.web, prepared.site, shutdown, on_listening).map_err(|e| e.to_string())
+}
+
+/// What the start-up asks of the read service for the writes index (a seam, so that a test says what a start asks).
+pub(crate) trait StartUpReads {
+    /// Ask the background build for the wiki, whatever it holds (it is the background step that decides whether the wiki is its work).
+    fn ask_for_every_wiki(&self, wiki: &WikiRecord);
+    /// Ask the background build for the wiki when a content hide is in force in it; `true` when it was asked for.
+    fn resume_hide(&self, wiki: &WikiRecord) -> Result<bool, ReadError>;
+}
+
+impl StartUpReads for ReadService {
+    fn ask_for_every_wiki(&self, wiki: &WikiRecord) {
+        self.resume_writes_for_imports(wiki);
+    }
+
+    fn resume_hide(&self, wiki: &WikiRecord) -> Result<bool, ReadError> {
+        self.resume_writes_background(wiki)
+    }
+}
+
+/// **What a start asks of the background build of the writes indexes, and the lines it says** (S-1, T-1). A restart goes on where the
+/// last run stopped: **every wiki is asked for** (the ask is [`AskedFor::Import`](inklkunn_core::read::AskedFor::Import), and **nothing
+/// is read here**, before the server listens), and the background step decides, one wiki at a time and niced: a wiki whose log records
+/// no import and in which nothing is hidden is idle after one read of its default view's window, with no index built. A wiki in which a
+/// content hide is in force is asked for as a hide as well (the same task), and that is the one the line says (*resumed*); the ask for
+/// every wiki prints nothing. A store that cannot be looked at is said in a line, and the start goes on.
+pub(crate) fn start_up_notes<E>(
+    wikis: Result<Vec<WikiRecord>, E>,
+    read: &dyn StartUpReads,
+) -> Vec<Line> {
+    index_warm::resume_notes(wikis, |wiki| {
+        read.ask_for_every_wiki(wiki);
+        read.resume_hide(wiki)
+    })
 }
 
 #[cfg(test)]

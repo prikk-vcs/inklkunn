@@ -64,8 +64,9 @@
 //!   an old version of a page answers with its text or its tombstone **without any reader having walked the history to make it**.
 //!   A step is bounded ([`BACKGROUND_STEP_SHOWS`] blocks that cost a process, [`BACKGROUND_STEP_TIME`]), holds the view's lock only
 //!   for itself, and is **resumable**: the index is derived and kept, so a restart, a failure or a shutdown loses nothing. It is also
-//!   asked for a wiki whose log records an import ([`ReadService::ask_writes_after_seal`], [`ReadService::resume_writes_for_imports`]
-//!   and the reader's ask of a page view: see [`ReadService::page_import`]), and the page's notice waits for it: **a page view never
+//!   asked for, by one rule ([`ReadService::index_is_background_work`]: a hide in force or a log that records an import), after a seal
+//!   ([`ReadService::ask_writes_after_seal`]) and at start-up for every wiki, which the step then decides
+//!   ([`ReadService::resume_writes_for_imports`]), and by the reader's ask of a page view (see [`ReadService::page_import`]); the page's notice waits for it: **a page view never
 //!   builds the index** (S-1).
 //! - **By a request.** **A request's own part is bounded by time** ([`DEFAULT_REQUEST_BUDGET`], about a second, **one budget for
 //!   the whole request** and every view it asks; correction Q-3), with [`MAX_INDEXED_SHOWS`] blocks that cost a process as a hard
@@ -231,8 +232,8 @@ pub trait WritesBackground: Send + Sync {
 pub enum AskedFor {
     /// A content hide was recorded, or one is in force as the server starts: the work is due.
     Hide,
-    /// A wiki's log records an import, as the server starts or after a seal (S-1): the work is due, so that the notice of an imported
-    /// page is there before a reader asks for it.
+    /// The server starts (every wiki is asked for, and the background step decides whether it is its work: T-1), or a seal moved the
+    /// tip of a wiki whose log records an import (S-1): so that the notice of an imported page is there before a reader asks for it.
     Import,
     /// A reader met an index that is short: *not checked yet* while a hide is in force, or a page view of a wiki whose log records
     /// an import (S-1). It may be that nothing is building (an earlier build failed), and the reader never waits for the build.
@@ -1269,6 +1270,39 @@ impl ReadService {
         Ok(true)
     }
 
+    /// Whether a content hide is in force in the wiki: the one fact that makes every view's index the background build's work.
+    pub(super) fn content_hidden(&self, wiki: &WikiRecord) -> Result<bool, ReadError> {
+        match &self.tombstones {
+            Some(tombstones) => Ok(tombstones
+                .content_hide_in_force(&wiki.id)
+                .map_err(|e| self.tombstone_failed(e))?
+                .is_some()),
+            None => Ok(false),
+        }
+    }
+
+    /// **Whether the index of `view` is the background build's work: the one rule** that [`ReadService::background_step`] decides
+    /// by and [`ReadService::ask_writes_after_seal`] asks by (T-1, T-2). `hidden` is [`ReadService::content_hidden`]. A hide in
+    /// force makes every view the work; without one a view is the work only when its log records an import: the default view's
+    /// window is read once for its tip (held, as a page view's is), and another view's only when a page view of it holds one
+    /// (nothing is read for it).
+    pub(super) fn index_is_background_work(
+        &self,
+        wiki: &WikiRecord,
+        view: &str,
+        tip: &super::Tip,
+        hidden: bool,
+    ) -> Result<bool, ReadError> {
+        if hidden {
+            return Ok(true);
+        }
+        if view == wiki.default_view {
+            self.log_records_import(wiki, tip)
+        } else {
+            Ok(self.held_import_in(wiki, view))
+        }
+    }
+
     /// A reader could not be answered because the index is short, while a hide is in force: say so to the background build (it may
     /// be that nothing is building) and give the reader its answer, *not checked yet*.
     fn starved(&self, wiki: &WikiRecord) -> ReadError {
@@ -1295,8 +1329,9 @@ impl ReadService {
     /// reader that needs the same view waits for one step, not for the build.
     ///
     /// [`BackgroundStep::Idle`] when every view's index reaches its tip, or no change of the wiki has its content hidden and no view
-    /// of it has a log that records an import (S-1): the caller stops asking. [`BackgroundStep::Failed`] builds nothing wrong, and the next step retries. **Never panics, never poisons**: a
-    /// step touches the same locks a reader does, and each lock is taken the way a reader takes it.
+    /// of it has a log that records an import (S-1, T-1: **a wiki asked for at start-up that has neither is idle after one read of
+    /// the default view's window**, with no index built and no row written): the caller stops asking. [`BackgroundStep::Failed`]
+    /// builds nothing wrong, and the next step retries. **Never panics, never poisons**: a step touches the same locks a reader does, and each lock is taken the way a reader takes it.
     pub fn background_step(&self, wiki: &WikiRecord) -> BackgroundStep {
         match self.background_step_inner(wiki) {
             Ok(step) => step,
@@ -1305,14 +1340,7 @@ impl ReadService {
     }
 
     fn background_step_inner(&self, wiki: &WikiRecord) -> Result<BackgroundStep, ReadError> {
-        // A hide in force makes every view the build's work; without one, a view is its work only when its log records an import (S-1).
-        let hidden = match &self.tombstones {
-            Some(tombstones) => tombstones
-                .content_hide_in_force(&wiki.id)
-                .map_err(|e| self.tombstone_failed(e))?
-                .is_some(),
-            None => false,
-        };
+        let hidden = self.content_hidden(wiki)?;
         let views = self.open_views_held(wiki)?;
         for view in views.iter().take(MAX_BACKGROUND_VIEWS) {
             let tip = match self.tip(wiki, Some(view)) {
@@ -1335,17 +1363,10 @@ impl ReadService {
             {
                 continue;
             }
-            // Where nothing is hidden, the work is the views whose log records an import: the default view's window is read once for
-            // its tip (held, as a page view's is), and another view's only when a page view of it holds one (nothing is read for it).
-            if !hidden {
-                let imported = if *view == wiki.default_view {
-                    self.log_records_import(wiki, &tip)?
-                } else {
-                    self.held_import_in(wiki, view)
-                };
-                if !imported {
-                    continue;
-                }
+            // The one rule of what is the build's work ([`ReadService::index_is_background_work`]): a view the step finds no work
+            // in is left alone (no index built, no row written).
+            if !self.index_is_background_work(wiki, view, &tip, hidden)? {
+                continue;
             }
             let mut budget = Budget {
                 until: Some((self.monotonic)() + BACKGROUND_STEP_TIME),

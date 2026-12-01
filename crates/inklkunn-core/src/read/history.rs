@@ -625,7 +625,7 @@ impl State {
     }
 
     /// Whether a log window **held now** for this wiki's view records an import (an answer from memory: nothing is read, no call of
-    /// prikk's is made, and a window that is not held says no). What a start asks, when it must not read a log.
+    /// prikk's is made, and a window that is not held says no). What the background step looks at for a view other than the default one.
     pub(super) fn held_window_records_import(&self, wiki: &WikiId, view: &str) -> bool {
         self.windows
             .lock()

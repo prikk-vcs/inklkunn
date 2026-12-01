@@ -47,7 +47,8 @@ pub(crate) struct Job {
 pub(crate) trait SealedReads {
     /// Build the title index of the wiki's tip.
     fn warm_title_index(&self, wiki: &WikiRecord) -> Result<(), ReadError>;
-    /// Ask the background build for the wiki's writes index when its log records an import (S-1).
+    /// Ask the background build for the wiki's writes index when the index is its work: a hide in force or a log that records an
+    /// import, by the one rule of the core (S-1, T-2).
     fn ask_writes_after_seal(&self, wiki: &WikiRecord);
 }
 
@@ -62,8 +63,9 @@ impl SealedReads for ReadService {
 }
 
 /// **What a seal makes the server do for reading** (off the request path): warm the title index of the new tip, and ask the
-/// background build for the writes index of a wiki whose log records an import, so that the notice of its pages is there when the next
-/// reader comes (S-1). The ask is made whether or not the title index could be warmed (a page view asks when this did not).
+/// background build for the writes index of a wiki whose index is its work (a hide in force or a log that records an import: T-2), so
+/// that the notice of its pages is there when the next reader comes (S-1). The ask is made whether or not the title index could be
+/// warmed (a page view asks when this did not).
 pub(crate) fn warm_after_seal(
     read: &dyn SealedReads,
     wiki: &WikiRecord,

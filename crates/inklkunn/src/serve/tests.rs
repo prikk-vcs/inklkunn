@@ -513,3 +513,101 @@ fn an_open_door_is_said_at_every_start_and_a_closed_one_needs_no_word() {
         "{provider}"
     );
 }
+
+/// What a start asks of the read service, in order, and what it answers for a hide.
+#[derive(Default)]
+struct StartAsks {
+    asked: std::sync::Mutex<Vec<(String, &'static str)>>,
+    hidden: Vec<String>,
+    hide_unreadable: bool,
+}
+
+impl StartUpReads for StartAsks {
+    fn ask_for_every_wiki(&self, wiki: &WikiRecord) {
+        self.asked
+            .lock()
+            .unwrap()
+            .push((wiki.slug.as_str().to_owned(), "every wiki"));
+    }
+
+    fn resume_hide(&self, wiki: &WikiRecord) -> Result<bool, ReadError> {
+        self.asked
+            .lock()
+            .unwrap()
+            .push((wiki.slug.as_str().to_owned(), "hide"));
+        if self.hide_unreadable {
+            return Err(ReadError::NotCheckedYet);
+        }
+        Ok(self.hidden.iter().any(|h| h == wiki.slug.as_str()))
+    }
+}
+
+fn start_wikis(slugs: &[&str]) -> Vec<WikiRecord> {
+    use inklkunn_store::{DisplayName, NewWiki, Slug, WikiStore};
+    let store = SqliteStore::open_in_memory().unwrap();
+    slugs
+        .iter()
+        .map(|slug| {
+            store
+                .create(NewWiki::new(
+                    Slug::new(slug).unwrap(),
+                    DisplayName::new(slug).unwrap(),
+                ))
+                .unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn a_start_asks_the_background_build_for_every_wiki_with_or_without_a_hide_and_says_only_the_hide()
+{
+    let reads = StartAsks {
+        hidden: vec!["hidden".to_owned()],
+        ..StartAsks::default()
+    };
+    let notes = start_up_notes(
+        Ok::<_, ()>(start_wikis(&["plain", "hidden", "imported"])),
+        &reads,
+    );
+    // Every wiki is asked for first (the background step decides), then the hide's own resume, in the wiki list's order.
+    assert_eq!(
+        *reads.asked.lock().unwrap(),
+        [
+            ("plain", "every wiki"),
+            ("plain", "hide"),
+            ("hidden", "every wiki"),
+            ("hidden", "hide"),
+            ("imported", "every wiki"),
+            ("imported", "hide"),
+        ]
+        .map(|(wiki, ask)| (wiki.to_owned(), ask))
+        .to_vec()
+    );
+    // The ask for every wiki prints nothing: the one line is the resumed hide's.
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    let said = notes.first().unwrap().render_for(None);
+    assert!(said.contains("event=start.writes_index_resumed"), "{said}");
+}
+
+#[test]
+fn a_start_whose_hide_cannot_be_looked_at_has_asked_for_the_wiki_all_the_same_and_a_failed_list_asks_nothing()
+ {
+    let reads = StartAsks {
+        hide_unreadable: true,
+        ..StartAsks::default()
+    };
+    let notes = start_up_notes(Ok::<_, ()>(start_wikis(&["plain"])), &reads);
+    assert_eq!(
+        *reads.asked.lock().unwrap(),
+        vec![
+            ("plain".to_owned(), "every wiki"),
+            ("plain".to_owned(), "hide")
+        ]
+    );
+    assert_eq!(notes.len(), 1, "{notes:?}");
+
+    let untouched = StartAsks::default();
+    let notes = start_up_notes(Err::<Vec<WikiRecord>, _>(()), &untouched);
+    assert!(untouched.asked.lock().unwrap().is_empty());
+    assert_eq!(notes.len(), 1, "the list that failed is said: {notes:?}");
+}
