@@ -726,8 +726,11 @@ pub(crate) fn check_copy(storage: &dyn Storage, repo: &Path, default_view: &str)
                 .collect();
             // prikk 0.60.0 passes the verdict for received history signed by an unadopted key and lists it apart: the copy is
             // not verified all the same, and the condition says why (before 0.60.0 the verdict named `publication-trust`).
-            if v.verdict.ok && v.received_history_is_unverified() {
-                conditions.push("received-history-not-verified".to_owned());
+            // The word is there whenever the report lists such history, whatever the verdict says: a copy that fails for
+            // another reason too names both, so that clearing the one cause is not taken for the whole. Once.
+            const RECEIVED: &str = "received-history-not-verified";
+            if v.received_history_is_unverified() && !conditions.iter().any(|c| c == RECEIVED) {
+                conditions.push(RECEIVED.to_owned());
             }
             if conditions.is_empty() {
                 conditions.push("verdict-failed".to_owned());

@@ -130,6 +130,35 @@ fn a_copy_that_verifies_but_holds_received_history_that_is_not_verified_fails_an
 }
 
 #[test]
+fn a_copy_that_fails_for_another_reason_too_names_the_received_history_as_well_once() {
+    // T-7 (a). The word is there whenever the report lists received history that is not verified, not only when the verdict
+    // passes: a copy whose verdict also fails lists both, and the word is said once.
+    let listed = serde_json::json!([{ "code": "PRIKK-TRUST-RECEIVED-UNADOPTED" }]);
+    assert_eq!(
+        failed(check(report(
+            false,
+            &["publication-trust"],
+            Some(listed.clone())
+        ))),
+        ["publication-trust", "received-history-not-verified"]
+    );
+    // A failing verdict that names nothing, with received history: the history is the word, not "verdict-failed".
+    assert_eq!(
+        failed(check(report(false, &[], Some(listed.clone())))),
+        ["received-history-not-verified"]
+    );
+    // A condition prikk itself names with the same word does not make it twice.
+    assert_eq!(
+        failed(check(report(
+            false,
+            &["received-history-not-verified"],
+            Some(listed)
+        ))),
+        ["received-history-not-verified"]
+    );
+}
+
+#[test]
 fn a_copy_with_an_empty_list_or_none_at_all_passes() {
     for listed in [None, Some(serde_json::json!([]))] {
         assert!(
