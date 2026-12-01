@@ -1336,3 +1336,189 @@ fn an_adoption_whose_list_cannot_be_read_is_not_taken_as_made() {
     assert!(f.adopt().is_err());
     assert_eq!(f.calls().lines().count(), 1, "{}", f.calls());
 }
+
+// ---- the signer's `verify` reader holds a report to the driver's rule about `received_unadopted` (U-1)
+
+/// What prikk 0.60.0 printed for `verify --format json` over a clean repository and over a damaged one (exit 1, a
+/// complete failing report), **measured** on the release binary (T-5): both print `"received_unadopted": []`.
+const VERIFY_CLEAN_0_60: &str =
+    include_str!("../../../inklkunn-prikk/tests/fixtures/verify-clean-0.60.0.json");
+const VERIFY_FAILING_0_60: &str =
+    include_str!("../../../inklkunn-prikk/tests/fixtures/verify-failing-0.60.0.json");
+
+/// `report` without its `received_unadopted` field, or with `value` in its place.
+fn with_received_unadopted(report: &str, value: Option<serde_json::Value>) -> String {
+    let mut doc: serde_json::Value = serde_json::from_str(report).unwrap();
+    let object = doc.as_object_mut().unwrap();
+    assert!(
+        object.remove("received_unadopted").is_some(),
+        "the measured report prints the field"
+    );
+    if let Some(value) = value {
+        object.insert("received_unadopted".to_owned(), value);
+    }
+    doc.to_string()
+}
+
+/// A `prikk` script: `verify` prints `report` and exits with `exit`; `--version` appends a line to `asks` and prints
+/// `version_said` (exit 0), or exits 1 with nothing when `version_said` is `None`.
+struct VerifyAs {
+    dir: PathBuf,
+}
+
+impl VerifyAs {
+    fn new(tag: &str, report: &str, exit: i32, version_said: Option<&str>) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let dir =
+            std::env::temp_dir().join(format!("inklkunn-verify-as-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("repo/.prikk")).unwrap();
+        std::fs::write(dir.join("report.json"), report).unwrap();
+        let version = match version_said {
+            Some(said) => format!("echo '{said}'; exit 0"),
+            None => "exit 1".to_owned(),
+        };
+        let script = format!(
+            "#!/bin/sh\nD='{d}'\n\
+             if [ \"$1\" = --version ]; then echo asked >> \"$D/asks\"; {version}; fi\n\
+             cat \"$D/report.json\"; exit {exit}\n",
+            d = dir.display()
+        );
+        let path = dir.join("prikk");
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        VerifyAs { dir }
+    }
+
+    fn writes(&self) -> Writes {
+        Writes::new(self.dir.join("prikk"), Sandbox::Unconfined)
+    }
+
+    fn repo(&self) -> PathBuf {
+        self.dir.join("repo")
+    }
+
+    /// How many times the version was asked.
+    fn asks(&self) -> usize {
+        std::fs::read_to_string(self.dir.join("asks")).map_or(0, |text| text.lines().count())
+    }
+
+    /// Run `f` again while a script just written is refused with `ETXTBSY` (a sibling test forks).
+    fn retry<T>(&self, mut f: impl FnMut() -> Result<T, SignerError>) -> Result<T, SignerError> {
+        let mut r = f();
+        for _ in 0..50 {
+            if !matches!(&r, Err(SignerError::Unavailable(m)) if m.contains("Text file busy")) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            r = f();
+        }
+        r
+    }
+}
+
+impl Drop for VerifyAs {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn a_verify_report_without_received_unadopted_is_damaged_from_prikk_0_60_0_and_none_before_it() {
+    let clean = with_received_unadopted(VERIFY_CLEAN_0_60, None);
+    let failing = with_received_unadopted(VERIFY_FAILING_0_60, None);
+    for (what, report, exit, ok) in [("clean", &clean, 0, true), ("failing", &failing, 1, false)] {
+        // A prikk that says 0.60.0 (or later), and one whose version cannot be read: the field is always printed
+        // there, so its absence is a report that is not one.
+        for (said, tag) in [
+            (Some("prikk 0.60.0"), "0.60.0"),
+            (Some("prikk 0.60.1"), "0.60.1"),
+            (Some("prikk 1.0.0"), "1.0.0"),
+            (Some("not a version"), "unreadable"),
+            (Some(""), "silent"),
+            (None, "fails"),
+        ] {
+            let f = VerifyAs::new(&format!("damaged-{what}-{tag}"), report, exit, said);
+            let (writes, repo) = (f.writes(), f.repo());
+            let r = f.retry(|| writes.verify(&repo));
+            let Err(SignerError::Damaged(sentence)) = &r else {
+                panic!("{what} on {tag}: {r:?}");
+            };
+            assert_eq!(
+                *sentence,
+                inklkunn_prikk::received_unadopted_missing_sentence("the signer"),
+                "{what} on {tag}"
+            );
+            assert_eq!(f.asks(), 1, "{what} on {tag}: asked once");
+            // Every variant passes through the one function.
+            assert!(
+                matches!(
+                    f.retry(|| writes.verify_writable(&repo)),
+                    Err(SignerError::Damaged(_))
+                ),
+                "{what} on {tag}: verify_writable"
+            );
+            assert!(
+                matches!(
+                    f.retry(|| writes.verify_run(&repo)),
+                    Err(SignerError::Damaged(_))
+                ),
+                "{what} on {tag}: verify_run"
+            );
+            assert!(
+                matches!(
+                    f.retry(|| writes.verify_run_beside_cleanup(&repo)),
+                    Err(SignerError::Damaged(_))
+                ),
+                "{what} on {tag}: verify_run_beside_cleanup"
+            );
+        }
+        // Before 0.60.0 the field does not exist: an absent one is "none", a verdict as it says.
+        for (said, tag) in [
+            ("prikk 0.59.0", "0.59.0"),
+            ("prikk 0.57.0", "0.57.0"),
+            ("prikk 0.55.0", "0.55.0"),
+            ("prikk 0.54.0", "0.54.0"),
+        ] {
+            let f = VerifyAs::new(&format!("none-{what}-{tag}"), report, exit, Some(said));
+            let (writes, repo) = (f.writes(), f.repo());
+            let r = f.retry(|| writes.verify(&repo));
+            let Ok(report) = &r else {
+                panic!("{what} on {tag}: {r:?}");
+            };
+            assert_eq!(report.verdict.ok, ok, "{what} on {tag}");
+            assert!(report.received_unadopted.is_none());
+            assert!(!report.received_history_is_unverified());
+            assert_eq!(f.asks(), 1, "{what} on {tag}: one ask per verify");
+        }
+    }
+}
+
+#[test]
+fn a_verify_report_that_prints_received_unadopted_never_asks_the_version() {
+    // Printed, whatever its value (a value that is not a list is `received_history_is_unverified`'s business): the
+    // binary counts the asks, and one that cannot be asked at all must not matter.
+    for (what, value) in [
+        ("empty list", serde_json::json!([])),
+        ("a finding", serde_json::json!([{"key": "x"}])),
+        ("not a list", serde_json::json!("odd")),
+    ] {
+        for (file, report, exit) in [
+            ("clean", VERIFY_CLEAN_0_60, 0),
+            ("failing", VERIFY_FAILING_0_60, 1),
+        ] {
+            let with = with_received_unadopted(report, Some(value.clone()));
+            for (n, version_said) in [None, Some("prikk 0.59.0"), Some("prikk 0.60.0")]
+                .into_iter()
+                .enumerate()
+            {
+                let tag = format!("asks-{}-{file}-{n}", what.replace(' ', "-"));
+                let f = VerifyAs::new(&tag, &with, exit, version_said);
+                let (writes, repo) = (f.writes(), f.repo());
+                let r = f.retry(|| writes.verify(&repo));
+                assert!(r.is_ok(), "{what} {file} {version_said:?}: {r:?}");
+                assert_eq!(f.asks(), 0, "{what} {file} {version_said:?}: nothing asked");
+            }
+        }
+    }
+}

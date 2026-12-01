@@ -79,6 +79,29 @@ pub fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
 /// unverified): see [`PrikkCli::verdict_of`].
 const RECEIVED_UNADOPTED_FROM: Version = (0, 60, 0);
 
+/// Does a prikk of `running` version always print `received_unadopted` in its `verify` report (T-5, U-1)? **The one
+/// rule of what such a report is**, read by the driver (`PrikkCli::verdict_of`) and by the signer's `verify` reader
+/// alike: from 0.60.0 on the field is always printed (a list, empty when nothing received is unverified), before 0.60.0
+/// it does not exist and an absent one is "none". **`None` is a version that could not be read, and it is held to the
+/// rule** (`true`): an unreadable version is never read as one that predates the field. A caller that can ask the
+/// version only at a cost (the signer runs `prikk --version`) asks it only when the field is absent, and passes the
+/// answer here.
+#[must_use]
+pub fn always_prints_received_unadopted(running: Option<Version>) -> bool {
+    running.is_none_or(|running| running >= RECEIVED_UNADOPTED_FROM)
+}
+
+/// The sentence for a `verify` report that lacks `received_unadopted` where [`always_prints_received_unadopted`] says
+/// it is always printed; `reader` names who read the report (`"this driver"`, `"the signer"`). One text for both
+/// readers, so they cannot say two things about one report.
+#[must_use]
+pub fn received_unadopted_missing_sentence(reader: &str) -> String {
+    let (major, minor, patch) = RECEIVED_UNADOPTED_FROM;
+    format!(
+        "the report has no `received_unadopted` field, which prikk {major}.{minor}.{patch} and later always print (a version {reader} cannot read is held to the same rule)"
+    )
+}
+
 /// The floor as a tuple; `floor-check` keeps the string in step with the workflows.
 pub const FLOOR: (u64, u64, u64) = crate::cost::BOUND_TO;
 
@@ -835,11 +858,10 @@ impl PrikkCli {
     /// `report`, when it holds what the running prikk always prints ([`PrikkCli::verdict_of`]: `received_unadopted`
     /// from 0.60.0 on), and [`StorageError::Damaged`] when it does not.
     fn printed_whole(report: Verification, prikk: Option<Version>) -> Result<Verification> {
-        let always_printed = prikk.is_none_or(|running| running >= RECEIVED_UNADOPTED_FROM);
-        if always_printed && report.received_unadopted.is_none() {
+        if report.received_unadopted.is_none() && always_prints_received_unadopted(prikk) {
             return Err(StorageError::Damaged {
                 verb: "verify",
-                detail: "the report has no `received_unadopted` field, which prikk 0.60.0 and later always print (a version this driver cannot read is held to the same rule)".to_owned(),
+                detail: received_unadopted_missing_sentence("this driver"),
             });
         }
         Ok(report)

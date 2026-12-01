@@ -1373,8 +1373,23 @@ impl Writes {
             });
         }
         let out = report_outcome(&self.binary, "verify", run, ceiling)?;
-        parse_report("verify", &out, schema::VERIFY_REPORT)
-            .map_err(|e| SignerError::Damaged(e.to_string()))
+        let report: Verification = parse_report("verify", &out, schema::VERIFY_REPORT)
+            .map_err(|e| SignerError::Damaged(e.to_string()))?;
+        // The driver's rule (T-5), by the driver's own function (U-1): from prikk 0.60.0 on a report without
+        // `received_unadopted` is not a report, so the two readers never disagree about one. The version is asked only
+        // when the field is absent: nothing on 0.60.0, one `prikk --version` before it, and a version that cannot be
+        // read is held to the rule. A field that is present is not asked about (a value that is not a list is
+        // `Verification::received_history_is_unverified`'s business).
+        if report.received_unadopted.is_none()
+            && inklkunn_prikk::always_prints_received_unadopted(inklkunn_prikk::probe_version(
+                &self.binary,
+            ))
+        {
+            return Err(SignerError::Damaged(
+                inklkunn_prikk::received_unadopted_missing_sentence("the signer"),
+            ));
+        }
+        Ok(report)
     }
 
     /// `prikk archive export <file>` with the repository writable (prikk writes lock files and caches inside
