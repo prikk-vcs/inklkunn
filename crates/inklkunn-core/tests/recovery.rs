@@ -3559,9 +3559,10 @@ fn a_failing_verify_that_names_received_history_keeps_the_flag_whatever_the_sign
             r#"{{"schema_version":"verify-report-v1","verdict":{{"ok":false,"failed_conditions":[{{"id":"publication-trust","message":"repository has publication-trust issues"}}]}},"stages":[{{"stage":"objects","status":"evaluated"}},{{"stage":"refs","status":"evaluated"}}]{received}}}"#
         )
     };
-    // The control: the retirement's failure alone, as before.
+    // The control: the retirement's failure alone, as before (the list is there and empty: prikk 0.60.0 and later always print it,
+    // and a report without it is refused, T-5).
     w.flag(RecoveryReason::Interrupted);
-    w.control("say-verify", &canned(""));
+    w.control("say-verify", &canned(r#","received_unadopted":[]"#));
     let r = recovery.recover(&w.wiki, RecoveryMode::Run).unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::Recovered, "{:#?}", r.lines());
     assert_eq!(w.store.recovery_flag(&w.wiki.id).unwrap(), None);
