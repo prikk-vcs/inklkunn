@@ -1174,6 +1174,42 @@ fn finishing_with_the_key_still_trusted_needs_a_repository_that_verifies_and_cha
 }
 
 #[test]
+fn a_retirement_begun_with_the_whole_list_is_finished_where_prikk_then_refuses_the_list() {
+    // W-3, W5: the retirement began while the list read (a key adopted by hand is in the kept list); the current branch
+    // is closed in the window, and prikk refuses the list. Finishing compares the keys the key record knows, which are
+    // all that can be seen then, and is not refused for the one it cannot see. A key of the record that is missing is
+    // still refused.
+    for missing in [false, true] {
+        let Some(w) = world(&format!("w3-w5-{missing}")) else {
+            return;
+        };
+        w.adopt_other_key("second-maintainer");
+        let (ctl, signer) = w.faulty();
+        std::fs::write(ctl.join("verify-dies"), "").unwrap();
+        let rotation = w.retire(&signer);
+        w.assert_unfinished(&rotation);
+        std::fs::remove_file(ctl.join("verify-dies")).unwrap();
+        std::fs::write(ctl.join("list-closed"), "").unwrap();
+        if missing {
+            // The current key, removed by hand: the repository no longer trusts what the record says it does.
+            let current = w.facts().maintainer_key_id;
+            let o = w.prikk(&["trust", "maintainer", "remove", "--key-id", &current]);
+            assert!(o.status.success());
+        }
+        let r = w.finish(&signer);
+        if missing {
+            assert!(
+                matches!(&r, Err(SignerError::Refused(why)) if why.contains("outside inklkunn")),
+                "{r:?}"
+            );
+        } else {
+            let done = r.unwrap();
+            w.assert_finished(&done, &rotation);
+        }
+    }
+}
+
+#[test]
 fn the_trusted_keys_must_be_the_ones_the_retirement_began_with_less_the_retired_key() {
     // W5: a maintainer key added or removed outside inklkunn while the retirement is unfinished would have its blocks,
     // ref states and ref updates recorded under this retirement. Finishing requires the trust list to be exactly the
