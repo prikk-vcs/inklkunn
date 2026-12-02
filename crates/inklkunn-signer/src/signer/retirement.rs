@@ -51,6 +51,16 @@
 //! Every refusal of the first that no later run can cure names the second. Whichever ends a retirement, the caller
 //! records a fresh verdict (W6): the stored explanation of an earlier verdict never outlives its truth.
 //!
+//! **An act of the key being retired never stops its retirement** (W-3). prikk 0.61.0 and later refuse
+//! `trust maintainer list` in a format-9 repository whose current branch is closed (`precondition not met:
+//! .prikk/current-branch names <branch>, which is closed`; no other trust command does, measured on 0.54.0 to 0.62.0),
+//! and the key a retirement is about may be the one that closed it. Every read of the trust list goes through
+//! [`Signer::trust_listing`]: where prikk refuses the list **for that one reason**, the keys the key record knows are
+//! asked about one by one with `trust maintainer check`, and the answer says it is not the whole list
+//! (`TrustListing::among`): it cannot see a key adopted outside inklkunn, and W5's comparison is then
+//! made over the keys it can see. Nothing is switched, written or advised to make the list readable; the retirement
+//! ends as it does on 0.60.0 (retired, unfinished, the finding untraceable and named).
+//!
 //! **What abandoning costs, and what it must never do.** After an abandon the old key is trusted and **nothing is
 //! retired**; `inklkunn wiki keys retire <wiki> --key <id> ...` ([`retire_command`]) retires it later (X1), and every text that names abandon
 //! says so. Abandon never adopts again a key whose retirement the audit trail records as finished (X2, [`trail`]): a
