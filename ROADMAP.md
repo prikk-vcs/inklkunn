@@ -82,6 +82,7 @@ planeter builds hosting above it, and none of it may push weight into prikk.
 | **M3** | **0.3.0** (released 2026-11-19) | **Claims and views:** claim and evidence objects anchored to page blocks; "why is this here?" provenance for a sentence; show disagreement (alternative views as branches with a comparison); knowledge freshness | the knowledge layer above pages | the claim-identity investigation (RFC 005 part 1) |
 | **M4** | **0.4.0** (released 2026-11-25) | **Governance:** policy as versioned data (who may propose, review, accept); the participation ladder; moderation with soft security first; suppression without erasure; the deletion procedure | governance explicit and revisable | — |
 | **M5** | **0.5.0** (released 2026-11-27) | **Interchange and API:** bundle import (MediaWiki and BookStack through wiki-commons' tooling), an OpenAPI-described read and write API, Atom feeds, the site description document, a conformance self-assessment | legible to tools and to other wikis | — |
+| **M6** | **0.6.0** (in preparation; cut target 2026-12-18) | **Attachments and operations:** imported images and files served from the content origin, inert, with a page about each file and its licence; a restricted wiki's files through short-lived signed addresses; one file taken down by a hide or a removal proposal; a whole server backed up as one authenticated set and restored all or nothing; health, `status` and structured logs; the operator's guide | a server an operator can run, keep and restore | prikk ≥ 0.54 (0.60.0 tested) |
 | **planeter module** | within 0.x | sign-in and authorization shared with planeter, the wiki embedded in planeter's UI, planeter hosting the same repositories read-only so "verified by prikk" is checkable independently | the forge gains a wiki without gaining a key | planeter's ruling on OQ-4; joint RFC 008 |
 | **1.0.0** | 1.0 | the usable, hardened, backup-tested wiki with the knowledge and governance layers, a settled content model and conformance claims | | **owner confirmation**, never automatic |
 
@@ -103,7 +104,7 @@ planeter builds hosting above it, and none of it may push weight into prikk.
 | **T8 planeter integration** | M2 onward | the module boundary, shared identity and authorization, UI embedding, read-only hosting | RFC 008 (joint with planeter) |
 | **T9 real-time co-editing** | later | a live layer whose durable checkpoints are prikk patches (HIST-10) | RFC 009, deferred |
 | **T10 upstream tracking and supply chain** | all | re-baseline at each prikk and each planeter release; dependency policy and gates at every project event | RFC 010 |
-| **T11 hardening and operations** | before 1.0 | backup as one coherent set with a rehearsed restore, observability, the deployment guide | an operations RFC before 1.0 |
+| **T11 hardening and operations** | M6 onward, before 1.0 | backup as one coherent set with a rehearsed restore, observability, the deployment guide (0.6.0); the permanent removal procedure (0.7.0) | RFC 012 |
 
 ## 5. Release cycles
 

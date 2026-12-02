@@ -1019,3 +1019,33 @@ own file. It failed so on a slow rehearsal runner. Fix the test, not the writer:
 `drop(writer)`, when no write is in flight (or another way that cannot race).
 
 **Then R-5, readiness.**
+
+## 0.6.0 readiness reviewed; the V round, with R-7 (2026-12-02; binding)
+
+Readiness (R-5, with U-1 and U-2) is reviewed (`4ab62430`; `.git-exclude/reviewed/0.6.0-readiness-review-result.md`). The V round comes
+back **with R-7, the candidate, in one request**:
+
+- **V-1 — `status` refuses an unfinished restore** with the sentence every other command uses (*a restore did not finish: run
+  `inklkunn restore` again*), and reads nothing else. **Test:** a data directory with `.restoring/` left; `status` prints the sentence
+  and exits non-zero.
+- **V-2 — `wiki-commons.yaml`** (with R-7's version bump): every note that describes attachments or images (XFER-4 and XFER-5 in both
+  lists, the embedded-image item) says what 0.6.0 does and names its tests.
+- **V-3 — No text says a restore brings back no access that was taken away.** A restore removes every session and revokes every API
+  token; everything else that decides access (accounts, passwords, grants, invitations) is as it was at the backup's time, and the
+  summary says to check it. Correct: the lead; `SECURITY.md` (~307); `docs/src/operator-backup-and-restore.md` (~169); `restore.rs`'s
+  module doc and step-6 comment; and rename the two tests that say it
+  (`restore/tests.rs::a_backup_is_restored_exactly_into_empty_directories_and_no_access_taken_away_comes_back`,
+  `writes_on/tests/rehearsal.rs::…_is_the_same_wiki_and_no_access_comes_back`) to say what they show (no session or token survives).
+  The threat model's C-19e and RFC 012 are corrected by the architect.
+- **V-4 — The lead's smaller words:**
+  - name the six new `unacceptable` reasons (`attachment-write`, `attachment-sidecar-alone`, `attachment-sidecar-left`,
+    `attachment-not-there`, `attachment-name`, `attachment-on-too-many-pages`) beside the two already named;
+  - quote *This file is too large to be served.* where *too large to serve* is set as a message (the lead and `config.rs`'s table),
+    and say `INKLKUNN_FILE_MAX_BYTES` lowers the limit and cannot raise it;
+  - an SVG is served by its name alone (inert under the sandbox); the bytes-and-name rule is the raster types';
+  - a signed address is not bound to a person: whoever holds it can use it until it expires.
+- **V-5 — The job limits:** the release's `gates` job 36 → **50** minutes, CI's test job 28 → **40** (it took 33.5 of 36 in this
+  readiness rehearsal, and the T round's first was cancelled at the limit on a slow runner). Nothing else in the workflows changes.
+
+**Then R-7** (the version, the CHANGELOG heading, `wiki-commons.yaml`), in the same request. **Load:** V-1 is not prikk-facing; three
+passes and the floor, under rule 8.

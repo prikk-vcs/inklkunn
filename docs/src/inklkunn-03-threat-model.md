@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | inklkunn Threat Model (security): what inklkunn must defend, against whom, and how, so that the design and the tests can be checked against it. A first-class release deliverable (project rules): updated by any release that touches identity, signing, the prikk boundary, rendering or inbound content; re-verified by the others. |
-| Version | **v0.6, 2026-11-28** (0.6.0: RFC 011, attachments: C-4c amended, C-6d, C-6e, C-15i, INV-13's surfaces, RR-14 closed; RFC 012, operations: T-19 with C-19a – C-19e, RR-18). Before it: **v0.5, 2026-11-26** (0.5.0: RFC 007, interchange: T-5 rewritten with C-5a – C-5h, C-15g, C-15h, C-17k, INV-13's surfaces, RR-17; the tests of §7 are named at 0.5.0's readiness: §7.6, 2026-11-27). Before it: **v0.4, 2026-11-19** (0.4.0: RFC 006, governance and moderation: C-3d – C-3g, C-14f – C-14h, C-15d – C-15f, INV-13, INV-14, RR-15, RR-16; the tests of §7 are named at 0.4.0's readiness: §7.5, 2026-11-25). Before it: **v0.3, 2026-11-18**, four sentences of C-17d and C-17g made exact at the readiness review (0.3.0: RFC 005 part 2, the knowledge layer: A-KNOWLEDGE, T-17 and C-17a – C-17j, INV-11; the November 2026 maintenance: T-18 and C-18a – C-18e, INV-12, the sandbox's host layout (IS-19) and the container settings; RR-12 – RR-14; §7 items for both). Earlier: v0.2, 2026-10-31 (RFC 004: the write path, the lease, the intent journal and recovery; C-1g – C-1k, additions to C-3, C-7, C-9 and C-12, RR-9 – RR-11). Earlier: v0.1, amended 2026-10-29 (C-1d and RR-8: key rotation on prikk as it is, the owner's DR-10 ruling after prikk confirmed it). **Section 7's tests re-verified** at the end of handoff 003 (M1; the record is §7.1) and **at the end of handoff 004 (M2; §7.2)** |
+| Version | **v0.6, 2026-11-28** (0.6.0: RFC 011, attachments: C-4c amended, C-6d, C-6e, C-15i, INV-13's surfaces, RR-14 closed; RFC 012, operations: T-19 with C-19a – C-19e, RR-18; the tests of §7 are named at 0.6.0's readiness: §7.7, 2026-12-02). Before it: **v0.5, 2026-11-26** (0.5.0: RFC 007, interchange: T-5 rewritten with C-5a – C-5h, C-15g, C-15h, C-17k, INV-13's surfaces, RR-17; the tests of §7 are named at 0.5.0's readiness: §7.6, 2026-11-27). Before it: **v0.4, 2026-11-19** (0.4.0: RFC 006, governance and moderation: C-3d – C-3g, C-14f – C-14h, C-15d – C-15f, INV-13, INV-14, RR-15, RR-16; the tests of §7 are named at 0.4.0's readiness: §7.5, 2026-11-25). Before it: **v0.3, 2026-11-18**, four sentences of C-17d and C-17g made exact at the readiness review (0.3.0: RFC 005 part 2, the knowledge layer: A-KNOWLEDGE, T-17 and C-17a – C-17j, INV-11; the November 2026 maintenance: T-18 and C-18a – C-18e, INV-12, the sandbox's host layout (IS-19) and the container settings; RR-12 – RR-14; §7 items for both). Earlier: v0.2, 2026-10-31 (RFC 004: the write path, the lease, the intent journal and recovery; C-1g – C-1k, additions to C-3, C-7, C-9 and C-12, RR-9 – RR-11). Earlier: v0.1, amended 2026-10-29 (C-1d and RR-8: key rotation on prikk as it is, the owner's DR-10 ruling after prikk confirmed it). **Section 7's tests re-verified** at the end of handoff 003 (M1; the record is §7.1) and **at the end of handoff 004 (M2; §7.2)** |
 | Date | 2026-10-27 |
 | Basis | Requirements v0.1 (SEC/PRV/ID/GV/INT), the external design v0.1 (BD/WEB/API/AUTH/PK/FL/CT/OP), the rulings DR-2 and DR-4, prikk's trust and threat model, planeter's threat model v0.4 (the house precedent and the neighbour whose guarantees inklkunn must not weaken), wiki-commons chapter 14, the requirements register items 7, 8, 14, 17. |
 | ID scheme | `A-` asset · `TB-` trust boundary · `T-` threat · `C-` control · `INV-` security invariant · `RR-` residual risk · `ASSUME-` assumption |
@@ -477,13 +477,14 @@ ways that containment can fail or weaken:
 
 ### T-19 — Backups, restore and the operator's view (v0.6, RFC 012)
 A backup taken in a moment that is not one, or copied out unencrypted; an archive changed by someone who can write it
-and restored; a restore that gives back an access taken away since; a health answer that tells a stranger about the
+and restored; a restore that gives back, unsaid, an access taken away since; a health answer that tells a stranger about the
 wikis, or lets one wiki take the server down; logs that carry what the wikis hold (A-CONTENT, A-PEOPLE, A-KEYS,
 A-AVAILABILITY).
 
 - **C-19a** **A backup never holds the secret file**, is owner-only (`0600`) on disk, says in one line that it is not
   encrypted, can be written to standard output for an encryptor, and **stages nothing outside the data directory**. It
-  is taken under every wiki's write lease (bounded at 30 seconds, the creation mark held), staged locally, and verified
+  is taken under every wiki's write lease (bounded at 30 seconds, wiki creation paused by the lock on the wikis' root
+  directory, RFC 012 D-1), staged locally, and verified
   with `prikk verify` before the archive is written; no lease is held while it streams.
 - **C-19b** **A restore treats its archive as untrusted:** the manifest's HMAC-SHA256 under a key derived from the
   server's secret (`inklkunn backup v1`) first, then every checksum, no escaping path or link, no unnamed file, the store
@@ -493,8 +494,11 @@ A-AVAILABILITY).
   one check every ten seconds. `status` and `status.json` are the operator's, owner-only.
 - **C-19d** **Logs carry no content, names, email or IP addresses, request paths or queries, error details or
   secrets** (an error is logged by its kind), and a capture test with planted markers holds it.
-- **C-19e** **A restore gives back no access taken away after the backup:** every session is removed and every API
-  token revoked, and the restore's summary says what it rolled back.
+- **C-19e** **No session or API token survives a restore:** every session is removed and every API token revoked, so
+  a session ended or a token revoked since the backup does not come back. **Everything else that decides access is as
+  it was at the backup's time** (an account disabled, a password changed, a grant taken away or an invitation used since
+  is as it was then), and the restore's summary says so and tells the operator to check it. *(Corrected 2026-12-02: this
+  row said a restore gives back no access taken away after the backup, which only sessions and tokens make true.)*
 
 ## 4. Security invariants (INV-…) — a change that breaks one is a security bug
 
@@ -601,15 +605,15 @@ A-AVAILABILITY).
     C-17b), not prevented.
   - A snapshot kept as an attachment *only where its licence allows* is the reviewer's judgement; no code reads a
     licence (T-15 covers its removal).
-- **RR-14 — A restricted wiki's raw source is not served when the content origin has its own host** (IS-18).
+- **RR-14 — (closed in v0.6) A restricted wiki's raw source was not served when the content origin had its own host** (IS-18).
   **Closed in v0.6 by RFC 011 D-4's signed addresses (C-6e);** the text below is kept as the record of 0.5.0 and before. The
   session cookie does not cross hosts, so the raw source answers *not found* to its own members. This fails closed: a
   loss of availability, not of confidentiality. The page itself reads, and a way across is designed with RFC 006.
 - **RR-15 — Hiding is not removal** (RFC 006). Content hidden by moderation remains in the repository (prikk keeps
   every object), in the operator's backups and `archive export`, and in any copy or clone made before the hide. Anyone
   given the repository itself can read it, including a future read-only host (MD-5). Removal from all of those is the
-  permanent removal procedure, planned in the operations RFC and due before any public deployment (0.4.0 plan, P-1;
-  C-15b). The moderation form and SECURITY.md say so.
+  permanent removal procedure: 0.7.0's, by itself, and due before any public deployment (0.4.0 plan, P-1; 0.6.0 plan,
+  P-1; C-15b). An `inklkunn backup` holds what was hidden too (RR-18). The moderation form and SECURITY.md say so.
 - **RR-16 — One kill-matrix failure was never explained.** The kill matrix (`acceptance_kill`: *nothing lost or made
   twice* after a SIGKILL at each step of an acceptance) failed once with `rc 101` in the soak of 2026-11-21, on prikk
   0.58.0, and its log was lost.
@@ -635,26 +639,27 @@ A-AVAILABILITY).
 
 ## 6. Controls × threats
 
-| Control ↓ / Threat → | T-1 | T-2 | T-3 | T-4 | T-5 | T-6 | T-7 | T-8 | T-9 | T-10 | T-11 | T-12 | T-13 | T-14 | T-15 | T-16 | T-17 | T-18 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| C-1 signer boundary, bound seals, keys at rest, witness, labels | ● | | | | | | | | | ○ | | ○ | | | | ○ | ○ | |
-| C-2 authentication | | ● | ○ | | | | | | | | | | | | | | | |
-| C-3 default-deny authz, scopes, constitution | | ○ | ● | | | | ○ | | | | | | | ○ | | | ○ | |
-| C-4 title→path, frontmatter subset, bounds, no execution | | | | ● | ○ | | | | ○ | | | | | | | | ○ | |
-| C-5 import handling | | | | ○ | ● | | | | ○ | | | | | | | | ○ | |
-| C-6 CSP, sanitizer, content origin | | ○ | | | | ● | ○ | | | | | | | | | | ○ | |
-| C-7 confidentiality | | | ○ | | | | ● | | | | | | | | ○ | | ○ | |
-| C-8 egress guard | | | | | | | | ● | | | | | | | | | | |
-| C-9 budgets, quotas, metering | | | | ○ | ○ | | | | ● | | | | ○ | ○ | | | ○ | ○ |
-| C-10 source of truth, reconciliation, rebuild | ○ | | | | | | | | | ● | | ○ | | | | | ○ | |
-| C-11 supply chain | | | | | | | | | | | ● | | ○ | | | | | ○ |
-| C-12 attribution, audit | ○ | | | | | | | | | | | ● | | ○ | | | ○ | |
-| C-13 AI outside authority, content as data | | | | | | | | | | | | | ● | ○ | | | | |
-| C-14 visibility, friction, tombstones, constitution, metrics | | | ○ | | | | | | | | | | ○ | ● | ○ | | ○ | |
-| C-15 suppression, procedure, pseudonymity | | | | | | | ○ | | | | | | | | ● | | | |
-| C-16 verified assertions, no key sharing | ○ | | | | | | | | | | | | | | | ● | | |
-| C-17 knowledge by proposal, stated checks, validation, text as data, merge, views, threads, bounds | | | | | | | | | | | | | | | | | ● | |
-| C-18 host layout, bound program, confined or refused, container cost, release proof | | | | ○ | ○ | | | | ○ | | ○ | | | | | | | ● |
+| Control ↓ / Threat → | T-1 | T-2 | T-3 | T-4 | T-5 | T-6 | T-7 | T-8 | T-9 | T-10 | T-11 | T-12 | T-13 | T-14 | T-15 | T-16 | T-17 | T-18 | T-19 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| C-1 signer boundary, bound seals, keys at rest, witness, labels | ● | | | | | | | | | ○ | | ○ | | | | ○ | ○ | | ○ |
+| C-2 authentication | | ● | ○ | | | | | | | | | | | | | | | | |
+| C-3 default-deny authz, scopes, constitution | | ○ | ● | | | | ○ | | | | | | | ○ | | | ○ | | |
+| C-4 title→path, frontmatter subset, bounds, no execution | | | | ● | ○ | | | | ○ | | | | | | | | ○ | | |
+| C-5 import handling | | | | ○ | ● | | | | ○ | | | | | | | | ○ | | |
+| C-6 CSP, sanitizer, content origin | | ○ | | | | ● | ○ | | | | | | | | | | ○ | | |
+| C-7 confidentiality | | | ○ | | | | ● | | | | | | | | ○ | | ○ | | |
+| C-8 egress guard | | | | | | | | ● | | | | | | | | | | | |
+| C-9 budgets, quotas, metering | | | | ○ | ○ | | | | ● | | | | ○ | ○ | | | ○ | ○ | |
+| C-10 source of truth, reconciliation, rebuild | ○ | | | | | | | | | ● | | ○ | | | | | ○ | | ○ |
+| C-11 supply chain | | | | | | | | | | | ● | | ○ | | | | | ○ | |
+| C-12 attribution, audit | ○ | | | | | | | | | | | ● | | ○ | | | ○ | | |
+| C-13 AI outside authority, content as data | | | | | | | | | | | | | ● | ○ | | | | | |
+| C-14 visibility, friction, tombstones, constitution, metrics | | | ○ | | | | | | | | | | ○ | ● | ○ | | ○ | | |
+| C-15 suppression, procedure, pseudonymity | | | | | | | ○ | | | | | | | | ● | | | | |
+| C-16 verified assertions, no key sharing | ○ | | | | | | | | | | | | | | | ● | | | |
+| C-17 knowledge by proposal, stated checks, validation, text as data, merge, views, threads, bounds | | | | | | | | | | | | | | | | | ● | | |
+| C-18 host layout, bound program, confined or refused, container cost, release proof | | | | ○ | ○ | | | | ○ | | ○ | | | | | | | ● | |
+| C-19 backup without the secret, untrusted restore, the operator's view, logs without content | | | | | | | ○ | | | ○ | | | | | ○ | | | | ● |
 
 (● primary, ○ contributing.)
 
@@ -1071,3 +1076,117 @@ The acceptance criteria's half of the map is kept with the readiness review.
   - `core/tests/import_replay_history.rs::no_history_imports_the_pages_as_they_are_in_one_change_and_a_bundle_over_the_cap_has_that_way_on` : [P] taken, on a real prikk
   - `bin/src/admin/bundle_tests.rs::the_two_caps_are_settings_that_a_file_sets_and_a_bad_value_names` : default 1000; the cap is a setting
   - GAP: nothing asserts RR-17's last sentence (the cap moves only on a measurement; prikk 0.60.0's `show` fix is re-measured at its re-baseline); it is a rule of the cycle (gap 9).
+
+### 7.7 Verification record (2026-12-02, 0.6.0 readiness R-5; re-verified at R-6)
+
+The items v0.6 (0.6.0, RFC 011 and RFC 012) adds: C-4c amended, C-6d, C-6e, C-15i, INV-13's new surfaces, RR-14 closed, T-19 with
+C-19a – C-19e, and RR-18. The acceptance criteria's half of the map is kept with the readiness review.
+- **Written by the dev team** (the readiness map, Part B), with the three tests R-5 added (R, U and H).
+- **Re-verified by the architect:**
+  - every test named below was found by its name in its file in the tree at `4ab62430`;
+  - the gates ran on that tree;
+  - every GAP line is kept as written, and a line the three new tests closed says so.
+- A file is named from `crates/` without the `inklkunn-` prefix, and `[P]` marks a real prikk.
+- **A GAP line says what no test covers**, and nothing beyond the named tests is claimed.
+
+- **C-4c** (amended) served inline only when bytes and name agree on a raster type, or an SVG under the sandbox; anything else a download, its name encoded.
+  - `web/tests/files/main.rs::each_type_is_served_as_it_is_and_every_answer_is_inert`
+  - `web/tests/files/main.rs::a_downloads_name_reaches_the_header_encoded_never_raw`
+  - `web/src/file/tests.rs::a_download_name_reaches_the_header_encoded_and_never_raw`
+  - `web/src/file/tests.rs::a_raster_image_is_inline_only_when_its_bytes_and_its_name_agree`
+  - `web/src/file/tests.rs::an_svg_is_inline_under_its_name_alone_and_anything_else_is_a_download`
+  - [P] the BookStack proof (`bin/src/serve/writes_on/tests/readiness_0_5_0.rs`, part (B)): `notes.txt` a download, `tray.png` inline
+  - GAP: no browser runs an SVG's script in a test; inertness is the sandbox CSP and `nosniff`, asserted on the route.
+- **C-6d** the application's CSP admits the content origin for images only; CORP `same-site` where the two origins are one site.
+  - `web/src/headers/tests.rs::an_application_response_has_every_header`
+  - `web/src/headers/tests.rs::the_application_policy_names_the_content_origin_it_was_given_and_no_other`
+  - `web/src/headers/tests.rs::an_image_is_cross_origin_only_where_the_two_origins_are_not_one_site_and_nothing_else_ever_is`
+  - `web/tests/files/main.rs::an_image_is_same_site_where_the_origins_are_one_site_and_cross_origin_only_for_an_image_where_they_are_not`
+  - [P] the BookStack proof's head assertion
+- **C-6e** a restricted wiki's content-origin address is a ten-to-fifteen-minute capability bound to route, wiki and path, signed under a derived key; absent or wrong is the absent wiki's answer; expired says so; never logged; the page `no-store`.
+  - `web/tests/signed/main.rs::a_restricted_wikis_file_and_source_read_for_a_good_signature_and_not_without_one`
+  - `web/tests/signed/main.rs::no_signature_a_wrong_one_one_for_another_path_wiki_or_route_and_one_too_far_away_are_the_absent_wikis_not_found`
+  - `web/tests/signed/main.rs::a_signature_that_verifies_and_is_over_says_so_and_a_wrong_one_never_does`
+  - `web/tests/signed/main.rs::a_percent_encoded_spelling_of_a_path_is_the_decoded_paths_one_address`
+  - `web/tests/signed/main.rs::the_sign_in_cookie_opens_nothing_on_the_content_origin_where_it_reaches_it`
+  - `web/tests/signed/main.rs::a_page_of_a_restricted_wiki_writes_a_signed_address_for_every_image_and_for_its_source_and_each_one_opens`
+  - `web/tests/signed/main.rs::the_content_origin_writes_no_query_string_in_any_line_the_operator_reads`
+  - `signer/src/content_address/tests.rs::the_key_is_not_the_backups_nor_the_secret`
+  - `signer/src/content_address/tests.rs::the_signature_is_the_hmac_under_the_derived_key_over_the_length_prefixed_fields`
+  - `signer/src/content_address/tests.rs::a_signature_is_compared_by_the_macs_own_constant_time_check_and_never_by_hand`
+  - `bin/src/serve/writes_on/tests/readiness_0_6_0.rs::a_restricted_wikis_images_are_signed_taken_down_backed_up_and_restored_on_a_real_prikk` : [P] the address's shape and window, five refusals byte-equal to the absent wiki's `404`, the expired `403`, one too far ahead `404`, no other route or origin opened, a session cookie on the content origin opens nothing
+  - GAP: a removed reader's addresses dying within fifteen minutes is the stateless design; test R shows the window and the expiry with the key's own clock, not a removed reader on a real clock. The proxy's access log (where `?sig=` is exposed) is the operator's guide's sentence.
+- **C-15i** one attachment with its sidecar hidden at the tip: `410`, a tombstone embed, the export leaves it out; a sidecar never removed alone; `private, no-cache`.
+  - `web/tests/tombstones/attachment.rs::one_file_is_hidden_with_its_sidecar_while_the_page_its_change_wrote_stays_whole_and_an_unhide_brings_both_back`
+  - `web/tests/tombstones/attachment.rs::a_hide_of_a_page_at_the_tip_is_still_refused_with_the_sentence_and_a_file_is_not_a_page`
+  - `core/src/read/attachment/tests.rs::a_per_file_hide_hides_that_file_through_the_one_reader_and_not_the_pages_its_change_wrote`
+  - `core/src/read/attachment/tests.rs::a_sidecar_written_after_its_files_hide_is_hidden_with_the_file_wherever_it_is_read`
+  - `core/tests/export_suppression.rs::a_hidden_file_and_its_sidecar_are_left_out_and_listed_in_the_manifest_and_an_unhide_brings_them_back`
+  - `core/src/proposal/tests/files.rs::a_file_is_removed_with_its_sidecar_and_nothing_else_under_attachments_is_proposed`
+  - `bin/src/serve/writes_on/tests/upgrade_0_5_0.rs::a_store_this_tree_wrote_after_a_per_file_hide_is_opened_served_and_exported_by_the_0_5_0_binary`
+  - `bin/src/serve/writes_on/tests/readiness_0_6_0.rs::a_restricted_wikis_images_are_signed_taken_down_backed_up_and_restored_on_a_real_prikk` : [P] on a restricted wiki: the hide through its form makes a still-valid address `410` with no bytes, the unhide brings it back, a removal proposal makes it the plain `404`
+  - [P] `bookstack.rs` and `readiness.rs` part (g)
+  - The four mutations A-T4's handoff names, N-7's sidecar-alone refusal and N-4's manifest were each killed by an existing test (0.6.0 readiness request, G-5).
+- **INV-13** (v0.6 surfaces) the file route, the attachment page, an embed in a page and in an older version, the export's attachments; a hidden file's name is the moderate rung's alone.
+  - `web/tests/tombstones/surfaces.rs::surface_attachment`
+  - `web/tests/tombstones/surfaces.rs::attachment_file_hidden_with_its_change_is_gone_with_none_of_its_bytes`
+  - `web/tests/tombstones/unchecked.rs::unchecked_attachment`
+  - `web/tests/tombstones/names.rs::the_change_view_says_a_file_until_it_is_hidden_then_a_file_hidden_and_the_name_to_the_moderate_rung_alone`
+  - `web/tests/tombstones/gate.rs::every_surface_has_its_test_in_the_surfaces_file`
+  - `web/tests/tombstones/gate.rs::every_surface_has_its_unchecked_test_in_the_unchecked_file`
+  - `web/tests/tombstones/gate.rs::every_guarded_route_is_a_surface_shows_none_or_is_the_one_reveal`
+  - `web/tests/files/main.rs::a_hide_is_a_tombstone_in_the_page_at_the_next_view_and_an_unhide_brings_the_image_back`
+  - [P] `readiness.rs` part (g)
+  - GAP: the export is a command and is not a row of `SURFACES` (as in 0.5.0).
+- **RR-14** (closed) a restricted wiki's raw source and images are served through signed addresses on a content origin with its own host.
+  - `web/tests/signed/main.rs::the_sign_in_cookie_opens_nothing_on_the_content_origin_where_it_reaches_it`
+  - `web/tests/signed/main.rs::a_restricted_wikis_file_and_source_read_for_a_good_signature_and_not_without_one`
+  - `web/tests/files/main.rs::a_restricted_wikis_images_are_not_served_to_a_reader_the_content_origin_cannot_tell_from_nobody`
+  - `bin/src/serve/writes_on/tests/readiness_0_6_0.rs::a_restricted_wikis_images_are_signed_taken_down_backed_up_and_restored_on_a_real_prikk` : [P] the page's source is signed too, and opens
+- **C-19a** no secret, `0600`, says it is not encrypted, standard output for an encryptor, nothing staged outside the data directory, leases bounded at 30 seconds, verified before the archive, no lease while it streams.
+  - `bin/src/backup/tests.rs::a_backup_to_a_file_is_one_owner_only_archive_of_the_whole_state_that_holds_no_secret`
+  - `bin/src/backup/tests/refusals.rs::a_file_is_made_with_the_exclusive_open_and_owner_only_and_removed_when_the_backup_fails`
+  - `bin/src/backup/tests/hardening.rs::a_redirect_of_standard_output_to_a_world_readable_file_is_made_owner_only_by_a_real_backup`
+  - `bin/src/backup/tests/stalled.rs::a_reader_that_stalls_holds_no_lease_and_the_archive_is_whole_when_it_goes_on`
+  - `bin/src/backup/tests.rs::a_lease_that_is_not_free_within_the_bound_refuses_naming_the_wiki_and_what_holds_it`
+  - `bin/src/backup/tests.rs::a_staged_copy_corrupted_between_the_copy_and_the_check_refuses_the_backup`
+  - `bin/src/restore/tests/pipe.rs::an_archive_goes_through_an_encryptor_and_back_unchanged_and_is_restored`
+  - `bin/src/backup/stage/tests.rs::a_staging_directory_is_owner_only_held_by_a_lock_and_gone_when_it_ends`
+  - `bin/src/serve/writes_on/tests/readiness_0_6_0.rs::a_restricted_wikis_images_are_signed_taken_down_backed_up_and_restored_on_a_real_prikk` : [P] backed up to standard output through an encryptor and a decryptor over real pipes, said once that it is not encrypted
+  - `bin/src/serve/writes_on/tests/upgrade_0_5_0.rs::a_backup_taken_by_this_tree_of_the_store_the_0_5_0_binary_made_changes_nothing_and_restores_and_serves` : [P+0.5.0] a backup before the first start, of the store 0.5.0 made: no index made, schema 19, every row equal, restored and served here and by 0.5.0. It takes the leases (the lease files are written) and folds the store's write-ahead log, as a server does: no row, schema, index or file set changes
+  - GAP: the real `age` and a real SIGKILL of a backup are run by the release rehearsal's script only (`scripts/rehearse-operations.sh`), not by a test.
+- **C-19b** a restore treats its archive as untrusted: the HMAC first, the checksums, no escaping path or link, no unnamed file, `trusted_schema=OFF`, `prikk verify`, all or nothing.
+  - `bin/src/restore/tests/tampering.rs::a_manifest_rewritten_to_match_changed_files_is_refused_for_its_tag_and_so_is_another_secret`
+  - `bin/src/restore/tests/tampering.rs::a_byte_changed_a_file_removed_and_a_file_added_are_each_refused_naming_the_entry`
+  - `bin/src/restore/tests/tampering.rs::a_path_that_escapes_a_link_a_device_a_fifo_and_a_duplicate_are_refused_before_a_byte_of_them_is_trusted`
+  - `bin/src/restore/tests/tampering.rs::an_authentic_archive_whose_repository_does_not_verify_is_refused_and_a_sound_one_is_not`
+  - `bin/src/restore/tests/kill.rs::a_restore_killed_at_each_step_leaves_the_directories_as_found_or_its_staging_alone_and_the_next_one_finishes`
+  - `store/src/backup/tests.rs::every_connection_here_is_opened_with_trusted_schema_off_and_makes_nothing`
+  - `bin/src/restore/tests/hardening.rs::a_store_in_an_authentic_archive_is_looked_at_before_it_is_trusted`
+  - `bin/src/serve/writes_on/tests/readiness_0_6_0.rs::a_restricted_wikis_images_are_signed_taken_down_backed_up_and_restored_on_a_real_prikk` : [P] one byte of a repository file in the decrypted archive is refused, naming the file, and the destination is left as found
+- **C-19c** health says `ok` or `degraded` only, `503` only when the server cannot serve, one check every ten seconds; `status` and `status.json` owner-only.
+  - `web/src/probe/tests.rs::each_check_has_its_answer_and_the_body_is_the_one_word`
+  - `web/src/probe/tests.rs::a_flood_of_probes_makes_one_check_and_the_next_waits_for_ten_seconds`
+  - `bin/src/health/tests.rs::each_check_finds_its_own_failure_and_only_that`
+  - `bin/src/serve/writes_on/tests/observability.rs::a_wiki_whose_keys_are_gone_is_degraded_with_200_named_to_the_operator_and_refused_in_the_contributors_words`
+  - `bin/src/serve/writes_on/tests/observability.rs::the_running_server_writes_its_counters_and_status_reads_them_and_a_clean_stop_removes_the_file`
+  - `bin/src/status/file/tests.rs::the_file_is_written_owner_only_through_a_temporary_file_and_read_back`
+  - `bin/src/serve/writes_on/tests/observability.rs::a_server_whose_prikk_falls_under_the_floor_is_degraded_with_503_and_a_flagged_wiki_is_named_by_status` : [P] a prikk under the floor makes `/-/health` `503 degraded` and back to `200 ok`; a wiki whose verification failed, then one flagged for recovery, is named by `status` while `/-/health` stays `ok`
+  - GAP: the store not answering is shown by a stand-in only; it cannot be done to a running real server.
+- **C-19d** logs carry no content, names, addresses, paths, error details or secrets.
+  - `bin/src/serve/writes_on/tests/observability.rs::nothing_planted_in_a_page_a_name_an_address_a_path_a_query_or_a_prikk_message_reaches_the_log`
+  - `bin/src/serve/acceptor/tests.rs::a_marker_planted_in_every_place_that_can_reach_a_start_line_is_in_none_of_them`
+  - `web/src/logline/tests.rs::a_value_is_escaped_so_that_it_cannot_make_another_field_or_another_line`
+  - `prikk/src/log_kind/tests.rs::a_kind_is_chosen_by_the_variant_and_never_holds_the_text`
+- **C-19e** a restore removes every session and revokes every API token.
+  - `store/tests/backup.rs::the_access_is_taken_out_in_one_transaction_and_nothing_else_is_touched`
+  - `bin/src/restore/tests.rs::a_backup_is_restored_exactly_into_empty_directories_and_no_access_taken_away_comes_back`
+  - `bin/src/serve/writes_on/tests/rehearsal.rs::a_backup_taken_while_the_server_runs_and_a_write_waits_is_restored_into_a_server_that_is_the_same_wiki_and_no_access_comes_back`
+  - `bin/tests/operator_guide.rs::what_the_guide_quotes_of_the_program_is_the_programs`
+  - `bin/src/serve/writes_on/tests/readiness_0_6_0.rs::a_restricted_wikis_images_are_signed_taken_down_backed_up_and_restored_on_a_real_prikk` : [P] no session came back with the restore
+- **RR-18** a backup is as safe as the operator's handling of it; a lost secret makes it unrestorable by inklkunn. A residual risk.
+  - `bin/src/backup/tests.rs::a_backup_to_a_file_is_one_owner_only_archive_of_the_whole_state_that_holds_no_secret`
+  - `bin/src/backup/tests/refusals.rs::standard_output_that_is_a_terminal_is_refused_before_anything_is_done`
+  - `bin/src/restore/tests/tampering.rs::a_manifest_rewritten_to_match_changed_files_is_refused_for_its_tag_and_so_is_another_secret`
+  - `bin/tests/operator_guide.rs::the_sentences_a_deployment_must_not_lose_are_there`
+  - GAP: the guide's *keep the secret apart* sentence is held by `bin/tests/operator_guide.rs::the_sentences_a_deployment_must_not_lose_are_there` alone.

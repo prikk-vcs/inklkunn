@@ -120,7 +120,8 @@ This RFC adds:
     - a newer store than this binary knows is refused, naming both versions;
     - an older one is restored as it is, and migrated by `serve` as an upgrade is.
   - **No access taken away after the backup comes back** (C-19e). The store goes back to the backup's moment, so in the
-    restored store:
+    restored store: *(Note, 2026-12-02: true of sessions and tokens only. An account disabled, a password changed, a grant
+    taken away or an invitation used after the backup is as it was then; the summary says so. C-19e is reworded.)*
     - **every session is removed,** so everyone signs in again;
     - **every API token is revoked** (at the restore's time), so tokens must be issued again;
     - the write-lease records are cleared, so no wiki looks interrupted.
@@ -233,7 +234,8 @@ This RFC adds:
   - **The backup is exact and checked:** prikk verifies the copy before the archive is written, and every repository
     again on restore.
   - **A backup can be restored only by the server that made it, unchanged.**
-  - **A restore is all or nothing,** and **gives back no access that was taken away.**
+  - **A restore is all or nothing,** and **no session or API token survives it** (the rest of the store, accounts and
+    grants included, is as it was at the backup's time, and the summary says so).
   - **No secret is ever copied,** no unencrypted copy need leave the data directory, and writes pause only for a local
     copy.
   - **Nothing migrates.**
