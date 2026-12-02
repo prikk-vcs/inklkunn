@@ -1180,8 +1180,8 @@ C-19a – C-19e, and RR-18. The acceptance criteria's half of the map is kept wi
   - `prikk/src/log_kind/tests.rs::a_kind_is_chosen_by_the_variant_and_never_holds_the_text`
 - **C-19e** a restore removes every session and revokes every API token.
   - `store/tests/backup.rs::the_access_is_taken_out_in_one_transaction_and_nothing_else_is_touched`
-  - `bin/src/restore/tests.rs::a_backup_is_restored_exactly_into_empty_directories_and_no_access_taken_away_comes_back`
-  - `bin/src/serve/writes_on/tests/rehearsal.rs::a_backup_taken_while_the_server_runs_and_a_write_waits_is_restored_into_a_server_that_is_the_same_wiki_and_no_access_comes_back`
+  - `bin/src/restore/tests.rs::a_backup_is_restored_exactly_into_empty_directories_and_no_session_or_token_survives`
+  - `bin/src/serve/writes_on/tests/rehearsal.rs::a_backup_taken_while_the_server_runs_and_a_write_waits_is_restored_into_a_server_that_is_the_same_wiki_and_no_session_or_token_survives`
   - `bin/tests/operator_guide.rs::what_the_guide_quotes_of_the_program_is_the_programs`
   - `bin/src/serve/writes_on/tests/readiness_0_6_0.rs::a_restricted_wikis_images_are_signed_taken_down_backed_up_and_restored_on_a_real_prikk` : [P] no session came back with the restore
 - **RR-18** a backup is as safe as the operator's handling of it; a lost secret makes it unrestorable by inklkunn. A residual risk.

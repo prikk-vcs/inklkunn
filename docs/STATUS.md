@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-02 — **0.5.0 released (2026-11-27); 0.6.0 at readiness (R-6)**, cut target 2026-12-18. The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-02 — **0.5.0 released (2026-11-27); 0.6.0's W round (prikk 0.61.0 and 0.62.0) before R-8**, cut target 2026-12-18. The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1142,6 +1142,15 @@
     invitations are as at the backup's time. RFC 012 said more and carries a dated note.
   - **With R-7, in one request:** the V round. V-1: `status` names an unfinished restore. V-2: `wiki-commons.yaml`. V-3: no text
     may say a restore brings back no access taken away. V-4: the lead's words. V-5: job limits 50 and 40 minutes.
+- **2026-12-02 — the V round and R-7 Approved as work (`7d027142`); not yet the candidate that is cut.**
+  - **Gates:** 4,779 tests pass on prikk 0.55.0, 0.59.0 and 0.60.0, and shimmed off (482 skips).
+  - **prikk 0.61.0 and 0.62.0 were released today, and 6 tests fail on each.** The W round, binding before the cut:
+    - **W-1:** the new marker sentences;
+    - **W-2:** format 9 in the format table;
+    - **W-3:** a key's retirement is refused after that key closed `heads/main` (High until measured);
+    - **W-4:** test on 0.62.0, and the lead says what format 9 means;
+    - **W-5:** `assessed_at`.
+  - **R-8** (rehearsal, §7.7, the cut's date) runs on the W round's candidate. The cut stays 2026-12-18.
 
 ## Pending on the owner
 

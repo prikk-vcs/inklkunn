@@ -1049,3 +1049,50 @@ back **with R-7, the candidate, in one request**:
 
 **Then R-7** (the version, the CHANGELOG heading, `wiki-commons.yaml`), in the same request. **Load:** V-1 is not prikk-facing; three
 passes and the floor, under rule 8.
+
+## The V round and R-7 reviewed; the W round, prikk 0.61.0 and 0.62.0 (2026-12-02; binding before the cut)
+
+The V round and R-7 are **Approved as work** (`7d027142`, pushed; `.git-exclude/reviewed/0.6.0-candidate-review-result.md`). On
+prikk 0.55.0, shimmed off (482 skips), 0.59.0 and 0.60.0, 4,779 tests pass. **On 0.61.0 and 0.62.0, released 2026-12-02, six fail.**
+The W round comes back **as the candidate**, in one request; R-8 is run on that tree.
+
+- **W-1 — 0.61.0's marker sentences.** `classify_format_error` knows only the old sentences, so on 0.61.0 and later a damaged marker
+  is an ordinary refusal and a check says *could not be checked*: the wiki is not flagged (M17's fault, back).
+  - **Fix:** recognize the new sentences, whole, beside the old:
+    - *the repository format marker .prikk/FORMAT holds "<held>", which is not a well-formed format marker (…)*;
+    - *the format marker is lost (.prikk/FORMAT is empty): …*.
+
+    Take them from the published binaries. The rest of the rule stays: exit 1, the `refusal-v1` document agrees, and its id does not
+    decide.
+  - **Tests:** `format_marker.rs`'s two and `recovery.rs`'s two `a_marker_that_is_not_a_number_…` pass on 0.61.0 and 0.62.0. The old
+    sentences still classify on 0.54 – 0.60.
+- **W-2 — Format 9 in the table.** `FIRST_READER` gains `(9, 0.61.0)`, so a format-9 repository under 0.54 – 0.60 is the operator's
+  mismatch (*install 0.61.0 or later*), not a damaged marker and a damage runbook.
+  - A test that uses 9 as *a format no prikk reads* moves to a number no prikk has planned. **Not 10:** 0.63.0 plans it.
+  - **Test:** format 9 under 0.60.0 is `Mismatch { format: 9 }` and the sentence names 0.61.0.
+- **W-3 — A retirement refused after the superseded key closed `heads/main`.** On 0.61.0 and 0.62.0, `wiki keys retire` and
+  `retire_by_id` fail with prikk's *precondition not met: .prikk/current-branch names heads/main, which is closed; run `prikk branch
+  switch …`*. On 0.60.0 the same act ends the retirement unfinished, with the untraceable finding.
+  - **Measure first,** on 0.60.0, 0.61.0 and 0.62.0, for a format-8 and a format-9 repository:
+    - which prikk command refuses;
+    - what was written before it (is the key retired?);
+    - what `wiki keys status` says afterwards.
+  - **Then the rule:** an act of the superseded key cannot stop its retirement. The outcome is the 0.60.0 one: retired, unfinished,
+    untraceable, naming the ref state. No inklkunn sentence names a prikk command the operator cannot run through inklkunn.
+  - **If a prikk trust command reads the current-branch pointer** (prikk 0.42.0 says trust does not), write the measurement up for
+    the architect's next letter to prikk; do not work around it silently.
+  - **Tests:** `keys/tests.rs::status_exits_non_zero_while_a_retirement_is_unfinished_after_a_close_or_a_tag_by_the_superseded_key`
+    and `lifecycle/tests.rs::a_branch_closed_by_the_superseded_key_is_untraceable_and_ends_the_retirement_unfinished` pass on
+    0.54 – 0.62 with the same finding.
+- **W-4 — The tested range is today's.**
+  - `PRIKK_TEST_VERSION` goes to **0.62.0** in both workflows.
+  - The lead says *0.62.0 tested*.
+  - Its *Before you upgrade* says that prikk 0.61.0 and later make new wikis at format 9, which 0.60.0 and earlier do not open: do
+    not go back below 0.61.0 once a wiki is made there, and restore a backup with a prikk at least as new as the one that took it.
+    inklkunn never runs `format upgrade`.
+  - **Check, and say what you find:** does any inklkunn path replace an existing wiki's repository by a fresh one (an import, a
+    recovery)? Under 0.61.0 or later, that path moves the wiki to format 9 without a word. If it does, the lead says so.
+- **W-5 — `wiki-commons.yaml`'s `assessed_at`** is the day of R-7's reassessment, not `2026-11-26`.
+
+**Load:** prikk-facing, so five passes and the floor under rule 8: 0.55.0, shimmed off, 0.60.0, 0.61.0, 0.62.0, the floor 0.54.0.
+**Then R-8** (the architect): the rehearsal with V-5's limits, §7.7 re-verified, the cut's date.
