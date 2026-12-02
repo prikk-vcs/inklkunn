@@ -1097,6 +1097,12 @@ The W round comes back **as the candidate**, in one request; R-8 is run on that 
   `apt-get update` in *Install prikk at the floor … and the sandbox tools* hung for 40 minutes after fetching the index files (a
   normal run takes about 13 s). Give `timeout-minutes: 5` to every step that fetches before the tests, in `ci.yml` and in
   `release.yml`'s `gates` job: the apt install, the prikk downloads and the upgrade tests' release binaries. Nothing else changes.
+- **W-7 — An upgrade test that failed once on CI.**
+  `upgrade_0_5_0::a_store_the_0_5_0_binary_made_gets_the_window_indexes_here_and_is_read_again_by_0_5_0` timed out in `settled`
+  (`upgrade.rs`) on run 46909606453. The 0.5.0 binary's verification page said *Last checked: … 15:11 UTC.* where 15:12 or later was
+  wanted, with at least four long end-to-end tests running beside it; the second attempt was green.
+  - **Measure why:** the check after the change did not run, ran late, or recorded a time the minute comparison misses.
+  - **Then** make the wait wait for that event. Do not lengthen the bound to make it pass.
 
 **Load:** prikk-facing, so five passes and the floor under rule 8: 0.55.0, shimmed off, 0.60.0, 0.61.0, 0.62.0, the floor 0.54.0.
 **Then R-8** (the architect): the rehearsal with V-5's limits, §7.7 re-verified, the cut's date.
