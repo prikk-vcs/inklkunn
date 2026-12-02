@@ -38,8 +38,8 @@ env:
   # The SECOND, test-only prikk (maintenance M25; one value with ci.yml, held by floor-check): never a floor, never in
   # the image. The tests of what 0.57.0 added run on the first prikk 0.57.0 or newer on PATH (the floor's *no verb*
   # answer on the first prikk on PATH), and print a guarded skip line when there is none; the gates fail on it.
-  PRIKK_TEST_VERSION: "0.60.0"
-  PRIKK_TEST_SHA256_X86_64: "60228b79b354687535f14abdff90b9c653c84d9d4f4bee72766410714ea2beb8"
+  PRIKK_TEST_VERSION: "0.62.0"
+  PRIKK_TEST_SHA256_X86_64: "110da47d29d10a32dc2abe5a837c41291067def7bb2d2737ba6699f40726c809"
   # The releases the upgrade tests start from (0.3.0 readiness R-3; 0.4.0 G-T1; 0.6.0 CI5; held by floor-check): the 0.2.0, the
   # 0.3.0, the 0.4.0 and the 0.5.0 release binaries of this project, pinned release assets like the test-only prikk, the version spelled in each
   # variable's name. Each upgrade test has its binary make a data directory (a wiki, accounts, a key store, accepted
