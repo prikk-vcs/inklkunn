@@ -1467,8 +1467,18 @@ fn status_exits_non_zero_while_a_retirement_is_unfinished_after_a_close_or_a_tag
             err.contains(inklkunn_core::UNTRACEABLE_SENTENCE),
             "{tag}: {err}"
         );
+        // W-3: a closed current branch is the finding's own (a ref state nothing traces), not a prikk refusal that
+        // stops the retirement, and no word of prikk's advice for it (`prikk branch switch`) reaches the operator.
+        assert!(
+            !err.contains("branch switch") && !out.contains("branch switch"),
+            "{tag}: {out}{err}"
+        );
         let (status, out, err) = w.cli("wiki keys status handbook");
         assert_eq!(status, 1, "{tag}: {out}{err}");
+        assert!(
+            !err.contains("branch switch") && !out.contains("branch switch"),
+            "{tag}: {out}{err}"
+        );
         assert!(
             out.lines()
                 .any(|l| l.starts_with("UNFINISHED")

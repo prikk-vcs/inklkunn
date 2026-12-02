@@ -307,6 +307,83 @@ fn the_trust_list_is_read_strictly() {
     }
 }
 
+#[test]
+fn the_trust_check_is_read_strictly() {
+    // W-3: `prikk trust maintainer check --key-id <id> --format json` (`trust-check-v1`, measured on prikk 0.54.0 to
+    // 0.62.0): exit 0 and the public key for an adopted key, exit 1 and `null` for one that is not; the report and the
+    // exit code must agree, and the answer must be for the id asked.
+    let adopted = |id: &str, key: &str| {
+        format!(
+            r#"{{"schema_version": "trust-check-v1", "key_id": "{id}", "trusted": true, "public_key": "{key}"}}"#
+        )
+    };
+    let not_adopted = |id: &str| {
+        format!(
+            r#"{{"schema_version": "trust-check-v1", "key_id": "{id}", "trusted": false, "public_key": null}}"#
+        )
+    };
+    let key = "7".repeat(64);
+    assert_eq!(
+        parse_trust_check("k", true, adopted("k", &key).as_bytes()),
+        Ok(Some(TrustedKey {
+            key_id: "k".to_owned(),
+            public_key: key.clone()
+        }))
+    );
+    assert_eq!(
+        parse_trust_check("k", false, not_adopted("k").as_bytes()),
+        Ok(None)
+    );
+    for (what, exit_ok, bad) in [
+        ("another id", true, adopted("other", &key)),
+        ("adopted, but exit 1", false, adopted("k", &key)),
+        ("not adopted, but exit 0", true, not_adopted("k")),
+        (
+            "a public key in capitals",
+            true,
+            adopted("k", &"A".repeat(64)),
+        ),
+        ("a short public key", true, adopted("k", "abc")),
+        (
+            "another schema",
+            true,
+            adopted("k", &key).replace("trust-check-v1", "trust-check-v2"),
+        ),
+        (
+            "no verdict",
+            true,
+            r#"{"schema_version": "trust-check-v1", "key_id": "k"}"#.to_owned(),
+        ),
+        ("not a report", true, "trusted: k".to_owned()),
+    ] {
+        assert!(
+            matches!(
+                parse_trust_check("k", exit_ok, bad.as_bytes()),
+                Err(SignerError::Damaged(_))
+            ),
+            "{what}"
+        );
+    }
+}
+
+#[test]
+fn only_prikks_refusal_for_a_closed_current_branch_sends_the_list_to_the_check() {
+    // W-3: both halves of the sentence prikk has used since 0.42.0 (measured through 0.62.0); anything else that
+    // refuses a list is its own failure and is not read in another way.
+    assert!(current_branch_is_closed(
+        "precondition not met: .prikk/current-branch names heads/main, which is closed; run `prikk branch switch heads/<name>` to a branch that exists and is open, or `prikk branch create` it"
+    ));
+    for other in [
+        "",
+        "precondition not met: ref heads/main does not exist in this repository",
+        "unsupported format version: 9",
+        "precondition not met: .prikk/current-branch names heads/gone, which does not exist",
+        "the branch heads/main, which is closed, was named",
+    ] {
+        assert!(!current_branch_is_closed(other), "{other}");
+    }
+}
+
 // ---- who sealed which block: `block_seals` where prikk has it (0.57.0, PK-39), the text where it does not
 
 const BLOCK_A: &str = "ab";

@@ -771,8 +771,10 @@ impl World {
     /// the first block twice, with another signer), `hide-signers` (the text lists no `sealed-block` line), `extra-finding` (the text names a finding of another condition) and `halted` (the verdict is that of a run that stopped early);
     /// and, for what abandoning does to the trust list: `list-dies-after-add` (the list cannot be read once a key was
     /// added, **after** the one read that `trust_maintainer` makes of it to check the adoption, N-17),`add-fails` (adding a key fails), `add-noop` (adding a key
-    /// says it worked and adds nothing), `list-dies` (the trust list cannot be read) and `swap-public` (the list
-    /// prints the public key named in the file, `<from> <to>`, as another one).
+    /// says it worked and adds nothing), `list-dies` (the trust list cannot be read), `list-closed` (the list is
+    /// refused in the very words prikk 0.61.0 and later use for a format-9 repository whose current branch is closed,
+    /// whatever prikk this is: W-3) and `swap-public` (the list prints the public key named in the file, `<from> <to>`,
+    /// as another one).
     fn faulty(&self) -> (PathBuf, Signer) {
         let ctl = self._tmp.0.join("ctl");
         std::fs::create_dir_all(&ctl).unwrap();
@@ -787,6 +789,7 @@ if [ "$1 $2 $3" = "trust maintainer add" ]; then
 fi
 if [ "$1 $2 $3" = "trust maintainer list" ]; then
   if [ -e "$CTL/list-dies" ]; then echo 'error: injected' >&2; exit 2; fi
+  if [ -e "$CTL/list-closed" ]; then echo 'error: precondition not met: .prikk/current-branch names heads/main, which is closed; run `prikk branch switch heads/<name>` to a branch that exists and is open, or `prikk branch create` it' >&2; exit 1; fi
   if [ -e "$CTL/added" ] && [ -e "$CTL/list-dies-after-add" ]; then
     if [ -e "$CTL/readback" ]; then echo 'error: injected' >&2; exit 2; fi
     touch "$CTL/readback"
@@ -1276,7 +1279,12 @@ impl World {
     /// The maintainer key ids the repository trusts, sorted (the keys the key record knows, where prikk refuses the list
     /// because the current branch is closed: W-3).
     fn trusted_ids(&self) -> Vec<String> {
-        let mut ids = self.signer.trusted_maintainer_ids(&self.repo).unwrap();
+        self.trusted_ids_by(&self.signer)
+    }
+
+    /// As [`World::trusted_ids`], read through `signer`.
+    fn trusted_ids_by(&self, signer: &Signer) -> Vec<String> {
+        let mut ids = signer.trusted_maintainer_ids(&self.repo).unwrap();
         ids.sort();
         ids
     }
@@ -2444,6 +2452,151 @@ fn a_branch_closed_by_the_superseded_key_is_untraceable_and_ends_the_retirement_
     assert_eq!(w.signer.seals_by_superseded_keys(&w.repo).unwrap(), vec![]);
     let why = w.assert_unfinished_untraceable(&k1, &outcome, &[state.as_str()]);
     assert!(why.contains(&format!("ref state {state}")), "{why}");
+}
+
+#[test]
+fn nothing_the_retirement_says_after_a_close_names_a_prikk_command_the_operator_cannot_run() {
+    // W-3: prikk's own refusal of a closed current branch advises `prikk branch switch ...`, a command no inklkunn
+    // command offers. The retirement does not stop at that refusal, and no text it makes (the outcome, `finish`, the
+    // second key command, the note a stop carries) holds it.
+    let Some(w) = world("w3-words") else { return };
+    let (k1, loot, stolen) = w.kept_and_stolen("w3-words-loot");
+    w.act_stolen(&loot, &stolen, &["branch", "close", "heads/main"]);
+    let outcome = w.retire_by_id(&w.signer, &k1).unwrap();
+    let OldKeyOutcome::RetiredUnrecorded(why) = &outcome else {
+        panic!("{outcome:?}");
+    };
+    let mut texts = vec![why.clone()];
+    match w.finish(&w.signer) {
+        Err(SignerError::Refused(text)) => texts.push(text),
+        other => panic!("{other:?}"),
+    }
+    match w.retire_by_id(&w.signer, &k1) {
+        Err(e) => texts.push(e.to_string()),
+        other => panic!("{other:?}"),
+    }
+    texts.extend(w.signer.unfinished_retirement_note(&w.wiki));
+    texts.extend(
+        w.signer
+            .untraceable_in_unfinished_retirement(&w.repo)
+            .unwrap(),
+    );
+    for text in &texts {
+        for forbidden in ["branch switch", "branch create", "current-branch"] {
+            assert!(!text.contains(forbidden), "{forbidden}: {text}");
+        }
+    }
+}
+
+#[test]
+fn the_retirement_given_up_after_a_close_by_the_superseded_key_trusts_the_key_again() {
+    // W-3: the way out of the unfinished retirement does not read the list either: the key is adopted again from the
+    // public key the state kept, and read back by the check.
+    let Some(w) = world("w3-abandon") else { return };
+    let (k1, loot, stolen) = w.kept_and_stolen("w3-abandon-loot");
+    w.act_stolen(&loot, &stolen, &["branch", "close", "heads/main"]);
+    let outcome = w.retire_by_id(&w.signer, &k1).unwrap();
+    w.assert_unfinished_untraceable(&k1, &outcome, &[]);
+    assert!(!w.trusted_ids().contains(&k1));
+    let done = w.abandon(&w.signer).unwrap();
+    assert!(done.restored);
+    assert!(w.trusted_ids().contains(&k1), "the key is trusted again");
+    assert!(w.facts().retiring.is_none());
+    assert_eq!(w.signer.seal_pause(&w.wiki), Ok(None));
+}
+
+#[test]
+fn where_prikk_refuses_the_list_for_a_closed_branch_the_keys_the_record_knows_are_read_one_by_one()
+{
+    // W-3: prikk 0.61.0 and later refuse `trust maintainer list` in a format-9 repository whose current branch is
+    // closed; the listing is then made from `trust maintainer check` for the keys the key record knows, and says that
+    // it was. Where the list is read (an older prikk, format 8) the same keys are found and the list is the whole one.
+    // A key adopted outside inklkunn is seen in the whole list and cannot be seen in the other: that is the cost, and it
+    // is named by `among`.
+    let Some(w) = world("w3-listing") else { return };
+    let (k1, loot, stolen) = w.kept_and_stolen("w3-listing-loot");
+    let current = w.facts().maintainer_key_id;
+    w.adopt_other_key("somebody-else");
+    let whole = w.signer.trust_listing(&w.repo).unwrap();
+    assert_eq!(whole.among, None, "the branch is open: the whole list");
+    let ids = |l: &crate::writes::TrustListing| {
+        let mut ids: Vec<String> = l.keys.iter().map(|k| k.key_id.clone()).collect();
+        ids.sort();
+        ids
+    };
+    let mut everyone = vec![k1.clone(), current.clone(), "somebody-else".to_owned()];
+    everyone.sort();
+    assert_eq!(ids(&whole), everyone);
+    w.act_stolen(&loot, &stolen, &["branch", "close", "heads/main"]);
+    let closed = w.signer.trust_listing(&w.repo).unwrap();
+    let mut known = vec![k1.clone(), current.clone()];
+    known.sort();
+    match &closed.among {
+        // The list still reads: prikk before 0.61.0, or a format-8 repository.
+        None => assert_eq!(ids(&closed), everyone),
+        Some(asked) => {
+            assert_eq!(ids(&closed), known, "the foreign key is not seen");
+            assert!(asked.contains(&k1) && asked.contains(&current), "{asked:?}");
+            assert!(!asked.contains(&"somebody-else".to_owned()), "{asked:?}");
+        }
+    }
+    // The public keys are the ones prikk holds, in either way.
+    for key in &whole.keys {
+        if let Some(seen) = closed.keys.iter().find(|k| k.key_id == key.key_id) {
+            assert_eq!(seen, key);
+        }
+    }
+}
+
+#[test]
+fn a_failure_of_the_list_that_is_not_the_closed_branch_is_not_read_another_way() {
+    // W-3: the way round is for prikk's one refusal and for nothing else. A list that cannot be read for another
+    // reason is that failure, and asking about keys one by one does not hide it.
+    let Some(w) = world("w3-other") else { return };
+    let ids = vec![w.facts().maintainer_key_id];
+    let (ctl, signer) = w.faulty();
+    std::fs::write(ctl.join("list-dies"), "").unwrap();
+    let r = signer.writes.trusted_maintainers_among(&w.repo, &ids);
+    assert!(
+        matches!(&r, Err(SignerError::Refused(why)) if why.contains("injected")),
+        "{r:?}"
+    );
+    std::fs::remove_file(ctl.join("list-dies")).unwrap();
+    std::fs::write(ctl.join("list-closed"), "").unwrap();
+    let r = signer
+        .writes
+        .trusted_maintainers_among(&w.repo, &ids)
+        .unwrap();
+    assert_eq!(r.among, Some(ids.clone()));
+    assert_eq!(r.keys.len(), 1, "{r:?}");
+}
+
+#[test]
+fn a_retirement_where_prikk_refuses_the_list_ends_as_it_does_where_it_does_not() {
+    // W-3, on every prikk: with the list refused in the words of prikk 0.61.0 and later (a stand-in prints them), the
+    // retirement of a key that was kept at a rotation is made and recorded as it is where the list reads, and the keys
+    // the repository trusts are those the record knows.
+    let Some(w) = world("w3-standin") else { return };
+    let (ctl, signer) = w.faulty();
+    std::fs::write(ctl.join("list-closed"), "").unwrap();
+    let k1 = w.facts().maintainer_key_id;
+    let r = signer
+        .rotate_keys(&crate::KeyAuthority::for_tests(), &w.repo, OldKey::Keep)
+        .unwrap();
+    assert_eq!(r.old_key, OldKeyOutcome::Kept);
+    w.seal_with_current_keys("sealed by the new key\n");
+    assert!(w.trusted_ids_by(&signer).contains(&k1));
+    let outcome = signer
+        .retire_key(&crate::KeyAuthority::for_tests(), &w.repo, &k1)
+        .unwrap();
+    assert_eq!(outcome, OldKeyOutcome::Retired);
+    assert!(w.facts().retiring.is_none());
+    assert!(w.entry(&k1).retired);
+    assert!(
+        !w.trusted_ids_by(&signer).contains(&k1),
+        "out of the trust store"
+    );
+    assert!(!w.verify().0, "what the key sealed no longer verifies");
 }
 
 #[test]
