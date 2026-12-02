@@ -109,6 +109,15 @@ pub fn assert_8_without_its_newline_is_named_as(prikk: &std::path::Path, named: 
     assert_eq!(named, expected, "prikk {version:?}");
 }
 
+/// Asserts which format a repository made by `maker` (`prikk setup`) is, as a surface named it (`named`) when a prikk
+/// older than 0.57.0 refused it: prikk 0.57.0 to 0.60.0 make format 8, and from 0.61.0 on prikk makes format 9 (W-2).
+pub fn assert_format_made_by(maker: &std::path::Path, named: u64) {
+    let version =
+        inklkunn_prikk::probe_version(maker.as_os_str()).expect("prikk's version is read");
+    let expected = if version < (0, 61, 0) { 8 } else { 9 };
+    assert_eq!(named, expected, "a repository made by prikk {version:?}");
+}
+
 /// Asserts what `prikk verify --format json` (`verdict`, the parsed report) shows for a repository whose only finding is
 /// received history signed by a key it has not adopted, **beside a retired key's publication-trust findings**: from
 /// 0.60.0 on, publication trust fails (for the retired key alone) and the received history is listed apart in

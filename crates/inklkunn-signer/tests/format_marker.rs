@@ -168,7 +168,7 @@ fn a_marker_prikk_0_57_0_will_not_read_is_a_damaged_or_unknown_marker_for_the_dr
 }
 
 #[test]
-fn a_format_8_repository_read_by_a_prikk_older_than_0_57_0_is_the_operators_mismatch_for_the_driver_and_the_signer()
+fn a_repository_a_newer_prikk_made_read_by_a_prikk_older_than_0_57_0_is_the_operators_mismatch_for_the_driver_and_the_signer()
  {
     let Some(new) = prikk_probes::prikk_057() else {
         return;
@@ -179,11 +179,15 @@ fn a_format_8_repository_read_by_a_prikk_older_than_0_57_0_is_the_operators_mism
     let repo = made_by(&new, "old");
     let (driver, signer) = repo.read_by(&old);
     match driver {
-        Err(StorageError::UnsupportedFormat { version, .. }) => assert_eq!(version, 8),
+        Err(StorageError::UnsupportedFormat { version, .. }) => {
+            prikk_probes::assert_format_made_by(&new, version)
+        }
         other => panic!("the driver said {other:?}"),
     }
     match signer {
-        Err(SignerError::UnsupportedFormat { version }) => assert_eq!(version, 8),
+        Err(SignerError::UnsupportedFormat { version }) => {
+            prikk_probes::assert_format_made_by(&new, version)
+        }
         other => panic!("the signer said {other:?}"),
     }
     // The same words about the same repository from the prikk that made it are not a mismatch once the marker is hurt,
