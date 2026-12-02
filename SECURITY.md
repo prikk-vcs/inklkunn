@@ -304,7 +304,9 @@ yet: it is **0.7.0's, by itself**, and it still comes before any public deployme
   machine, and keep the secret file apart from it (the archive never holds the secret, and the key records in it are sealed
   under it). **A restore brings back what was hidden after the backup was taken**: its summary says that moderation hides, restrictions, protections, role grants and invitations are as they were at the backup's
   time, so a hide or a restriction made since is gone, and the operator is to check them. It also removes every session and
-  revokes every API token, so that no access taken away comes back (`docs/src/operator-backup-and-restore.md`).
+  revokes every API token, and that is **all it does to access**: accounts, passwords, grants and invitations are as they were at
+  the backup's time, so an account disabled since is enabled again, an old password works again, a grant taken away is back and a
+  used invitation can be used again, and the operator is to check them (`docs/src/operator-backup-and-restore.md`).
 - **A tip's page content cannot be hidden; one attachment can.** The text of a page at the tip is in every export as it is: its
   summary and its author can be hidden, and its content is first reverted or removed by a proposal. **One attachment at the tip can
   be hidden, with its sidecar, by a moderator** (one file at a time, `410` and a tombstone where it was shown, threat model C-15i),

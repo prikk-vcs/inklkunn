@@ -408,3 +408,62 @@ fn the_marker_is_a_short_number_and_nothing_else_is_read_of_a_repository() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_data_directory_a_restore_did_not_finish_is_refused_with_the_sentence_every_other_command_uses_and_nothing_else_is_read()
+ {
+    // The store is not where `status` looks: a restore killed while moving left `.restoring/` and (here) no store at all, which
+    // `status` used to call *the store could not be read* (unable to open database file).
+    let d = Deployment::new("unfinished", &["handbook"]);
+    let staging = d.settings.data_dir.join(".restoring");
+    std::fs::create_dir(&staging).unwrap();
+    std::fs::write(
+        staging.join("RESTORING"),
+        br#"{"version":1,"data":[],"key_dir_whole":false,"key_files":[]}"#,
+    )
+    .unwrap();
+    std::fs::remove_file(d.settings.store_path()).unwrap();
+    let before = walk(&d.settings.data_dir);
+    let env: HashMap<&str, OsString> = HashMap::from([
+        (
+            "INKLKUNN_DATA_DIR",
+            d.settings.data_dir.clone().into_os_string(),
+        ),
+        (
+            "INKLKUNN_SECRET_FILE",
+            d.settings.secret_file.clone().into_os_string(),
+        ),
+    ]);
+    let get = |k: &str| env.get(k).cloned();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let status = crate::cli::run(&["status".to_owned()], &get, 1_000, &mut out, &mut err);
+    let err = String::from_utf8(err).unwrap();
+    assert_eq!(status, 1, "{err}");
+    assert!(
+        err.contains("a restore did not finish: run `inklkunn restore` again"),
+        "{err}"
+    );
+    assert!(!err.contains("could not be read"), "{err}");
+    assert!(out.is_empty(), "nothing is reported");
+    // The same sentence `backup` and `serve` use.
+    assert_eq!(
+        crate::restore::refuse_unfinished(&d.settings.data_dir).unwrap_err(),
+        err.trim_end().strip_prefix("inklkunn: ").unwrap()
+    );
+    // And it changed nothing, the staging included.
+    assert_eq!(walk(&d.settings.data_dir), before);
+
+    // A restore whose marker says everything was moved is a finished one: `status` reads the store and leaves the staging be.
+    let finished = Deployment::new("finished", &["handbook"]);
+    let staging = finished.settings.data_dir.join(".restoring");
+    std::fs::create_dir(&staging).unwrap();
+    std::fs::write(
+        staging.join("RESTORING"),
+        br#"{"version":1,"data":[],"key_dir_whole":false,"key_files":[],"complete":true}"#,
+    )
+    .unwrap();
+    let mut out = Vec::new();
+    report(&finished.settings, 1, &mut out).unwrap();
+    assert!(String::from_utf8(out).unwrap().contains("wiki handbook ("));
+    assert!(staging.exists(), "`status` removes nothing");
+}

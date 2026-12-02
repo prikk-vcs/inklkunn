@@ -130,6 +130,11 @@ pub(crate) fn keys_missing_sentence(slug: &str) -> String {
 
 /// Write the report of the deployment `settings` names, at `now`.
 pub(crate) fn report(settings: &Settings, now: i64, out: &mut dyn Write) -> Result<(), String> {
+    // A restore that was killed leaves `.restoring/`, and the store may be in it, not in the data directory: say what every other
+    // command says, and read nothing else (the check only looks at the directory; it removes nothing).
+    if let Some(sentence) = crate::restore::unfinished_sentence(&settings.data_dir) {
+        return Err(sentence);
+    }
     let facts = read_facts_read_only(&settings.store_path()).map_err(|e| {
         format!(
             "the store at {} could not be read: {e}",

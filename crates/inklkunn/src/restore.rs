@@ -18,7 +18,8 @@
 //! 5. *The store*, opened with `trusted_schema` off: a newer schema is refused naming both versions; an older one is left as it
 //!    is (`serve` migrates it).
 //! 6. *In the staged store, in one transaction:* every session is removed, every API token not revoked is revoked at the restore's
-//!    time, and the write-lease records are cleared. **No access taken away after the backup comes back.**
+//!    time, and the write-lease records are cleared. **That is all a restore does to access:** accounts, passwords, grants and
+//!    invitations are as they were at the backup's time (the summary says to check them).
 //! 7. *`prikk verify` on each staged repository:* a wiki the manifest names as flagged stays flagged (the store's flag is kept as
 //!    the snapshot had it); any other failure refuses.
 //! 8. *The move into place*, entry by entry from `.restoring/`, on the same file system (a rename each): the marker says which
@@ -332,17 +333,27 @@ impl Done {
     }
 }
 
+/// The sentence for a restore that did not finish and left `.restoring/` in `data_dir`, or none. **Reads only**: a staging directory
+/// whose marker says everything was moved is a finished restore (only the staging is left), so it is not one that did not finish,
+/// and it is not removed here (`settle_if_complete` removes it).
+pub(crate) fn unfinished_sentence(data_dir: &Path) -> Option<String> {
+    let staging = data_dir.join(DIR);
+    if fs::symlink_metadata(&staging).is_err()
+        || read_marker(&staging, MARKER).is_some_and(|m| m.complete)
+    {
+        return None;
+    }
+    Some(format!(
+        "a restore did not finish: run `inklkunn restore` again ({} is what it left)",
+        staging.display()
+    ))
+}
+
 /// Is a restore that did not finish still in this data directory? `serve` and `backup` refuse to start over one.
 pub(crate) fn refuse_unfinished(data_dir: &Path) -> Result<(), String> {
     // A restore that was stopped after its last rename is done: only its staging directory is left, and it is removed here.
     settle_if_complete(data_dir)?;
-    if fs::symlink_metadata(data_dir.join(DIR)).is_ok() {
-        return Err(format!(
-            "a restore did not finish: run `inklkunn restore` again ({} is what it left)",
-            data_dir.join(DIR).display()
-        ));
-    }
-    Ok(())
+    unfinished_sentence(data_dir).map_or(Ok(()), Err)
 }
 
 fn io_text(what: &str, e: &std::io::Error) -> String {
@@ -858,7 +869,7 @@ fn restore_into(
     check_store(&manifest, &facts)?;
     stop(Step::StoreChecked)?;
 
-    // 6. The access taken away after the backup does not come back. First the file is checked as the untrusted input it still is: SQLite's
+    // 6. No session or API token survives the restore (nothing else that decides access is changed: see `SUMMARY_SENTENCE`). First the file is checked as the untrusted input it still is: SQLite's
     // own check, and that it holds no object (a trigger, a view, a table) that the schema of its version does not.
     inklkunn_store::backup::check_untrusted(&store)
         .map_err(|e| format!("the backup's store is not sound: {e}; nothing was restored"))?;

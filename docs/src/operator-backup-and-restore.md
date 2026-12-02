@@ -166,7 +166,7 @@ Moderation hides, restrictions, protections, role grants and invitations are as 
 - **A wiki the backup took as flagged** has a line of its own, with its findings: it is flagged still, and
   [RECOVERY.md](https://github.com/prikk-vcs/inklkunn/blob/main/docs/RECOVERY.md) is how to deal with it.
 - **Everyone signs in again** because every session was removed; **API tokens must be issued again** because every
-  one was revoked at the restore's time. This is deliberate: no access taken away after the backup comes back.
+  one was revoked at the restore's time. **That is all a restore does to access.** Accounts, passwords, grants and invitations are as they were at the backup's time: an account you disabled since is enabled again, an old password works again, a grant you took away is back and a used invitation can be used again. Check them before you let anyone in.
 
 **The summary's two sentences say what rolls back.** The whole store is as it was at the backup's time, so besides
 accounts and passwords (the first sentence) the second one names what follows, which the list below spells out:

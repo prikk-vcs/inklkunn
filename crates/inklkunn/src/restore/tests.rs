@@ -207,7 +207,7 @@ fn modes(root: &Path) -> std::collections::BTreeMap<String, u32> {
 }
 
 #[test]
-fn a_backup_is_restored_exactly_into_empty_directories_and_no_access_taken_away_comes_back() {
+fn a_backup_is_restored_exactly_into_empty_directories_and_no_session_or_token_survives() {
     let Some(world) = World::new("restore", &["alpha", "beta"]) else {
         return;
     };

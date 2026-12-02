@@ -1,7 +1,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 //! **The rehearsal** (RFC 012 D-4; acceptance criterion 1; handoff 012 O-T3): a deployment is backed up **while its server runs and a
-//! write waits**, restored into fresh directories under the same secret, served, and shown to be the same wiki, with no access that
-//! was taken away and every access that must be made again.
+//! write waits**, restored into fresh directories under the same secret, served, and shown to be the same wiki, with no session or API
+//! token surviving and every access that must be made again.
 //!
 //! The deployment is the real one of the end-to-end tests: a real prikk, a real key store, a real SQLite store, the server behind a
 //! real socket, people who joined by invitation and sign in through the pages. It holds:
@@ -85,7 +85,7 @@ fn as_anonymous(running: &Running, path: &str) -> String {
 }
 
 #[test]
-fn a_backup_taken_while_the_server_runs_and_a_write_waits_is_restored_into_a_server_that_is_the_same_wiki_and_no_access_comes_back()
+fn a_backup_taken_while_the_server_runs_and_a_write_waits_is_restored_into_a_server_that_is_the_same_wiki_and_no_session_or_token_survives()
  {
     let Some(world) = World::new("rehearsal") else {
         return;
