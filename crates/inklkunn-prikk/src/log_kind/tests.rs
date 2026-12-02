@@ -37,7 +37,7 @@ fn a_kind_is_chosen_by_the_variant_and_never_holds_the_text() {
         },
         StorageError::FormatMarker {
             verb: "show",
-            version: Some(9),
+            version: Some(99),
         },
     ];
     let kinds: Vec<&str> = all.iter().map(StorageError::log_kind).collect();

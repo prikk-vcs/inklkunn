@@ -2,8 +2,9 @@
 //!
 //! prikk 0.57.0 makes repositories in format 8 (`.prikk/FORMAT` holds `8` and a newline) and reads them; prikk 0.55.0
 //! and 0.56.0 refuse them with `error: unsupported format version: 8`. The same words come from prikk 0.57.0 itself when
-//! the marker is damaged (`8` without its newline, measured) or names a number nobody knows. The driver and the signer
-//! classify them with one classifier: a mismatch only where the running prikk is known not to read the format, a damaged
+//! the marker is damaged (`8` without its newline, measured; from 0.61.0 prikk says the marker is not well formed
+//! instead) or names a number nobody knows (`99`; format 9 is prikk 0.61.0's, which older prikks are known not to
+//! read). The driver and the signer classify them with one classifier: a mismatch only where the running prikk is known not to read the format, a damaged
 //! or unknown marker anywhere else. Each test finds its prikk binaries on `PATH` itself (any directory, not only the
 //! first) and says so when the one it needs is not there.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -105,39 +106,59 @@ fn a_marker_prikk_0_57_0_will_not_read_is_a_damaged_or_unknown_marker_for_the_dr
     let (driver, signer) = repo.read_by(&new);
     assert!(driver.is_ok(), "{driver:?}");
     assert!(signer.is_ok(), "{signer:?}");
-    // `8` without its newline: prikk 0.57.0 itself says `unsupported format version: 8` (measured). The version in the
-    // answer is the one prikk gave; nothing says the repository is intact.
-    // `9`: a number no table knows.
-    for (what, bytes, format) in [
-        ("8 without its newline", b"8".as_slice(), 8),
-        ("9", b"9\n".as_slice(), 9),
-    ] {
-        repo.marker(bytes);
-        let (driver, signer) = repo.read_by(&new);
-        match driver {
-            Err(StorageError::FormatMarker { version, .. }) => {
-                assert_eq!(version, Some(format), "{what}")
-            }
-            other => panic!("{what}: the driver said {other:?}"),
-        }
-        match signer {
-            Err(SignerError::FormatMarker { version }) => {
-                assert_eq!(version, Some(format), "{what}")
-            }
-            other => panic!("{what}: the signer said {other:?}"),
-        }
-        match repo.worktree_by(&new) {
-            Err(SignerError::FormatMarker { version }) => {
-                assert_eq!(version, Some(format), "{what}: worktree-status")
-            }
-            other => panic!("{what}: the signer's worktree-status said {other:?}"),
-        }
+    // `99`: a number no table knows; every prikk says `unsupported format version: 99`, and the answer names it.
+    repo.marker(b"99\n");
+    let (driver, signer) = repo.read_by(&new);
+    let from_driver = match driver {
+        Err(StorageError::FormatMarker { version, .. }) => version,
+        other => panic!("99: the driver said {other:?}"),
+    };
+    let from_signer = match signer {
+        Err(SignerError::FormatMarker { version }) => version,
+        other => panic!("99: the signer said {other:?}"),
+    };
+    let from_worktree = match repo.worktree_by(&new) {
+        Err(SignerError::FormatMarker { version }) => version,
+        other => panic!("99: the signer's worktree-status said {other:?}"),
+    };
+    for named in [from_driver, from_signer, from_worktree] {
+        assert_eq!(named, Some(99));
+    }
+    let said = StorageError::FormatMarker {
+        verb: "status",
+        version: Some(99),
+    }
+    .to_string();
+    assert!(said.contains("format 99"), "{said}");
+    assert!(said.contains(".prikk/FORMAT"), "{said}");
+    assert!(
+        !said.contains("nothing in the repository is damaged"),
+        "{said}"
+    );
+    // `8` without its newline: prikk 0.57.0 to 0.60.0 themselves say `unsupported format version: 8` (measured), and the
+    // version in the answer is the one prikk gave; from 0.61.0 on prikk says the marker is not a well-formed one and
+    // names no number (W-1). Either way it is a damaged marker, and nothing says the repository is intact.
+    repo.marker(b"8");
+    let (driver, signer) = repo.read_by(&new);
+    let from_driver = match driver {
+        Err(StorageError::FormatMarker { version, .. }) => version,
+        other => panic!("8 without its newline: the driver said {other:?}"),
+    };
+    let from_signer = match signer {
+        Err(SignerError::FormatMarker { version }) => version,
+        other => panic!("8 without its newline: the signer said {other:?}"),
+    };
+    let from_worktree = match repo.worktree_by(&new) {
+        Err(SignerError::FormatMarker { version }) => version,
+        other => panic!("8 without its newline: the signer's worktree-status said {other:?}"),
+    };
+    for named in [from_driver, from_signer, from_worktree] {
+        prikk_probes::assert_8_without_its_newline_is_named_as(&new, named);
         let said = StorageError::FormatMarker {
             verb: "status",
-            version: Some(format),
+            version: named,
         }
         .to_string();
-        assert!(said.contains(&format!("format {format}")), "{said}");
         assert!(said.contains(".prikk/FORMAT"), "{said}");
         assert!(
             !said.contains("nothing in the repository is damaged"),
@@ -166,22 +187,48 @@ fn a_format_8_repository_read_by_a_prikk_older_than_0_57_0_is_the_operators_mism
         other => panic!("the signer said {other:?}"),
     }
     // The same words about the same repository from the prikk that made it are not a mismatch once the marker is hurt,
-    // and an older prikk that is told `9` does not know it either.
-    repo.marker(b"9\n");
+    // and an older prikk that is told `99` does not know it either.
+    repo.marker(b"99\n");
     let (driver, signer) = repo.read_by(&old);
     assert!(
         matches!(
             driver,
             Err(StorageError::FormatMarker {
-                version: Some(9),
+                version: Some(99),
                 ..
             })
         ),
         "{driver:?}"
     );
     assert!(
-        matches!(signer, Err(SignerError::FormatMarker { version: Some(9) })),
+        matches!(signer, Err(SignerError::FormatMarker { version: Some(99) })),
         "{signer:?}"
+    );
+    // W-2: format 9 is what prikk 0.61.0 makes (measured: a repository it made, `.prikk/FORMAT` holding `9` and a
+    // newline, is refused by prikk 0.54.0 to 0.60.0 with exactly `unsupported format version: 9`). A prikk older than
+    // 0.61.0 is known not to read it: the operator's mismatch, naming the first prikk that does, never a damaged marker.
+    repo.marker(b"9\n");
+    let (driver, signer) = repo.read_by(&old);
+    match driver {
+        Err(StorageError::UnsupportedFormat { version, .. }) => assert_eq!(version, 9),
+        other => panic!("9: the driver said {other:?}"),
+    }
+    match signer {
+        Err(SignerError::UnsupportedFormat { version }) => assert_eq!(version, 9),
+        other => panic!("9: the signer said {other:?}"),
+    }
+    match repo.worktree_by(&old) {
+        Err(SignerError::UnsupportedFormat { version }) => assert_eq!(version, 9),
+        other => panic!("9: the signer's worktree-status said {other:?}"),
+    }
+    let said = StorageError::UnsupportedFormat {
+        verb: "status",
+        version: 9,
+    }
+    .to_string();
+    assert!(
+        said.contains("format 9") && said.contains("0.61.0") && !said.contains("damaged"),
+        "{said}"
     );
 }
 

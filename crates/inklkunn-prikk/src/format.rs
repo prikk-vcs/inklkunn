@@ -7,7 +7,7 @@
 //!   does. The repository was made by a newer prikk and nothing else is implied.
 //! * **A damaged or unknown marker**: anything else. A prikk that reads N and still says so is looking at a marker that
 //!   is not what the repository was made with (`8` written without its newline was measured on 0.57.0, which reads
-//!   format 8); a number no table here knows (`9`) is a marker this build cannot judge. Nothing in the repository can be
+//!   format 8); a number no table here knows (`99`, say) is a marker this build cannot judge. Nothing in the repository can be
 //!   called sound then.
 //!
 //! The driver and the signer ask the same classifier with the same conditions, so a surface cannot be told one thing by
@@ -19,9 +19,12 @@ use crate::storage::{unreadable_format_marker, unsupported_format_version};
 pub type Version = (u64, u64, u64);
 
 /// The first prikk that reads each format whose first reader is known: **the one table**. Format 8 (a repository made
-/// under prikk 0.57.0) is read from 0.57.0 on; prikk 0.55.0 and 0.56.0 refuse it. A format that is not listed is one
-/// this build knows nothing about, and a refusal of it is never taken for a mismatch.
-const FIRST_READER: &[(u64, Version)] = &[(8, (0, 57, 0))];
+/// under prikk 0.57.0) is read from 0.57.0 on; prikk 0.55.0 and 0.56.0 refuse it. Format 9 (a repository made under
+/// prikk 0.61.0, which makes every new one in it) is read from 0.61.0 on; prikk 0.54.0 to 0.60.0 refuse it with
+/// `unsupported format version: 9`, which is the operator's mismatch (W-2). A format that is not listed is one this
+/// build knows nothing about, and a refusal of it is never taken for a mismatch. **A row is added when a prikk that
+/// reads the format has been released and measured**, never for a format that is only planned.
+const FIRST_READER: &[(u64, Version)] = &[(8, (0, 57, 0)), (9, (0, 61, 0))];
 
 /// The first prikk that reads `format`, when the table knows it.
 pub fn first_reader(format: u64) -> Option<Version> {

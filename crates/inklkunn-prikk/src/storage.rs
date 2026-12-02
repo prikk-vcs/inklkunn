@@ -876,7 +876,7 @@ fn is_lock_wait_line(line: &str) -> bool {
 }
 
 /// Is `message` (prikk's stderr, with or without the `error:` prefix) **exactly** one of prikk's sentences for a format
-/// marker it cannot use, none of which names a format number? Four are known, and each is a damaged marker on every
+/// marker it cannot use, none of which names a format number? Six are known, and each is a damaged marker on every
 /// prikk:
 ///
 /// * the integrity error for a marker it cannot read as a number (maintenance M20): `integrity error: the repository
@@ -895,7 +895,20 @@ fn is_lock_wait_line(line: &str) -> bool {
 ///   above: `i/o error: required root-relative file is absent: FORMAT`, whole. **Measured** on the real 0.54.0, 0.55.0,
 ///   0.57.0 and 0.58.0 over a repository whose `.prikk/FORMAT` was removed (`status`, `log`, `verify` and `doctor` all
 ///   say it, exit 1). It is matched whole and from that sentence only: the file name is the marker's, so a message
-///   about another required file, or one that says more, is not a lost marker.
+///   about another required file, or one that says more, is not a lost marker;
+/// * **prikk 0.61.0's two integrity errors** (W-1; measured on the published 0.61.0 and 0.62.0, which say the same),
+///   which replace the first and the second above on those versions: `integrity error: the repository format marker
+///   .prikk/FORMAT holds "<text>", which is not a well-formed format marker (one of 6, 7, 8 or 9 followed by a
+///   newline): `prikk format upgrade` verifies the repository and writes format 9 (the number it held is not known,
+///   and prikk before 0.61.0 does not open format 9); or restore …`, where `<text>` is now the marker's **whole
+///   content, up to its first 64 bytes** (then `...`), byte by byte in the escapes `\\`, `\"`, `\n`, `\r`, `\t` and
+///   `\xNN` (every other byte outside printable ASCII is `\xNN`): a marker of `x\n`, of `8` without its newline (0.61.0
+///   says this sentence for it, not `unsupported format version: 8`) and of `8\r\n` are all this sentence; and the
+///   lost marker's `integrity error: the format marker is lost (.prikk/FORMAT is absent): `prikk format upgrade`
+///   verifies the repository and writes format 9 (prikk before 0.61.0 does not open format 9); …` (or `is empty`). The
+///   two numbers of the advice are the same one, and the list and the version are read as numbers, not as the words
+///   of 0.61.0: the day a prikk reads format 10, the same sentences with the numbers that prikk writes are still a
+///   damaged marker, and nothing but the numbers moves.
 ///
 /// The text itself is never kept or shown: it is somebody's file. **Never a substring match**, as for
 /// [`unsupported_format_version`]: only a whole sentence counts, and what follows the closing quote of the first is
@@ -904,6 +917,7 @@ pub fn unreadable_format_marker(message: &str) -> bool {
     let message = message.trim();
     let message = message.strip_prefix("error:").map_or(message, str::trim);
     marker_read_as_no_number(message)
+        || marker_not_well_formed(message)
         || lost_format_marker(message)
         || killed_init_marker(message)
         || lost_marker_before_0_59(message)
@@ -914,12 +928,11 @@ fn lost_marker_before_0_59(message: &str) -> bool {
     message == "i/o error: required root-relative file is absent: FORMAT"
 }
 
-/// prikk 0.59.0's integrity error for a lost marker (see [`unreadable_format_marker`]): the reason in the parentheses is
-/// one of the two known (`absent`, `empty`), and the advice that follows begins with the command that repairs it and
-/// stays on one line.
+/// prikk's integrity error for a lost marker (see [`unreadable_format_marker`]): 0.59.0's and 0.61.0's, which differ in
+/// the numbers only. The reason in the parentheses is one of the two known (`absent`, `empty`), and the advice that
+/// follows ([`upgrade_advice`]) begins with the command that repairs it and stays on one line.
 fn lost_format_marker(message: &str) -> bool {
     const HEAD: &str = "integrity error: the format marker is lost (.prikk/FORMAT is ";
-    const ADVICE: &str = "): `prikk format upgrade` verifies the repository and writes format 8 (prikk before 0.57.0 does not open format 8)";
     let Some(rest) = message.strip_prefix(HEAD) else {
         return false;
     };
@@ -930,8 +943,96 @@ fn lost_format_marker(message: &str) -> bool {
         return false;
     };
     after_reason
-        .strip_prefix(ADVICE)
+        .strip_prefix("): ")
+        .and_then(|advice| upgrade_advice(advice, false))
         .is_some_and(|tail| !tail.contains(['\n', '\r']))
+}
+
+/// prikk 0.61.0's integrity error for a marker that is not one of the formats it reads, **whole** (see
+/// [`unreadable_format_marker`]): the marker's content in the byte escapes ([`after_byte_escaped_text`]), the list of
+/// the formats prikk reads (`6, 7, 8 or 9`: numbers only), and the advice ([`upgrade_advice`], which here says that the
+/// number the marker held is not known).
+fn marker_not_well_formed(message: &str) -> bool {
+    const HEAD: &str = "integrity error: the repository format marker .prikk/FORMAT holds \"";
+    const MIDDLE: &str = ", which is not a well-formed format marker (one of ";
+    const AFTER_LIST: &str = " followed by a newline): ";
+    let Some(rest) = message.strip_prefix(HEAD) else {
+        return false;
+    };
+    let Some(after_text) = after_byte_escaped_text(rest) else {
+        return false;
+    };
+    let Some((list, advice)) = after_text
+        .strip_prefix(MIDDLE)
+        .and_then(|l| l.split_once(AFTER_LIST))
+    else {
+        return false;
+    };
+    // `6, 7, 8 or 9`; `6 or 7` for two.
+    list.replace(" or ", ", ").split(", ").all(is_format_number)
+        && upgrade_advice(advice, true).is_some_and(|tail| !tail.contains(['\n', '\r']))
+}
+
+/// A format number as prikk writes one: decimal, at most nine digits, no leading zero.
+fn is_format_number(n: &str) -> bool {
+    !n.is_empty()
+        && n.len() <= 9
+        && n.bytes().all(|b| b.is_ascii_digit())
+        && !(n.len() > 1 && n.starts_with('0'))
+}
+
+/// A prikk version, `<major>.<minor>.<patch>`, each a number as [`is_format_number`] reads one.
+fn is_prikk_version(v: &str) -> bool {
+    let parts: Vec<&str> = v.split('.').collect();
+    parts.len() == 3 && parts.iter().all(|p| is_format_number(p))
+}
+
+/// What follows the clause of the advice that prikk 0.59.0 and later give for a marker it cannot use, when `advice`
+/// begins with it, whole: `` `prikk format upgrade` verifies the repository and writes format N (prikk before V does
+/// not open format N)``, with `the number it held is not known, and ` before `prikk before` when `held_unknown`
+/// (0.61.0's not-well-formed marker). `N` is a format number and the same in both places, `V` a prikk version; the rest
+/// of the advice (the restore from a backup) is prikk's own, and the caller bounds it.
+fn upgrade_advice(advice: &str, held_unknown: bool) -> Option<&str> {
+    let rest =
+        advice.strip_prefix("`prikk format upgrade` verifies the repository and writes format ")?;
+    let (writes, rest) = rest.split_once(" (")?;
+    let rest = if held_unknown {
+        rest.strip_prefix("the number it held is not known, and ")?
+    } else {
+        rest
+    };
+    let (version, rest) = rest
+        .strip_prefix("prikk before ")?
+        .split_once(" does not open format ")?;
+    let (opens, tail) = rest.split_once(')')?;
+    (is_format_number(writes) && is_prikk_version(version) && opens == writes).then_some(tail)
+}
+
+/// What follows the closing double quote of a marker's content as prikk 0.61.0 prints it, when `rest` starts inside
+/// the quotes: the file's bytes (its first 64, then `...`), each printable ASCII byte as it is, and the others as `\n`,
+/// `\r`, `\t`, `\\`, `\"` or `\xNN` (two lower-case hex digits). A bare quote ends it, and nothing outside printable
+/// ASCII stands in it as itself.
+fn after_byte_escaped_text(rest: &str) -> Option<&str> {
+    let mut chars = rest.char_indices();
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '"' => return rest.get(at + 1..),
+            '\\' => match chars.next()?.1 {
+                '\\' | '"' | 'n' | 'r' | 't' => {}
+                'x' => {
+                    for _ in 0..2 {
+                        if !matches!(chars.next()?.1, '0'..='9' | 'a'..='f') {
+                            return None;
+                        }
+                    }
+                }
+                _ => return None,
+            },
+            ' '..='~' => {}
+            _ => return None,
+        }
+    }
+    None
 }
 
 /// prikk 0.59.0's refusal for what a killed `init` leaves (see [`unreadable_format_marker`]), whole.

@@ -4590,8 +4590,8 @@ fn a_lock_that_could_not_be_cleared_is_a_stop_at_that_step_with_nothing_done() {
 #[test]
 fn a_format_marker_prikk_will_not_read_fails_the_check_flags_the_wiki_and_stops_recovery_until_it_is_put_right()
  {
-    // M17: the marker names a number no table knows (`9`), whatever prikk is running. Every prikk call fails with
-    // `unsupported format version: 9`. The check records a failed verdict (the last one, Verified, cannot stand) and
+    // M17: the marker names a number no table knows (`99`), whatever prikk is running. Every prikk call fails with
+    // `unsupported format version: 99`. The check records a failed verdict (the last one, Verified, cannot stand) and
     // flags the wiki; recovery stops with its own word and changes nothing; once the marker reads again, recovery
     // finishes and clears the flag.
     let Some(w) = World::new("format-marker", LeaseConfig::default()) else {
@@ -4606,7 +4606,7 @@ fn a_format_marker_prikk_will_not_read_fails_the_check_flags_the_wiki_and_stops_
         sound.outcome
     );
     let blocks = w.history().len();
-    w.control("format-marker", "9");
+    w.control("format-marker", "99");
     let checked = verifier.check_unthrottled(&w.wiki);
     assert!(
         matches!(checked.outcome, CheckOutcome::Failed { .. }),
@@ -4615,7 +4615,7 @@ fn a_format_marker_prikk_will_not_read_fails_the_check_flags_the_wiki_and_stops_
     );
     let operator = checked.operator.expect("the operator's text");
     assert!(
-        operator.contains("format 9") && operator.contains(".prikk/FORMAT"),
+        operator.contains("format 99") && operator.contains(".prikk/FORMAT"),
         "{operator}"
     );
     assert!(

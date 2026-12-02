@@ -98,6 +98,17 @@ pub fn assert_status_json_shows_a_pending_cleanup(
     }
 }
 
+/// Asserts which format number a surface took from `prikk`'s answer to a `.prikk/FORMAT` holding `8` without its
+/// newline (`named`; `None` is a marker that names no number): prikk 0.57.0 to 0.60.0 say `unsupported format version:
+/// 8` (and read format 8, so it is a damaged marker that names 8), and from 0.61.0 on prikk says the marker is not a
+/// well-formed one and names no number (W-1; measured on 0.61.0 and 0.62.0).
+pub fn assert_8_without_its_newline_is_named_as(prikk: &std::path::Path, named: Option<u64>) {
+    let version =
+        inklkunn_prikk::probe_version(prikk.as_os_str()).expect("prikk's version is read");
+    let expected = if version < (0, 61, 0) { Some(8) } else { None };
+    assert_eq!(named, expected, "prikk {version:?}");
+}
+
 /// Asserts what `prikk verify --format json` (`verdict`, the parsed report) shows for a repository whose only finding is
 /// received history signed by a key it has not adopted, **beside a retired key's publication-trust findings**: from
 /// 0.60.0 on, publication trust fails (for the retired key alone) and the received history is listed apart in

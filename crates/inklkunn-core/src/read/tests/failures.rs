@@ -625,7 +625,7 @@ fn a_damaged_or_unknown_format_marker_is_could_not_be_read_now_and_the_operators
     let w = World::pages(&[("Home", &[], "x\n")]);
     w.fake().fail_views(Some(StorageError::FormatMarker {
         verb: "branch",
-        version: Some(9),
+        version: Some(99),
     }));
     let e = w
         .service
@@ -635,7 +635,7 @@ fn a_damaged_or_unknown_format_marker_is_could_not_be_read_now_and_the_operators
         matches!(
             &e,
             ReadError::CouldNotBeReadNow(Cause::Storage(StorageError::FormatMarker {
-                version: Some(9),
+                version: Some(99),
                 ..
             }))
         ),
@@ -643,7 +643,7 @@ fn a_damaged_or_unknown_format_marker_is_could_not_be_read_now_and_the_operators
     );
     let text = e.to_string();
     assert!(
-        text.contains("format 9") && text.contains(".prikk/FORMAT") && !text.contains("format 8"),
+        text.contains("format 99") && text.contains(".prikk/FORMAT") && !text.contains("format 8"),
         "{text}"
     );
     assert!(

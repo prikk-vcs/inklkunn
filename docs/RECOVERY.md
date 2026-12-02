@@ -25,7 +25,7 @@ flagged, and what recovery does for it is on this page. A restore needs the secr
 - The flag is cleared only by recovery finishing, never by time and never by a restart alone. Each start of the
   service runs recovery for every flagged wiki, and says in its log which ones it could not finish.
 
-## Not a case for recovery: a wiki that this prikk does not read (format 8)
+## Not a case for recovery: a wiki that this prikk does not read (format 8, format 9)
 
 A wiki created under prikk 0.57.0 is **format 8**, and prikk 0.55.0 and 0.56.0 refuse it on every command with
 `error: unsupported format version: 8` (the version in the sentence is the repository's). A wiki that was *created* in
@@ -37,8 +37,13 @@ only that the page *could not be read now*. Install the prikk that made the wiki
 from a backup made before it was made in format 8. Nothing else is needed, and nothing here should be done by editing
 prikk's files.
 
+**Format 9 is the same case.** prikk 0.61.0 makes every new repository in **format 9**, and prikk 0.54.0 to 0.60.0 refuse
+it with `error: unsupported format version: 9`. The sentence says the same (`it is format 9, which this prikk does not
+read (prikk 0.61.0 is the first that does)`): install prikk 0.61.0 or later, or restore the wiki from a backup made before
+it was made in format 9. Do not go back below 0.61.0 once a wiki is made there.
+
 **The same words from a prikk that reads that format are not this case.** If prikk 0.57.0 or later says
-`unsupported format version: 8`, or any prikk names a number it is not known to refuse (`9`, say), the format marker is
+`unsupported format version: 8`, or any prikk names a number it is not known to refuse (`99`, say), the format marker is
 damaged or unknown, and the next section applies: the wiki is flagged and nothing is called intact.
 
 ## A format marker prikk will not read: recovery stops at `format-marker`
@@ -51,7 +56,8 @@ prikk named no number. `inklkunn wiki recover <wiki> --plan` ends with `STOP (fo
 flagged *interrupted*: that is the one reason the store has for a flag whose act is not known, and the check records it
 for this case too; no act of the service is unfinished because of it. **What it is.** `.prikk/FORMAT` holds a number
 that prikk refuses although the running prikk should read it (`8` written without its newline makes prikk 0.57.0 say so
-itself), a number this build has no table for, or something that is no format number at all (`8` with a carriage return
+itself on 0.57.0 to 0.60.0, and from 0.61.0 prikk says *is not a well-formed format marker* for it),
+a number this build has no table for, or something that is no format number at all (`8` with a carriage return
 after it, a leading space, a word, an empty file: prikk 0.55.0 and 0.57.0 both call that an *integrity error*), or no
 file at all. From prikk 0.59.0 an empty or absent marker reads *the format marker is lost* (an *integrity error* too),
 and a `.prikk` that holds only what a killed `init` leaves reads *precondition not met … `prikk init` finishes it*: both

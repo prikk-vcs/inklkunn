@@ -2648,7 +2648,7 @@ fn a_format_marker_prikk_will_not_open_is_a_stop_of_its_own_and_nothing_else_is_
     // M17: prikk refused the repository by its format marker, and this prikk is not known to refuse that format. Nothing
     // else was read, so whatever the other witnesses would say (a queue, an unfinished act, a lock) is not consulted.
     let mut w = flagged();
-    w.format_marker = Some(MarkerError::Numbered(9));
+    w.format_marker = Some(MarkerError::Numbered(99));
     let plan = build(&w);
     assert_eq!(plan.stop, Some(Stop::FormatMarker));
     assert!(plan.steps.is_empty(), "{:?}", names(&plan));
@@ -2659,7 +2659,7 @@ fn a_format_marker_prikk_will_not_open_is_a_stop_of_its_own_and_nothing_else_is_
         "{lines:#?}"
     );
     assert!(
-        lines.iter().any(|l| l.contains("format 9")),
+        lines.iter().any(|l| l.contains("format 99")),
         "the plan names the number prikk gave: {lines:#?}"
     );
     // It comes before every other stop, and without the marker the same witness plans as before.

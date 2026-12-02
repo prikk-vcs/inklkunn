@@ -927,14 +927,14 @@ fn the_same_sentence_from_a_prikk_that_reads_the_format_is_a_damaged_or_unknown_
         matches!(e, SignerError::FormatMarker { version: Some(8) }),
         "{e:?}"
     );
-    let e = say(&new.binary(), "error: unsupported format version: 9\n");
+    let e = say(&new.binary(), "error: unsupported format version: 99\n");
     assert!(
-        matches!(e, SignerError::FormatMarker { version: Some(9) }),
+        matches!(e, SignerError::FormatMarker { version: Some(99) }),
         "{e:?}"
     );
     let shown = e.to_string();
     assert!(
-        shown.contains("format 9") && !shown.contains('8'),
+        shown.contains("format 99") && !shown.contains('8'),
         "{shown}"
     );
     assert!(shown.contains(".prikk/FORMAT"), "{shown}");
@@ -944,9 +944,9 @@ fn the_same_sentence_from_a_prikk_that_reads_the_format_is_a_damaged_or_unknown_
     );
     // A number the table does not know is a marker on an old prikk too; a binary that does not say its version
     // is never taken to refuse anything.
-    let e = say(&old.binary(), "error: unsupported format version: 9\n");
+    let e = say(&old.binary(), "error: unsupported format version: 99\n");
     assert!(
-        matches!(e, SignerError::FormatMarker { version: Some(9) }),
+        matches!(e, SignerError::FormatMarker { version: Some(99) }),
         "{e:?}"
     );
     let e = say(no_binary(), "error: unsupported format version: 8\n");
@@ -1096,7 +1096,7 @@ fn a_refusal_v1_for_a_damaged_marker_is_a_damaged_marker_for_verify_worktree_sta
     };
     for (id, message, version) in [
         ("refused", "unsupported format version: 8", Some(8)),
-        ("refused", "unsupported format version: 9", Some(9)),
+        ("refused", "unsupported format version: 99", Some(99)),
         ("damaged-repository", integrity, None),
         // T-3: the document's id is not checked; an id prikk has not used before changes nothing.
         ("a-new-id", "unsupported format version: 8", Some(8)),

@@ -831,7 +831,7 @@ fn a_damaged_or_unknown_format_marker_fails_the_verdict_and_flags_the_wiki() {
         Arc::new(Canned::of(vec![Err(
             inklkunn_prikk::StorageError::FormatMarker {
                 verb: "verify",
-                version: Some(9),
+                version: Some(99),
             },
         )]))
     };
@@ -845,7 +845,7 @@ fn a_damaged_or_unknown_format_marker_fails_the_verdict_and_flags_the_wiki() {
     );
     let said = c.operator.as_deref().unwrap_or_default();
     assert!(
-        said.contains("format 9") && said.contains(".prikk/FORMAT"),
+        said.contains("format 99") && said.contains(".prikk/FORMAT"),
         "{said}"
     );
     assert!(

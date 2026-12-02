@@ -745,10 +745,10 @@ fn prikk_0_60_0s_refusal_document_does_not_turn_a_damaged_marker_into_an_ordinar
             "marker 8",
         ),
         (
-            "unsupported format version: 9",
+            "unsupported format version: 99",
             "refused",
             Some((0, 60, 0)),
-            "marker 9",
+            "marker 99",
         ),
         (
             "unsupported format version: 8",
@@ -759,10 +759,10 @@ fn prikk_0_60_0s_refusal_document_does_not_turn_a_damaged_marker_into_an_ordinar
         (integrity, "damaged-repository", Some((0, 60, 0)), "marker"),
         // T-3: the document's id is not checked; an id prikk has not used before changes nothing.
         (
-            "unsupported format version: 9",
+            "unsupported format version: 99",
             "a-new-id",
             Some((0, 61, 0)),
-            "marker 9",
+            "marker 99",
         ),
         (integrity, "a-new-id", Some((0, 61, 0)), "marker"),
         (
@@ -788,9 +788,9 @@ fn prikk_0_60_0s_refusal_document_does_not_turn_a_damaged_marker_into_an_ordinar
                 },
             )
             | (
-                "marker 9",
+                "marker 99",
                 StorageError::FormatMarker {
-                    version: Some(9), ..
+                    version: Some(99), ..
                 },
             )
             | ("mismatch 8", StorageError::UnsupportedFormat { version: 8, .. })
@@ -935,9 +935,28 @@ fn prikks_unsupported_format_sentence_is_a_mismatch_only_where_the_running_prikk
             "{said}"
         );
     }
-    // A number the table knows nothing about is a marker this build cannot judge, on any prikk, and the sentence names
-    // the number prikk gave, never a fixed 8.
-    for (what, prikk) in [("0.57.0", V057), ("0.55.0", V055)] {
+    // W-2: format 9 is read from prikk 0.61.0 on, so prikk 0.54.0 to 0.60.0 refusing it is the operator's mismatch, and
+    // the sentence names the first prikk that reads it; from 0.61.0 on, or from a prikk whose version is not known, the
+    // same words are a marker this build cannot judge.
+    for prikk in [V055, V057, V059, Some((0, 60, 0))] {
+        let e = format_failure("error: unsupported format version: 9\n", prikk);
+        assert!(
+            matches!(
+                e,
+                StorageError::UnsupportedFormat {
+                    verb: "tree",
+                    version: 9
+                }
+            ),
+            "{prikk:?}: {e:?}"
+        );
+        let said = e.to_string();
+        assert!(
+            said.contains("format 9") && said.contains("0.61.0") && !said.contains("damaged"),
+            "{said}"
+        );
+    }
+    for prikk in [Some((0, 61, 0)), Some((0, 62, 0)), None] {
         let e = format_failure("error: unsupported format version: 9\n", prikk);
         assert!(
             matches!(
@@ -947,10 +966,25 @@ fn prikks_unsupported_format_sentence_is_a_mismatch_only_where_the_running_prikk
                     version: Some(9)
                 }
             ),
+            "{prikk:?}: {e:?}"
+        );
+    }
+    // A number the table knows nothing about is a marker this build cannot judge, on any prikk, and the sentence names
+    // the number prikk gave, never a fixed 8.
+    for (what, prikk) in [("0.57.0", V057), ("0.55.0", V055)] {
+        let e = format_failure("error: unsupported format version: 99\n", prikk);
+        assert!(
+            matches!(
+                e,
+                StorageError::FormatMarker {
+                    verb: "tree",
+                    version: Some(99)
+                }
+            ),
             "{what}: {e:?}"
         );
         let said = e.to_string();
-        assert!(said.contains("format 9"), "{said}");
+        assert!(said.contains("format 99"), "{said}");
         assert!(!said.contains('8'), "{said}");
     }
     // Whatever else it says is a refusal or damage as before: a name the repository's contributors chose, a longer
@@ -1081,6 +1115,39 @@ fn prikks_integrity_error_for_a_marker_that_is_not_a_number_is_a_format_marker_o
             assert!(
                 text.contains(".prikk/FORMAT") && text.contains("not a format number"),
                 "{text}"
+            );
+        }
+    }
+    // W-1, measured on the published 0.61.0 and 0.62.0 with `.prikk/FORMAT` holding `x\n` and an empty file: the two new
+    // sentences, a damaged marker that names no number, on those prikks and on every other.
+    for (what, said) in [
+        (
+            "not well formed",
+            "error: integrity error: the repository format marker .prikk/FORMAT holds \"x\\n\", which is not a well-formed format marker (one of 6, 7, 8 or 9 followed by a newline): `prikk format upgrade` verifies the repository and writes format 9 (the number it held is not known, and prikk before 0.61.0 does not open format 9); or restore a sound copy of the sealed history: `prikk setup <new-dir>`, then, in <new-dir>, `prikk archive verify <backup>` and `prikk archive import <backup> --adopt` (or `prikk bundle import --input <bundle>` for one branch); the key that sealed the history must be adopted in <new-dir> (`archive verify` reports it). Only sealed history travels in a backup: a commit still waiting for a `prikk seal` is made again there\n",
+        ),
+        (
+            "lost",
+            "error: integrity error: the format marker is lost (.prikk/FORMAT is empty): `prikk format upgrade` verifies the repository and writes format 9 (prikk before 0.61.0 does not open format 9); or restore a sound copy of the sealed history: `prikk setup <new-dir>`, then, in <new-dir>, `prikk archive verify <backup>` and `prikk archive import <backup> --adopt` (or `prikk bundle import --input <bundle>` for one branch); the key that sealed the history must be adopted in <new-dir> (`archive verify` reports it). Only sealed history travels in a backup: a commit still waiting for a `prikk seal` is made again there\n",
+        ),
+    ] {
+        for prikk in [
+            V055,
+            V057,
+            Some((0, 60, 0)),
+            Some((0, 61, 0)),
+            Some((0, 62, 0)),
+            None,
+        ] {
+            let e = format_failure(said, prikk);
+            assert!(
+                matches!(
+                    e,
+                    StorageError::FormatMarker {
+                        verb: "tree",
+                        version: None
+                    }
+                ),
+                "{what} / {prikk:?}: {e:?}"
             );
         }
     }

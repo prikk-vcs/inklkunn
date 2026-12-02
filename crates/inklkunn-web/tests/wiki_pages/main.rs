@@ -903,12 +903,12 @@ async fn a_format_marker_prikk_will_not_read_is_could_not_be_read_now_and_the_op
     w.fake
         .fail_views(Some(inklkunn_prikk::StorageError::FormatMarker {
             verb: "branch",
-            version: Some(9),
+            version: Some(99),
         }));
     let a = get(&w, "/handbook/Home").await;
     assert_eq!(a.status, StatusCode::SERVICE_UNAVAILABLE);
     assert!(a.body.contains("This page could not be read now"));
-    for operator_word in ["format 9", "unsupported", "marker", "backup", "damaged"] {
+    for operator_word in ["format 99", "unsupported", "marker", "backup", "damaged"] {
         assert!(
             !a.body.to_lowercase().contains(operator_word),
             "a reader is told nothing of the cause ({operator_word}): {}",
