@@ -65,6 +65,7 @@ jobs:
           rustup default 1.99.1
           rustc --version && cargo --version
       - name: Install the test-only prikk (checksum recorded in this file), first, so that it comes after the floor on PATH
+        timeout-minutes: 5
         run: |
           set -euo pipefail
           T=x86_64-unknown-linux-gnu
@@ -74,6 +75,7 @@ jobs:
           test "$("$HOME/.local/prikk-test/bin/prikk" --version)" = "prikk ${PRIKK_TEST_VERSION}"
           echo "$HOME/.local/prikk-test/bin" >> "$GITHUB_PATH"
       - name: Install the 0.2.0 release the upgrade test starts from (checksum recorded in this file)
+        timeout-minutes: 5
         run: |
           set -euo pipefail
           T=x86_64-unknown-linux-gnu
@@ -84,6 +86,7 @@ jobs:
           test "${V#inklkunn 0.2.0 (commit }" != "$V" || { echo "the asset is not inklkunn 0.2.0: $V" >&2; exit 1; }
           echo "$HOME/.local/inklkunn-0.2.0/bin" >> "$GITHUB_PATH"
       - name: Install the 0.3.0 release the upgrade test starts from (checksum recorded in this file)
+        timeout-minutes: 5
         run: |
           set -euo pipefail
           T=x86_64-unknown-linux-gnu
@@ -94,6 +97,7 @@ jobs:
           test "${V#inklkunn 0.3.0 (commit }" != "$V" || { echo "the asset is not inklkunn 0.3.0: $V" >&2; exit 1; }
           echo "$HOME/.local/inklkunn-0.3.0/bin" >> "$GITHUB_PATH"
       - name: Install the 0.4.0 release the upgrade test starts from (checksum recorded in this file)
+        timeout-minutes: 5
         run: |
           set -euo pipefail
           T=x86_64-unknown-linux-gnu
@@ -104,6 +108,7 @@ jobs:
           test "${V#inklkunn 0.4.0 (commit }" != "$V" || { echo "the asset is not inklkunn 0.4.0: $V" >&2; exit 1; }
           echo "$HOME/.local/inklkunn-0.4.0/bin" >> "$GITHUB_PATH"
       - name: Install the 0.5.0 release the upgrade test starts from (checksum recorded in this file)
+        timeout-minutes: 5
         run: |
           set -euo pipefail
           T=x86_64-unknown-linux-gnu
@@ -114,6 +119,7 @@ jobs:
           test "${V#inklkunn 0.5.0 (commit }" != "$V" || { echo "the asset is not inklkunn 0.5.0: $V" >&2; exit 1; }
           echo "$HOME/.local/inklkunn-0.5.0/bin" >> "$GITHUB_PATH"
       - name: Install prikk at the floor (checksum recorded in this file) and the sandbox tools
+        timeout-minutes: 5
         run: |
           set -euo pipefail
           sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap util-linux
