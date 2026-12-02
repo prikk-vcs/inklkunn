@@ -70,8 +70,8 @@ use super::knowledge::{
     SURVEY, approve_and_accept, attach, curate, ids_after, signed_into_history,
 };
 use super::upgrade::{
-    OldServer, bare_world, binary_0_4_0, first_difference, masked, old_cli, old_invite,
-    pages_to_compare, redeem, schema_of, settled, stylesheet_of,
+    OldServer, age_the_creation_check, bare_world, binary_0_4_0, first_difference, masked, old_cli,
+    old_invite, pages_to_compare, redeem, schema_of, settled, stylesheet_of,
 };
 use super::*;
 
@@ -564,6 +564,7 @@ fn a_directory_made_by_the_0_4_0_binary_is_opened_by_this_tree_and_its_wikis_beh
     ]
     .map(|role| old_invite(&old, &world, role));
 
+    age_the_creation_check(&world);
     let started = now();
     let server = OldServer::start(&old, &world);
     let banner = std::fs::read_to_string(&server.log).unwrap();
@@ -824,7 +825,7 @@ fn a_directory_made_by_the_0_4_0_binary_is_opened_by_this_tree_and_its_wikis_beh
         help.body
     );
     say("0.4.0: Help is protected for a day: only an admin may accept a change to it");
-    settled(&mut reader, started);
+    settled(&world, started);
 
     // ---- 0.4.0's own output, for the comparison: what each kind of reader was shown, before the process stops
     let history = reader.get("/handbook/-/history/Help");

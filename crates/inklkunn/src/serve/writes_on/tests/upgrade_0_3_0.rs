@@ -42,8 +42,8 @@ use super::knowledge::{
     signed_into_history,
 };
 use super::upgrade::{
-    OldServer, bare_world, binary_0_3_0, capture, first_difference, masked, old_cli, old_invite,
-    pages_to_compare, redeem, schema_of, settled, stylesheet_of,
+    OldServer, age_the_creation_check, bare_world, binary_0_3_0, capture, first_difference, masked,
+    old_cli, old_invite, pages_to_compare, redeem, schema_of, settled, stylesheet_of,
 };
 use super::*;
 
@@ -173,6 +173,7 @@ fn a_directory_made_by_the_0_3_0_binary_is_migrated_to_schema_19_and_its_wikis_b
     let contributor_link = old_invite(&old, &world, Role::Contributor);
     let reviewer_link = old_invite(&old, &world, Role::Reviewer);
 
+    age_the_creation_check(&world);
     let started = now();
     let server = OldServer::start(&old, &world);
     let banner = std::fs::read_to_string(&server.log).unwrap();
@@ -230,7 +231,7 @@ fn a_directory_made_by_the_0_3_0_binary_is_migrated_to_schema_19_and_its_wikis_b
     assert_eq!(made.status, 303, "{}\n{}", made.head, made.body);
     // An open proposal.
     let p2 = propose_edit(&mut noor, "Help", "Say that it says so", say_so);
-    settled(&mut reader, started);
+    settled(&world, started);
 
     // 0.3.0's own output, for the comparison: the pages and the stylesheet, as its process served them.
     let block = {

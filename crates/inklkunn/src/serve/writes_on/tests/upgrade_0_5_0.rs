@@ -21,7 +21,8 @@
 use super::api::API;
 use super::knowledge::{approve_and_accept, ids_after, signed_into_history};
 use super::upgrade::{
-    OldServer, bare_world, binary_0_5_0, old_cli, old_invite, redeem, schema_of, settled,
+    OldServer, age_the_creation_check, bare_world, binary_0_5_0, old_cli, old_invite, redeem,
+    schema_of, settled,
 };
 use super::*;
 
@@ -85,6 +86,7 @@ fn a_store_the_0_5_0_binary_made_gets_the_window_indexes_here_and_is_read_again_
     let maintainer_link = old_invite(&old, &world, Role::Maintainer);
     let contributor_link = old_invite(&old, &world, Role::Contributor);
 
+    age_the_creation_check(&world);
     let started = now();
     let server = OldServer::start(&old, &world);
     let mut maya = redeem(&server, &maintainer_link, "maya", "Maya Maintainer");
@@ -93,7 +95,7 @@ fn a_store_the_0_5_0_binary_made_gets_the_window_indexes_here_and_is_read_again_
     signed_into_history(&approve_and_accept(&mut maya, &decided));
     let open = propose_edit(&mut noor, "Help", "Say that it says so", say_so);
     let mut reader = server.browser();
-    settled(&mut reader, started);
+    settled(&world, started);
     let (listed_by_0_5_0, feed_by_0_5_0) = windows(&mut reader);
     for id in [&decided, &open] {
         assert!(
@@ -326,6 +328,7 @@ fn a_backup_taken_by_this_tree_of_the_store_the_0_5_0_binary_made_changes_nothin
     assert_eq!(status, 0, "{err}");
     let maintainer_link = old_invite(&old, &world, Role::Maintainer);
     let contributor_link = old_invite(&old, &world, Role::Contributor);
+    age_the_creation_check(&world);
     let started = now();
     let server = OldServer::start(&old, &world);
     let mut maya = redeem(&server, &maintainer_link, "maya", "Maya Maintainer");
@@ -334,7 +337,7 @@ fn a_backup_taken_by_this_tree_of_the_store_the_0_5_0_binary_made_changes_nothin
     signed_into_history(&approve_and_accept(&mut maya, &decided));
     let open = propose_edit(&mut noor, "Help", "Say that it says so", say_so);
     let mut reader = server.browser();
-    settled(&mut reader, started);
+    settled(&world, started);
     let (listed_by_0_5_0, feed_by_0_5_0) = windows(&mut reader);
     for id in [&decided, &open] {
         assert!(listed_by_0_5_0.contains(id), "{listed_by_0_5_0:?}");

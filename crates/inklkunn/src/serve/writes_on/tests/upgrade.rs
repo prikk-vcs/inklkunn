@@ -530,23 +530,66 @@ pub(super) fn schema_of(store: &Path) -> i64 {
     .unwrap()
 }
 
-/// Wait for the check after a seal to be recorded, so that stopping the server does not interrupt it.
-pub(super) fn settled(reader: &mut Browser, since: i64) {
+/// W-7: the check that wiki creation recorded, put far back, **before** the earlier release's server starts. Creation verifies the new
+/// repository and records *verified* at that moment, and a release's follow-up check after a change is turned away when the last check
+/// is under a minute old (`MIN_RECHECK_SECS`, in every release these tests run): so with the creation's check left as it is, the check
+/// after the first change is never taken (nothing is recorded for it), the verification page keeps the creation's time, and a wait for
+/// "a check after the change" is satisfied or not by which clock minute the creation fell in (CI run 46909606453: creation at 15:11:59,
+/// the test's start at 15:12:00, 60 seconds of a page that said 15:11). With the creation's check aged, the check after the first change
+/// is taken, and what it records (`verification_at`, in seconds) can only be later than the time the test started. The same as
+/// `World::new` does in-process. **Raw SQL, and not `SqliteStore`**: opening the store through this tree would migrate an older
+/// release's store and make the window indexes, which the upgrade tests must see done by this tree's server and by nothing before it.
+/// Call it after the release's `wiki create` and before its `serve`: with no server running there is no one to write beside.
+pub(super) fn age_the_creation_check(world: &World) {
+    let db = rusqlite::Connection::open_with_flags(
+        world.settings.store_path(),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )
+    .unwrap();
+    let aged = db
+        .execute(
+            "UPDATE wikis SET verification_at = ?1 WHERE verification_at IS NOT NULL",
+            [AGED_CHECK],
+        )
+        .unwrap();
+    assert_eq!(aged, 1, "the creation of one wiki recorded one check");
+}
+
+/// The time the creation's check is put at by [`age_the_creation_check`]: long before any test of this tree runs.
+const AGED_CHECK: i64 = 1_000;
+
+/// Wait for the check after a seal to be recorded, so that stopping the server does not interrupt it: **the check's own record**, read
+/// from the store (seconds, not the page's minutes), is a time at or after `since`, the moment the test started. Only a check taken after
+/// that can say so, once [`age_the_creation_check`] has put the creation's out of the way; a check that could not run (the gate was busy,
+/// prikk was out of limits) records an *attempt* instead of a verdict, and it too says the follow-up has finished, so either is the event.
+/// Read-only: a server that is writing is read beside.
+///
+/// What this still depends on is time: the first check after the first change is the one seen, and a later change's check is turned away
+/// when it follows within a minute; a test that changes the wiki more than a minute after its first change has a check in flight here that
+/// nothing waits for.
+pub(super) fn settled(world: &World, since: i64) {
+    let store = world.settings.store_path();
     until_seeing("the check after the change", || {
-        let page = reader.get("/handbook/-/verification");
-        let checked = page
-            .body
-            .split_once("Last checked: ")
-            .and_then(|(_, after)| after.split_once('.'))
-            .is_some_and(|(at, _)| at >= utc_minutes(since).as_str());
-        if checked {
+        let db = rusqlite::Connection::open_with_flags(
+            &store,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(|e| format!("the store could not be read: {e}"))?;
+        let (verdict, attempt): (Option<i64>, Option<i64>) = db
+            .query_row("SELECT verification_at, attempt_at FROM wikis", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .map_err(|e| format!("the wiki's record could not be read: {e}"))?;
+        if [verdict, attempt]
+            .into_iter()
+            .flatten()
+            .any(|at| at >= since)
+        {
             Ok(())
         } else {
             Err(format!(
-                "status {}, wanted a check at or after {}:\n{}",
-                page.status,
-                utc_minutes(since),
-                page.body
+                "the last verdict is at {verdict:?} and the last attempt that could not run is at {attempt:?}; a check at or after {since} ({}) is wanted",
+                utc_minutes(since)
             ))
         }
     });
@@ -654,6 +697,7 @@ fn a_directory_made_by_the_0_2_0_binary_is_opened_migrated_and_used_by_this_tree
     let maintainer_link = old_invite(&old, &world, Role::Maintainer);
     let contributor_link = old_invite(&old, &world, Role::Contributor);
 
+    age_the_creation_check(&world);
     let started = now();
     let server = OldServer::start(&old, &world);
     let banner = std::fs::read_to_string(&server.log).unwrap();
@@ -683,7 +727,7 @@ fn a_directory_made_by_the_0_2_0_binary_is_opened_migrated_and_used_by_this_tree
         accepted.body
     );
     let mut reader = server.browser();
-    settled(&mut reader, started);
+    settled(&world, started);
     let help = reader.get(HELP);
     assert!(help.body.contains(READING_AFTER), "{}", help.body);
     assert!(!help.body.contains(TRUST_AFTER), "{}", help.body);
