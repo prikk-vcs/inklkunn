@@ -84,8 +84,8 @@ use super::{Signer, SignerError, ks};
 use crate::KeyAuthority;
 use crate::key_store::{Excused, MAX_EXCUSED_SUBJECTS, MAX_RECORDED_VIEWS, RecordedTip, Retiring};
 use crate::writes::{
-    PublicationTrust, VerifyRun, checked_publication_trust_records, parse_publication_trust,
-    parse_sealed_blocks_once, pending_cleanup_findings,
+    PublicationTrust, TrustListing, VerifyRun, checked_publication_trust_records,
+    parse_publication_trust, parse_sealed_blocks_once, pending_cleanup_findings,
 };
 
 pub mod trail;
@@ -807,6 +807,26 @@ impl Signer {
         }
     }
 
+    /// What the repository trusts now (W-3): its whole trust list, or, where prikk refuses the list because the current
+    /// branch is closed (a format-9 repository, prikk 0.61.0 and later: an act of the key being retired can do that, and
+    /// an act of that key must not stop its retirement), the keys among those the key record knows (the current key,
+    /// every superseded key and the one being retired), found one by one by `trust maintainer check`, which reads no
+    /// current-branch pointer. [`TrustListing::among`] says which one it is. Nothing is switched or written to make the
+    /// list readable, and any other failure of the list is its own.
+    pub(super) fn trust_listing(
+        &self,
+        repo: &std::path::Path,
+    ) -> Result<TrustListing, SignerError> {
+        let wiki = self.wiki_of(repo)?;
+        let meta = self.store.status(&wiki).map_err(ks)?;
+        let mut ids: Vec<String> = vec![meta.maintainer_key_id.clone()];
+        ids.extend(meta.superseded.iter().map(|s| s.maintainer_key_id.clone()));
+        if let Some(open) = &meta.retiring {
+            ids.push(open.maintainer_key_id.clone());
+        }
+        self.writes.trusted_maintainers_among(repo, &ids)
+    }
+
     /// The maintainer keys the repository trusts now, read for a `retiring` state: the retired key's public key and
     /// the sorted ids (the retired key and the new one among them). `NeedsRecovery`-free: a repository that does not
     /// list the retired key as trusted is [`SignerError::Refused`].
@@ -815,7 +835,7 @@ impl Signer {
         repo: &std::path::Path,
         retired_key: &str,
     ) -> Result<(String, Vec<String>), SignerError> {
-        let listing = self.writes.trusted_maintainers(repo)?;
+        let listing = self.trust_listing(repo)?.keys;
         let Some(retired) = listing.iter().find(|k| k.key_id == retired_key) else {
             return Err(SignerError::Refused(format!(
                 "the key {retired_key} is not trusted in the repository, so there is no retirement to begin{NOTHING_CHANGED}"
@@ -948,8 +968,8 @@ impl Signer {
     ) -> Result<Vec<String>, SignerError> {
         self.wiki_of(repo)?;
         Ok(self
-            .writes
-            .trusted_maintainers(repo)?
+            .trust_listing(repo)?
+            .keys
             .into_iter()
             .map(|k| k.key_id)
             .collect())
@@ -976,8 +996,8 @@ impl Signer {
         };
         let key = retiring.maintainer_key_id.as_str();
         if self
-            .writes
-            .trusted_maintainers(repo)?
+            .trust_listing(repo)?
+            .keys
             .iter()
             .any(|k| k.key_id == key)
         {
@@ -1036,7 +1056,10 @@ impl Signer {
             ));
         };
         let key = retiring.maintainer_key_id.clone();
-        let listing = self.writes.trusted_maintainers(repo).map_err(|e| {
+        let TrustListing {
+            keys: listing,
+            among,
+        } = self.trust_listing(repo).map_err(|e| {
             SignerError::Unavailable(format!(
                 "the repository's trusted maintainer keys could not be read ({e}); nothing was changed; run `{}` again",
                 finish_retirement_command(&wiki)
@@ -1082,12 +1105,19 @@ impl Signer {
                     abandon_text(&wiki, &key)
                 )));
             }
-            // W5: the trust list is the list the retirement began from, without the retired key.
+            // W5: the trust list is the list the retirement began from, without the retired key. Where prikk refused
+            // the list (W-3: a closed current branch) only the keys the key record knows were looked at, and only
+            // those are compared: a key adopted outside inklkunn cannot be seen then.
             let mut expected: Vec<&str> = retiring
                 .trusted_maintainers
                 .iter()
                 .map(String::as_str)
                 .filter(|id| *id != key)
+                .filter(|id| {
+                    among
+                        .as_ref()
+                        .is_none_or(|asked| asked.iter().any(|a| a == id))
+                })
                 .collect();
             let mut actual: Vec<&str> = listing.iter().map(|k| k.key_id.as_str()).collect();
             expected.sort_unstable();
@@ -1152,11 +1182,14 @@ impl Signer {
         };
         let key = retiring.maintainer_key_id;
         let again = format!("run `{}` again", abandon_retirement_command(&wiki));
-        let listing = self.writes.trusted_maintainers(repo).map_err(|e| {
-            SignerError::Unavailable(format!(
-                "the repository's trusted maintainer keys could not be read ({e}); nothing was changed; {again}"
-            ))
-        })?;
+        let listing = self
+            .trust_listing(repo)
+            .map_err(|e| {
+                SignerError::Unavailable(format!(
+                    "the repository's trusted maintainer keys could not be read ({e}); nothing was changed; {again}"
+                ))
+            })?
+            .keys;
         // Still trusted means the id **and** the public key the retirement began with (X4).
         let trusted = match listing.iter().find(|k| k.key_id == key) {
             Some(k) if k.public_key == retiring.maintainer_public_key => true,
@@ -1190,11 +1223,14 @@ impl Signer {
                     "putting the key {key} back into the repository's trust failed ({e}); the retirement stays begun, and the key may or may not have been added; {again}, which looks at the trust list first"
                 )));
             }
-            let listed = self.writes.trusted_maintainers(repo).map_err(|e| {
-                SignerError::Unavailable(format!(
-                    "the key {key} was added to the repository's trust, but the trust list could not be read afterwards ({e}); the retirement stays begun; {again}, which looks at the trust list first"
-                ))
-            })?;
+            let listed = self
+                .trust_listing(repo)
+                .map_err(|e| {
+                    SignerError::Unavailable(format!(
+                        "the key {key} was added to the repository's trust, but the trust list could not be read afterwards ({e}); the retirement stays begun; {again}, which looks at the trust list first"
+                    ))
+                })?
+                .keys;
             if !listed
                 .iter()
                 .any(|k| k.key_id == key && k.public_key == retiring.maintainer_public_key)

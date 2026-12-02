@@ -327,6 +327,76 @@ pub(crate) fn parse_trust_list(bytes: &[u8]) -> Result<Vec<TrustedKey>, SignerEr
     Ok(out)
 }
 
+/// What the repository trusts, as far as it could be read (W-3).
+///
+/// Normally the whole list (`trust maintainer list`). In a **format-9 repository whose current branch is closed**, prikk
+/// 0.61.0 and later refuse the list altogether (`precondition not met: .prikk/current-branch names <branch>, which is
+/// closed`), and whoever closed the branch may be a key being retired: an act of the key must not stop its
+/// retirement. The listing is then made from `trust maintainer check` (which does not read the pointer) for the ids the
+/// caller knows, and says so in [`TrustListing::among`]: it is exact for those ids and blind to any other adopted key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TrustListing {
+    /// The adopted keys found: all of them, or those among [`TrustListing::among`].
+    pub(crate) keys: Vec<TrustedKey>,
+    /// `None` when prikk listed every adopted key; the ids that were asked about when it refused to list them.
+    pub(crate) among: Option<Vec<String>>,
+}
+
+/// The most key ids asked about one by one when prikk refuses the list (the key record holds at most this many).
+const MAX_ASKED: usize = 1024;
+
+/// Is `why` prikk's refusal of a read because the repository's current branch is closed (the rule is old, prikk 0.42.0;
+/// its words have not changed through 0.62.0)? Both halves of the sentence are required: any other refusal is not this.
+pub(crate) fn current_branch_is_closed(why: &str) -> bool {
+    why.contains(".prikk/current-branch names") && why.contains("which is closed")
+}
+
+/// Read `prikk trust maintainer check --key-id <id> --format json` (`trust-check-v1`, the same on prikk 0.54.0 to
+/// 0.62.0) strictly: `Some` with the public key when the key is adopted, `None` when it is not. The exit code (0
+/// adopted, 1 not) must agree with the report.
+fn parse_trust_check(
+    key_id: &str,
+    exit_ok: bool,
+    bytes: &[u8],
+) -> Result<Option<TrustedKey>, SignerError> {
+    let damaged = |what: &str| SignerError::Damaged(format!("`trust maintainer check` {what}"));
+    let value: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|_| damaged("printed no report"))?;
+    if value
+        .get("schema_version")
+        .and_then(serde_json::Value::as_str)
+        != Some("trust-check-v1")
+    {
+        return Err(damaged(
+            "printed a report of a schema this build does not read",
+        ));
+    }
+    if value.get("key_id").and_then(serde_json::Value::as_str) != Some(key_id) {
+        return Err(damaged("answered for another key id than the one asked"));
+    }
+    let trusted = value
+        .get("trusted")
+        .and_then(serde_json::Value::as_bool)
+        .ok_or_else(|| damaged("did not say whether the key is adopted"))?;
+    if trusted != exit_ok {
+        return Err(damaged("exited otherwise than its report says"));
+    }
+    if !trusted {
+        return Ok(None);
+    }
+    let public_key = value
+        .get("public_key")
+        .and_then(serde_json::Value::as_str)
+        .filter(|k| k.len() == 64 && k.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        .ok_or_else(|| {
+            damaged("named an adopted key without a public key of a shape prikk issues")
+        })?;
+    Ok(Some(TrustedKey {
+        key_id: key_id.to_owned(),
+        public_key: public_key.to_owned(),
+    }))
+}
+
 /// The write-verb runner over a sandbox and a key directory.
 #[derive(Debug, Clone)]
 pub(crate) struct Writes {
@@ -933,7 +1003,9 @@ impl Writes {
                 public_key_hex,
             ],
         )?;
-        let listed = self.trusted_maintainers(repo)?;
+        let listed = self
+            .trusted_maintainers_among(repo, &[key_id.to_owned()])?
+            .keys;
         if listed
             .iter()
             .any(|k| k.key_id == key_id && k.public_key == public_key_hex)
@@ -1084,6 +1156,91 @@ impl Writes {
     pub(crate) fn trusted_maintainers(&self, repo: &Path) -> Result<Vec<TrustedKey>, SignerError> {
         let out = self.read(repo, &["trust", "maintainer", "list", "--format", "json"])?;
         parse_trust_list(&out)
+    }
+
+    /// `prikk trust maintainer check --key-id <id> --format json` (read-only, no keys): the key as adopted, or `None`.
+    /// It reads no current-branch pointer (measured on prikk 0.54.0 to 0.62.0, W-3), so a closed branch does not stop
+    /// it. An id prikk would not accept as a key id is refused before anything runs.
+    pub(crate) fn trusted_maintainer_check(
+        &self,
+        repo: &Path,
+        key_id: &str,
+    ) -> Result<Option<TrustedKey>, SignerError> {
+        let shaped = !key_id.is_empty()
+            && key_id.len() <= 128
+            && key_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        if !shaped {
+            return Err(SignerError::Refused(
+                "a maintainer key id is ASCII letters, digits, `-` and `_`".to_owned(),
+            ));
+        }
+        let (run, ceiling) = self.run_raw(
+            &Mounts::read(repo, None),
+            Sizing::repo(repo),
+            &[
+                "trust",
+                "maintainer",
+                "check",
+                "--key-id",
+                key_id,
+                "--format",
+                "json",
+            ],
+        )?;
+        // Exit 1 is the answer *not adopted* and prints its report; any other exit is a refusal.
+        let reported = !run.timed_out
+            && !run.output_exceeded
+            && matches!(run.status.code(), Some(0 | 1))
+            && serde_json::from_slice::<serde_json::Value>(&run.stdout)
+                .ok()
+                .and_then(|v| {
+                    v.get("schema_version")
+                        .and_then(serde_json::Value::as_str)
+                        .map(|s| s == "trust-check-v1")
+                })
+                == Some(true);
+        if reported {
+            return parse_trust_check(key_id, run.status.success(), &run.stdout);
+        }
+        let out = report_outcome(&self.binary, "trust", run, ceiling)?;
+        parse_trust_check(key_id, true, &out)
+    }
+
+    /// What the repository trusts (W-3): `trust maintainer list` in full; where prikk refuses it because the current
+    /// branch is closed (a format-9 repository, prikk 0.61.0 and later), the keys among `ids` that
+    /// `trust maintainer check` finds adopted, with [`TrustListing::among`] saying so. Any other failure of the list is
+    /// its own, and nothing is read in its place.
+    pub(crate) fn trusted_maintainers_among(
+        &self,
+        repo: &Path,
+        ids: &[String],
+    ) -> Result<TrustListing, SignerError> {
+        let why = match self.trusted_maintainers(repo) {
+            Ok(keys) => return Ok(TrustListing { keys, among: None }),
+            Err(SignerError::Refused(why)) if current_branch_is_closed(&why) => why,
+            Err(other) => return Err(other),
+        };
+        let mut asked: Vec<String> = ids.to_vec();
+        asked.sort();
+        asked.dedup();
+        if asked.len() > MAX_ASKED {
+            return Err(SignerError::Refused(format!(
+                "{why}; and {} keys are known, more than the {MAX_ASKED} the signer asks about one by one",
+                asked.len()
+            )));
+        }
+        let mut keys = Vec::with_capacity(asked.len());
+        for id in &asked {
+            if let Some(key) = self.trusted_maintainer_check(repo, id)? {
+                keys.push(key);
+            }
+        }
+        Ok(TrustListing {
+            keys,
+            among: Some(asked),
+        })
     }
 
     /// `prikk doctor` with no repair flag, read-only and keyless. **The report is the answer on exit 1** (prikk

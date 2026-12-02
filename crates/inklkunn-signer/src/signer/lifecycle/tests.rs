@@ -1273,16 +1273,10 @@ impl World {
         public
     }
 
-    /// The maintainer key ids the repository trusts, sorted.
+    /// The maintainer key ids the repository trusts, sorted (the keys the key record knows, where prikk refuses the list
+    /// because the current branch is closed: W-3).
     fn trusted_ids(&self) -> Vec<String> {
-        let mut ids: Vec<String> = self
-            .signer
-            .writes
-            .trusted_maintainers(&self.repo)
-            .unwrap()
-            .into_iter()
-            .map(|k| k.key_id)
-            .collect();
+        let mut ids = self.signer.trusted_maintainer_ids(&self.repo).unwrap();
         ids.sort();
         ids
     }
