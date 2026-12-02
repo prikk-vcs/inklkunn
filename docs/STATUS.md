@@ -1150,6 +1150,7 @@
     - **W-3:** a key's retirement is refused after that key closed `heads/main` (High until measured);
     - **W-4:** test on 0.62.0, and the lead says what format 9 means;
     - **W-5:** `assessed_at`.
+    - **W-6:** a five-minute limit on each network step (CI run 46897519684 hung 40 minutes in `apt-get update`).
   - **R-8** (rehearsal, §7.7, the cut's date) runs on the W round's candidate. The cut stays 2026-12-18.
 
 ## Pending on the owner

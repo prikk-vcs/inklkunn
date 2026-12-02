@@ -1093,6 +1093,10 @@ The W round comes back **as the candidate**, in one request; R-8 is run on that 
   - **Check, and say what you find:** does any inklkunn path replace an existing wiki's repository by a fresh one (an import, a
     recovery)? Under 0.61.0 or later, that path moves the wiki to format 9 without a word. If it does, the lead says so.
 - **W-5 — `wiki-commons.yaml`'s `assessed_at`** is the day of R-7's reassessment, not `2026-11-26`.
+- **W-6 — A step limit on each network step before the tests.** CI run 46897519684 was cancelled at the 40-minute job limit:
+  `apt-get update` in *Install prikk at the floor … and the sandbox tools* hung for 40 minutes after fetching the index files (a
+  normal run takes about 13 s). Give `timeout-minutes: 5` to every step that fetches before the tests, in `ci.yml` and in
+  `release.yml`'s `gates` job: the apt install, the prikk downloads and the upgrade tests' release binaries. Nothing else changes.
 
 **Load:** prikk-facing, so five passes and the floor under rule 8: 0.55.0, shimmed off, 0.60.0, 0.61.0, 0.62.0, the floor 0.54.0.
 **Then R-8** (the architect): the rehearsal with V-5's limits, §7.7 re-verified, the cut's date.
