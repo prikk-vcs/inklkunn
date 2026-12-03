@@ -1676,6 +1676,7 @@ fn retiring_state() -> Retiring {
             "inklkunn-new-maintainer".to_owned(),
             "inklkunn-old-maintainer".to_owned(),
         ],
+        known_keys_only: false,
     }
 }
 
@@ -2028,4 +2029,115 @@ fn updating_the_plain_facts_keeps_the_seeds_and_cannot_change_a_key_id() {
         MAINTAINER_SEED
     );
     dir.finish().unwrap();
+}
+
+// ---- `known_keys_only` (Y-1): written only where it is true, and bound into the seal there
+
+/// [`retiring_meta`] sealed by the tree before the field (809a858a), under the key `derive(SECRET, [7; 16], CHEAP)`.
+const BEFORE_THE_FIELD: &str = r#"{
+  "format": "inklkunn-key-record/5",
+  "wiki": "01a23be3-e836-7317-b7bf-ab52750ee882",
+  "generation": 2,
+  "author_key_id": "inklkunn-01a23be3-e836-7317-b7bf-ab52750ee882-author",
+  "maintainer_key_id": "inklkunn-01a23be3-e836-7317-b7bf-ab52750ee882-maintainer",
+  "created_at": 1700000000,
+  "rotated_at": null,
+  "superseded": [
+    {
+      "generation": 1,
+      "maintainer_key_id": "inklkunn-old-maintainer",
+      "superseded_at": 1700000500,
+      "retired": false,
+      "views": [
+        {
+          "view": "heads/main",
+          "block_id": "abababababababababababababababababababababababababababababababab"
+        }
+      ]
+    }
+  ],
+  "retiring": {
+    "maintainer_key_id": "inklkunn-old-maintainer",
+    "signed_by_key": [
+      "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2"
+    ],
+    "checked_records": 7,
+    "views": [
+      {
+        "view": "heads/main",
+        "block_id": "abababababababababababababababababababababababababababababababab"
+      }
+    ],
+    "maintainer_public_key": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+    "trusted_maintainers": [
+      "inklkunn-new-maintainer",
+      "inklkunn-old-maintainer"
+    ]
+  },
+  "nonce": "75e02af1196dfa27d92860a4e091320c495530a3ca183ca5",
+  "sealed": "6a1de5cb2495875aa664f1d72e0a68dcfa494a942e6b5611f1e9de8b91960f6ceeebd80c5791ad899f8ca19bafa581e8e49a224b145cb4afbb39aef23c654ec1c129446dff5718dbb4a6a29ac0bec9b462014411bed50504f409a4b7c63fd181f64baf6f4dc251bba29e46270c32549a399a2d4018fbf7168114b3beaf066c93ba7694de832a471d406c25ff7fd637bf4d90906b2d49"
+}
+"#;
+
+fn frozen_key() -> MasterKey {
+    MasterKey::derive(SECRET.as_bytes(), &[7; 16], CHEAP).unwrap()
+}
+
+#[test]
+fn a_record_of_a_whole_list_is_byte_for_byte_what_it_was_before_the_field() {
+    let wiki = WikiId::parse("01a23be3-e836-7317-b7bf-ab52750ee882").unwrap();
+    // The seal of a record the earlier tree wrote still verifies: what is bound has not changed.
+    let (meta, seeds) = super::record::open(&frozen_key(), BEFORE_THE_FIELD, &wiki).unwrap();
+    assert_eq!(meta, retiring_meta(&wiki));
+    // And written again it is the same text but for the fresh nonce and what is sealed under it.
+    let again = super::record::seal(&frozen_key(), &meta, &seeds).unwrap();
+    let plain = |text: &str| -> Vec<String> {
+        text.lines()
+            .filter(|l| !l.contains("\"nonce\"") && !l.contains("\"sealed\""))
+            .map(str::to_owned)
+            .collect()
+    };
+    assert_eq!(plain(&again), plain(BEFORE_THE_FIELD));
+    assert!(!again.contains("known_keys_only"), "{again}");
+}
+
+#[test]
+fn the_mark_of_a_narrowed_retirement_is_bound_into_the_seal() {
+    let wiki = WikiId::new();
+    let mut marked = retiring_meta(&wiki);
+    marked.retiring.as_mut().unwrap().known_keys_only = true;
+    let unmarked = retiring_meta(&wiki);
+    let sealed = |m: &Meta| super::record::seal(&frozen_key(), m, &seeds()).unwrap();
+    let opened = |text: &str| super::record::open(&frozen_key(), text, &wiki).map(|(m, _)| m);
+    let edited = |text: &str, value: Option<serde_json::Value>| {
+        let mut v: serde_json::Value = serde_json::from_str(text).unwrap();
+        let state = v.pointer_mut("/retiring").unwrap().as_object_mut().unwrap();
+        match value {
+            Some(value) => state.insert("known_keys_only".to_owned(), value),
+            None => state.remove("known_keys_only"),
+        };
+        serde_json::to_string(&v).unwrap()
+    };
+    let with = sealed(&marked);
+    assert!(with.contains("\"known_keys_only\": true"), "{with}");
+    assert_eq!(opened(&with).unwrap(), marked);
+    let without = sealed(&unmarked);
+    assert_eq!(opened(&without).unwrap(), unmarked);
+    for (what, bad) in [
+        ("the mark removed", edited(&with, None)),
+        ("the mark added", edited(&without, Some(true.into()))),
+        ("the mark made false", edited(&with, Some(false.into()))),
+        ("a false mark added", edited(&without, Some(false.into()))),
+        (
+            "an empty mark added",
+            edited(&without, Some(serde_json::Value::Null)),
+        ),
+    ] {
+        assert!(
+            matches!(opened(&bad), Err(KeyStoreError::Record(_))),
+            "{what}: {:?}",
+            opened(&bad)
+        );
+    }
 }

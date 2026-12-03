@@ -190,7 +190,12 @@ the removal, or the removal failed) it takes a fresh `verify` (which must pass, 
 again from it, **removes the key from the trust store itself**, and goes on. If the key is *already removed* it requires
 that every view's newest block is the one the state kept and that the maintainer keys the repository trusts are exactly
 the ones it trusted then, less the retired key (a key added or removed outside inklkunn in between would have its blocks
-recorded under this retirement). Then it takes the `verify` after the removal and records its findings exactly as the
+recorded under this retirement). **On prikk 0.61.0 and later, a format-9 repository whose current branch is closed will not
+list its trust store**; inklkunn then asks about each key its key record knows, one by one, and says so (*prikk would not
+list the trust store (the current branch is closed); only the keys this wiki's key record knows were compared.*). A
+retirement **begun** that way is marked in the key record, and `finish-retirement` compares those keys only, even when the
+list reads again by then: a key adopted outside inklkunn is not seen either way, and nothing is said about one. While such
+a retirement is unfinished, **the 0.5.0 binary does not read that wiki's key record**. Then it takes the `verify` after the removal and records its findings exactly as the
 retirement itself would have, and clears the state. It **records nothing and keeps the state** when `verify` cannot run or
 is not a clean publication-trust failure, when the count of what prikk checked differs, when the repository changed
 outside inklkunn, and when **anything is untraceable** (compromise runbook, step 4: a late block, a ref state or a tag

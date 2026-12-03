@@ -1225,6 +1225,133 @@ fn a_retirement_begun_with_the_whole_list_is_finished_where_prikk_then_refuses_t
 }
 
 #[test]
+fn a_retirement_begun_over_the_known_keys_is_finished_over_them_though_the_list_now_reads() {
+    // Y-1 (X-2's story): a key adopted outside inklkunn long ago is not seen where the retirement begins (prikk would
+    // not list), the retirement stops unfinished, and the list reads again. Finishing compares the keys the record
+    // knows, says so, and claims no change the begin could not have seen: not for that key, and not for one adopted
+    // since.
+    for since in [false, true] {
+        let Some(w) = world(&format!("y1-foreign-{since}")) else {
+            return;
+        };
+        w.adopt_other_key("long-ago-maintainer");
+        let (ctl, signer) = w.faulty();
+        std::fs::write(ctl.join("list-closed"), "").unwrap();
+        std::fs::write(ctl.join("verify-dies"), "").unwrap();
+        let rotation = w.retire(&signer);
+        w.assert_unfinished(&rotation);
+        assert!(rotation.narrowed, "{rotation:?}");
+        let state = w.facts().retiring.unwrap();
+        assert!(state.known_keys_only);
+        assert!(
+            !state
+                .trusted_maintainers
+                .contains(&"long-ago-maintainer".to_owned()),
+            "{state:?}"
+        );
+        std::fs::remove_file(ctl.join("verify-dies")).unwrap();
+        std::fs::remove_file(ctl.join("list-closed")).unwrap();
+        if since {
+            w.adopt_other_key("since-maintainer");
+        }
+        // A finish that cannot be made for another cause says what was compared, and claims no change of the keys.
+        std::fs::write(ctl.join("count-missing-after"), "").unwrap();
+        let r = w.finish(&signer);
+        assert!(
+            matches!(&r, Err(SignerError::Refused(why))
+                if why.contains(crate::NARROWED_SENTENCE) && !why.contains("outside inklkunn")),
+            "{r:?}"
+        );
+        std::fs::remove_file(ctl.join("count-missing-after")).unwrap();
+        let done = w.finish(&signer).unwrap();
+        assert!(done.narrowed, "{done:?}");
+        w.assert_finished(&done, &rotation);
+    }
+}
+
+#[test]
+fn a_known_key_removed_since_a_narrowed_begin_is_still_a_change() {
+    // Y-1: over the keys the record knows both looks are whole, so a difference there is a real one.
+    let Some(w) = world("y1-known-removed") else {
+        return;
+    };
+    let (ctl, signer) = w.faulty();
+    std::fs::write(ctl.join("list-closed"), "").unwrap();
+    std::fs::write(ctl.join("verify-dies"), "").unwrap();
+    let rotation = w.retire(&signer);
+    w.assert_unfinished(&rotation);
+    std::fs::remove_file(ctl.join("verify-dies")).unwrap();
+    std::fs::remove_file(ctl.join("list-closed")).unwrap();
+    // Another key stays in trust (prikk refuses to remove the last), and then the current key goes, by hand.
+    w.adopt_other_key("other-maintainer");
+    let current = w.facts().maintainer_key_id;
+    let o = w.prikk(&["trust", "maintainer", "remove", "--key-id", &current]);
+    assert!(o.status.success());
+    let before = w.facts();
+    let r = w.finish(&signer);
+    assert!(
+        matches!(&r, Err(SignerError::Refused(why))
+            if why.contains("outside inklkunn") && why.contains(crate::NARROWED_SENTENCE)),
+        "{r:?}"
+    );
+    assert_eq!(w.facts(), before);
+}
+
+#[test]
+fn a_retirement_begun_again_is_marked_by_its_own_look_and_abandoning_clears_it() {
+    // Y-1 with W2: with the key still trusted, `finish-retirement` writes the state anew; it is `known_keys_only`
+    // exactly when that look was, whatever the one before it was. `abandon-retirement` leaves nothing of it.
+    for narrow_first in [true, false] {
+        let Some(w) = world(&format!("y1-again-{narrow_first}")) else {
+            return;
+        };
+        let (ctl, signer) = w.faulty();
+        let closed = ctl.join("list-closed");
+        let set = |narrow: bool| {
+            if narrow {
+                std::fs::write(&closed, "").unwrap();
+            } else {
+                let _ = std::fs::remove_file(&closed);
+            }
+        };
+        set(narrow_first);
+        std::fs::write(ctl.join("remove-fails"), "").unwrap();
+        let rotation = w.retire(&signer);
+        assert_eq!(rotation.narrowed, narrow_first);
+        assert_eq!(
+            w.facts().retiring.unwrap().known_keys_only,
+            narrow_first,
+            "begun"
+        );
+        set(!narrow_first);
+        let r = w.finish(&signer);
+        assert!(matches!(&r, Err(SignerError::Refused(_))), "{r:?}");
+        assert_eq!(
+            w.facts().retiring.unwrap().known_keys_only,
+            !narrow_first,
+            "begun again"
+        );
+        // Given up, the state is gone with its mark.
+        let done = w.abandon(&signer).unwrap();
+        assert!(!done.restored);
+        assert!(w.facts().retiring.is_none());
+    }
+    // Begun narrowed and begun again where the list reads: nothing is narrowed any more.
+    let Some(w) = world("y1-again-whole") else {
+        return;
+    };
+    let (ctl, signer) = w.faulty();
+    std::fs::write(ctl.join("list-closed"), "").unwrap();
+    std::fs::write(ctl.join("remove-fails"), "").unwrap();
+    let rotation = w.retire(&signer);
+    std::fs::remove_file(ctl.join("list-closed")).unwrap();
+    std::fs::remove_file(ctl.join("remove-fails")).unwrap();
+    let done = w.finish(&signer).unwrap();
+    assert!(done.removed_now && !done.narrowed, "{done:?}");
+    w.assert_finished(&done, &rotation);
+}
+
+#[test]
 fn the_trusted_keys_must_be_the_ones_the_retirement_began_with_less_the_retired_key() {
     // W5: a maintainer key added or removed outside inklkunn while the retirement is unfinished would have its blocks,
     // ref states and ref updates recorded under this retirement. Finishing requires the trust list to be exactly the

@@ -39,6 +39,13 @@
 //! keys the repository trusted when the state was written (so that finishing can require the trust list to be exactly
 //! that list without the retired key). Every record written is `/5`.
 //!
+//! **`known_keys_only`** (still `/5`) is written inside `retiring` **only** when the retirement began while prikk would
+//! not list the trust store (a closed current branch): `trusted_maintainers` then holds only the keys among those this
+//! record knows, and finishing compares those and no others. It is absent from every other record, which is byte for
+//! byte what it was without the field, and is bound into the seal when present. A build before it (0.5.0 included)
+//! refuses a record that carries it, as it refuses any field it does not know: refusing is the right failure, since
+//! read as a whole list it would say that a key was added outside inklkunn when none was.
+//!
 //! **Format `/4` was never released** (it existed in the development tree only, between `/3` and `/5`): a `/4` record
 //! is refused, in one sentence that says so (handoff 004, X5). Released builds wrote `/1` and `/2`.
 
@@ -131,6 +138,23 @@ pub(crate) struct Retiring {
     /// new one among them), sorted: finishing requires the trust list now to be exactly these without the retired
     /// key (W5).
     pub(crate) trusted_maintainers: Vec<String>,
+    /// `trusted_maintainers` is not the whole list: prikk would not list the trust store when the retirement began, so
+    /// it holds the keys among those the record knows. Written only when true.
+    #[serde(
+        default,
+        skip_serializing_if = "std::ops::Not::not",
+        deserialize_with = "written_only_when_true"
+    )]
+    pub(crate) known_keys_only: bool,
+}
+
+/// A field that is either absent or `true`: any other value is not a record this build wrote.
+fn written_only_when_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    if bool::deserialize(d)? {
+        Ok(true)
+    } else {
+        Err(serde::de::Error::custom("written only when true"))
+    }
 }
 
 /// A maintainer key a rotation replaced, and where it stopped being the service's (corrections handoff C11).
@@ -283,6 +307,11 @@ impl Meta {
                         // A key id cannot contain NUL, so the separator is unambiguous.
                         out.push(0);
                         out.extend_from_slice(id.as_bytes());
+                    }
+                    // Nothing for a whole list, so such a record's bytes are what they were before the field. The ids
+                    // are counted above, so what follows the last one cannot be taken for another.
+                    if r.known_keys_only {
+                        out.extend_from_slice(b"\0known_keys_only");
                     }
                 }
             }

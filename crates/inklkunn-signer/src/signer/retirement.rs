@@ -59,7 +59,9 @@
 //! asked about one by one with `trust maintainer check`, and the answer says it is not the whole list
 //! (`TrustListing::among`): it cannot see a key adopted outside inklkunn, and W5's comparison is then
 //! made over the keys it can see. Nothing is switched, written or advised to make the list readable; the retirement
-//! ends as it does on 0.60.0 (retired, unfinished, the finding untraceable and named).
+//! ends as it does on 0.60.0 (retired, unfinished, the finding untraceable and named). **A retirement begun that way
+//! says so in its state** (`known_keys_only`, Y-1), and W5 compares the keys the record knows even where the list
+//! reads again: what the begin could not see is never called a change.
 //!
 //! **What abandoning costs, and what it must never do.** After an abandon the old key is trusted and **nothing is
 //! retired**; `inklkunn wiki keys retire <wiki> --key <id> ...` ([`retire_command`]) retires it later (X1), and every text that names abandon
@@ -847,12 +849,9 @@ impl Signer {
     ) -> Result<TrustListing, SignerError> {
         let wiki = self.wiki_of(repo)?;
         let meta = self.store.status(&wiki).map_err(ks)?;
-        let mut ids: Vec<String> = vec![meta.maintainer_key_id.clone()];
-        ids.extend(meta.superseded.iter().map(|s| s.maintainer_key_id.clone()));
-        if let Some(open) = &meta.retiring {
-            ids.push(open.maintainer_key_id.clone());
-        }
-        let listing = self.writes.trusted_maintainers_among(repo, &ids)?;
+        let listing = self
+            .writes
+            .trusted_maintainers_among(repo, &known_ids(&meta))?;
         // X-1: a trust store whose chain and witness are both lost reads as empty, and `check` then says *not adopted*
         // for every key, with exit 1, while a closed current branch keeps `list` from saying anything (measured on
         // prikk 0.62.0; damage to either file alone is `check`'s refusal). Before the fallback such a repository was
@@ -889,26 +888,26 @@ impl Signer {
     }
 
     /// The `retiring` state for `key` from the look `before` took and the repository as it is now: the blocks `before`
-    /// listed as the key's, the count, the tip of every view, the key's public key and the sorted trusted ids. Read
-    /// only; refused when the repository does not trust the key. The second value: only the keys the record knows were
-    /// looked at.
+    /// listed as the key's, the count, the tip of every view, the key's public key and the sorted trusted ids, marked
+    /// `known_keys_only` where only the keys the record knows could be looked at (Y-1). Read only; refused when the
+    /// repository does not trust the key.
     fn begun_state(
         &self,
         repo: &std::path::Path,
         key: &str,
         before: Before,
-    ) -> Result<(Retiring, bool), SignerError> {
-        let (maintainer_public_key, trusted_maintainers, narrowed) =
+    ) -> Result<Retiring, SignerError> {
+        let (maintainer_public_key, trusted_maintainers, known_keys_only) =
             self.retiring_trust_facts(repo, key)?;
-        let state = Retiring {
+        Ok(Retiring {
             maintainer_key_id: key.to_owned(),
             signed_by_key: before.signed_by_key,
             checked_records: before.checked_records,
             views: self.current_tips(repo)?,
             maintainer_public_key,
             trusted_maintainers,
-        };
-        Ok((state, narrowed))
+            known_keys_only,
+        })
     }
 
     /// The one retirement (X1), whichever command asked for it, under the wiki's write lock the caller holds, after
@@ -924,7 +923,8 @@ impl Signer {
         key: &str,
         before: Before,
     ) -> Result<RetireReport, SignerError> {
-        let (retiring, narrowed) = self.begun_state(repo, key, before)?;
+        let retiring = self.begun_state(repo, key, before)?;
+        let narrowed = retiring.known_keys_only;
         let begun = retiring.clone();
         self.store
             .update_meta(wiki, |m| m.retiring = Some(begun))
@@ -1079,7 +1079,9 @@ impl Signer {
     ///   command removes the key from the trust store itself**, and the rest follows.
     /// - **The key is out of the trust store**: only while every view's tip is the block the state kept and the trust
     ///   list is exactly the list the state kept without the retired key; a block written since, or a key added or
-    ///   removed outside inklkunn, could not be told from what the removal made fail.
+    ///   removed outside inklkunn, could not be told from what the removal made fail. Where the state is
+    ///   `known_keys_only` (Y-1) or prikk will not list now (W-3), only the keys the record knows are compared: nothing
+    ///   is concluded about a key one of the two looks could not see.
     ///
     /// Then the `verify` after the removal is taken and its findings recorded exactly as the retirement itself would
     /// have, the state cleared. Refused, with nothing recorded and the state kept, when nothing is unfinished, when
@@ -1112,13 +1114,9 @@ impl Signer {
             ))
         })?;
         let mut removed_now = false;
-        let mut narrowed = among.is_some();
-        // X-3: what a refusal that follows the comparison of the trust lists adds when the comparison was narrowed.
-        let said_narrowed = if narrowed {
-            format!(" ({NARROWED_SENTENCE})")
-        } else {
-            String::new()
-        };
+        // X-3: whether the comparison of the trust lists is over the keys the record knows only, because this run could
+        // not list them or because the retirement began so (Y-1).
+        let mut narrowed = among.is_some() || retiring.known_keys_only;
         if listing.iter().any(|k| k.key_id == key) {
             // W2: the removal never happened. Begin again from a repository that verifies, here and now.
             let before = self
@@ -1131,9 +1129,10 @@ impl Signer {
                     )),
                     other => other,
                 })?;
-            let (state, partial) = self.begun_state(repo, &key, before)?;
-            retiring = state;
-            narrowed |= partial;
+            // Begun again: the new state says for itself whether it could see the whole list, and nothing of the old
+            // one is compared.
+            retiring = self.begun_state(repo, &key, before)?;
+            narrowed = among.is_some() || retiring.known_keys_only;
             let begun = retiring.clone();
             self.store
                 .update_meta(&wiki, |m| m.retiring = Some(begun))
@@ -1160,31 +1159,36 @@ impl Signer {
                     abandon_text(&wiki, &key)
                 )));
             }
-            // W5: the trust list is the list the retirement began from, without the retired key. Where prikk refused
-            // the list (W-3: a closed current branch) only the keys the key record knows were looked at, and only
-            // those are compared: a key adopted outside inklkunn cannot be seen then.
+            // W5: the trust list is the list the retirement began from, without the retired key. Where one of the two
+            // looks could only be at the keys the key record knows (W-3: a closed current branch, at the begin or
+            // now), only those are compared: a key adopted outside inklkunn that one look could not see says nothing
+            // about what changed (Y-1).
+            let known = known_ids(&meta);
+            let compared =
+                |id: &str| !narrowed || known.iter().any(|known_id| known_id.as_str() == id);
             let mut expected: Vec<&str> = retiring
                 .trusted_maintainers
                 .iter()
                 .map(String::as_str)
-                .filter(|id| *id != key)
-                .filter(|id| {
-                    among
-                        .as_ref()
-                        .is_none_or(|asked| asked.iter().any(|a| a == id))
-                })
+                .filter(|id| *id != key && compared(id))
                 .collect();
-            let mut actual: Vec<&str> = listing.iter().map(|k| k.key_id.as_str()).collect();
+            let mut actual: Vec<&str> = listing
+                .iter()
+                .map(|k| k.key_id.as_str())
+                .filter(|id| compared(id))
+                .collect();
             expected.sort_unstable();
             actual.sort_unstable();
             if expected != actual {
                 return Err(SignerError::Refused(format!(
-                    "the repository's trusted maintainer keys are not those it trusted when the retirement of key {key} was begun, less that key (another key was added or removed outside inklkunn), so what the removal made fail cannot be told from what the other change made fail; no later run of `{}` can cure this: {}; nothing was changed{said_narrowed}",
+                    "the repository's trusted maintainer keys are not those it trusted when the retirement of key {key} was begun, less that key (another key was added or removed outside inklkunn), so what the removal made fail cannot be told from what the other change made fail; no later run of `{}` can cure this: {}; nothing was changed{}",
                     finish_retirement_command(&wiki),
-                    abandon_text(&wiki, &key)
+                    abandon_text(&wiki, &key),
+                    said_when(narrowed)
                 )));
             }
         }
+        let said_narrowed = said_when(narrowed);
         let findings_recorded = self
             .conclude_retirement(repo, &wiki, &retiring)
             .map_err(|cannot| {
@@ -1419,6 +1423,27 @@ pub(super) fn not_begun_text(wiki: &WikiId, key: &str, why: &SignerError) -> Str
         "the retirement of the old key was not begun ({why}); the keys were rotated and the old key is still trusted; retire it with `{}`",
         retire_command(wiki, key)
     )
+}
+
+/// The maintainer key ids a wiki's key record knows: the current one, every superseded one and the one being retired.
+/// What is asked about one by one where prikk will not list (W-3), and what a narrowed comparison is over (Y-1). The
+/// record does not change while a retirement is unfinished (a rotation is refused then).
+fn known_ids(meta: &crate::key_store::Meta) -> Vec<String> {
+    let mut ids: Vec<String> = vec![meta.maintainer_key_id.clone()];
+    ids.extend(meta.superseded.iter().map(|s| s.maintainer_key_id.clone()));
+    if let Some(open) = &meta.retiring {
+        ids.push(open.maintainer_key_id.clone());
+    }
+    ids
+}
+
+/// X-3: what a refusal that follows the comparison of the trust lists adds when the comparison was narrowed.
+fn said_when(narrowed: bool) -> String {
+    if narrowed {
+        format!(" ({NARROWED_SENTENCE})")
+    } else {
+        String::new()
+    }
 }
 
 /// The refusal of any new key change while the retirement of `key` is unfinished.

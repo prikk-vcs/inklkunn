@@ -660,3 +660,137 @@ fn a_store_this_tree_wrote_after_a_per_file_hide_is_opened_served_and_exported_b
     assert!(!printed.contains(SECRET), "a secret reached a log");
     let _ = &world.tmp;
 }
+
+/// The one key record in `world`'s key directory, as JSON.
+fn key_record(world: &World) -> serde_json::Value {
+    let file = std::fs::read_dir(&world.settings.key_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.to_string_lossy().ends_with(".key.json"))
+        .expect("a key record");
+    serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
+}
+
+/// Y-1 (0.6.0): **a retirement begun while prikk would not list its trust store, and unfinished, marks the key record, and
+/// the 0.5.0 binary refuses that record** (read as a whole list it would say a key was added outside inklkunn when none
+/// was). A record without the mark, unfinished or not, is still read by 0.5.0, which finishes the retirement in it. The
+/// closed current branch is a stand-in that refuses `trust maintainer list` in prikk's own words (whatever prikk this is)
+/// and fails the removal, so the retirement stays unfinished.
+#[test]
+fn the_0_5_0_binary_refuses_a_key_record_of_a_narrowed_unfinished_retirement_and_reads_any_other() {
+    let Some(prikk) = crate::keys::tests::prikk_probes::prikk_first() else {
+        return;
+    };
+    let Some(old) = binary_0_5_0() else {
+        return;
+    };
+    let mut world = bare_world(&prikk, "upgrade-0-5-0-retiring");
+    let stand_in = |world: &World, name: &str, closed: bool| {
+        use std::os::unix::fs::PermissionsExt;
+        let path = world.tmp.0.join(name);
+        let list = if closed {
+            "if [ \"$1 $2 $3\" = 'trust maintainer list' ]; then echo 'error: precondition not met: .prikk/current-branch names heads/main, which is closed; run it elsewhere' >&2; exit 1; fi\n"
+        } else {
+            ""
+        };
+        let script = format!(
+            "#!/bin/sh\n{list}if [ \"$1 $2 $3\" = 'trust maintainer remove' ]; then echo 'error: precondition not met: injected' >&2; exit 1; fi\nexec '{}' \"$@\"\n",
+            prikk.display()
+        );
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.into_os_string()
+    };
+    let closed = stand_in(&world, "prikk-closed", true);
+    let open = stand_in(&world, "prikk-open", false);
+    let real = world.settings.prikk.clone();
+    let old_status = |world: &World| old_cli(&old, world, &["wiki", "keys", "status", "handbook"]);
+
+    let (status, _, err) = world.cli(&["wiki", "create", "handbook", "--name", "Handbook"]);
+    assert_eq!(status, 0, "{err}");
+    let (status, out, err) = world.cli(&[
+        "wiki",
+        "keys",
+        "rotate",
+        "handbook",
+        "--confirm",
+        "handbook",
+    ]);
+    assert_eq!(status, 0, "{out}{err}");
+    let first_key = key_record(&world)
+        .pointer("/superseded/0/maintainer_key_id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap()
+        .to_owned();
+    let retire = [
+        "wiki",
+        "keys",
+        "retire",
+        "handbook",
+        "--key",
+        &first_key,
+        "--confirm",
+        "handbook",
+        "--accept-unverifiable-history",
+    ];
+
+    // ---- begun while the list is refused: the record carries the mark, and 0.5.0 does not read it
+    world.settings.prikk = closed;
+    let (status, out, err) = world.cli(&retire);
+    assert_ne!(status, 0, "the removal failed: {out}{err}");
+    world.settings.prikk = real.clone();
+    assert_eq!(
+        key_record(&world).pointer("/retiring/known_keys_only"),
+        Some(&serde_json::Value::Bool(true))
+    );
+    let (status, out, err) = old_status(&world);
+    assert_ne!(status, 0, "{out}{err}");
+    assert!(
+        format!("{out}{err}").contains("the record is not readable"),
+        "{out}{err}"
+    );
+    say("0.5.0 refuses the marked record");
+
+    // ---- given up here: the mark goes with the state, and 0.5.0 reads the record again
+    let (status, out, err) = world.cli(&[
+        "wiki",
+        "keys",
+        "abandon-retirement",
+        "handbook",
+        "--confirm",
+        "handbook",
+    ]);
+    assert_eq!(status, 0, "{out}{err}");
+    let (status, out, err) = old_status(&world);
+    assert_eq!(status, 0, "{out}{err}");
+
+    // ---- begun while the list reads: no mark, and 0.5.0 reads the record and finishes the retirement in it
+    world.settings.prikk = open;
+    let (status, out, err) = world.cli(&retire);
+    assert_ne!(status, 0, "the removal failed: {out}{err}");
+    world.settings.prikk = real;
+    let record = key_record(&world);
+    assert!(
+        record
+            .pointer("/retiring")
+            .is_some_and(serde_json::Value::is_object),
+        "{record}"
+    );
+    assert!(
+        record.pointer("/retiring/known_keys_only").is_none(),
+        "{record}"
+    );
+    let (_, out, err) = old_status(&world);
+    assert!(
+        !format!("{out}{err}").contains("not readable") && out.contains(&first_key),
+        "{out}{err}"
+    );
+    let (status, out, err) = old_cli(
+        &old,
+        &world,
+        &["wiki", "keys", "finish-retirement", "handbook"],
+    );
+    assert_eq!(status, 0, "{out}{err}");
+    assert!(key_record(&world).get("retiring").is_none());
+    say("0.5.0 read the unmarked record and finished the retirement in it");
+}
