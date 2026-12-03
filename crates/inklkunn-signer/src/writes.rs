@@ -862,9 +862,46 @@ struct RefusalOnStdout {
     message: String,
 }
 
-/// Like [`outcome`], for a verb whose **report is the answer even when it exits 1**: `worktree-status` exits
-/// 1 on a dirty tree and `verify` on a failing verdict, each still printing its JSON report on stdout. A
-/// non-zero exit with a report on stdout is returned as the report; one without is the refusal it says.
+/// Did the run end in a way that can be an answer (X-1, Y-2)? It was not stopped, and it exited 0 or 1: never another
+/// status, never a signal.
+fn answered(run: &Run) -> bool {
+    !run.timed_out && !run.output_exceeded && matches!(run.status.code(), Some(0 | 1))
+}
+
+/// The failure of a run whose output is not taken for its answer, classified as every other failed run is. Nothing it
+/// printed on stdout is read as a report.
+fn no_answer(binary: &std::ffi::OsStr, verb: &str, run: Run, ceiling: u64) -> SignerError {
+    let status = run.status;
+    match outcome(binary, verb, run, ceiling) {
+        Err(e) => e,
+        Ok(_) => SignerError::Unavailable(format!(
+            "`{verb}` gave no answer: what it printed does not go with how it ended ({status}), so nothing is concluded from it"
+        )),
+    }
+}
+
+/// Does a report of `verb` go with this exit (0 for `success`, otherwise 1)? Measured on prikk 0.54.0 and 0.62.0 over
+/// healthy and damaged repositories (Y-2): `verify` reports `verdict.ok` true with exit 0 and false with exit 1,
+/// `worktree-status` `clean` true with 0 and false with 1, `trust maintainer check` `trusted` the same way, and
+/// `status` (and any other verb) prints a report with exit 0 only. A report without the field is for its parser to
+/// refuse.
+fn report_goes_with(verb: &str, success: bool, report: &[u8]) -> bool {
+    let field = match verb {
+        "verify" => "/verdict/ok",
+        "worktree-status" => "/clean",
+        "trust" => "/trusted",
+        _ => return success,
+    };
+    serde_json::from_slice::<serde_json::Value>(report)
+        .ok()
+        .and_then(|v| v.pointer(field).and_then(serde_json::Value::as_bool))
+        .is_none_or(|yes| yes == success)
+}
+
+/// Like [`outcome`], for a verb whose **report can be the answer when it exits 1**: `worktree-status` exits 1 on a
+/// dirty tree and `verify` on a failing verdict, each still printing its JSON report on stdout. **A report is read
+/// only with the exit it goes with** ([`report_goes_with`]); any other end is the run's failure, and nothing it printed
+/// is parsed (Y-2). A run without a report is the refusal it says.
 ///
 /// **What stdout says is read before it is taken for the report** (M57): a document whose `schema_version` is
 /// `refusal-v1` is prikk's refusal, as the read driver reads it, and its `message` is preferred to stderr's words
@@ -876,7 +913,7 @@ fn report_outcome(
     ceiling: u64,
 ) -> Result<Vec<u8>, SignerError> {
     let has_report = run.stdout.first() == Some(&b'{');
-    if has_report && !run.timed_out && !run.output_exceeded {
+    if has_report && answered(&run) {
         let refusal = serde_json::from_slice::<RefusalOnStdout>(&run.stdout)
             .ok()
             .filter(|r| r.schema_version == "refusal-v1");
@@ -901,6 +938,9 @@ fn report_outcome(
                     "`{verb}` refused without a reason"
                 ))),
             };
+        }
+        if !report_goes_with(verb, run.status.success(), &run.stdout) {
+            return Err(no_answer(binary, verb, run, ceiling));
         }
         return Ok(run.stdout);
     }
@@ -1149,7 +1189,7 @@ impl Writes {
         })
     }
 
-    /// A read whose report is the answer even on exit 1 (see [`report_outcome`]); no keys in sight.
+    /// A read of a report, under the exit that report goes with (see [`report_outcome`]); no keys in sight.
     fn read_report(&self, repo: &Path, args: &[&str]) -> Result<Vec<u8>, SignerError> {
         let verb = args.first().copied().unwrap_or("");
         let (run, ceiling) = self.run_raw(&Mounts::read(repo, None), Sizing::repo(repo), args)?;
@@ -1163,7 +1203,7 @@ impl Writes {
     }
 
     /// `prikk status` in full: the queue with its patches, the torn bytes, the interrupted states (read-only, no
-    /// keys). The report is the answer even on exit 1.
+    /// keys). Its report goes with exit 0 only (Y-2).
     pub(crate) fn status_full(&self, repo: &Path) -> Result<RepoStatus, SignerError> {
         let out = self.read_report(repo, &["status", "--format", "json"])?;
         parse_status(&out).map_err(|e| SignerError::Damaged(e.to_string()))
@@ -1218,15 +1258,8 @@ impl Writes {
                 "json",
             ],
         )?;
-        let answered =
-            !run.timed_out && !run.output_exceeded && matches!(run.status.code(), Some(0 | 1));
-        if !answered {
-            // Classified as every other failed run is. (`outcome` is `Ok` only for exit 0, which answered.)
-            return outcome(&self.binary, "trust", run, ceiling).and_then(|_| {
-                Err(SignerError::Unavailable(
-                    "`trust maintainer check` gave no answer".to_owned(),
-                ))
-            });
+        if !answered(&run) {
+            return Err(no_answer(&self.binary, "trust", run, ceiling));
         }
         let adopted = run.status.success();
         let reported = serde_json::from_slice::<serde_json::Value>(&run.stdout)
@@ -1286,9 +1319,7 @@ impl Writes {
     pub(crate) fn doctor(&self, repo: &Path) -> Result<DoctorReport, SignerError> {
         let (run, ceiling) =
             self.run_raw(&Mounts::read(repo, None), Sizing::repo(repo), &["doctor"])?;
-        if !run.timed_out
-            && !run.output_exceeded
-            && matches!(run.status.code(), Some(0 | 1))
+        if answered(&run)
             && let Ok(report) = parse_doctor_output(&String::from_utf8_lossy(&run.stdout))
         {
             return Ok(report);
@@ -1658,6 +1689,9 @@ impl Writes {
                 "`verify` was stopped before it printed its findings".to_owned(),
             ));
         }
+        if !answered(&run) {
+            return Err(no_answer(&self.binary, "verify", run, ceiling));
+        }
         let text = String::from_utf8_lossy(&run.stdout).into_owned();
         let success = run.status.success();
         if text.trim().is_empty() && !success {
@@ -1734,10 +1768,11 @@ impl Writes {
                 bytes: ceiling,
             });
         }
-        if run.stdout.first() == Some(&b'{') {
-            let report: Verification = parse_report("verify", &run.stdout, schema::VERIFY_REPORT)
+        let out = report_outcome(&self.binary, "verify", run, ceiling)?;
+        if out.first() == Some(&b'{') {
+            let report: Verification = parse_report("verify", &out, schema::VERIFY_REPORT)
                 .map_err(|e| SignerError::Damaged(e.to_string()))?;
-            if let Some(listed) = parse_block_seals(&run.stdout).map_err(SignerError::Damaged)? {
+            if let Some(listed) = parse_block_seals(&out).map_err(SignerError::Damaged)? {
                 // A report that did not run to the end may list fewer blocks than there are.
                 if report.is_partial() {
                     return Err(SignerError::Unavailable(
@@ -1775,18 +1810,21 @@ impl Writes {
         &self,
         repo: &Path,
     ) -> Result<Vec<(String, String)>, SignerError> {
-        let (run, _ceiling) =
+        let (run, ceiling) =
             self.run_raw(&Mounts::read(repo, None), Sizing::repo(repo), &["verify"])?;
         if run.timed_out || run.output_exceeded {
             return Err(SignerError::Unavailable(
                 "`verify` was stopped before it listed the sealed blocks".to_owned(),
             ));
         }
+        if !answered(&run) {
+            return Err(no_answer(&self.binary, "verify", run, ceiling));
+        }
         let text = String::from_utf8_lossy(&run.stdout).into_owned();
         let signers = parse_sealed_blocks(&text);
         if signers.is_empty() && !run.status.success() {
             // Nothing listed and a failure: the ceiling, or a refusal, with the usual words.
-            return outcome(&self.binary, "verify", run, 0).map(|_| Vec::new());
+            return outcome(&self.binary, "verify", run, ceiling).map(|_| Vec::new());
         }
         Ok(signers)
     }

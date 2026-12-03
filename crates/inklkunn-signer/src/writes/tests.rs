@@ -1,6 +1,6 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::*;
 
@@ -403,6 +403,14 @@ fn check_that_ends(tag: &str, report: &str, ending: &str) -> SaysFixture {
     f
 }
 
+/// The ends that are no answer (X-1, Y-2): another exit status, a panic's, and two signals.
+const NOT_AN_ANSWER: [(&str, &str); 4] = [
+    ("exit 2", "exit 2"),
+    ("a panic's exit", "echo 'thread panicked' >&2; exit 101"),
+    ("a signal", "kill -TERM $$"),
+    ("a kill", "kill -KILL $$"),
+];
+
 #[test]
 fn a_check_that_did_not_exit_0_or_1_adopted_nothing_whatever_it_printed() {
     // X-1: a whole report followed by a panic, a signal or another exit status is that run's failure.
@@ -412,15 +420,7 @@ fn a_check_that_did_not_exit_0_or_1_adopted_nothing_whatever_it_printed() {
     );
     let not_adopted = r#"{"schema_version": "trust-check-v1", "key_id": "k", "trusted": false, "public_key": null}"#;
     for (n, report) in [adopted.as_str(), not_adopted].into_iter().enumerate() {
-        for (m, (how, ending)) in [
-            ("exit 2", "exit 2"),
-            ("a panic's exit", "echo 'thread panicked' >&2; exit 101"),
-            ("a signal", "kill -TERM $$"),
-            ("a kill", "kill -KILL $$"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (m, (how, ending)) in NOT_AN_ANSWER.into_iter().enumerate() {
             let f = check_that_ends(&format!("x1-{n}-{m}"), report, ending);
             let (writes, repo) = (f.writes(), f.repo());
             let checked = f.retry(|| writes.trusted_maintainer_check(&repo, "k"));
@@ -1348,10 +1348,12 @@ fn another_report_on_stdout_is_still_the_report_and_a_document_of_another_schema
     let other = r#"{"schema_version":"something-else-v9","message":"hello"}"#;
     let f = SaysFixture::new("other", other, "", 1);
     for (verb, answer) in f.answers() {
-        assert!(
-            matches!(answer, Some(SignerError::Damaged(_))),
-            "{verb}: {answer:?}"
-        );
+        // `status` prints no report with exit 1 (Y-2), so what it printed there is not read at all.
+        let as_expected = match verb {
+            "status" => matches!(answer, Some(SignerError::Refused(_))),
+            _ => matches!(answer, Some(SignerError::Damaged(_))),
+        };
+        assert!(as_expected, "{verb}: {answer:?}");
     }
 }
 
@@ -1690,4 +1692,160 @@ fn a_verify_report_that_prints_received_unadopted_never_asks_the_version() {
             }
         }
     }
+}
+
+// ---- Y-2: the other reports are read only with the exit they go with
+
+/// A `prikk` that prints `report` and ends as `ending` says; a plain `verify` and `doctor` print `text` and end as
+/// `text_ending` says.
+fn ends_with(tag: &str, report: &str, ending: &str, text: &str, text_ending: &str) -> SaysFixture {
+    let f = SaysFixture::new(tag, report, "", 0);
+    std::fs::write(f.dir.join("text.txt"), text).unwrap();
+    let script = format!(
+        "#!/bin/sh\nD='{d}'\nif [ \"$*\" = verify ] || [ \"$*\" = doctor ]; then cat \"$D/text.txt\"; {text_ending}; fi\ncat \"$D/out.txt\"\n{ending}\n",
+        d = f.dir.display()
+    );
+    std::fs::write(f.dir.join("prikk"), script).unwrap();
+    f
+}
+
+const RECEIVED: &str = r#","received_unadopted":[]"#;
+
+fn sealed_by() -> String {
+    format!(
+        r#"{RECEIVED},"block_seals":[{{"block_id":"{}","sealed_by":["old-key"]}}]"#,
+        id(BLOCK_A)
+    )
+}
+
+/// The reader named `how` over each of `reports` followed by each end that is no answer: none is read.
+fn never_an_answer<T: std::fmt::Debug>(
+    tag: &str,
+    reports: &[String],
+    read: impl Fn(&Writes, &Path) -> Result<T, SignerError>,
+) {
+    for (n, report) in reports.iter().enumerate() {
+        for (m, (how, ending)) in NOT_AN_ANSWER.into_iter().enumerate() {
+            let f = ends_with(&format!("{tag}-{n}-{m}"), report, ending, report, ending);
+            let (writes, repo) = (f.writes(), f.repo());
+            let got = f.retry(|| read(&writes, &repo));
+            assert!(got.is_err(), "{tag}, report {n}, {how}: {got:?}");
+        }
+    }
+}
+
+/// What the reader makes of `report` under `exit`.
+fn read_under<T>(
+    tag: &str,
+    report: &str,
+    exit: i32,
+    read: impl Fn(&Writes, &Path) -> Result<T, SignerError>,
+) -> Option<T> {
+    let end = format!("exit {exit}");
+    let f = ends_with(&format!("{tag}-c{exit}"), report, &end, report, &end);
+    let (writes, repo) = (f.writes(), f.repo());
+    f.retry(|| read(&writes, &repo)).ok()
+}
+
+#[test]
+fn a_verify_report_is_read_only_with_the_exit_it_goes_with() {
+    let passes = verify_json(RECEIVED, true, EVALUATED);
+    let fails = verify_json(RECEIVED, false, EVALUATED);
+    let read = |w: &Writes, r: &Path| w.verify(r).map(|v| v.verdict.ok);
+    never_an_answer("y2-verify", &[passes.clone(), fails.clone()], read);
+    never_an_answer("y2-writable", &[passes.clone(), fails.clone()], |w, r| {
+        w.verify_writable(r).map(|v| v.verdict.ok)
+    });
+    assert_eq!(read_under("y2-vp", &passes, 0, read), Some(true));
+    assert_eq!(read_under("y2-vf", &fails, 1, read), Some(false));
+    // Each report under the other's exit.
+    assert_eq!(read_under("y2-vp", &passes, 1, read), None);
+    assert_eq!(read_under("y2-vf", &fails, 0, read), None);
+}
+
+#[test]
+fn the_list_of_who_sealed_what_is_read_only_from_a_run_that_answered() {
+    // From the report (prikk 0.57.0 and later).
+    let passes = verify_json(&sealed_by(), true, EVALUATED);
+    let fails = verify_json(&sealed_by(), false, EVALUATED);
+    let read = |w: &Writes, r: &Path| w.sealed_block_signers(r).map(|s| s.pairs.len());
+    never_an_answer("y2-seals", &[passes.clone(), fails.clone()], read);
+    assert_eq!(read_under("y2-sp", &passes, 0, read), Some(1));
+    assert_eq!(read_under("y2-sf", &fails, 1, read), Some(1));
+    assert_eq!(read_under("y2-sp", &passes, 1, read), None);
+    assert_eq!(read_under("y2-sf", &fails, 0, read), None);
+    // From the text (an older prikk: the report has no `block_seals`).
+    let older = verify_json(RECEIVED, true, EVALUATED);
+    let text = format!("sealed-block {}: m1\n", id(BLOCK_B));
+    for (m, (how, ending)) in NOT_AN_ANSWER.into_iter().enumerate() {
+        let f = ends_with(
+            &format!("y2-seals-text-{m}"),
+            &older,
+            "exit 0",
+            &text,
+            ending,
+        );
+        let (writes, repo) = (f.writes(), f.repo());
+        let got = f.retry(|| read(&writes, &repo));
+        assert!(got.is_err(), "{how}: {got:?}");
+    }
+    let f = ends_with("y2-seals-text-0", &older, "exit 0", &text, "exit 0");
+    let (writes, repo) = (f.writes(), f.repo());
+    assert_eq!(f.retry(|| read(&writes, &repo)), Ok(1));
+}
+
+#[test]
+fn the_text_of_verify_is_read_only_from_a_run_that_answered() {
+    for (n, (ok, end)) in [(true, "exit 0"), (false, "exit 1")]
+        .into_iter()
+        .enumerate()
+    {
+        let report = verify_json(RECEIVED, ok, EVALUATED);
+        for (m, (how, ending)) in NOT_AN_ANSWER.into_iter().enumerate() {
+            let tag = format!("y2-text-{n}-{m}");
+            let f = ends_with(&tag, &report, end, "verified repository: /x\n", ending);
+            let (writes, repo) = (f.writes(), f.repo());
+            let got = f.retry(|| writes.verify_run(&repo).map(|v| v.report.verdict.ok));
+            assert!(got.is_err(), "{how}: {got:?}");
+        }
+        let tag = format!("y2-text-{n}");
+        let f = ends_with(&tag, &report, end, "verified repository: /x\n", end);
+        let (writes, repo) = (f.writes(), f.repo());
+        let got = f.retry(|| writes.verify_run(&repo).map(|v| v.report.verdict.ok));
+        assert_eq!(got, Ok(ok));
+    }
+}
+
+#[test]
+fn a_worktree_status_report_is_read_only_with_the_exit_it_goes_with() {
+    let clean = r#"{"schema_version":"worktree-status-report-v1","clean":true}"#.to_owned();
+    let dirty = r#"{"schema_version":"worktree-status-report-v1","clean":false}"#.to_owned();
+    let read = |w: &Writes, r: &Path| w.worktree_clean(r);
+    never_an_answer("y2-worktree", &[clean.clone(), dirty.clone()], read);
+    assert_eq!(read_under("y2-wc", &clean, 0, read), Some(true));
+    assert_eq!(read_under("y2-wd", &dirty, 1, read), Some(false));
+    assert_eq!(read_under("y2-wc", &clean, 1, read), None);
+    assert_eq!(read_under("y2-wd", &dirty, 0, read), None);
+}
+
+#[test]
+fn a_status_report_is_read_only_with_exit_0() {
+    let report = r#"{"schema_version":"status-report-v1","current_branch":"heads/main","active_wal_records":0,"trailing_partial_wal_bytes":0,"provisional_worktree":null,"interrupted_materialization":null,"queue":{"count":0,"target_ref":null,"patches":[]}}"#.to_owned();
+    let short = |w: &Writes, r: &Path| w.status(r).map(|s| s.queue.count);
+    let full = |w: &Writes, r: &Path| w.status_full(r).map(|s| s.queue.count);
+    never_an_answer("y2-status", std::slice::from_ref(&report), short);
+    never_an_answer("y2-status-full", std::slice::from_ref(&report), full);
+    assert_eq!(read_under("y2-st", &report, 0, short), Some(0));
+    assert_eq!(read_under("y2-sf0", &report, 0, full), Some(0));
+    assert_eq!(read_under("y2-st", &report, 1, short), None);
+    assert_eq!(read_under("y2-sf0", &report, 1, full), None);
+}
+
+#[test]
+fn a_doctor_report_is_read_only_with_exit_0_or_1() {
+    let report = "doctor repository: /x\nissue summary: errors=0, warnings=0, info=0\n".to_owned();
+    let read = |w: &Writes, r: &Path| w.doctor(r).map(|_| ());
+    never_an_answer("y2-doctor", std::slice::from_ref(&report), read);
+    assert_eq!(read_under("y2-dr", &report, 0, read), Some(()));
+    assert_eq!(read_under("y2-dr", &report, 1, read), Some(()));
 }
