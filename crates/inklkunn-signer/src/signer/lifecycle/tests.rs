@@ -2666,10 +2666,10 @@ fn a_retirement_where_prikk_refuses_the_list_ends_as_it_does_where_it_does_not()
 }
 
 #[test]
-fn a_damaged_trust_store_is_refused_by_the_check_too_and_is_never_not_adopted() {
-    // X-1, measured on 0.62.0: over a trust store that is damaged, `check` refuses as `list` does. Held here with the
-    // real prikk, so that the fallback never turns damage into *not adopted*.
-    let Some(w) = world("x1-damaged") else { return };
+fn a_trust_store_that_prikk_reads_as_empty_is_refused_under_the_fallback() {
+    // X-1, with the real prikk's `check`: with every file of the trust store overwritten by a few bytes, `check` says
+    // *not adopted* for the key and does not refuse. Under the fallback that is not taken as an answer.
+    let Some(w) = world("x1-lost") else { return };
     let (ctl, signer) = w.faulty();
     std::fs::write(ctl.join("list-closed"), "").unwrap();
     let current = w.facts().maintainer_key_id;
@@ -2689,7 +2689,11 @@ fn a_damaged_trust_store_is_refused_by_the_check_too_and_is_never_not_adopted() 
     }
     assert!(damaged > 0, "nothing was damaged");
     let r = signer.trusted_maintainer_ids(&w.repo);
-    assert!(r.is_err(), "{r:?}");
+    assert!(
+        matches!(&r, Err(SignerError::Damaged(why))
+            if why.contains("none of the keys this wiki's key record knows is adopted")),
+        "{r:?}"
+    );
 }
 
 #[test]
