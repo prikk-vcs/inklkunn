@@ -1058,7 +1058,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "problem.keys_missing.detail",
-        "This wiki cannot take changes until the operator restores its keys. Nothing was done.",
+        "This wiki cannot take changes until the person who runs it restores its keys. Nothing was done.",
     ),
     msg(
         "problem.keys_missing.hint",
@@ -1312,13 +1312,10 @@ pub const CATALOG: &[Entry] = &[
     msg("outcome.overlap", "Stopped: changes overlap"),
     msg("outcome.not_allowed", "Not allowed"),
     msg("outcome.busy", "The wiki is busy"),
-    msg(
-        "outcome.backup",
-        "This wiki is being backed up; try again in a moment",
-    ),
+    msg("outcome.backup", "This wiki is being backed up"),
     msg(
         "outcome.keys_missing",
-        "This wiki cannot take changes until the operator restores its keys",
+        "This wiki cannot take changes until the person who runs it restores its keys",
     ),
     msg("outcome.recovery", "The wiki needs recovery"),
     msg("outcome.refused", "Refused: {limit}"),
@@ -3520,23 +3517,23 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "invalid.attachment_sidecar_alone",
-        "A file's license note is removed only with its file.",
+        "A file's license information can only be removed together with the file.",
     ),
     msg(
         "invalid.attachment_sidecar_left",
-        "A file is removed together with its license note, and this file has one that the proposal does not remove.",
+        "This file has license information that the proposal does not remove. A file is removed together with its license information.",
     ),
     msg(
         "invalid.attachment_not_there",
-        "This file is not in the wiki as the proposal was written, so there is nothing to remove.",
+        "This file was not in the wiki when the proposal was written, so there is nothing to remove.",
     ),
     msg(
         "invalid.attachment_name",
-        "This is not the name of a file of the wiki, so it cannot be removed.",
+        "This is not the name of a file in this wiki, so it cannot be removed.",
     ),
     msg(
         "invalid.attachment_on_too_many_pages",
-        "This file is shown or linked on {limit} or more pages, too many to check their protections, so its removal cannot be accepted.",
+        "This file is shown or linked on {limit} or more pages. That is too many to check their protections, so its removal cannot be accepted.",
     ),
     msg(
         "invalid.namespace_mapped",
@@ -4910,10 +4907,10 @@ pub const CATALOG: &[Entry] = &[
         "file.embed_hidden",
         "A file is hidden by moderation. Reason: {category}. Role: {role}. Date: {date}.",
     ),
-    msg("file.embed_pending", "This file is not checked yet."),
+    msg("file.embed_pending", "This file has not been checked yet."),
     msg(
         "file.embed_changed",
-        "This file has changed since; see the current one.",
+        "This file has changed since this version; see the current one.",
     ),
     msg("file.embed_removed", "This file has since been removed."),
     msg("file.embed_unavailable", "This file cannot be shown here."),
@@ -4929,7 +4926,7 @@ pub const CATALOG: &[Entry] = &[
     msg("attachment.preview_alt", "Preview of {name}"),
     msg(
         "attachment.download",
-        "This file is a download: a browser saves it, and the wiki shows none of it.",
+        "This file is not shown in the wiki. Download it to open it.",
     ),
     msg("attachment.download_link", "Download {name}"),
     msg("attachment.license", "License: {license}"),
@@ -4941,37 +4938,34 @@ pub const CATALOG: &[Entry] = &[
     msg("attachment.source", "Source: {source}"),
     msg(
         "attachment.sidecar_hidden",
-        "The note about this file's license and attribution is hidden by moderation.",
+        "This file's license and attribution information is hidden by moderation.",
     ),
     msg(
         "attachment.sidecar_unreadable",
-        "The note about this file's license and attribution cannot be read.",
+        "This file's license and attribution information cannot be read.",
     ),
-    msg(
-        "attachment.last_change",
-        "The change that last wrote this file",
-    ),
+    msg("attachment.last_change", "Latest change to this file"),
     msg("attachment.hide_link", "Hide this file"),
     msg("attachment.remove_link", "Propose removing this file"),
     msg(
         "attachment.hide_intro",
-        "Hiding {name} takes the file and its license note out of the wiki's pages, its addresses and its exports, at once and for everyone. It can be restored from the moderation log.",
+        "Hiding {name} takes the file and its license information out of the wiki's pages, the file's address and the wiki's exports, at once and for everyone. It can be restored from the moderation log.",
     ),
     msg(
         "attachment.remove_intro",
-        "This sends a proposal that removes {name} and its license note for review. Nothing changes until it is reviewed and accepted.",
+        "This sends a proposal to remove {name} and its license information. Nothing changes until the proposal is reviewed and accepted.",
     ),
     msg(
         "attachment.pages_intro",
-        "Pages at the tip that show or link to this file:",
+        "Pages that currently show or link to this file:",
     ),
     msg(
         "attachment.pages_none",
-        "No page at the tip shows or links to this file.",
+        "No page currently shows or links to this file.",
     ),
     msg(
         "attachment.pages_unknown",
-        "The pages that show this file could not be listed just now.",
+        "The pages that show this file cannot be listed right now.",
     ),
     msg("attachment.remove_summary", "Remove the file {name}"),
     msg(
@@ -4981,18 +4975,18 @@ pub const CATALOG: &[Entry] = &[
     msg("attachment.remove_button", "Send the proposal"),
     msg(
         "attachment.remove_gone",
-        "The file is no longer there. Nothing was proposed.",
+        "This file is no longer there. No proposal was sent.",
     ),
     msg("proposal.files_heading", "Files removed"),
     msg("proposal.removes_file", "Removes the file {name}."),
     msg(
         "proposal.removes_file_note",
-        "Removes the file {name} and its license note.",
+        "Removes the file {name} and its license information.",
     ),
     msg("proposal.removes_hidden_file", "Removes a file (hidden)."),
     msg(
         "proposal.removes_hidden_file_note",
-        "Removes a file (hidden) and its license note.",
+        "Removes a file (hidden) and its license information.",
     ),
     msg("moderate.item_file", "The file {name}"),
     msg("moderate.item_a_file", "A file"),

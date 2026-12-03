@@ -42,7 +42,7 @@ repositories without taking a lease, so it can be run beside the server and besi
 A wiki whose key records are missing is named with exactly that, in the operator's words: *the key records of wiki X
 are missing: restore the key directory from a backup (KEYS.md); re-keying is not available yet*. A contributor whose
 write is refused for that reason is told something else, in their own words: *this wiki cannot take changes until the
-operator restores its keys.*
+person who runs it restores its keys.*
 
 What it said for a server that was running, with one wiki:
 

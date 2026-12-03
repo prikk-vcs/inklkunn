@@ -241,7 +241,7 @@ impl Proof {
                 && said.contains("Size: 69 bytes")
                 && said.contains("Type: image/png")
                 && said.contains("No license is recorded for this file. The wiki's license applies: CC-BY-SA-4.0")
-                && said.contains("The change that last wrote this file")
+                && said.contains("Latest change to this file")
                 && page.body.contains(&format!(
                     "<img src=\"http://{content}/allotment/-/file/tray.png\" alt=\"Preview of tray.png\">"
                 )),
@@ -265,7 +265,7 @@ impl Proof {
         self.t.saw(
             notes.status == 200
                 && said.contains("Type: text/plain")
-                && said.contains("This file is a download: a browser saves it")
+                && said.contains("This file is not shown in the wiki. Download it to open it.")
                 && notes.body.contains(&format!(
                     "<a href=\"http://{content}/allotment/-/file/notes.txt\">Download notes.txt</a>"
                 )),
@@ -390,7 +390,7 @@ impl Proof {
         let said = plain(main_of(&form_page));
         self.t.saw(
             form_page.status == 200
-                && said.contains("Pages at the tip that show or link to this file:")
+                && said.contains("Pages that currently show or link to this file:")
                 && form_page
                     .body
                     .contains("<a href=\"/allotment/Seed%20trays\">Seed trays</a>"),
@@ -406,8 +406,8 @@ impl Proof {
         let said = plain(main_of(&proposal));
         self.t.saw(
             sent.status == 303
-                && said.contains("Removes the file tray.png and its license note.")
-                && said.contains("Pages at the tip that show or link to this file:")
+                && said.contains("Removes the file tray.png and its license information.")
+                && said.contains("Pages that currently show or link to this file:")
                 && proposal.body.contains("<a href=\"/allotment/Seed%20trays\">Seed trays</a>"),
             "the proposal's page says what it removes and names the page that would be left without its image",
             &said,

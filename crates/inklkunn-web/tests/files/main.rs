@@ -704,7 +704,7 @@ async fn an_older_version_shows_a_file_only_when_it_is_unchanged_since() {
     assert!(
         three
             .body()
-            .contains("This file has changed since; see the current one."),
+            .contains("This file has changed since this version; see the current one."),
         "{}",
         three.body()
     );

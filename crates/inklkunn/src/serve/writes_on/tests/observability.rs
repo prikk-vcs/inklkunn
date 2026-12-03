@@ -361,7 +361,7 @@ fn a_wiki_whose_keys_are_gone_is_degraded_with_200_named_to_the_operator_and_ref
     );
     // The person who asks for a change is told in the contributor's words, on the page, on the page that makes a view, and in the API;
     // nothing is written, and none of the operator's words is shown.
-    let sentence = "This wiki cannot take changes until the operator restores its keys";
+    let sentence = "This wiki cannot take changes until the person who runs it restores its keys";
     let shown = maya.browser.get(&proposal_page(&id));
     let accept = form_to(&shown, &format!("{}/accept", proposal_page(&id)));
     let refused = maya.browser.submit(&accept, None);

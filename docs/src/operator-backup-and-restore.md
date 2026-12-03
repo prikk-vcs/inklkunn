@@ -37,7 +37,7 @@ and another machine as well.
 room again**, and the check counts it); pauses the making of new wikis; **takes every wiki's write lease within 30 seconds**; copies the
 store and the key records; copies each repository and releases its lease at once; asks prikk to verify every copy,
 with no lease held; and only then writes the archive. Readers are never stopped. **A person who writes while a wiki's
-lease is held** waits their usual ten seconds and is told *this wiki is being backed up; try again in a moment*, and
+lease is held** waits their usual ten seconds and is told *this wiki is being backed up*, and
 the lease is held only for the local copy, never while the archive is being written to a slow pipe.
 
 **It refuses**, naming why and leaving nothing behind: a file that exists, a path inside the data or key directory, a

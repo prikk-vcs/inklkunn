@@ -563,7 +563,7 @@ impl Story {
         self.t.saw(
             sent.status == 303
                 && plain(main_of(&proposal))
-                    .contains("Removes the file notes.txt and its license note."),
+                    .contains("Removes the file notes.txt and its license information."),
             "the proposal's page says what it removes",
             &plain(main_of(&proposal)),
         );

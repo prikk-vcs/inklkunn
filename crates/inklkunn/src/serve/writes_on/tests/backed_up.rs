@@ -1,6 +1,6 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
-//! A write that meets a backup's lease and waits its usual bound (ten seconds) is refused with *this wiki is being backed up; try again
-//! in a moment* (RFC 012 D-1, D-7), **never a general busy**: on the acceptance page, on the page that makes a view, and through the
+//! A write that meets a backup's lease and waits its usual bound (ten seconds) is refused with *this wiki is being backed up* (the API's
+//! detail adds *try again in a moment*) (RFC 012 D-1, D-7), **never a general busy**: on the acceptance page, on the page that makes a view, and through the
 //! write API. Each is asked at once, in a thread of its own, so that the three wait out the one bound together. When the backup lets go
 //! the same acceptance is signed. Needs prikk and prints `skipping: prikk not on PATH` without it.
 
@@ -10,7 +10,10 @@ use super::api::{API, api, json_field};
 use super::knowledge::signed_into_history;
 use super::*;
 
-const SENTENCE: &str = "This wiki is being backed up; try again in a moment";
+/// The page's heading, whole (`outcome.backup`): when to send again is the note under it.
+const HEADING: &str = "<h1>This wiki is being backed up</h1>";
+/// How the API's detail begins (`problem.backup.detail`): it has no note, and says when itself.
+const DETAIL: &str = "This wiki is being backed up; try again in a moment";
 
 #[test]
 fn a_write_that_waits_out_its_bound_for_a_backup_is_told_the_wiki_is_being_backed_up_and_is_never_told_busy()
@@ -118,12 +121,12 @@ fn a_write_that_waits_out_its_bound_for_a_backup_is_told_the_wiki_is_being_backe
     );
     // The page: the sentence, as the heading; and not the general busy.
     assert_eq!(page.status, 503, "{}\n{}", page.head, page.body);
-    assert!(page.body.contains(SENTENCE), "{}", page.body);
+    assert!(page.body.contains(HEADING), "{}", page.body);
     assert!(!page.body.contains("The wiki is busy"), "{}", page.body);
     assert!(page.header("retry-after").is_some(), "{}", page.head);
     // The view: the same.
     assert_eq!(view.status, 503, "{}\n{}", view.head, view.body);
-    assert!(view.body.contains(SENTENCE), "{}", view.body);
+    assert!(view.body.contains(HEADING), "{}", view.body);
     assert!(!view.body.contains("The wiki is busy"), "{}", view.body);
     // The API: `busy` for a client that waits and asks again, with the reason and the sentence.
     assert_eq!(scripted.status, 503, "{}\n{}", scripted.head, scripted.body);
@@ -134,7 +137,7 @@ fn a_write_that_waits_out_its_bound_for_a_backup_is_told_the_wiki_is_being_backe
         scripted.body
     );
     assert!(
-        json_field(&scripted.body, "detail").is_some_and(|d| d.starts_with(SENTENCE)),
+        json_field(&scripted.body, "detail").is_some_and(|d| d.starts_with(DETAIL)),
         "{}",
         scripted.body
     );

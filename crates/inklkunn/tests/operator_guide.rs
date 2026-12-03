@@ -386,7 +386,7 @@ fn what_the_guide_quotes_of_the_program_is_the_programs() {
         "the guide's restore example shows the id beside the time"
     );
     // What a write meets while a backup holds its lease.
-    assert!(all.contains("this wiki is being backed up; try again in a moment"));
+    assert!(all.contains("is told *this wiki is being backed up*"));
 }
 
 #[test]

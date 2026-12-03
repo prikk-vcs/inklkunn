@@ -1781,7 +1781,7 @@ impl Story {
         assert_eq!(page.status, 200, "{}", page.body);
         self.t.saw(
             plain(main_of(&page))
-                .contains("Hiding garden.png takes the file and its license note out")
+                .contains("Hiding garden.png takes the file and its license information out")
                 && !page.body.contains("page-revision"),
             "the screen says to hide this file, in words, and not the record's kind",
             &plain(main_of(&page)),

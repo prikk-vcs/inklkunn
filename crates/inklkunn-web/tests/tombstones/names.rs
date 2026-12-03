@@ -173,7 +173,7 @@ async fn a_removal_of_a_hidden_file_is_drafted_and_shown_without_its_name_to_eve
         assert_eq!(page.status, StatusCode::OK, "{who:?}: {}", page.body());
         let body = page.body();
         assert!(
-            body.contains("Removes a file (hidden) and its license note."),
+            body.contains("Removes a file (hidden) and its license information."),
             "{who:?}: {body}"
         );
         assert!(
@@ -204,7 +204,7 @@ async fn a_removal_of_a_hidden_file_is_drafted_and_shown_without_its_name_to_eve
     let page = get_as(&e.w, &at, Some(&e.maintainer)).await;
     let body = page.body();
     assert!(
-        body.contains("Removes the file tray.png and its license note.")
+        body.contains("Removes the file tray.png and its license information.")
             && body.contains("href=\"/handbook/-/attachment/tray.png\""),
         "{body}"
     );

@@ -1135,7 +1135,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "problem.keys_missing.detail",
-        "この Wiki を運営している人が鍵を復元するまで、この Wiki は変更を受け付けられません。何も行われていません。",
+        "この Wiki は、運営している人が鍵を復元するまで、変更を受け付けられません。何も行われていません。",
     ),
     msg(
         "problem.keys_missing.hint",
@@ -1401,7 +1401,7 @@ pub const CATALOG: &[Entry] = &[
     msg("outcome.backup", "この Wiki はバックアップ中です"),
     msg(
         "outcome.keys_missing",
-        "この Wiki を運営している人が鍵を復元するまで、この Wiki は変更を受け付けられません",
+        "この Wiki は、運営している人が鍵を復元するまで、変更を受け付けられません",
     ),
     msg("outcome.recovery", "Wiki の復旧が必要です"),
     msg("outcome.refused", "拒否: {limit}"),
@@ -3574,23 +3574,23 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "invalid.attachment_sidecar_alone",
-        "ファイルのライセンスのメモは、そのファイルと一緒でなければ削除できません。",
+        "ファイルのライセンス情報は、そのファイルと一緒でなければ削除できません。",
     ),
     msg(
         "invalid.attachment_sidecar_left",
-        "ファイルはライセンスのメモと一緒に削除します。このファイルにはメモがありますが、提案にはそのメモの削除が含まれていません。",
+        "このファイルにはライセンス情報がありますが、この提案ではそれを削除していません。ファイルはライセンス情報と一緒に削除する必要があります。",
     ),
     msg(
         "invalid.attachment_not_there",
-        "提案を書いた時点の Wiki にこのファイルはないため、削除するものがありません。",
+        "提案が書かれた時点で、このファイルは Wiki にありませんでした。削除するものはありません。",
     ),
     msg(
         "invalid.attachment_name",
-        "これは Wiki のファイルの名前ではないため、削除できません。",
+        "これはこの Wiki にあるファイルの名前ではないため、削除できません。",
     ),
     msg(
         "invalid.attachment_on_too_many_pages",
-        "このファイルは {limit} 件以上のページで表示またはリンクされています。保護を確認しきれないため、このファイルの削除は受け入れられません。",
+        "このファイルは {limit} 件以上のページで表示またはリンクされています。それらのページの保護を確認しきれないため、このファイルの削除は受け入れられません。",
     ),
     msg(
         "invalid.namespace_mapped",
@@ -4963,7 +4963,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "file.embed_pending",
-        "このファイルはまだ確認できていません。",
+        "このファイルはまだ確認されていません。",
     ),
     msg(
         "file.embed_changed",
@@ -4989,7 +4989,7 @@ pub const CATALOG: &[Entry] = &[
     msg("attachment.preview_alt", "{name} のプレビュー"),
     msg(
         "attachment.download",
-        "このファイルはダウンロード用です。ブラウザーに保存され、Wiki 上には表示されません。",
+        "このファイルは Wiki 上には表示されません。ダウンロードして開いてください。",
     ),
     msg("attachment.download_link", "{name} をダウンロード"),
     msg("attachment.license", "ライセンス: {license}"),
@@ -5001,50 +5001,47 @@ pub const CATALOG: &[Entry] = &[
     msg("attachment.source", "出典: {source}"),
     msg(
         "attachment.sidecar_hidden",
-        "このファイルのライセンスと帰属表示についてのメモは、モデレーションにより非表示になっています。",
+        "このファイルのライセンスと帰属表示の情報は、モデレーションにより非表示になっています。",
     ),
     msg(
         "attachment.sidecar_unreadable",
-        "このファイルのライセンスと帰属表示についてのメモを読み取れません。",
+        "このファイルのライセンスと帰属表示の情報を読み取れません。",
     ),
-    msg(
-        "attachment.last_change",
-        "このファイルを最後に書き込んだ変更",
-    ),
+    msg("attachment.last_change", "このファイルの最新の変更"),
     msg("attachment.hide_link", "このファイルを非表示にする"),
     msg("attachment.remove_link", "このファイルの削除を提案する"),
     msg(
         "attachment.hide_intro",
-        "{name} を非表示にすると、このファイルとそのライセンスのメモが、Wiki のページ、アドレス、エクスポートから、すぐに、全員に対して除かれます。モデレーションログから元に戻せます。",
+        "{name} を非表示にすると、このファイルとそのライセンス情報は、Wiki のページ、ファイルのアドレス、エクスポートのすべてからすぐに取り除かれ、誰にも表示されなくなります。モデレーションログから元に戻せます。",
     ),
     msg(
         "attachment.remove_intro",
-        "{name} とそのライセンスのメモを削除する提案を、レビューに送ります。レビューされて承認されるまで、何も変わりません。",
+        "{name} とそのライセンス情報を削除する提案を送ります。提案がレビューで承認されるまで、何も変わりません。",
     ),
     msg(
         "attachment.pages_intro",
-        "最新の版でこのファイルを表示している、またはリンクしているページ:",
+        "現在このファイルを表示またはリンクしているページ:",
     ),
     msg(
         "attachment.pages_none",
-        "最新の版でこのファイルを表示している、またはリンクしているページはありません。",
+        "現在このファイルを表示またはリンクしているページはありません。",
     ),
     msg(
         "attachment.pages_unknown",
-        "このファイルを表示しているページを、いまは一覧にできませんでした。",
+        "このファイルを表示しているページの一覧を、現在取得できません。",
     ),
     msg("attachment.remove_summary", "ファイル {name} を削除"),
     msg("attachment.remove_summary_hidden", "非表示のファイルを削除"),
     msg("attachment.remove_button", "提案を送る"),
     msg(
         "attachment.remove_gone",
-        "ファイルはもうありません。何も提案していません。",
+        "このファイルはすでにありません。提案は送られていません。",
     ),
     msg("proposal.files_heading", "削除するファイル"),
     msg("proposal.removes_file", "ファイル {name} を削除します。"),
     msg(
         "proposal.removes_file_note",
-        "ファイル {name} とそのライセンスのメモを削除します。",
+        "ファイル {name} とそのライセンス情報を削除します。",
     ),
     msg(
         "proposal.removes_hidden_file",
@@ -5052,7 +5049,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "proposal.removes_hidden_file_note",
-        "ファイル（非表示）とそのライセンスのメモを削除します。",
+        "ファイル（非表示）とそのライセンス情報を削除します。",
     ),
     msg("moderate.item_file", "ファイル {name}"),
     msg("moderate.item_a_file", "ファイル"),

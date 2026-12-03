@@ -155,7 +155,7 @@ async fn a_file_that_is_no_image_says_it_is_a_download_and_offers_it_as_one_step
     assert_eq!(a.status, StatusCode::OK, "{body}");
     assert!(
         body.contains("Type: application/pdf")
-            && body.contains("This file is a download: a browser saves it")
+            && body.contains("This file is not shown in the wiki. Download it to open it.")
             && body.contains(
                 "<a href=\"http://localhost:8081/handbook/-/file/plan.pdf\">Download plan.pdf</a>"
             ),
@@ -487,7 +487,7 @@ async fn the_hide_form_is_for_the_people_who_may_and_a_missing_file_is_not_found
     assert_eq!(form.status, StatusCode::OK, "{}", form.body());
     assert!(
         form.body()
-            .contains("Hiding tray.png takes the file and its license note out"),
+            .contains("Hiding tray.png takes the file and its license information out"),
         "{}",
         form.body()
     );
@@ -542,9 +542,8 @@ async fn the_removal_form_names_the_pages_that_show_the_file_and_sends_a_proposa
     assert_eq!(form.status, StatusCode::OK, "{}", form.body());
     let body = form.body();
     assert!(
-        body.contains(
-            "This sends a proposal that removes tray.png and its license note for review."
-        ) && body.contains("Pages at the tip that show or link to this file:")
+        body.contains("This sends a proposal to remove tray.png and its license information.")
+            && body.contains("Pages that currently show or link to this file:")
             && body.contains("<a href=\"/handbook/Notes\">Notes</a>")
             && body.contains("<a href=\"/handbook/Tray\">Tray</a>")
             && body.contains("value=\"Remove the file tray.png\""),
@@ -563,7 +562,7 @@ async fn the_removal_form_names_the_pages_that_show_the_file_and_sends_a_proposa
     assert!(
         stale
             .body()
-            .contains("The file is no longer there. Nothing was proposed."),
+            .contains("This file is no longer there. No proposal was sent."),
         "{}",
         stale.body()
     );
@@ -621,7 +620,7 @@ async fn the_removal_form_names_the_pages_that_show_the_file_and_sends_a_proposa
     assert_eq!(page.status, StatusCode::OK, "{}", page.body());
     let body = page.body();
     assert!(
-        body.contains("Removes the file tray.png and its license note.")
+        body.contains("Removes the file tray.png and its license information.")
             && body.contains("<a href=\"/handbook/Notes\">Notes</a>")
             && body.contains("<a href=\"/handbook/Tray\">Tray</a>")
             && body.contains("href=\"/handbook/-/attachment/tray.png\""),
@@ -727,10 +726,10 @@ async fn the_removal_form_and_the_proposal_say_what_the_protection_of_a_page_tha
 async fn the_removal_form_and_the_proposal_say_that_a_file_on_too_many_pages_cannot_be_removed() {
     use inklkunn_core::read::MAX_BACKLINKS;
     let sentence = format!(
-        "This file is shown or linked on {MAX_BACKLINKS} or more pages, too many to check their protections, so its removal cannot be accepted."
+        "This file is shown or linked on {MAX_BACKLINKS} or more pages. That is too many to check their protections, so its removal cannot be accepted."
     );
     let japanese = format!(
-        "このファイルは {MAX_BACKLINKS} 件以上のページで表示またはリンクされています。保護を確認しきれないため、このファイルの削除は受け入れられません。"
+        "このファイルは {MAX_BACKLINKS} 件以上のページで表示またはリンクされています。それらのページの保護を確認しきれないため、このファイルの削除は受け入れられません。"
     );
     let pages_of = |count: usize| -> Vec<(String, String)> {
         (0..count)
@@ -760,7 +759,7 @@ async fn the_removal_form_and_the_proposal_say_that_a_file_on_too_many_pages_can
         let body = form.body();
         assert_eq!(body.contains(&sentence), said, "{count}: {body}");
         assert!(
-            body.contains("Pages at the tip that show or link to this file:"),
+            body.contains("Pages that currently show or link to this file:"),
             "{body}"
         );
         // The proposal is made all the same (a page may stop showing the file before it is accepted); its page says it.

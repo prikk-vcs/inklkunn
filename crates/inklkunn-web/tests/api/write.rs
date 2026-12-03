@@ -2196,13 +2196,13 @@ async fn a_file_shown_by_too_many_pages_is_refused_at_acceptance_as_its_own_reas
         (
             "en",
             format!(
-                "This file is shown or linked on {bound} or more pages, too many to check their protections, so its removal cannot be accepted."
+                "This file is shown or linked on {bound} or more pages. That is too many to check their protections, so its removal cannot be accepted."
             ),
         ),
         (
             "ja",
             format!(
-                "このファイルは {bound} 件以上のページで表示またはリンクされています。保護を確認しきれないため、このファイルの削除は受け入れられません。"
+                "このファイルは {bound} 件以上のページで表示またはリンクされています。それらのページの保護を確認しきれないため、このファイルの削除は受け入れられません。"
             ),
         ),
     ] {

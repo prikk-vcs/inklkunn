@@ -363,11 +363,11 @@ fn cases() -> Vec<Case> {
             answer: || Err(AcceptFailure::KeysMissing),
             status: StatusCode::SERVICE_UNAVAILABLE,
             english: &[
-                "<h1>This wiki cannot take changes until the operator restores its keys</h1>",
+                "<h1>This wiki cannot take changes until the person who runs it restores its keys</h1>",
                 "Nothing was changed. Tell the person who runs this wiki.",
             ],
             japanese: &[
-                "<h1>この Wiki を運営している人が鍵を復元するまで、この Wiki は変更を受け付けられません</h1>",
+                "<h1>この Wiki は、運営している人が鍵を復元するまで、変更を受け付けられません</h1>",
                 "何も変更していません。この Wiki を運営している人にお知らせください。",
             ],
         },
@@ -616,10 +616,10 @@ fn cases() -> Vec<Case> {
             },
             status: StatusCode::UNPROCESSABLE_ENTITY,
             english: &[
-                "This file is shown or linked on 500 or more pages, too many to check their protections, so its removal cannot be accepted.",
+                "This file is shown or linked on 500 or more pages. That is too many to check their protections, so its removal cannot be accepted.",
             ],
             japanese: &[
-                "このファイルは 500 件以上のページで表示またはリンクされています。保護を確認しきれないため、このファイルの削除は受け入れられません。",
+                "このファイルは 500 件以上のページで表示またはリンクされています。それらのページの保護を確認しきれないため、このファイルの削除は受け入れられません。",
             ],
         },
         Case {
