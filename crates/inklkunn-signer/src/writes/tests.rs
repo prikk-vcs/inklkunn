@@ -379,8 +379,100 @@ fn only_prikks_refusal_for_a_closed_current_branch_sends_the_list_to_the_check()
         "unsupported format version: 9",
         "precondition not met: .prikk/current-branch names heads/gone, which does not exist",
         "the branch heads/main, which is closed, was named",
+        // X-4: the sentence from the start of the first line, with the ref as one word, and nothing else.
+        "note: precondition not met: .prikk/current-branch names heads/main, which is closed; x",
+        "damaged-repository: x\nprecondition not met: .prikk/current-branch names heads/main, which is closed; x",
+        "precondition not met: .prikk/current-branch names heads/main, which is closed",
+        "precondition not met: .prikk/current-branch names x\ny, which is closed; x",
+        "precondition not met: .prikk/current-branch names a branch that, which is closed; x",
+        "precondition not met: .prikk/current-branch names , which is closed; x",
     ] {
         assert!(!current_branch_is_closed(other), "{other}");
+    }
+}
+
+/// A repository directory and a `prikk` that answers `trust maintainer list` with the refusal for a closed current
+/// branch and anything else by printing `report` and then running `ending`.
+fn check_that_ends(tag: &str, report: &str, ending: &str) -> SaysFixture {
+    let f = SaysFixture::new(tag, report, "", 0);
+    let script = format!(
+        "#!/bin/sh\nD='{d}'\nif [ \"$1 $2 $3\" = 'trust maintainer list' ]; then echo 'error: precondition not met: .prikk/current-branch names heads/main, which is closed; run it elsewhere' >&2; exit 1; fi\ncat \"$D/out.txt\"\n{ending}\n",
+        d = f.dir.display()
+    );
+    std::fs::write(f.dir.join("prikk"), script).unwrap();
+    f
+}
+
+#[test]
+fn a_check_that_did_not_exit_0_or_1_adopted_nothing_whatever_it_printed() {
+    // X-1: a whole report followed by a panic, a signal or another exit status is that run's failure.
+    let key = "7".repeat(64);
+    let adopted = format!(
+        r#"{{"schema_version": "trust-check-v1", "key_id": "k", "trusted": true, "public_key": "{key}"}}"#
+    );
+    let not_adopted = r#"{"schema_version": "trust-check-v1", "key_id": "k", "trusted": false, "public_key": null}"#;
+    for (n, report) in [adopted.as_str(), not_adopted].into_iter().enumerate() {
+        for (m, (how, ending)) in [
+            ("exit 2", "exit 2"),
+            ("a panic's exit", "echo 'thread panicked' >&2; exit 101"),
+            ("a signal", "kill -TERM $$"),
+            ("a kill", "kill -KILL $$"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let f = check_that_ends(&format!("x1-{n}-{m}"), report, ending);
+            let (writes, repo) = (f.writes(), f.repo());
+            let checked = f.retry(|| writes.trusted_maintainer_check(&repo, "k"));
+            assert!(checked.is_err(), "{how}: {checked:?}");
+            let among = f.retry(|| writes.trusted_maintainers_among(&repo, &["k".to_owned()]));
+            assert!(among.is_err(), "{how}: {among:?}");
+        }
+    }
+    // The controls: exit 0 with the one report and exit 1 with the other are answers; each with the other's exit is not.
+    for (tag, report, ending, answer) in [
+        ("x1-yes", adopted.as_str(), "exit 0", Some(true)),
+        ("x1-no", not_adopted, "exit 1", Some(false)),
+        ("x1-yes-1", adopted.as_str(), "exit 1", None),
+        ("x1-no-0", not_adopted, "exit 0", None),
+    ] {
+        let f = check_that_ends(tag, report, ending);
+        let (writes, repo) = (f.writes(), f.repo());
+        let checked = f.retry(|| writes.trusted_maintainer_check(&repo, "k"));
+        assert_eq!(checked.ok().map(|k| k.is_some()), answer, "{tag}");
+    }
+}
+
+#[test]
+fn more_ids_than_the_bound_are_refused_without_repeating_prikks_advice() {
+    // X-4: the stand-in's refusal of the list ends in words that are not inklkunn's to pass on.
+    let f = check_that_ends("x4-bound", "", "exit 2");
+    let (writes, repo) = (f.writes(), f.repo());
+    let ids: Vec<String> = (0..=MAX_ASKED).map(|n| format!("k{n}")).collect();
+    let r = f.retry(|| writes.trusted_maintainers_among(&repo, &ids));
+    assert!(
+        matches!(&r, Err(SignerError::Refused(why))
+            if why.contains("more than the 1024") && !why.contains("run it elsewhere")),
+        "{r:?}"
+    );
+}
+
+#[test]
+fn a_key_id_that_could_be_read_as_an_option_is_refused_before_anything_runs() {
+    // X-4: the stand-in would answer anything with exit 0.
+    let f = SaysFixture::new("x4-ids", "", "", 0);
+    let (writes, repo) = (f.writes(), f.repo());
+    for id in ["-x", "--help", "", "a b", "a=b", &"a".repeat(129)] {
+        for refused in [
+            writes.trusted_maintainer_check(&repo, id).map(|_| ()),
+            writes.trust_maintainer(&repo, id, &"7".repeat(64)),
+            writes.untrust_maintainer(&repo, id),
+        ] {
+            assert!(
+                matches!(&refused, Err(SignerError::Refused(m)) if m.contains("does not begin with `-`")),
+                "{id}: {refused:?}"
+            );
+        }
     }
 }
 

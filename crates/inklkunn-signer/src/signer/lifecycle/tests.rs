@@ -773,7 +773,8 @@ impl World {
     /// added, **after** the one read that `trust_maintainer` makes of it to check the adoption, N-17),`add-fails` (adding a key fails), `add-noop` (adding a key
     /// says it worked and adds nothing), `list-dies` (the trust list cannot be read), `list-closed` (the list is
     /// refused in the very words prikk 0.61.0 and later use for a format-9 repository whose current branch is closed,
-    /// whatever prikk this is: W-3) and `swap-public` (the list prints the public key named in the file, `<from> <to>`,
+    /// whatever prikk this is: W-3), `check-finds-none` (`check` answers *not adopted* for every id, as over a trust store
+    /// that reads as empty) and `swap-public` (the list prints the public key named in the file, `<from> <to>`,
     /// as another one).
     fn faulty(&self) -> (PathBuf, Signer) {
         let ctl = self._tmp.0.join("ctl");
@@ -786,6 +787,9 @@ if [ "$1 $2 $3" = "trust maintainer add" ]; then
   if [ -e "$CTL/list-dies-after-add" ]; then "$REAL" "$@"; rc=$?; touch "$CTL/added"; exit $rc; fi
   if [ -e "$CTL/add-fails" ]; then echo 'error: precondition not met: injected' >&2; exit 1; fi
   if [ -e "$CTL/add-noop" ]; then exit 0; fi
+fi
+if [ "$1 $2 $3" = "trust maintainer check" ] && [ -e "$CTL/check-finds-none" ]; then
+  printf '{{"schema_version":"trust-check-v1","key_id":"%s","trusted":false,"public_key":null}}\n' "$5"; exit 1
 fi
 if [ "$1 $2 $3" = "trust maintainer list" ]; then
   if [ -e "$CTL/list-dies" ]; then echo 'error: injected' >&2; exit 2; fi
@@ -1185,6 +1189,15 @@ fn a_retirement_begun_with_the_whole_list_is_finished_where_prikk_then_refuses_t
         };
         w.adopt_other_key("second-maintainer");
         let (ctl, signer) = w.faulty();
+        if missing {
+            // An older key the record knows stays trusted, so that the keys asked about do not all come back unadopted
+            // (which is refused before anything is compared, X-1).
+            signer
+                .rotate_keys(&crate::KeyAuthority::for_tests(), &w.repo, OldKey::Keep)
+                .unwrap();
+            // The key about to be retired has sealed something, so its removal shows.
+            w.seal_with_current_keys("sealed by the second key\n");
+        }
         std::fs::write(ctl.join("verify-dies"), "").unwrap();
         let rotation = w.retire(&signer);
         w.assert_unfinished(&rotation);
@@ -1199,11 +1212,13 @@ fn a_retirement_begun_with_the_whole_list_is_finished_where_prikk_then_refuses_t
         let r = w.finish(&signer);
         if missing {
             assert!(
-                matches!(&r, Err(SignerError::Refused(why)) if why.contains("outside inklkunn")),
+                matches!(&r, Err(SignerError::Refused(why))
+                    if why.contains("outside inklkunn") && why.contains(crate::NARROWED_SENTENCE)),
                 "{r:?}"
             );
         } else {
             let done = r.unwrap();
+            assert!(done.narrowed, "{done:?}");
             w.assert_finished(&done, &rotation);
         }
     }
@@ -1660,7 +1675,9 @@ fn a_finding_of_another_condition_in_the_text_is_refused_even_when_everything_el
 
 impl World {
     fn retire_by_id(&self, signer: &Signer, key: &str) -> Result<OldKeyOutcome, SignerError> {
-        signer.retire_key(&crate::KeyAuthority::for_tests(), &self.repo, key)
+        signer
+            .retire_key(&crate::KeyAuthority::for_tests(), &self.repo, key)
+            .map(|report| report.old_key)
     }
 
     fn keep_rotation(&self) -> Rotation {
@@ -2249,6 +2266,17 @@ fn every_error_on_abandons_trust_path_names_a_command_or_says_nothing_changed() 
         "{r:?}"
     );
     assert_eq!(w.facts(), before);
+    // X-4: where the list is refused for a closed current branch, the read-back is `check`'s and the text names it.
+    std::fs::write(ctl.join("list-closed"), "").unwrap();
+    let r = w.abandon(&signer);
+    assert!(
+        matches!(&r, Err(SignerError::Unavailable(why))
+            if why.contains("`trust maintainer check` does not report it adopted")
+                && !why.contains("`trust maintainer list` does not")),
+        "{r:?}"
+    );
+    assert_eq!(w.facts(), before);
+    std::fs::remove_file(ctl.join("list-closed")).unwrap();
     std::fs::remove_file(ctl.join("add-noop")).unwrap();
     // The list is unreadable only after the add: the key was added, and the text says so.
     std::fs::write(ctl.join("list-dies-after-add"), "").unwrap();
@@ -2622,10 +2650,12 @@ fn a_retirement_where_prikk_refuses_the_list_ends_as_it_does_where_it_does_not()
     assert_eq!(r.old_key, OldKeyOutcome::Kept);
     w.seal_with_current_keys("sealed by the new key\n");
     assert!(w.trusted_ids_by(&signer).contains(&k1));
-    let outcome = signer
+    let report = signer
         .retire_key(&crate::KeyAuthority::for_tests(), &w.repo, &k1)
         .unwrap();
-    assert_eq!(outcome, OldKeyOutcome::Retired);
+    assert_eq!(report.old_key, OldKeyOutcome::Retired);
+    // X-3: the retirement says that it looked at less than the whole trust list.
+    assert!(report.narrowed);
     assert!(w.facts().retiring.is_none());
     assert!(w.entry(&k1).retired);
     assert!(
@@ -2633,6 +2663,64 @@ fn a_retirement_where_prikk_refuses_the_list_ends_as_it_does_where_it_does_not()
         "out of the trust store"
     );
     assert!(!w.verify().0, "what the key sealed no longer verifies");
+}
+
+#[test]
+fn a_damaged_trust_store_is_refused_by_the_check_too_and_is_never_not_adopted() {
+    // X-1, measured on 0.62.0: over a trust store that is damaged, `check` refuses as `list` does. Held here with the
+    // real prikk, so that the fallback never turns damage into *not adopted*.
+    let Some(w) = world("x1-damaged") else { return };
+    let (ctl, signer) = w.faulty();
+    std::fs::write(ctl.join("list-closed"), "").unwrap();
+    let current = w.facts().maintainer_key_id;
+    assert_eq!(w.trusted_ids_by(&signer), [current], "the control");
+    let mut damaged = 0;
+    let mut dirs = vec![w.repo.join(".prikk/trust")];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if std::fs::metadata(&path).unwrap().len() > 0 {
+                std::fs::write(&path, "damaged\n").unwrap();
+                damaged += 1;
+            }
+        }
+    }
+    assert!(damaged > 0, "nothing was damaged");
+    let r = signer.trusted_maintainer_ids(&w.repo);
+    assert!(r.is_err(), "{r:?}");
+}
+
+#[test]
+fn where_the_check_finds_none_of_the_known_keys_adopted_nothing_is_concluded_and_nothing_adopted() {
+    // X-1: over a trust store that reads as empty `check` says *not adopted* for every id, and a closed current branch
+    // keeps `list` from saying anything. Neither a retirement nor giving one up goes on from that.
+    let Some(w) = world("x1-empty") else { return };
+    let (ctl, signer) = w.faulty();
+    std::fs::write(ctl.join("verify-dies"), "").unwrap();
+    let rotation = w.retire(&signer);
+    w.assert_unfinished(&rotation);
+    std::fs::remove_file(ctl.join("verify-dies")).unwrap();
+    let trusted = w.trusted_ids();
+    std::fs::write(ctl.join("list-closed"), "").unwrap();
+    std::fs::write(ctl.join("check-finds-none"), "").unwrap();
+    let before = w.facts();
+    let said = "none of the keys this wiki's key record knows is adopted";
+    let r = w.finish(&signer);
+    assert!(
+        matches!(&r, Err(SignerError::Unavailable(why)) if why.contains(said)),
+        "{r:?}"
+    );
+    let r = w.abandon(&signer);
+    assert!(r.is_err() && format!("{r:?}").contains(said), "{r:?}");
+    let r = signer.trusted_maintainer_ids(&w.repo);
+    assert!(
+        matches!(&r, Err(SignerError::Damaged(why)) if why.contains(said)),
+        "{r:?}"
+    );
+    assert_eq!(w.facts(), before);
+    assert_eq!(w.trusted_ids(), trusted, "nothing was adopted or removed");
 }
 
 #[test]

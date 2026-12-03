@@ -140,6 +140,21 @@ pub fn finish_retirement_command(wiki: &WikiId) -> String {
     format!("inklkunn wiki keys finish-retirement {wiki}")
 }
 
+/// What the outcome of a retirement and its entry in the audit trail say when prikk would not list the repository's trust
+/// store and the keys the key record knows were asked about instead (W-3, X-3): such a retirement was compared with less
+/// than the whole list, and does not read like one that was.
+pub const NARROWED_SENTENCE: &str = "prikk would not list the trust store (the current branch is closed); only the keys this wiki's key record knows were compared.";
+
+/// What became of a key a retirement was asked for, and how far the trust store could be looked at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RetireReport {
+    /// What became of the key.
+    pub old_key: OldKeyOutcome,
+    /// The retirement was begun from the keys the key record knows, not from the whole trust list
+    /// ([`NARROWED_SENTENCE`]).
+    pub narrowed: bool,
+}
+
 /// What [`Signer::finish_retirement`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RetirementFinished {
@@ -149,6 +164,8 @@ pub struct RetirementFinished {
     pub findings_recorded: usize,
     /// The command removed the key from the repository's trust itself (it was still trusted).
     pub removed_now: bool,
+    /// This run looked only at the keys the key record knows, not at the whole trust list ([`NARROWED_SENTENCE`]).
+    pub narrowed: bool,
 }
 
 /// What [`Signer::abandon_retirement`] did.
@@ -822,7 +839,8 @@ impl Signer {
     /// an act of that key must not stop its retirement), the keys among those the key record knows (the current key,
     /// every superseded key and the one being retired), found one by one by `trust maintainer check`, which reads no
     /// current-branch pointer. [`TrustListing::among`] says which one it is. Nothing is switched or written to make the
-    /// list readable, and any other failure of the list is its own.
+    /// list readable, and any other failure of the list is its own. Where the keys asked about all come back unadopted,
+    /// that is not an answer either, and is refused (X-1).
     pub(super) fn trust_listing(
         &self,
         repo: &std::path::Path,
@@ -834,18 +852,32 @@ impl Signer {
         if let Some(open) = &meta.retiring {
             ids.push(open.maintainer_key_id.clone());
         }
-        self.writes.trusted_maintainers_among(repo, &ids)
+        let listing = self.writes.trusted_maintainers_among(repo, &ids)?;
+        // X-1: a trust store whose chain and witness are both lost reads as empty, and `check` then says *not adopted*
+        // for every key, with exit 1, while a closed current branch keeps `list` from saying anything (measured on
+        // prikk 0.62.0; damage to either file alone is `check`'s refusal). Before the fallback such a repository was
+        // refused, and it stays refused: abandoning must not make the old key the one key an empty store trusts.
+        if listing.among.is_some() && listing.keys.is_empty() {
+            return Err(SignerError::Damaged(
+                "prikk would not list the trust store (the current branch is closed), and none of the keys this wiki's key record knows is adopted: the trust store may be empty or damaged, or those keys were removed outside inklkunn, so nothing is concluded from it"
+                    .to_owned(),
+            ));
+        }
+        Ok(listing)
     }
 
-    /// The maintainer keys the repository trusts now, read for a `retiring` state: the retired key's public key and
-    /// the sorted ids (the retired key and the new one among them). `NeedsRecovery`-free: a repository that does not
-    /// list the retired key as trusted is [`SignerError::Refused`].
+    /// The maintainer keys the repository trusts now, read for a `retiring` state: the retired key's public key, the
+    /// sorted ids (the retired key and the new one among them), and whether only the keys the record knows were looked
+    /// at. `NeedsRecovery`-free: a repository that does not list the retired key as trusted is [`SignerError::Refused`].
     pub(super) fn retiring_trust_facts(
         &self,
         repo: &std::path::Path,
         retired_key: &str,
-    ) -> Result<(String, Vec<String>), SignerError> {
-        let listing = self.trust_listing(repo)?.keys;
+    ) -> Result<(String, Vec<String>, bool), SignerError> {
+        let TrustListing {
+            keys: listing,
+            among,
+        } = self.trust_listing(repo)?;
         let Some(retired) = listing.iter().find(|k| k.key_id == retired_key) else {
             return Err(SignerError::Refused(format!(
                 "the key {retired_key} is not trusted in the repository, so there is no retirement to begin{NOTHING_CHANGED}"
@@ -853,27 +885,30 @@ impl Signer {
         };
         let mut ids: Vec<String> = listing.iter().map(|k| k.key_id.clone()).collect();
         ids.sort();
-        Ok((retired.public_key.clone(), ids))
+        Ok((retired.public_key.clone(), ids, among.is_some()))
     }
 
     /// The `retiring` state for `key` from the look `before` took and the repository as it is now: the blocks `before`
     /// listed as the key's, the count, the tip of every view, the key's public key and the sorted trusted ids. Read
-    /// only; refused when the repository does not trust the key.
+    /// only; refused when the repository does not trust the key. The second value: only the keys the record knows were
+    /// looked at.
     fn begun_state(
         &self,
         repo: &std::path::Path,
         key: &str,
         before: Before,
-    ) -> Result<Retiring, SignerError> {
-        let (maintainer_public_key, trusted_maintainers) = self.retiring_trust_facts(repo, key)?;
-        Ok(Retiring {
+    ) -> Result<(Retiring, bool), SignerError> {
+        let (maintainer_public_key, trusted_maintainers, narrowed) =
+            self.retiring_trust_facts(repo, key)?;
+        let state = Retiring {
             maintainer_key_id: key.to_owned(),
             signed_by_key: before.signed_by_key,
             checked_records: before.checked_records,
             views: self.current_tips(repo)?,
             maintainer_public_key,
             trusted_maintainers,
-        })
+        };
+        Ok((state, narrowed))
     }
 
     /// The one retirement (X1), whichever command asked for it, under the wiki's write lock the caller holds, after
@@ -888,8 +923,8 @@ impl Signer {
         wiki: &WikiId,
         key: &str,
         before: Before,
-    ) -> Result<OldKeyOutcome, SignerError> {
-        let retiring = self.begun_state(repo, key, before)?;
+    ) -> Result<RetireReport, SignerError> {
+        let (retiring, narrowed) = self.begun_state(repo, key, before)?;
         let begun = retiring.clone();
         self.store
             .update_meta(wiki, |m| m.retiring = Some(begun))
@@ -899,14 +934,15 @@ impl Signer {
                     ks(e)
                 ))
             })?;
-        Ok(match self.writes.untrust_maintainer(repo, key) {
+        let old_key = match self.writes.untrust_maintainer(repo, key) {
             // `verify` just after names what lost its trusted signature; that set is what the record keeps, so that a
             // later failure is excused by it and by nothing else (P2′). Anything that keeps the record from being made
             // leaves the `retiring` state in the key record (Q1): `finish-retirement` makes it from there, or
             // `abandon-retirement` gives it up.
             Ok(()) => self.conclude_retirement_outcome(repo, wiki, &retiring),
             Err(e) => OldKeyOutcome::RetireFailed(e.to_string()),
-        })
+        };
+        Ok(RetireReport { old_key, narrowed })
     }
 
     /// Retire a **superseded** maintainer key that is still trusted in the repository, by its id (handoff 004, X1;
@@ -922,7 +958,7 @@ impl Signer {
         _authority: &KeyAuthority,
         repo: &std::path::Path,
         key: &str,
-    ) -> Result<OldKeyOutcome, SignerError> {
+    ) -> Result<RetireReport, SignerError> {
         let wiki = self.wiki_of(repo)?;
         let _held = self.write_lock(&wiki)?;
         let meta = self.store.status(&wiki).map_err(ks)?;
@@ -1076,6 +1112,13 @@ impl Signer {
             ))
         })?;
         let mut removed_now = false;
+        let mut narrowed = among.is_some();
+        // X-3: what a refusal that follows the comparison of the trust lists adds when the comparison was narrowed.
+        let said_narrowed = if narrowed {
+            format!(" ({NARROWED_SENTENCE})")
+        } else {
+            String::new()
+        };
         if listing.iter().any(|k| k.key_id == key) {
             // W2: the removal never happened. Begin again from a repository that verifies, here and now.
             let before = self
@@ -1088,7 +1131,9 @@ impl Signer {
                     )),
                     other => other,
                 })?;
-            retiring = self.begun_state(repo, &key, before)?;
+            let (state, partial) = self.begun_state(repo, &key, before)?;
+            retiring = state;
+            narrowed |= partial;
             let begun = retiring.clone();
             self.store
                 .update_meta(&wiki, |m| m.retiring = Some(begun))
@@ -1134,7 +1179,7 @@ impl Signer {
             actual.sort_unstable();
             if expected != actual {
                 return Err(SignerError::Refused(format!(
-                    "the repository's trusted maintainer keys are not those it trusted when the retirement of key {key} was begun, less that key (another key was added or removed outside inklkunn), so what the removal made fail cannot be told from what the other change made fail; no later run of `{}` can cure this: {}; nothing was changed",
+                    "the repository's trusted maintainer keys are not those it trusted when the retirement of key {key} was begun, less that key (another key was added or removed outside inklkunn), so what the removal made fail cannot be told from what the other change made fail; no later run of `{}` can cure this: {}; nothing was changed{said_narrowed}",
                     finish_retirement_command(&wiki),
                     abandon_text(&wiki, &key)
                 )));
@@ -1145,12 +1190,12 @@ impl Signer {
             .map_err(|cannot| {
                 SignerError::Refused(if cannot.untraceable {
                     format!(
-                        "the retirement of key {key} cannot be finished: {}; nothing was recorded",
+                        "the retirement of key {key} cannot be finished: {}; nothing was recorded{said_narrowed}",
                         cannot.why
                     )
                 } else {
                     format!(
-                        "the retirement of key {key} cannot be finished: {}; {}; nothing was recorded",
+                        "the retirement of key {key} cannot be finished: {}; {}; nothing was recorded{said_narrowed}",
                         cannot.why,
                         way_out(&wiki, &key, cannot.curable)
                     )
@@ -1160,6 +1205,7 @@ impl Signer {
             maintainer_key_id: key,
             findings_recorded,
             removed_now,
+            narrowed,
         })
     }
 

@@ -377,6 +377,25 @@ mod world {
             path
         }
 
+        /// A `prikk` that refuses `trust maintainer list` in the words prikk 0.61.0 and later use over a format-9
+        /// repository whose current branch is closed (whatever prikk this is), does `removal` for
+        /// `trust maintainer remove` before anything else, and passes the rest to the real one.
+        pub fn standin_that_will_not_list(&self, name: &str, removal: &str) -> PathBuf {
+            let path = self.settings.data_dir.join(name);
+            let real = self.real_prikk.clone();
+            std::fs::write(
+                &path,
+                format!(
+                    "#!/bin/sh\nif [ \"$1 $2 $3\" = \"trust maintainer list\" ]; then echo 'error: precondition not met: .prikk/current-branch names heads/main, which is closed; run it elsewhere' >&2; exit 1; fi\nif [ \"$1 $2 $3\" = \"trust maintainer remove\" ]; then {removal}; fi\nexec {} \"$@\"\n",
+                    real.display()
+                ),
+            )
+            .unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        }
+
         /// A `prikk` that cannot run `verify` once a key was removed from trust (the file `removed` in the returned
         /// directory is made by the removal), and passes everything else to the real one.
         pub fn standin_whose_verify_dies_after_a_removal(&self) -> PathBuf {
@@ -1199,6 +1218,65 @@ fn a_superseded_key_is_retired_at_the_command_line_by_its_id_audited_and_the_ref
         "{:?}",
         record.verification_explained_by
     );
+}
+
+#[test]
+fn a_retirement_over_the_known_keys_only_says_so_in_its_outcome_and_in_the_audit_trail() {
+    // X-3: where prikk would not list the trust store, `retire`, `finish-retirement` and a rotation that retires do not
+    // read like ones that looked at the whole list.
+    let Some(w) = world::world("x3-said") else {
+        return;
+    };
+    let narrowed = |events: &[(String, String, String)], action: &str| {
+        events
+            .iter()
+            .filter(|(a, _, d)| a == action && d == NARROWED_SENTENCE)
+            .count()
+    };
+    let k1 = w.recorded_ids().1.unwrap();
+    let (status, out, err) = w.cli("wiki keys rotate handbook --confirm handbook");
+    assert_eq!(status, 0, "{out}{err}");
+    assert!(!out.contains("would not list"), "{out}");
+    // The removal fails: the retirement is begun, from the known keys, and stays unfinished.
+    let fails = w.standin_that_will_not_list(
+        "prikk-closed-fails",
+        "echo 'error: precondition not met: injected' >&2; exit 1",
+    );
+    let (status, out, err) = w.cli_with_prikk(
+        &format!(
+            "wiki keys retire handbook --key {k1} --confirm handbook --accept-unverifiable-history"
+        ),
+        fails.as_os_str(),
+    );
+    assert_ne!(status, 0, "{out}{err}");
+    assert!(out.contains(NARROWED_SENTENCE), "{out}{err}");
+    assert_eq!(narrowed(&w.audit_events(), ACTION_RETIRE), 1);
+    // Finished over the known keys: the command removes the key itself, and says what it compared.
+    let works = w.standin_that_will_not_list("prikk-closed", ":");
+    let (status, out, err) =
+        w.cli_with_prikk("wiki keys finish-retirement handbook", works.as_os_str());
+    assert_eq!(status, 0, "{out}{err}");
+    assert!(out.contains(NARROWED_SENTENCE), "{out}");
+    assert_eq!(narrowed(&w.audit_events(), ACTION_FINISH_RETIREMENT), 1);
+    // The trail still reads the retirement as finished.
+    assert!(
+        inklkunn_core::retirement_finished_in(&w.store, &w.record.id, &k1).unwrap(),
+        "{:?}",
+        w.audit_events()
+    );
+
+    // A rotation that retires, in a wiki of its own (a retired key leaves history that no longer verifies).
+    let Some(w) = world::world("x3-said-rotate") else {
+        return;
+    };
+    let works = w.standin_that_will_not_list("prikk-closed", ":");
+    let (status, out, err) = w.cli_with_prikk(
+        "wiki keys rotate handbook --confirm handbook --retire-old --accept-unverifiable-history",
+        works.as_os_str(),
+    );
+    assert_eq!(status, 0, "{out}{err}");
+    assert!(out.contains(NARROWED_SENTENCE), "{out}");
+    assert_eq!(narrowed(&w.audit_events(), ACTION_ROTATE), 1);
 }
 
 #[test]

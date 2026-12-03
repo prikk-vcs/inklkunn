@@ -31,8 +31,9 @@ use std::time::Duration;
 use inklkunn_core::wiki::repo_of;
 use inklkunn_core::{
     ACTION_FINISH_RETIREMENT, ACTION_RETIRE, ACTION_ROTATE, AcceptanceLedger, AcceptanceToken,
-    ExpectedMessage, KeyAuthority, KeyStatus, LedgerError, OldKey, OldKeyOutcome, Signer,
-    SignerConfig, Verifier, ViewCreationAct, ViewCreationFacts, recorded_detail, retire_command,
+    ExpectedMessage, KeyAuthority, KeyStatus, LedgerError, NARROWED_SENTENCE, OldKey,
+    OldKeyOutcome, RetireReport, Signer, SignerConfig, Verifier, ViewCreationAct,
+    ViewCreationFacts, recorded_detail, retire_command,
 };
 use inklkunn_prikk::{Admission, PrikkCli};
 use inklkunn_store::record::rfc3339;
@@ -525,7 +526,10 @@ fn run(
                         ACTION_FINISH_RETIREMENT,
                         AuditOutcome::Allowed,
                         &detail,
-                    );
+                    )
+                    .and_then(|()| {
+                        say_narrowing(trail, &record, now, ACTION_FINISH_RETIREMENT, done.narrowed)
+                    });
                     let _ = writeln!(
                         out,
                         "the retirement of maintainer key {} is finished{}: {} finding(s) of publication trust are recorded, \
@@ -538,6 +542,9 @@ fn run(
                         },
                         done.findings_recorded
                     );
+                    if done.narrowed {
+                        let _ = writeln!(out, "{NARROWED_SENTENCE}");
+                    }
                     refresh_verdict(
                         settings,
                         verdict_sandbox,
@@ -581,7 +588,10 @@ fn run(
                 &format!("begun; superseded maintainer key {key} is to be retired"),
             )?;
             match signer.retire_key(key_authority(), &repo, key) {
-                Ok(outcome) => {
+                Ok(RetireReport {
+                    old_key: outcome,
+                    narrowed,
+                }) => {
                     let detail = match &outcome {
                         // The key's id comes first, in the fixed form abandon reads back from the trail (X2).
                         OldKeyOutcome::Retired => recorded_detail(key, "retired by `retire`"),
@@ -602,8 +612,12 @@ fn run(
                         ACTION_RETIRE,
                         AuditOutcome::Allowed,
                         &detail,
-                    );
+                    )
+                    .and_then(|()| say_narrowing(trail, &record, now, ACTION_RETIRE, narrowed));
                     let ended = report_old_key(out, &outcome, key, None, &record);
+                    if narrowed {
+                        let _ = writeln!(out, "{NARROWED_SENTENCE}");
+                    }
                     refresh_verdict(
                         settings,
                         verdict_sandbox,
@@ -761,7 +775,8 @@ fn run(
                         ACTION_ROTATE,
                         AuditOutcome::Allowed,
                         &detail,
-                    );
+                    )
+                    .and_then(|()| say_narrowing(trail, &record, now, ACTION_ROTATE, r.narrowed));
                     print_status(out, &record, &r.status);
                     let previous = &r.previous_maintainer_key_id;
                     let outcome = report_old_key(
@@ -771,6 +786,9 @@ fn run(
                         Some(r.status.generation),
                         &record,
                     );
+                    if r.narrowed {
+                        let _ = writeln!(out, "{NARROWED_SENTENCE}");
+                    }
                     // The check runs after every rotation: it prints what it finds, and the trail keeps it.
                     let late = report_superseded(&signer, &record, &repo, out, err);
                     if let Ok(found) = &late {
@@ -813,6 +831,30 @@ fn run(
                 }
             }
         }
+    }
+}
+
+/// The trail's own entry for a retirement that looked at less than the whole trust list (X-3): beside the entry that says
+/// how the act ended, under the same action. It is an entry of its own because a detail holds 200 characters and the
+/// other one carries the key's id and what was recorded.
+fn say_narrowing(
+    store: &dyn AuditSink,
+    record: &WikiRecord,
+    now: i64,
+    action: &str,
+    narrowed: bool,
+) -> Result<(), String> {
+    if narrowed {
+        finish(
+            store,
+            record,
+            now,
+            action,
+            AuditOutcome::Allowed,
+            NARROWED_SENTENCE,
+        )
+    } else {
+        Ok(())
     }
 }
 

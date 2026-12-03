@@ -1,5 +1,5 @@
 # RFC 010 D-10: a release is a bare-version tag plus attested artifacts. On a tag push the gates run on the
-# tagged commit (the same two test runs as CI: prikk at the floor on PATH, with the test-only 0.60.0 beside it, and
+# tagged commit (the same two test runs as CI: prikk at the floor on PATH, with the test-only 0.62.0 beside it, and
 # shimmed off), the Linux binaries are built, the container image is built natively per architecture and joined under one tag by a
 # manifest list, the tarballs and the image are attested, the GitHub release is created from the CHANGELOG
 # section, and the crates are published (`cargo publish --workspace`, which orders them itself). The `rehearsal` dispatch mode exercises every
@@ -64,7 +64,7 @@ env:
   # the asset and running sha256sum on it, and equal to the digest GitHub records for the asset (`gh api repos/FiloSottile/age/releases/tags/v1.3.2`).
   AGE_VERSION: "1.3.2"
   AGE_SHA256_X86_64: "cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10"
-  EXPECTED_SKIPS: "488"
+  EXPECTED_SKIPS: "490"
   RUST_TOOLCHAIN: "1.99.1"
 
 jobs:

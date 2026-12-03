@@ -84,6 +84,9 @@ pub struct Rotation {
     pub previous_maintainer_key_id: String,
     /// What became of it.
     pub old_key: OldKeyOutcome,
+    /// A retirement was begun, from the keys the key record knows and not from the whole trust list
+    /// ([`NARROWED_SENTENCE`](crate::NARROWED_SENTENCE)).
+    pub narrowed: bool,
 }
 
 /// The id of a rotated key: `inklkunn-<wiki id>-<role>-<generation>-<first 8 hex of its public key>`. The
@@ -206,16 +209,19 @@ impl Signer {
             //    as `inklkunn wiki keys retire` makes of any superseded key (X1). The rotation has happened whatever
             //    comes of it, and the result says so, never hidden and never an error that would make the caller think
             //    nothing changed. (The `verify` that must pass was taken above, before anything was changed.)
-            let old_key_outcome = match verified_before {
-                None => OldKeyOutcome::Kept,
+            let (old_key_outcome, narrowed) = match verified_before {
+                None => (OldKeyOutcome::Kept, false),
                 Some(look) => {
                     match self.retire_superseded(repo, &wiki, &before.maintainer_key_id, look) {
-                        Ok(outcome) => outcome,
-                        Err(e) => OldKeyOutcome::RetireNotBegun(not_begun_text(
-                            &wiki,
-                            &before.maintainer_key_id,
-                            &e,
-                        )),
+                        Ok(report) => (report.old_key, report.narrowed),
+                        Err(e) => (
+                            OldKeyOutcome::RetireNotBegun(not_begun_text(
+                                &wiki,
+                                &before.maintainer_key_id,
+                                &e,
+                            )),
+                            false,
+                        ),
                     }
                 }
             };
@@ -230,6 +236,7 @@ impl Signer {
                 },
                 previous_maintainer_key_id: before.maintainer_key_id.clone(),
                 old_key: old_key_outcome,
+                narrowed,
             })
         })();
         match (result, scratch.finish()) {

@@ -69,8 +69,8 @@ pub use recover::{
 };
 pub use signer::lifecycle::{OldKey, OldKeyOutcome, Rotation};
 pub use signer::retirement::{
-    ACTION_FINISH_RETIREMENT, ACTION_RETIRE, ACTION_ROTATE, RetirementAbandoned,
-    RetirementFinished, UNTRACEABLE_SENTENCE, abandon_retirement_command,
+    ACTION_FINISH_RETIREMENT, ACTION_RETIRE, ACTION_ROTATE, NARROWED_SENTENCE, RetireReport,
+    RetirementAbandoned, RetirementFinished, UNTRACEABLE_SENTENCE, abandon_retirement_command,
     finish_retirement_command, recorded_detail, recorded_key, retire_command,
     retirement_finished_in,
 };
