@@ -1106,3 +1106,49 @@ The W round comes back **as the candidate**, in one request; R-8 is run on that 
 
 **Load:** prikk-facing, so five passes and the floor under rule 8: 0.55.0, shimmed off, 0.60.0, 0.61.0, 0.62.0, the floor 0.54.0.
 **Then R-8** (the architect): the rehearsal with V-5's limits, §7.7 re-verified, the cut's date.
+
+## The W round reviewed; the X round, the trust-list fallback (2026-12-03; binding before the cut)
+
+The W round is **Conditionally Approved** (`72b3c6e6`, pushed; `.git-exclude/reviewed/0.6.0-w-round-review-result.md`). Gates:
+4,792 tests pass on prikk 0.55.0, shimmed off (488 skips), and 0.57.0 – 0.62.0. An independent read of W-3 found the following. The
+X round comes back **as the candidate**, in one request; R-8 runs on that tree.
+
+- **X-1 — An exit outside 0 and 1 is never an answer of `trust maintainer check`.** Today `trusted_maintainer_check` sends such a
+  run to `report_outcome`, which returns a `{`-led stdout as `Ok` whatever the exit status. It is then parsed with `exit_ok` set to
+  `true`, so a whole `trusted: true` report followed by a panic, a signal or exit 2 reads as **adopted**.
+  - **Fix:** classify it as the run's failure.
+  - **Test:** at the run level, a stand-in that prints each report and exits 2, and one killed by a signal; neither is *adopted*.
+  - **Measure and say:** what `check` answers, on 0.62.0, over a trust store that is damaged or cannot be read. If it says
+    `trusted: false` with exit 1, the fallback must refuse there instead of reading *not adopted*.
+- **X-2 — A retirement begun under the fallback must not record a partial list as whole.** `retiring_trust_facts` and
+  `begun_state` drop `among`. The story:
+  1. a key adopted outside inklkunn long ago is unseen;
+  2. the retirement stops unfinished;
+  3. the list reads again later;
+  4. `finish` says *another key was added or removed outside inklkunn* (false) and names `abandon-retirement`, which trusts the
+     retiring key, perhaps the stolen one, again.
+
+  **Fix:**
+  - the retiring state records whether its list was whole or only the keys the record knows;
+  - finish compares over the same set;
+  - no sentence claims a change a partial view cannot know.
+
+  **The key record must stay readable by the 0.5.0 binary** (run the upgrade tests). If a field cannot be added compatibly, bring
+  the alternative before building it. **Test:** this story, ending in a finish that says what is true and does not steer to abandon.
+- **X-3 — Say the narrowing.** When the fallback was used, the outcome of `retire` and of `finish`, and the audit trail's detail,
+  say in one clause: *prikk would not list the trust store (the current branch is closed); only the keys this wiki's key record
+  knows were compared.*
+- **X-4 — Smaller:**
+  - drop `{why}` from the `MAX_ASKED` refusal (it echoes *prikk branch switch*) and correct its doc's bound (at most 258 ids);
+  - the adoption read-back's Damaged text names `check` when `check` was read;
+  - anchor `current_branch_is_closed` to one line: `precondition not met: .prikk/current-branch names <ref>, which is closed;`;
+  - pass `--key-id=<id>` (or refuse a leading `-`) in `check`, `add` and `remove`;
+  - `ci.yml:29` and `release.yml:2` say the test-only prikk is 0.62.0.
+
+**Rulings:**
+- W-1's numbers read as numbers: accepted.
+- W-6's unlimited rustup and `cargo install` steps: accepted.
+- The closed-branch echo on `log` without `--ref` (every prikk): recorded for 0.7.0.
+
+**Load:** prikk-facing, so five passes and the floor under rule 8, with 0.61.0 and 0.62.0 among them. **Then R-8** (the
+architect).

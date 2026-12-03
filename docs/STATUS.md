@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-02 — **0.5.0 released (2026-11-27); 0.6.0's W round (prikk 0.61.0 and 0.62.0) before R-8**, cut target 2026-12-18. The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-03 — **0.5.0 released (2026-11-27); 0.6.0's X round (the trust-list fallback) before R-8**, cut target 2026-12-18. The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1152,6 +1152,19 @@
     - **W-5:** `assessed_at`.
     - **W-6:** a five-minute limit on each network step (CI run 46897519684 hung 40 minutes in `apt-get update`).
     - **W-7:** an upgrade test that timed out once on CI (run 46909606453; green on re-run): measure, then wait for the true event.
+- **2026-12-03 — the W round Conditionally Approved (`72b3c6e6`).**
+  - **Gates:** 4,792 tests pass on prikk 0.55.0, 0.57.0 – 0.62.0, and shimmed off (488 skips). CI tests on 0.62.0 now.
+  - **W-3:** prikk 0.61.0+ refuses `trust maintainer list` in a format-9 repository on a closed current branch (re-measured by the
+    architect). inklkunn now falls back to `trust maintainer check` for the keys it knows, so a stolen key cannot block its own
+    retirement.
+  - **The X round, binding before the cut (from an independent read of W-3):**
+    - **X-1:** an exit outside 0 and 1 must never read as *adopted*;
+    - **X-2:** a retirement begun under the fallback records that its list was partial, and finish never steers to abandon on a
+      false claim;
+    - **X-3:** say the narrowing;
+    - **X-4:** smaller items.
+  - **Letter to prikk drafted** for the owner (the trust list on a closed branch; we do not run `log --after`); not urgent.
+  - **For 0.7.0:** a closed current branch makes `log` without `--ref` refuse with prikk's advice on every prikk.
   - **R-8** (rehearsal, §7.7, the cut's date) runs on the W round's candidate. The cut stays 2026-12-18.
 
 ## Pending on the owner
