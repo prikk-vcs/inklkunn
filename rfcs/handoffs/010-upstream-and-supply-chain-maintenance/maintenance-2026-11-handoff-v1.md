@@ -1232,3 +1232,31 @@ and is **0.6.0's release tree**.
 - **The dev team:** nothing more for 0.6.0. Push nothing. Change nothing on `main` before the cut, unless the owner's review of the
   Japanese list asks for it.
 - **The cut is 2026-12-18.** The tag is the owner's to authorize.
+
+## The wording round (2026-12-04; the cut's last condition, today)
+
+The owner reviewed the Japanese list. *"Almost all passed"*, with one message found unnatural. The owner then asked for a careful
+check of every new message, **English included**, for what may read unnaturally to a user. The architect's check proposes 22
+messages; **the owner approved it, 2026-12-04**. The text is in `.git-exclude/ja-review/0.6.0-naturalness-check.md`: A, the eight
+rows of B and the thirteen of C. Use its **proposed** columns **word for word**, in both catalogs; A is このファイルの最新の変更.
+
+- **Change the 22 messages and nothing else.**
+  - No other key, no new key, no change of code.
+  - The parity tests between the catalogs must still hold.
+- **Every test or document that quotes an old string follows it.** Look in particular at:
+  - the web tests;
+  - `bin/tests/operator_guide.rs`;
+  - the API's problem documents;
+  - the CHANGELOG.
+  Say what you changed.
+- **Regenerate the owner's list** (`0.6.0-messages-since-0.5.0.md`) so that it shows the 22 as they now are, under a section of
+  their own. Its counts stay 62 new, 0 changed and 0 removed against 0.5.0.
+- **Load:** catalog only. Three passes under rule 8 (prikk 0.55.0, shimmed off, 0.62.0). The skips stay 495.
+- **One request.** The architect then:
+  - reads the 22 against the approved text;
+  - runs the web crate's tests;
+  - pushes the tree by its sha and watches CI;
+  - makes the release commit (CHANGELOG heading dated 2026-12-04, the Japanese paragraph, the plan and STATUS);
+  - tags `0.6.0`, as the owner authorized for today.
+
+  No rehearsal again: the rehearsed `0030768f` differs only in strings.
