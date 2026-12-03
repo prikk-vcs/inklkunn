@@ -1152,3 +1152,34 @@ X round comes back **as the candidate**, in one request; R-8 runs on that tree.
 
 **Load:** prikk-facing, so five passes and the floor under rule 8, with 0.61.0 and 0.62.0 among them. **Then R-8** (the
 architect).
+
+## The X round reviewed; X-2 ruled; the Y round (2026-12-03; binding before the cut)
+
+X-1, X-3 and X-4 are **Approved as work** (`809a858a`; `.git-exclude/reviewed/0.6.0-x-round-review-result.md`). They are not pushed
+yet: they go with the candidate, after the architect's gates on it. The empty-store refusal is accepted, with its named cost. The Y
+round comes back **as the candidate**, in one request; R-8 runs on it.
+
+- **Y-1 — X-2, option A.** An optional boolean in `retiring`, written only when the retirement began from the keys the record
+  knows, bound into the seal only then.
+  - A record without it is byte-identical to today's, seal included; the seal refuses the field removed or added.
+  - When the field is set, finish compares over the keys the record knows, whatever this run can list. No sentence claims a change
+    the begin could not have seen, nothing steers to `abandon` on such a claim, and the outcome says X-3's sentence.
+  - The field is cleared with the state and set again only by a narrowed begin (W2 included).
+  - The lead says once, where it speaks of going back to 0.5.0: *a wiki whose key retirement was begun while prikk would not list
+    its trust store, and is unfinished, has a key record the 0.5.0 binary does not read; finish or abandon the retirement before
+    going back.*
+  - **Tests:**
+    - X-2's story, ending true and without `abandon`;
+    - a record without the field is byte-identical;
+    - the seal refuses the field removed or added;
+    - **the 0.5.0 release binary refuses a marked record** and opens an unmarked one (the upgrade tests).
+- **Y-2 — A report is read only with the exit statuses measured for it.** `report_outcome` returns a `{`-led, non-`refusal-v1`
+  stdout as the report whatever the exit status. Its callers are `verify_under` and `read_report` (`worktree-status`, `status`,
+  `doctor`). So a whole passing `verify` report followed by a panic or a signal reads as a pass.
+  - **Measure first,** on 0.54.0 and 0.62.0: the statuses that go with a report, per verb.
+  - **Then one rule per verb:** any other end is the run's failure, and nothing it printed is parsed.
+  - **Look at the driver's reader** and say what you find; the same rule applies if it has the shape.
+  - **Tests** as X-1's, per verb: exit 2, 101, SIGTERM and SIGKILL after each report are not answers, with controls.
+
+**Load:** prikk-facing, so five passes and the floor under rule 8 (0.61.0 and 0.62.0 among them), with the upgrade tests. **Then
+R-8** (the architect): the gates, the rehearsal, §7.7, the cut's date.

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-03 — **0.5.0 released (2026-11-27); 0.6.0's X round (the trust-list fallback) before R-8**, cut target 2026-12-18. The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-03 — **0.5.0 released (2026-11-27); 0.6.0's Y round (X-2 as ruled; reports read only on their exit statuses) before R-8**, cut target 2026-12-18. The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1165,6 +1165,13 @@
     - **X-4:** smaller items.
   - **Letter to prikk drafted** for the owner (the trust list on a closed branch; we do not run `log --after`); not urgent.
   - **For 0.7.0:** a closed current branch makes `log` without `--ref` refuse with prikk's advice on every prikk.
+- **2026-12-03 — the X round (X-1, X-3, X-4) Approved as work (`809a858a`, pushed with the candidate).**
+  - **X-2 is ruled option A:** a field written only when a retirement began from a partial list. While such a retirement is
+    unfinished, the 0.5.0 binary refuses the key record, which is the right failure.
+  - **The Y round, binding before the cut:**
+    - **Y-1:** X-2 as ruled;
+    - **Y-2:** `verify`, `worktree-status`, `status` and `doctor` read a report only with the exit statuses measured for it.
+  - **R-8** runs on the Y candidate.
   - **R-8** (rehearsal, §7.7, the cut's date) runs on the W round's candidate. The cut stays 2026-12-18.
 
 ## Pending on the owner
