@@ -2124,18 +2124,35 @@ fn the_mark_of_a_narrowed_retirement_is_bound_into_the_seal() {
     assert_eq!(opened(&with).unwrap(), marked);
     let without = sealed(&unmarked);
     assert_eq!(opened(&without).unwrap(), unmarked);
-    for (what, bad) in [
-        ("the mark removed", edited(&with, None)),
-        ("the mark added", edited(&without, Some(true.into()))),
-        ("the mark made false", edited(&with, Some(false.into()))),
-        ("a false mark added", edited(&without, Some(false.into()))),
+    // Z-3: which of the two refuses. A mark removed or added reads and does **not authenticate**; anything but `true`
+    // under the name does **not parse**.
+    let unauthentic = "the record did not authenticate";
+    let unreadable = "the record is not readable";
+    for (what, bad, reason) in [
+        ("the mark removed", edited(&with, None), unauthentic),
+        (
+            "the mark added",
+            edited(&without, Some(true.into())),
+            unauthentic,
+        ),
+        (
+            "the mark made false",
+            edited(&with, Some(false.into())),
+            unreadable,
+        ),
+        (
+            "a false mark added",
+            edited(&without, Some(false.into())),
+            unreadable,
+        ),
         (
             "an empty mark added",
             edited(&without, Some(serde_json::Value::Null)),
+            unreadable,
         ),
     ] {
         assert!(
-            matches!(opened(&bad), Err(KeyStoreError::Record(_))),
+            matches!(opened(&bad), Err(KeyStoreError::Record(why)) if why == reason),
             "{what}: {:?}",
             opened(&bad)
         );

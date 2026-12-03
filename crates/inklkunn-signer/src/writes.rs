@@ -883,8 +883,8 @@ fn no_answer(binary: &std::ffi::OsStr, verb: &str, run: Run, ceiling: u64) -> Si
 /// Does a report of `verb` go with this exit (0 for `success`, otherwise 1)? Measured on prikk 0.54.0 and 0.62.0 over
 /// healthy and damaged repositories (Y-2): `verify` reports `verdict.ok` true with exit 0 and false with exit 1,
 /// `worktree-status` `clean` true with 0 and false with 1, `trust maintainer check` `trusted` the same way, and
-/// `status` (and any other verb) prints a report with exit 0 only. A report without the field is for its parser to
-/// refuse.
+/// `status` (and any other verb) prints a report with exit 0 only. **A report without its field, or with anything but a
+/// boolean there, goes with no exit** (Z-2): it says neither yes nor no, whatever a parser would make of it.
 fn report_goes_with(verb: &str, success: bool, report: &[u8]) -> bool {
     let field = match verb {
         "verify" => "/verdict/ok",
@@ -895,7 +895,7 @@ fn report_goes_with(verb: &str, success: bool, report: &[u8]) -> bool {
     serde_json::from_slice::<serde_json::Value>(report)
         .ok()
         .and_then(|v| v.pointer(field).and_then(serde_json::Value::as_bool))
-        .is_none_or(|yes| yes == success)
+        .is_some_and(|yes| yes == success)
 }
 
 /// Like [`outcome`], for a verb whose **report can be the answer when it exits 1**: `worktree-status` exits 1 on a
@@ -1262,18 +1262,8 @@ impl Writes {
             return Err(no_answer(&self.binary, "trust", run, ceiling));
         }
         let adopted = run.status.success();
-        let reported = serde_json::from_slice::<serde_json::Value>(&run.stdout)
-            .ok()
-            .and_then(|v| {
-                v.get("schema_version")
-                    .and_then(serde_json::Value::as_str)
-                    .map(|s| s == "trust-check-v1")
-            })
-            == Some(true);
-        if reported {
-            return parse_trust_check(key_id, adopted, &run.stdout);
-        }
-        // Exit 1 with prikk's refusal (a damaged trust chain, a file it cannot read), or no report at all.
+        // Exit 1 with prikk's refusal (a damaged trust chain, a file it cannot read), no report at all, or a report
+        // that does not go with the exit (Y-2, Z-2).
         let out = report_outcome(&self.binary, "trust", run, ceiling)?;
         parse_trust_check(key_id, adopted, &out)
     }

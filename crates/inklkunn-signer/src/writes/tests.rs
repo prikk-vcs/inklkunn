@@ -1340,12 +1340,14 @@ fn a_refusal_v1_message_never_carries_a_seed_path() {
 #[test]
 fn another_report_on_stdout_is_still_the_report_and_a_document_of_another_schema_is_still_damaged()
 {
+    // A document of another schema is damaged where it answers the way the report would: with the field, under the
+    // exit that goes with it. Without the field it is the run's failure (Z-2), as the next block has it.
     // The answer of `worktree-status` on a dirty tree: exit 1 and its own report. It is read, not refused.
     let dirty = r#"{"schema_version":"worktree-status-report-v1","clean":false}"#;
     let f = SaysFixture::new("dirty", dirty, "", 1);
     assert_eq!(f.retry(|| f.writes().worktree_clean(&f.repo())), Ok(false));
     // A document that is no report of the verb's schema is a damaged report, as before.
-    let other = r#"{"schema_version":"something-else-v9","message":"hello"}"#;
+    let other = r#"{"schema_version":"something-else-v9","clean":false,"verdict":{"ok":false},"message":"hello"}"#;
     let f = SaysFixture::new("other", other, "", 1);
     for (verb, answer) in f.answers() {
         // `status` prints no report with exit 1 (Y-2), so what it printed there is not read at all.
@@ -1354,6 +1356,14 @@ fn another_report_on_stdout_is_still_the_report_and_a_document_of_another_schema
             _ => matches!(answer, Some(SignerError::Damaged(_))),
         };
         assert!(as_expected, "{verb}: {answer:?}");
+    }
+    let without = r#"{"schema_version":"something-else-v9","message":"hello"}"#;
+    let f = SaysFixture::new("other-without", without, "", 1);
+    for (verb, answer) in f.answers() {
+        assert!(
+            matches!(&answer, Some(SignerError::Refused(why)) if why.contains("without a reason")),
+            "{verb}: {answer:?}"
+        );
     }
 }
 
@@ -1718,6 +1728,25 @@ fn sealed_by() -> String {
     )
 }
 
+/// That `got` is **the failure of the run itself**, in the class a run that ended `ending` gets (Z-3): an exit 0 whose
+/// report does not go with it "gave no answer"; a death by signal is the memory ceiling's, as every run's is classified
+/// (PK-9); any other end is that run's refusal, in its status or its own words. Not just any error: a `Text file busy`
+/// that outlasted the retries must not pass for it.
+fn is_the_runs_failure<T: std::fmt::Debug>(got: &Result<T, SignerError>, ending: &str, what: &str) {
+    let signalled = ending.starts_with("kill ");
+    let expected = match got {
+        Err(SignerError::Unavailable(why)) => ending == "exit 0" && why.contains("gave no answer"),
+        Err(SignerError::CeilingExceeded { .. }) => signalled,
+        Err(SignerError::Refused(why)) => {
+            !signalled
+                && ending != "exit 0"
+                && (why.contains("without a reason") || why.contains("thread panicked"))
+        }
+        _ => false,
+    };
+    assert!(expected, "{what}, {ending}: {got:?}");
+}
+
 /// The reader named `how` over each of `reports` followed by each end that is no answer: none is read.
 fn never_an_answer<T: std::fmt::Debug>(
     tag: &str,
@@ -1729,7 +1758,7 @@ fn never_an_answer<T: std::fmt::Debug>(
             let f = ends_with(&format!("{tag}-{n}-{m}"), report, ending, report, ending);
             let (writes, repo) = (f.writes(), f.repo());
             let got = f.retry(|| read(&writes, &repo));
-            assert!(got.is_err(), "{tag}, report {n}, {how}: {got:?}");
+            is_the_runs_failure(&got, ending, &format!("{tag}, report {n}, {how}"));
         }
     }
 }
@@ -1740,11 +1769,11 @@ fn read_under<T>(
     report: &str,
     exit: i32,
     read: impl Fn(&Writes, &Path) -> Result<T, SignerError>,
-) -> Option<T> {
+) -> Result<T, SignerError> {
     let end = format!("exit {exit}");
     let f = ends_with(&format!("{tag}-c{exit}"), report, &end, report, &end);
     let (writes, repo) = (f.writes(), f.repo());
-    f.retry(|| read(&writes, &repo)).ok()
+    f.retry(|| read(&writes, &repo))
 }
 
 #[test]
@@ -1756,11 +1785,11 @@ fn a_verify_report_is_read_only_with_the_exit_it_goes_with() {
     never_an_answer("y2-writable", &[passes.clone(), fails.clone()], |w, r| {
         w.verify_writable(r).map(|v| v.verdict.ok)
     });
-    assert_eq!(read_under("y2-vp", &passes, 0, read), Some(true));
-    assert_eq!(read_under("y2-vf", &fails, 1, read), Some(false));
+    assert_eq!(read_under("y2-vp", &passes, 0, read), Ok(true));
+    assert_eq!(read_under("y2-vf", &fails, 1, read), Ok(false));
     // Each report under the other's exit.
-    assert_eq!(read_under("y2-vp", &passes, 1, read), None);
-    assert_eq!(read_under("y2-vf", &fails, 0, read), None);
+    is_the_runs_failure(&read_under("y2-vp", &passes, 1, read), "exit 1", "passes");
+    is_the_runs_failure(&read_under("y2-vf", &fails, 0, read), "exit 0", "fails");
 }
 
 #[test]
@@ -1770,10 +1799,10 @@ fn the_list_of_who_sealed_what_is_read_only_from_a_run_that_answered() {
     let fails = verify_json(&sealed_by(), false, EVALUATED);
     let read = |w: &Writes, r: &Path| w.sealed_block_signers(r).map(|s| s.pairs.len());
     never_an_answer("y2-seals", &[passes.clone(), fails.clone()], read);
-    assert_eq!(read_under("y2-sp", &passes, 0, read), Some(1));
-    assert_eq!(read_under("y2-sf", &fails, 1, read), Some(1));
-    assert_eq!(read_under("y2-sp", &passes, 1, read), None);
-    assert_eq!(read_under("y2-sf", &fails, 0, read), None);
+    assert_eq!(read_under("y2-sp", &passes, 0, read), Ok(1));
+    assert_eq!(read_under("y2-sf", &fails, 1, read), Ok(1));
+    is_the_runs_failure(&read_under("y2-sp", &passes, 1, read), "exit 1", "passes");
+    is_the_runs_failure(&read_under("y2-sf", &fails, 0, read), "exit 0", "fails");
     // From the text (an older prikk: the report has no `block_seals`).
     let older = verify_json(RECEIVED, true, EVALUATED);
     let text = format!("sealed-block {}: m1\n", id(BLOCK_B));
@@ -1787,7 +1816,7 @@ fn the_list_of_who_sealed_what_is_read_only_from_a_run_that_answered() {
         );
         let (writes, repo) = (f.writes(), f.repo());
         let got = f.retry(|| read(&writes, &repo));
-        assert!(got.is_err(), "{how}: {got:?}");
+        is_the_runs_failure(&got, ending, how);
     }
     let f = ends_with("y2-seals-text-0", &older, "exit 0", &text, "exit 0");
     let (writes, repo) = (f.writes(), f.repo());
@@ -1806,7 +1835,7 @@ fn the_text_of_verify_is_read_only_from_a_run_that_answered() {
             let f = ends_with(&tag, &report, end, "verified repository: /x\n", ending);
             let (writes, repo) = (f.writes(), f.repo());
             let got = f.retry(|| writes.verify_run(&repo).map(|v| v.report.verdict.ok));
-            assert!(got.is_err(), "{how}: {got:?}");
+            is_the_runs_failure(&got, ending, how);
         }
         let tag = format!("y2-text-{n}");
         let f = ends_with(&tag, &report, end, "verified repository: /x\n", end);
@@ -1822,10 +1851,10 @@ fn a_worktree_status_report_is_read_only_with_the_exit_it_goes_with() {
     let dirty = r#"{"schema_version":"worktree-status-report-v1","clean":false}"#.to_owned();
     let read = |w: &Writes, r: &Path| w.worktree_clean(r);
     never_an_answer("y2-worktree", &[clean.clone(), dirty.clone()], read);
-    assert_eq!(read_under("y2-wc", &clean, 0, read), Some(true));
-    assert_eq!(read_under("y2-wd", &dirty, 1, read), Some(false));
-    assert_eq!(read_under("y2-wc", &clean, 1, read), None);
-    assert_eq!(read_under("y2-wd", &dirty, 0, read), None);
+    assert_eq!(read_under("y2-wc", &clean, 0, read), Ok(true));
+    assert_eq!(read_under("y2-wd", &dirty, 1, read), Ok(false));
+    is_the_runs_failure(&read_under("y2-wc", &clean, 1, read), "exit 1", "clean");
+    is_the_runs_failure(&read_under("y2-wd", &dirty, 0, read), "exit 0", "dirty");
 }
 
 #[test]
@@ -1835,10 +1864,10 @@ fn a_status_report_is_read_only_with_exit_0() {
     let full = |w: &Writes, r: &Path| w.status_full(r).map(|s| s.queue.count);
     never_an_answer("y2-status", std::slice::from_ref(&report), short);
     never_an_answer("y2-status-full", std::slice::from_ref(&report), full);
-    assert_eq!(read_under("y2-st", &report, 0, short), Some(0));
-    assert_eq!(read_under("y2-sf0", &report, 0, full), Some(0));
-    assert_eq!(read_under("y2-st", &report, 1, short), None);
-    assert_eq!(read_under("y2-sf0", &report, 1, full), None);
+    assert_eq!(read_under("y2-st", &report, 0, short), Ok(0));
+    assert_eq!(read_under("y2-sf0", &report, 0, full), Ok(0));
+    is_the_runs_failure(&read_under("y2-st", &report, 1, short), "exit 1", "short");
+    is_the_runs_failure(&read_under("y2-sf0", &report, 1, full), "exit 1", "full");
 }
 
 #[test]
@@ -1846,6 +1875,62 @@ fn a_doctor_report_is_read_only_with_exit_0_or_1() {
     let report = "doctor repository: /x\nissue summary: errors=0, warnings=0, info=0\n".to_owned();
     let read = |w: &Writes, r: &Path| w.doctor(r).map(|_| ());
     never_an_answer("y2-doctor", std::slice::from_ref(&report), read);
-    assert_eq!(read_under("y2-dr", &report, 0, read), Some(()));
-    assert_eq!(read_under("y2-dr", &report, 1, read), Some(()));
+    assert_eq!(read_under("y2-dr", &report, 0, read), Ok(()));
+    assert_eq!(read_under("y2-dr", &report, 1, read), Ok(()));
+}
+
+#[test]
+fn a_report_without_its_field_or_with_no_boolean_there_goes_with_no_exit() {
+    // Z-2: per verb that answers by a boolean, a report without it and one with something else there, on exit 0 and on
+    // exit 1, is not an answer: it is the run's failure, whatever the verb's parser would make of the document.
+    let verify = |value: Option<serde_json::Value>| {
+        let mut report: serde_json::Value =
+            serde_json::from_str(&verify_json(RECEIVED, true, EVALUATED)).unwrap();
+        let verdict = report
+            .pointer_mut("/verdict")
+            .and_then(serde_json::Value::as_object_mut)
+            .unwrap();
+        match value {
+            Some(value) => verdict.insert("ok".to_owned(), value),
+            None => verdict.remove("ok"),
+        };
+        report.to_string()
+    };
+    let others: [(&str, Option<serde_json::Value>); 4] = [
+        ("absent", None),
+        ("text", Some("true".into())),
+        ("number", Some(0.into())),
+        ("null", Some(serde_json::Value::Null)),
+    ];
+    for (what, value) in others {
+        let field = |name: &str| {
+            value
+                .as_ref()
+                .map_or_else(String::new, |v| format!(r#","{name}":{v}"#))
+        };
+        let worktree = format!(
+            r#"{{"schema_version":"worktree-status-report-v1"{}}}"#,
+            field("clean")
+        );
+        let check = format!(
+            r#"{{"schema_version":"trust-check-v1","key_id":"k","public_key":"{}"{}}}"#,
+            "7".repeat(64),
+            field("trusted")
+        );
+        for (exit, ending) in [(0, "exit 0"), (1, "exit 1")] {
+            let tag = |verb: &str| format!("z2-{verb}-{what}");
+            let got = read_under(&tag("verify"), &verify(value.clone()), exit, |w, r| {
+                w.verify(r).map(|v| v.verdict.ok)
+            });
+            is_the_runs_failure(&got, ending, &format!("verify, {what}"));
+            let got = read_under(&tag("worktree"), &worktree, exit, |w, r| {
+                w.worktree_clean(r)
+            });
+            is_the_runs_failure(&got, ending, &format!("worktree-status, {what}"));
+            let got = read_under(&tag("check"), &check, exit, |w, r| {
+                w.trusted_maintainer_check(r, "k").map(|k| k.is_some())
+            });
+            is_the_runs_failure(&got, ending, &format!("trust maintainer check, {what}"));
+        }
+    }
 }
