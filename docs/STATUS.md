@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-03 — **0.5.0 released (2026-11-27); 0.6.0's Y round reviewed and R-8's gates green on it (`df799436`; goes with the final candidate); the Z round (small) is the final candidate, then the rehearsal**, cut target 2026-12-18. The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-03 — **0.5.0 released (2026-11-27); 0.6.0's code is final: the Z round Approved, `0030768f` on `main`, R-8 complete (gates, §7.7, CI, the release rehearsal green)**, cut target 2026-12-18. The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1179,6 +1179,12 @@
     - Z-2: a report without its field goes with no exit;
     - Z-3: tests assert the failure they mean.
   - The Z round is the final candidate. The rehearsal runs on it. The cut stays 2026-12-18; the tag is the owner's.
+- **2026-12-04 — the Z round Approved; R-8 complete; 0.6.0's code is final.**
+  - `0030768f` is pushed by its sha; it is the X, Y and Z rounds, with X and Y rebased and no code changed.
+  - Done on it: the architect's targeted run (prikk 0.54.0 and 0.62.0), §7.7, CI (run 47134323191), and the release rehearsal
+    (run 47134507986), all green on the first attempt.
+  - **The cut is 2026-12-18; the tag waits on the owner's authorization.** Before it, the owner's Japanese list (62 messages
+    and two term questions).
 
 ## Pending on the owner
 

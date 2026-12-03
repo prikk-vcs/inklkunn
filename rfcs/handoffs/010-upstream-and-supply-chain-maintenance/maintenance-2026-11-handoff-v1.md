@@ -1218,3 +1218,17 @@ The Z round comes back as **the final candidate**, in one request. **Rebase firs
 - the release rehearsal on that tree.
 
 The cut stays 2026-12-18, and the tag is the owner's to authorize.
+
+## The Z round Approved; R-8 complete; 0.6.0's code is final (2026-12-04)
+
+The Z round is **Approved** (`.git-exclude/reviewed/0.6.0-z-round-review-result.md`). `0030768f` is pushed to `main` by its sha
+and is **0.6.0's release tree**.
+- **R-8 is complete:**
+  - the architect's gates (the full set on `df799436`, which stands for the rebased tree; the changed crates on `0030768f` with
+    prikk 0.54.0 and 0.62.0);
+  - §7.7 re-verified;
+  - CI green;
+  - the release rehearsal green on `0030768f`, nothing tagged or published.
+- **The dev team:** nothing more for 0.6.0. Push nothing. Change nothing on `main` before the cut, unless the owner's review of the
+  Japanese list asks for it.
+- **The cut is 2026-12-18.** The tag is the owner's to authorize.
