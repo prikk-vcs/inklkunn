@@ -147,14 +147,46 @@ pub fn finish_retirement_command(wiki: &WikiId) -> String {
 /// than the whole list, and does not read like one that was.
 pub const NARROWED_SENTENCE: &str = "prikk would not list the trust store (the current branch is closed); only the keys this wiki's key record knows were compared.";
 
+/// What is said instead where this run listed the trust store and the comparison is narrowed only because the retirement
+/// was **begun** while prikk would not (Z-1): [`NARROWED_SENTENCE`] would then say something false of this run, in the
+/// outcome and for good in the audit trail.
+pub const NARROWED_AT_BEGIN_SENTENCE: &str = "this retirement was begun while prikk would not list the trust store; only the keys this wiki's key record knows were compared.";
+
+/// Why a retirement compared only the keys the key record knows, and so which one sentence a run says of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Narrowing {
+    /// prikk would not list the trust store in this run ([`NARROWED_SENTENCE`]).
+    ThisRun,
+    /// This run listed it, and the retirement was begun while prikk would not ([`NARROWED_AT_BEGIN_SENTENCE`]).
+    TheBegin,
+}
+
+impl Narrowing {
+    /// The sentence for it.
+    pub fn sentence(self) -> &'static str {
+        match self {
+            Narrowing::ThisRun => NARROWED_SENTENCE,
+            Narrowing::TheBegin => NARROWED_AT_BEGIN_SENTENCE,
+        }
+    }
+
+    /// What a run says: this run's own fact where it could not list, otherwise the begin's, otherwise nothing.
+    fn of(this_run: bool, begun_so: bool) -> Option<Self> {
+        if this_run {
+            Some(Narrowing::ThisRun)
+        } else {
+            begun_so.then_some(Narrowing::TheBegin)
+        }
+    }
+}
+
 /// What became of a key a retirement was asked for, and how far the trust store could be looked at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RetireReport {
     /// What became of the key.
     pub old_key: OldKeyOutcome,
-    /// The retirement was begun from the keys the key record knows, not from the whole trust list
-    /// ([`NARROWED_SENTENCE`]).
-    pub narrowed: bool,
+    /// The retirement was begun from the keys the key record knows, not from the whole trust list.
+    pub narrowed: Option<Narrowing>,
 }
 
 /// What [`Signer::finish_retirement`] did.
@@ -166,8 +198,8 @@ pub struct RetirementFinished {
     pub findings_recorded: usize,
     /// The command removed the key from the repository's trust itself (it was still trusted).
     pub removed_now: bool,
-    /// This run looked only at the keys the key record knows, not at the whole trust list ([`NARROWED_SENTENCE`]).
-    pub narrowed: bool,
+    /// The trust lists were compared over the keys the key record knows only, and why.
+    pub narrowed: Option<Narrowing>,
 }
 
 /// What [`Signer::abandon_retirement`] did.
@@ -924,7 +956,7 @@ impl Signer {
         before: Before,
     ) -> Result<RetireReport, SignerError> {
         let retiring = self.begun_state(repo, key, before)?;
-        let narrowed = retiring.known_keys_only;
+        let narrowed = Narrowing::of(retiring.known_keys_only, false);
         let begun = retiring.clone();
         self.store
             .update_meta(wiki, |m| m.retiring = Some(begun))
@@ -1115,8 +1147,8 @@ impl Signer {
         })?;
         let mut removed_now = false;
         // X-3: whether the comparison of the trust lists is over the keys the record knows only, because this run could
-        // not list them or because the retirement began so (Y-1).
-        let mut narrowed = among.is_some() || retiring.known_keys_only;
+        // not list them or because the retirement began so (Y-1), and which of the two is said (Z-1).
+        let mut narrowed = Narrowing::of(among.is_some(), retiring.known_keys_only);
         if listing.iter().any(|k| k.key_id == key) {
             // W2: the removal never happened. Begin again from a repository that verifies, here and now.
             let before = self
@@ -1132,7 +1164,7 @@ impl Signer {
             // Begun again: the new state says for itself whether it could see the whole list, and nothing of the old
             // one is compared.
             retiring = self.begun_state(repo, &key, before)?;
-            narrowed = among.is_some() || retiring.known_keys_only;
+            narrowed = Narrowing::of(among.is_some() || retiring.known_keys_only, false);
             let begun = retiring.clone();
             self.store
                 .update_meta(&wiki, |m| m.retiring = Some(begun))
@@ -1164,8 +1196,9 @@ impl Signer {
             // now), only those are compared: a key adopted outside inklkunn that one look could not see says nothing
             // about what changed (Y-1).
             let known = known_ids(&meta);
-            let compared =
-                |id: &str| !narrowed || known.iter().any(|known_id| known_id.as_str() == id);
+            let compared = |id: &str| {
+                narrowed.is_none() || known.iter().any(|known_id| known_id.as_str() == id)
+            };
             let mut expected: Vec<&str> = retiring
                 .trusted_maintainers
                 .iter()
@@ -1438,12 +1471,8 @@ fn known_ids(meta: &crate::key_store::Meta) -> Vec<String> {
 }
 
 /// X-3: what a refusal that follows the comparison of the trust lists adds when the comparison was narrowed.
-fn said_when(narrowed: bool) -> String {
-    if narrowed {
-        format!(" ({NARROWED_SENTENCE})")
-    } else {
-        String::new()
-    }
+fn said_when(narrowed: Option<Narrowing>) -> String {
+    narrowed.map_or_else(String::new, |n| format!(" ({})", n.sentence()))
 }
 
 /// The refusal of any new key change while the retirement of `key` is unfinished.

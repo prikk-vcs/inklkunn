@@ -31,9 +31,9 @@ use std::time::Duration;
 use inklkunn_core::wiki::repo_of;
 use inklkunn_core::{
     ACTION_FINISH_RETIREMENT, ACTION_RETIRE, ACTION_ROTATE, AcceptanceLedger, AcceptanceToken,
-    ExpectedMessage, KeyAuthority, KeyStatus, LedgerError, NARROWED_SENTENCE, OldKey,
-    OldKeyOutcome, RetireReport, Signer, SignerConfig, Verifier, ViewCreationAct,
-    ViewCreationFacts, recorded_detail, retire_command,
+    ExpectedMessage, KeyAuthority, KeyStatus, LedgerError, Narrowing, OldKey, OldKeyOutcome,
+    RetireReport, Signer, SignerConfig, Verifier, ViewCreationAct, ViewCreationFacts,
+    recorded_detail, retire_command,
 };
 use inklkunn_prikk::{Admission, PrikkCli};
 use inklkunn_store::record::rfc3339;
@@ -542,8 +542,8 @@ fn run(
                         },
                         done.findings_recorded
                     );
-                    if done.narrowed {
-                        let _ = writeln!(out, "{NARROWED_SENTENCE}");
+                    if let Some(narrowed) = done.narrowed {
+                        let _ = writeln!(out, "{}", narrowed.sentence());
                     }
                     refresh_verdict(
                         settings,
@@ -615,8 +615,8 @@ fn run(
                     )
                     .and_then(|()| say_narrowing(trail, &record, now, ACTION_RETIRE, narrowed));
                     let ended = report_old_key(out, &outcome, key, None, &record);
-                    if narrowed {
-                        let _ = writeln!(out, "{NARROWED_SENTENCE}");
+                    if let Some(narrowed) = narrowed {
+                        let _ = writeln!(out, "{}", narrowed.sentence());
                     }
                     refresh_verdict(
                         settings,
@@ -786,8 +786,8 @@ fn run(
                         Some(r.status.generation),
                         &record,
                     );
-                    if r.narrowed {
-                        let _ = writeln!(out, "{NARROWED_SENTENCE}");
+                    if let Some(narrowed) = r.narrowed {
+                        let _ = writeln!(out, "{}", narrowed.sentence());
                     }
                     // The check runs after every rotation: it prints what it finds, and the trail keeps it.
                     let late = report_superseded(&signer, &record, &repo, out, err);
@@ -842,19 +842,18 @@ fn say_narrowing(
     record: &WikiRecord,
     now: i64,
     action: &str,
-    narrowed: bool,
+    narrowed: Option<Narrowing>,
 ) -> Result<(), String> {
-    if narrowed {
-        finish(
+    match narrowed {
+        Some(narrowed) => finish(
             store,
             record,
             now,
             action,
             AuditOutcome::Allowed,
-            NARROWED_SENTENCE,
-        )
-    } else {
-        Ok(())
+            narrowed.sentence(),
+        ),
+        None => Ok(()),
     }
 }
 

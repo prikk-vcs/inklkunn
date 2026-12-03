@@ -15,7 +15,7 @@ use crate::RepositoryBootstrap;
 use crate::accept::{AcceptanceLedger, AcceptanceToken, ExpectedMessage, LedgerError};
 use crate::keys::Role;
 use crate::message::{Message, Summary, SystemLabel};
-use crate::signer::retirement::{abandon_retirement_command, finish_retirement_command};
+use crate::signer::retirement::{Narrowing, abandon_retirement_command, finish_retirement_command};
 use crate::signer::superseded::{LateSeal, LateSealCheck};
 use crate::{SignerConfig, accept::ViewCreationAct, accept::ViewCreationFacts};
 
@@ -1218,7 +1218,7 @@ fn a_retirement_begun_with_the_whole_list_is_finished_where_prikk_then_refuses_t
             );
         } else {
             let done = r.unwrap();
-            assert!(done.narrowed, "{done:?}");
+            assert_eq!(done.narrowed, Some(Narrowing::ThisRun), "{done:?}");
             w.assert_finished(&done, &rotation);
         }
     }
@@ -1229,7 +1229,8 @@ fn a_retirement_begun_over_the_known_keys_is_finished_over_them_though_the_list_
     // Y-1 (X-2's story): a key adopted outside inklkunn long ago is not seen where the retirement begins (prikk would
     // not list), the retirement stops unfinished, and the list reads again. Finishing compares the keys the record
     // knows, says so, and claims no change the begin could not have seen: not for that key, and not for one adopted
-    // since.
+    // since. **What it says is the begin's fact** (Z-1): this run listed the store, and says nothing of a closed branch,
+    // whether the finish passes or is refused for another cause.
     for since in [false, true] {
         let Some(w) = world(&format!("y1-foreign-{since}")) else {
             return;
@@ -1240,7 +1241,7 @@ fn a_retirement_begun_over_the_known_keys_is_finished_over_them_though_the_list_
         std::fs::write(ctl.join("verify-dies"), "").unwrap();
         let rotation = w.retire(&signer);
         w.assert_unfinished(&rotation);
-        assert!(rotation.narrowed, "{rotation:?}");
+        assert_eq!(rotation.narrowed, Some(Narrowing::ThisRun), "{rotation:?}");
         let state = w.facts().retiring.unwrap();
         assert!(state.known_keys_only);
         assert!(
@@ -1259,12 +1260,14 @@ fn a_retirement_begun_over_the_known_keys_is_finished_over_them_though_the_list_
         let r = w.finish(&signer);
         assert!(
             matches!(&r, Err(SignerError::Refused(why))
-                if why.contains(crate::NARROWED_SENTENCE) && !why.contains("outside inklkunn")),
+                if why.contains(crate::NARROWED_AT_BEGIN_SENTENCE)
+                    && !why.contains("the current branch is closed")
+                    && !why.contains("outside inklkunn")),
             "{r:?}"
         );
         std::fs::remove_file(ctl.join("count-missing-after")).unwrap();
         let done = w.finish(&signer).unwrap();
-        assert!(done.narrowed, "{done:?}");
+        assert_eq!(done.narrowed, Some(Narrowing::TheBegin), "{done:?}");
         w.assert_finished(&done, &rotation);
     }
 }
@@ -1291,7 +1294,8 @@ fn a_known_key_removed_since_a_narrowed_begin_is_still_a_change() {
     let r = w.finish(&signer);
     assert!(
         matches!(&r, Err(SignerError::Refused(why))
-            if why.contains("outside inklkunn") && why.contains(crate::NARROWED_SENTENCE)),
+            if why.contains("outside inklkunn") && why.contains(crate::NARROWED_AT_BEGIN_SENTENCE)
+                && !why.contains("the current branch is closed")),
         "{r:?}"
     );
     assert_eq!(w.facts(), before);
@@ -1317,7 +1321,10 @@ fn a_retirement_begun_again_is_marked_by_its_own_look_and_abandoning_clears_it()
         set(narrow_first);
         std::fs::write(ctl.join("remove-fails"), "").unwrap();
         let rotation = w.retire(&signer);
-        assert_eq!(rotation.narrowed, narrow_first);
+        assert_eq!(
+            rotation.narrowed,
+            narrow_first.then_some(Narrowing::ThisRun)
+        );
         assert_eq!(
             w.facts().retiring.unwrap().known_keys_only,
             narrow_first,
@@ -1347,7 +1354,7 @@ fn a_retirement_begun_again_is_marked_by_its_own_look_and_abandoning_clears_it()
     std::fs::remove_file(ctl.join("list-closed")).unwrap();
     std::fs::remove_file(ctl.join("remove-fails")).unwrap();
     let done = w.finish(&signer).unwrap();
-    assert!(done.removed_now && !done.narrowed, "{done:?}");
+    assert!(done.removed_now && done.narrowed.is_none(), "{done:?}");
     w.assert_finished(&done, &rotation);
 }
 
@@ -2782,7 +2789,7 @@ fn a_retirement_where_prikk_refuses_the_list_ends_as_it_does_where_it_does_not()
         .unwrap();
     assert_eq!(report.old_key, OldKeyOutcome::Retired);
     // X-3: the retirement says that it looked at less than the whole trust list.
-    assert!(report.narrowed);
+    assert_eq!(report.narrowed, Some(Narrowing::ThisRun));
     assert!(w.facts().retiring.is_none());
     assert!(w.entry(&k1).retired);
     assert!(

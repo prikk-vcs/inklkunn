@@ -22,7 +22,7 @@ use std::path::Path;
 
 use inklkunn_store::WikiId;
 
-use super::retirement::{not_begun_text, recovery_first, unfinished_refusal};
+use super::retirement::{Narrowing, not_begun_text, recovery_first, unfinished_refusal};
 use super::{KeyDir, KeyIds, Meta, Signer, SignerError, ks, read_seeds};
 use crate::KeyAuthority;
 use crate::key_store::{Excused, Superseded};
@@ -84,9 +84,8 @@ pub struct Rotation {
     pub previous_maintainer_key_id: String,
     /// What became of it.
     pub old_key: OldKeyOutcome,
-    /// A retirement was begun, from the keys the key record knows and not from the whole trust list
-    /// ([`NARROWED_SENTENCE`](crate::NARROWED_SENTENCE)).
-    pub narrowed: bool,
+    /// A retirement was begun, from the keys the key record knows and not from the whole trust list.
+    pub narrowed: Option<Narrowing>,
 }
 
 /// The id of a rotated key: `inklkunn-<wiki id>-<role>-<generation>-<first 8 hex of its public key>`. The
@@ -210,7 +209,7 @@ impl Signer {
             //    comes of it, and the result says so, never hidden and never an error that would make the caller think
             //    nothing changed. (The `verify` that must pass was taken above, before anything was changed.)
             let (old_key_outcome, narrowed) = match verified_before {
-                None => (OldKeyOutcome::Kept, false),
+                None => (OldKeyOutcome::Kept, None),
                 Some(look) => {
                     match self.retire_superseded(repo, &wiki, &before.maintainer_key_id, look) {
                         Ok(report) => (report.old_key, report.narrowed),
@@ -220,7 +219,7 @@ impl Signer {
                                 &before.maintainer_key_id,
                                 &e,
                             )),
-                            false,
+                            None,
                         ),
                     }
                 }

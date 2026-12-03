@@ -2937,7 +2937,7 @@ fn a_retirement_that_could_not_be_begun_after_the_rotation_pauses_nothing() {
         )
         .expect("retired by its id");
     assert_eq!(outcome.old_key, inklkunn_signer::OldKeyOutcome::Retired);
-    assert!(!outcome.narrowed, "the whole trust list was read");
+    assert!(outcome.narrowed.is_none(), "the whole trust list was read");
 }
 
 #[test]

@@ -1,6 +1,8 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use super::*;
+use inklkunn_core::NARROWED_AT_BEGIN_SENTENCE;
+use inklkunn_core::NARROWED_SENTENCE;
 use std::os::unix::fs::PermissionsExt;
 
 fn args(s: &str) -> Vec<String> {
@@ -1277,6 +1279,47 @@ fn a_retirement_over_the_known_keys_only_says_so_in_its_outcome_and_in_the_audit
     assert_eq!(status, 0, "{out}{err}");
     assert!(out.contains(NARROWED_SENTENCE), "{out}");
     assert_eq!(narrowed(&w.audit_events(), ACTION_ROTATE), 1);
+
+    // Z-1: begun where prikk would not list, finished where it lists. The outcome and the trail say the begin's fact,
+    // and nothing of a branch being closed in this run.
+    let Some(w) = world::world("z1-said-at-the-finish") else {
+        return;
+    };
+    let k1 = w.recorded_ids().1.unwrap();
+    let (status, out, err) = w.cli("wiki keys rotate handbook --confirm handbook");
+    assert_eq!(status, 0, "{out}{err}");
+    // The key is removed and the command is told it failed: the retirement stays begun, with only the record to make.
+    let half = w.standin_that_will_not_list(
+        "prikk-closed-half",
+        &format!("{} \"$@\"; exit 1", w.real_prikk.display()),
+    );
+    let (status, out, err) = w.cli_with_prikk(
+        &format!(
+            "wiki keys retire handbook --key {k1} --confirm handbook --accept-unverifiable-history"
+        ),
+        half.as_os_str(),
+    );
+    assert_ne!(status, 0, "{out}{err}");
+    let (status, out, err) = w.cli("wiki keys finish-retirement handbook");
+    assert_eq!(status, 0, "{out}{err}");
+    assert!(out.contains(NARROWED_AT_BEGIN_SENTENCE), "{out}");
+    assert!(!out.contains("the current branch is closed"), "{out}");
+    let finished: Vec<String> = w
+        .audit_events()
+        .into_iter()
+        .filter(|(a, ..)| a == ACTION_FINISH_RETIREMENT)
+        .map(|(.., detail)| detail)
+        .collect();
+    assert!(
+        finished.iter().any(|d| d == NARROWED_AT_BEGIN_SENTENCE),
+        "{finished:?}"
+    );
+    assert!(
+        !finished
+            .iter()
+            .any(|d| d.contains("the current branch is closed")),
+        "{finished:?}"
+    );
 }
 
 #[test]
