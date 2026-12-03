@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-03 — **0.5.0 released (2026-11-27); 0.6.0's Y round (X-2 as ruled; reports read only on their exit statuses) before R-8**, cut target 2026-12-18. The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-03 — **0.5.0 released (2026-11-27); 0.6.0's Y round reviewed and R-8's gates green on it (`df799436`; goes with the final candidate); the Z round (small) is the final candidate, then the rehearsal**, cut target 2026-12-18. The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1172,7 +1172,13 @@
     - **Y-1:** X-2 as ruled;
     - **Y-2:** `verify`, `worktree-status`, `status` and `doctor` read a report only with the exit statuses measured for it.
   - **R-8** runs on the Y candidate.
-  - **R-8** (rehearsal, §7.7, the cut's date) runs on the W round's candidate. The cut stays 2026-12-18.
+- **2026-12-03 — the Y round Conditionally Approved (`df799436`; rebased and pushed with the final candidate).**
+  - R-8's gates are green on it, and §7.7 was re-verified (all 69 tests found).
+  - **The Z round, binding before the cut:**
+    - Z-1: the narrowed sentence at a finish that read the whole list says the begin's fact;
+    - Z-2: a report without its field goes with no exit;
+    - Z-3: tests assert the failure they mean.
+  - The Z round is the final candidate. The rehearsal runs on it. The cut stays 2026-12-18; the tag is the owner's.
 
 ## Pending on the owner
 

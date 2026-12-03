@@ -1183,3 +1183,38 @@ round comes back **as the candidate**, in one request; R-8 runs on it.
 
 **Load:** prikk-facing, so five passes and the floor under rule 8 (0.61.0 and 0.62.0 among them), with the upgrade tests. **Then
 R-8** (the architect): the gates, the rehearsal, §7.7, the cut's date.
+
+## The Y round reviewed; R-8 on it; the Z round (2026-12-03; binding before the cut)
+
+The Y round (`df799436`) is the candidate. R-8's gates and §7.7 ran on it (`.git-exclude/reviewed/0.6.0-y-round-review-result.md`).
+Y-1 is option A as ruled, and its seal is unambiguous. Y-2 holds every reader the measurement named, three more than the finding
+did. **Rulings:**
+- A key added outside inklkunn during a narrowed retirement is not refused at finish: **accepted**, as A's consequence. Recorded for
+  0.7.0: where finish lists under the mark, it may name the trusted keys it did not compare, as a fact and never as a change.
+- The driver reads a failing `verify` report on exit 0 as *Failed*: **kept**.
+- `status` with a report on exit 1 is no longer read: **accepted**.
+
+The Z round comes back as **the final candidate**, in one request. **Rebase first:** the X and Y commits (`f3680dd7` –
+`df799436`) go on `origin/main` before the Z commits. The request shows that `git diff df799436 <the rebased Y tip>` touches only
+`docs/STATUS.md` and `rfcs/`, so that the architect's gates on `df799436` stand.
+
+- **Z-1 — The narrowed sentence at a finish that read the whole list.** Where the narrowing comes from the mark alone, the outcome,
+  the audit trail's entry and a refused finish's parenthesis say *this retirement was begun while prikk would not list the trust
+  store; only the keys this wiki's key record knows were compared.* Where this run itself cannot list, X-3's sentence stays. One
+  sentence per run. **Test:** a narrowed begin, then a finish that lists: the new sentence, not *the current branch is closed*,
+  for a finish that passes and for one refused for another cause.
+- **Z-2 — `report_goes_with` fails closed.** A report whose `/verdict/ok`, `/clean` or `/trusted` is missing or not a boolean goes
+  with no exit (`is_some_and`, not `is_none_or`). **Test:** per verb, without the field and with a non-boolean, on exit 0 and on
+  exit 1: not an answer.
+- **Z-3 — Tests that prove what they say.**
+  - Y-2's mismatch tests assert the run's failure, not just an error.
+  - The key record's mark removed or added asserts an authentication failure, and `false` or `null` a parse failure, where the
+    error type lets a test tell them apart.
+
+**Load:** prikk-facing, so five passes and the floor under rule 8, with 0.61.0 and 0.62.0 among them, and the upgrade tests.
+**Then the architect:**
+- the signer's tests on 0.54.0 and 0.62.0;
+- CI;
+- the release rehearsal on that tree.
+
+The cut stays 2026-12-18, and the tag is the owner's to authorize.
