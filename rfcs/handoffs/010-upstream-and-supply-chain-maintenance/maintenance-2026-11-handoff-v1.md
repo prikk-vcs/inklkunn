@@ -1319,3 +1319,45 @@ machine's load.
 
 **Load:** M0-1 is prikk-facing, so five passes and the floor under rule 8, with 0.61.0 and 0.62.0 among them. M0-2 is
 comments only. **Push nothing.**
+
+## R-0 Approved; M0-5 and M0-6 (2026-12-04; one request by 2026-12-08)
+
+R-0 is **Approved** (`20118c78`, pushed to `main` by its sha; `.git-exclude/reviewed/0.7.0-r0-review-result.md`).
+- The signer's tests pass on prikk 0.54.0 and 0.62.0 (423 each, no skips). The two new tests fail on the old code with
+  prikk's advice. CI on `20118c78` is green (run 47275729720).
+- **The handoff's premise is corrected:** prikk 0.54.0 refuses the same way. A closed current branch was never only a
+  0.61.0 matter.
+
+**Your `worktree-status` point is ruled (b) with (a):** the refusal in inklkunn's words, and the guide. inklkunn closes no
+branch, prikk has no `reopen`, and `branch switch` refuses a closed branch, so a reordered sequence is not the answer.
+
+**Recorded for RFC 013** (the RFC rules):
+- the rebuild verifies once, at the end, before the swap;
+- a revision emptied by removal is either left out, or made as a two-patch block (which puts a path into the history);
+- reading the old history is part of what `--plan` says.
+
+### M0-5 — A closed current branch says so in inklkunn's words (Low)
+
+- **Where:** `worktree-status`'s refusal for a closed current branch, in the acceptance, recovery's two calls, and the
+  restore after a refused commit. Recognise it with the anchored sentence you already have.
+- **What the operator reads:** that the repository's current branch, `<ref>`, was closed outside inklkunn; that inklkunn
+  closes no branch; and what to do. Never prikk's advice.
+- **Measure the way out first,** on 0.54.0 and 0.62.0, for a closed current branch that never diverged and for one that
+  did (for example: `heads/main`'s files put back in the worktree, then `branch switch`). Say the steps that work. If none
+  works for the diverged case, the refusal says so and names restoring the wiki from a backup. Quote prikk's refusal, for
+  the next letter.
+- **The guide** (`docs/src/operator-running.md`, *The data directory's layout*): do not run `prikk branch close` on a
+  wiki's repository, and what follows if it was done.
+- **Test:** an acceptance on a closed current branch, on the real prikk, ends in inklkunn's sentence. The way out, if one
+  exists, is followed to a working acceptance.
+- **If a catalog message is needed** (an acceptance asked from the web), it is new Japanese for the owner's list: give
+  both languages in the request.
+
+### M0-6 — One more measurement, for RFC 013 (not code)
+
+M0-3's 3,000 run on prikk **0.62.0 only**, with the `verify` after every seal left out (in the harness only) and one
+`verify` at the end. Report the build time, and the per-change cost at 100, 1,000, 2,000 and 3,000. One run, with the
+machine's load.
+
+**Load:** M0-5 is prikk-facing, so five passes and the floor under rule 8, with 0.61.0 and 0.62.0 among them. **Push
+nothing.**

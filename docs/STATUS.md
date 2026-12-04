@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 Approved, M0-5 and M0-6 with the dev team** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1213,6 +1213,16 @@
   - The scope is frozen. The cut target is 2026-12-28.
   - **R-0** (the maintenance package and two measurements) is handed to the dev team in the maintenance handoff. RFC 013
     follows the measurements.
+
+- **2026-12-04 — 0.7.0's R-0 Approved** (`20118c78` on `main`; CI green, run 47275729720).
+  - **M0-1:** a wiki's first change names `heads/main` in the history check, the commit, the seal and the read after it.
+    prikk 0.54.0 refuses a closed current branch too, so this was never only a 0.61.0 matter.
+  - **M0-2:** source comments follow the reworded messages.
+  - **The measurements, for RFC 013:**
+    - a rebuild of 1,000 changes takes 6 – 8 min, and of 3,000 takes 37 – 39 min, mostly from the `verify` after every seal;
+    - an empty commit is refused, but a two-patch block that leaves the tree as it was seals and verifies.
+  - **Next, by 2026-12-08:** M0-5 (a closed current branch said in inklkunn's words, with the way out measured) and M0-6
+    (the rebuild with one `verify` at the end). RFC 013 follows M0-6.
 
 ## Pending on the owner
 
