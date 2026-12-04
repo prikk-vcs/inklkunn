@@ -1260,3 +1260,17 @@ rows of B and the thirteen of C. Use its **proposed** columns **word for word**,
   - tags `0.6.0`, as the owner authorized for today.
 
   No rehearsal again: the rehearsed `0030768f` differs only in strings.
+
+## 0.6.0 released (2026-12-04)
+
+The wording round is **Approved** (`8946a0bd`; `.git-exclude/reviewed/0.6.0-wording-round-review-result.md`).
+- The architect's release commit is `c8f995e2`, and the owner-authorized signed tag `0.6.0` is on it.
+- Release run 47234778133 succeeded, and the GitHub release was published 2026-12-04, fourteen days ahead of the target.
+- The crates step skips (no token; Trusted Publishing is M68).
+
+**Recorded for 0.7.0:**
+- source comments that quote a reworded string;
+- `log` without `--ref` on a closed current branch;
+- naming the uncompared trusted keys at a narrowed finish.
+
+**Nothing is assigned until 0.7.0's plan.**

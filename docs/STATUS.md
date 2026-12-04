@@ -1199,6 +1199,9 @@
     - comments in the source that still quote a reworded string;
     - `log` without `--ref` on a closed current branch;
     - naming the uncompared trusted keys at a narrowed finish.
+- **2026-12-04 — 0.6.0 released.** The tag `0.6.0` is on `c8f995e2`. Release run 47234778133 succeeded, and the GitHub release
+  was published 01:06 UTC with both tarballs checked against their `.sha256`. CI on `c8f995e2` is green. Nothing is assigned until
+  0.7.0's plan.
 
 ## Pending on the owner
 
