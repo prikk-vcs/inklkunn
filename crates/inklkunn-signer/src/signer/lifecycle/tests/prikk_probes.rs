@@ -77,3 +77,59 @@ fn reports_block_seals(prikk: &Path, repo: &Path) -> bool {
 pub fn assert_reports_block_seals(prikk: &Path, repo: &Path, expected: bool) {
     assert_eq!(reports_block_seals(prikk, repo), expected);
 }
+
+/// Makes an empty format 9 repository in `repo` where `prikk` can be asked for it (0.62.0 and later; 0.63.0 makes
+/// format 10 unasked). An older prikk makes none here: its own `init` makes format 9 or an earlier one (M0-7).
+pub fn init_as_format_9_where_it_can_be_asked(prikk: &std::path::Path, repo: &std::path::Path) {
+    let version =
+        inklkunn_prikk::probe_version(prikk.as_os_str()).expect("prikk's version is read");
+    if version < (0, 62, 0) {
+        return;
+    }
+    let out = std::process::Command::new(prikk)
+        .args(["init", "--repository-format", "9"])
+        .current_dir(repo)
+        .output()
+        .expect("prikk runs");
+    assert!(out.status.success(), "{out:?}");
+}
+
+/// Asserts that the repository's format marker is a number below 10.
+pub fn assert_marker_is_below_10(repo: &std::path::Path) {
+    let marker = std::fs::read_to_string(repo.join(".prikk/FORMAT")).expect("a marker");
+    let format: u64 = marker.trim().parse().expect("a number");
+    assert!(format < 10, "format {format}");
+}
+
+/// Asserts what the signer made of `what` over a repository whose trust files were removed, by `prikk`: from 0.63.0
+/// (format 10) prikk's sentence about the damaged chain, as damage and never as a plain refusal. An older prikk has no
+/// such sentence, so none is asserted of it beyond that the words are not claimed.
+pub fn assert_a_damaged_chain_is_said_by_this_prikk(
+    prikk: &std::path::Path,
+    what: &str,
+    said: &Result<(), crate::SignerError>,
+) {
+    let version =
+        inklkunn_prikk::probe_version(prikk.as_os_str()).expect("prikk's version is read");
+    let shown = said
+        .as_ref()
+        .err()
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    if version < (0, 63, 0) {
+        assert!(
+            !shown.contains("the trust chain is damaged"),
+            "{what}: {shown}"
+        );
+        return;
+    }
+    assert!(
+        matches!(said, Err(crate::SignerError::Damaged(why))
+            if why.starts_with("integrity error: the trust chain is damaged (")),
+        "{what} on {version:?}: {said:?}"
+    );
+    assert!(
+        shown.starts_with("prikk says the repository is damaged: "),
+        "{what}: {shown}"
+    );
+}

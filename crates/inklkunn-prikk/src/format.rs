@@ -21,10 +21,12 @@ pub type Version = (u64, u64, u64);
 /// The first prikk that reads each format whose first reader is known: **the one table**. Format 8 (a repository made
 /// under prikk 0.57.0) is read from 0.57.0 on; prikk 0.55.0 and 0.56.0 refuse it. Format 9 (a repository made under
 /// prikk 0.61.0, which makes every new one in it) is read from 0.61.0 on; prikk 0.54.0 to 0.60.0 refuse it with
-/// `unsupported format version: 9`, which is the operator's mismatch (W-2). A format that is not listed is one this
+/// `unsupported format version: 9`, which is the operator's mismatch (W-2). Format 10 (prikk 0.63.0's, which makes
+/// every new repository in it unless asked an earlier one) is read from 0.63.0 on; 0.62.0 refuses it with
+/// `unsupported format version: 10` (M0-7, ledger PK-55). A format that is not listed is one this
 /// build knows nothing about, and a refusal of it is never taken for a mismatch. **A row is added when a prikk that
 /// reads the format has been released and measured**, never for a format that is only planned.
-const FIRST_READER: &[(u64, Version)] = &[(8, (0, 57, 0)), (9, (0, 61, 0))];
+const FIRST_READER: &[(u64, Version)] = &[(8, (0, 57, 0)), (9, (0, 61, 0)), (10, (0, 63, 0))];
 
 /// The first prikk that reads `format`, when the table knows it.
 pub fn first_reader(format: u64) -> Option<Version> {

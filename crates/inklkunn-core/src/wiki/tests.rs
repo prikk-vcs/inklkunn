@@ -171,6 +171,7 @@ impl Storage for Repo {
             schema_version: "verify-report-v1".to_owned(),
             failed_objects: None,
             received_unadopted: self.received_unadopted.clone(),
+            publication_trust_issues: None,
             verdict: Verdict {
                 ok: self.verdict_ok,
                 failed_conditions: Vec::new(),

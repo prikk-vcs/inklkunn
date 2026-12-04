@@ -15,6 +15,8 @@
 /// The code prikk gives to an object that nothing refers to (`verify` counts the same as `unreached objects`;
 /// prikk 0.54 and later; ledger PL-12). A warning, not damage.
 pub const UNREACHED_OBJECT_CODE: &str = "PRIKK-DOCTOR-UNREACHED-OBJECT";
+/// The trust chain is damaged: no writer trusts it, and nothing repairs it by itself (prikk 0.63.0, format 10; M0-7).
+pub const TRUST_CHAIN_BROKEN_CODE: &str = "PRIKK-TRUST-CHAIN-BROKEN";
 /// A commit the repository acknowledged and the active WAL no longer holds soundly (RFC 166 row 4 of prikk).
 pub const ACKNOWLEDGED_DAMAGE_CODE: &str = "PRIKK-DOCTOR-COMMIT-WITNESS-ACKNOWLEDGED-DAMAGE";
 /// A commit the repository acknowledged and the active WAL no longer holds at all (RFC 166 row 5 of prikk).
@@ -116,6 +118,11 @@ impl Diagnostic {
     pub fn is_metadata_debris(&self) -> bool {
         matches!(self.severity, Severity::Warning | Severity::Info)
             && self.code == ACTIVE_REF_METADATA_DEBRIS_CODE
+    }
+
+    /// An error of exactly [`TRUST_CHAIN_BROKEN_CODE`].
+    pub fn is_damaged_trust_chain(&self) -> bool {
+        self.severity == Severity::Error && self.code == TRUST_CHAIN_BROKEN_CODE
     }
 
     /// The error of exactly [`ACTIVE_CLEANUP_PENDING_CODE`]: a publication whose cleanup a `seal` did not finish.

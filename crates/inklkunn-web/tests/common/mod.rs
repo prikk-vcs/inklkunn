@@ -301,6 +301,7 @@ pub fn clean() -> Verification {
         schema_version: "verify-report-v1".to_owned(),
         failed_objects: None,
         received_unadopted: None,
+        publication_trust_issues: None,
         verdict: Verdict {
             ok: true,
             failed_conditions: Vec::new(),
@@ -319,6 +320,7 @@ pub fn damaged() -> Verification {
         schema_version: "verify-report-v1".to_owned(),
         failed_objects: None,
         received_unadopted: None,
+        publication_trust_issues: None,
         verdict: Verdict {
             ok: false,
             failed_conditions: Vec::new(),

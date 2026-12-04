@@ -110,11 +110,16 @@ pub fn assert_8_without_its_newline_is_named_as(prikk: &std::path::Path, named: 
 }
 
 /// Asserts which format a repository made by `maker` (`prikk setup`) is, as a surface named it (`named`) when a prikk
-/// older than 0.57.0 refused it: prikk 0.57.0 to 0.60.0 make format 8, and from 0.61.0 on prikk makes format 9 (W-2).
+/// older than 0.57.0 refused it: prikk 0.57.0 to 0.60.0 make format 8, 0.61.0 and 0.62.0 make format 9 (W-2), and from
+/// 0.63.0 on prikk makes format 10 (M0-7).
 pub fn assert_format_made_by(maker: &std::path::Path, named: u64) {
     let version =
         inklkunn_prikk::probe_version(maker.as_os_str()).expect("prikk's version is read");
-    let expected = if version < (0, 61, 0) { 8 } else { 9 };
+    let expected = match version {
+        v if v < (0, 61, 0) => 8,
+        v if v < (0, 63, 0) => 9,
+        _ => 10,
+    };
     assert_eq!(named, expected, "a repository made by prikk {version:?}");
 }
 

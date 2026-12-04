@@ -1035,6 +1035,14 @@ pub fn build_with(w: &Witness, discard: &DiscardInput) -> Plan {
     plan
 }
 
+/// Does `doctor` say the trust chain is damaged (M0-7)?
+fn damaged_trust_chain(w: &Witness) -> bool {
+    w.doctor
+        .diagnostics
+        .iter()
+        .any(|d| d.is_damaged_trust_chain())
+}
+
 fn build_plan(w: &Witness, discard: &DiscardInput, unused: &mut Option<String>) -> Plan {
     let mut plan = Plan {
         wiki: w.wiki.clone(),
@@ -1052,6 +1060,10 @@ fn build_plan(w: &Witness, discard: &DiscardInput, unused: &mut Option<String>) 
         // records it (M20): the line says so rather than let "interrupted" read as an act that never ended.
         Some(f) if w.format_marker.is_some() && f.reason == inklkunn_store::RecoveryReason::Interrupted => {
             "the wiki is flagged needs-recovery (interrupted: the reason the store gives a flag whose act is not known, which is also what a check records for a damaged format marker)".to_owned()
+        }
+        // The same for a damaged trust chain, which a check flags the same way (M0-7).
+        Some(f) if f.reason == inklkunn_store::RecoveryReason::Interrupted && damaged_trust_chain(w) => {
+            "the wiki is flagged needs-recovery (interrupted: the reason the store gives a flag whose act is not known, which is also what a check records for a damaged trust chain)".to_owned()
         }
         Some(f) => format!("the wiki is flagged needs-recovery ({})", f.reason.as_str()),
         None => "the wiki is not flagged".to_owned(),

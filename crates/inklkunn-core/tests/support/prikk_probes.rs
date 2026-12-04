@@ -91,6 +91,14 @@ pub fn assert_has_verb(witnesses: &Witnesses, wiki: &WikiId, expected: bool) {
     assert_eq!(has_uncommit(witnesses, wiki), expected);
 }
 
+/// Asserts whether a check over a removed trust chain flagged the wiki (`flagged`), by the prikk behind `storage`: from
+/// 0.63.0 on a new repository is format 10 and `verify` says the chain is damaged; before it the report says only that
+/// publication trust fails, and nothing is flagged (M0-7).
+pub fn assert_a_damaged_chain_is_flagged_by_this_prikk(storage: &PrikkCli, flagged: bool) {
+    let version = version_of(storage);
+    assert_eq!(flagged, version >= (0, 63, 0), "prikk {version:?}");
+}
+
 /// The `(major, minor, patch)` of the prikk behind `storage`; a test that asserts per version asks it through a probe
 /// below and nowhere else (it is private: no test branches on it, a probe asserts).
 fn version_of(storage: &PrikkCli) -> (u64, u64, u64) {

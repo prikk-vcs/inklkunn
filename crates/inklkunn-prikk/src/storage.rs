@@ -388,6 +388,14 @@ pub struct Verification {
         skip_serializing_if = "Option::is_none"
     )]
     pub received_unadopted: Option<serde_json::Value>,
+    /// prikk's `publication_trust_issues[]`, kept as prikk sent it, absent where prikk sent none. Read only for the one
+    /// code that says the trust chain itself is damaged ([`Verification::trust_chain_is_damaged`]).
+    #[serde(
+        default,
+        deserialize_with = "value_when_present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub publication_trust_issues: Option<serde_json::Value>,
 }
 
 /// A field's value as `Some` whenever the field is there, `null` included (`None` is only for a field that is absent, by
@@ -421,6 +429,21 @@ impl Verification {
             Some(serde_json::Value::Array(items)) => !items.is_empty(),
             Some(_) => true,
         }
+    }
+
+    /// Does the report say the **trust chain is damaged** (an item of `publication_trust_issues[]` whose `code` is
+    /// `PRIKK-TRUST-CHAIN-BROKEN`: prikk 0.63.0 on a format 10 chain that was lost or cut; M0-7, ledger PK-55)? Nothing
+    /// repairs that by itself, and no key retirement explains it.
+    pub fn trust_chain_is_damaged(&self) -> bool {
+        self.publication_trust_issues
+            .as_ref()
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|issues| {
+                issues.iter().any(|i| {
+                    i.get("code").and_then(serde_json::Value::as_str)
+                        == Some("PRIKK-TRUST-CHAIN-BROKEN")
+                })
+            })
     }
 
     /// Does the repository verify **and** hold no received history that is not verified? This, and never `verdict.ok` alone
@@ -906,9 +929,12 @@ fn is_lock_wait_line(line: &str) -> bool {
 ///   says this sentence for it, not `unsupported format version: 8`) and of `8\r\n` are all this sentence; and the
 ///   lost marker's `integrity error: the format marker is lost (.prikk/FORMAT is absent): `prikk format upgrade`
 ///   verifies the repository and writes format 9 (prikk before 0.61.0 does not open format 9); …` (or `is empty`). The
-///   two numbers of the advice are the same one, and the list and the version are read as numbers, not as the words
-///   of 0.61.0: the day a prikk reads format 10, the same sentences with the numbers that prikk writes are still a
-///   damaged marker, and nothing but the numbers moves.
+///   two numbers of the advice are the same one, and the list and the version are read as numbers;
+/// * **prikk 0.63.0's two** (M0-7; ledger PK-55; measured on the release binary, for a format 9 and a format 10
+///   repository alike): the same two heads with other advice, `writes format 9, or 10 where the chain's anchor
+///   (`.prikk/anchor/trust.container`) is there`, then `(the number it held is not known)` for a marker that is not well
+///   formed and nothing for a lost one, with no *prikk before V* clause ([`upgrade_advice`] reads either advice, whole,
+///   and no mix of them).
 ///
 /// The text itself is never kept or shown: it is somebody's file. **Never a substring match**, as for
 /// [`unsupported_format_version`]: only a whole sentence counts, and what follows the closing quote of the first is
@@ -987,14 +1013,24 @@ fn is_prikk_version(v: &str) -> bool {
     parts.len() == 3 && parts.iter().all(|p| is_format_number(p))
 }
 
-/// What follows the clause of the advice that prikk 0.59.0 and later give for a marker it cannot use, when `advice`
-/// begins with it, whole: `` `prikk format upgrade` verifies the repository and writes format N (prikk before V does
-/// not open format N)``, with `the number it held is not known, and ` before `prikk before` when `held_unknown`
-/// (0.61.0's not-well-formed marker). `N` is a format number and the same in both places, `V` a prikk version; the rest
-/// of the advice (the restore from a backup) is prikk's own, and the caller bounds it.
+/// What follows the part of the advice that names the repair, when `advice` begins with one of prikk's two forms of
+/// it, **whole**, and goes on with the restore (`; or restore `). The rest of the advice is prikk's own, and the caller
+/// bounds it. Each form is read as measured and a mix of the two is neither:
+///
+/// * 0.59.0 to 0.62.0: [`advice_naming_the_older_prikk`];
+/// * 0.63.0 (M0-7; ledger PK-55): [`advice_naming_the_anchor`].
 fn upgrade_advice(advice: &str, held_unknown: bool) -> Option<&str> {
     let rest =
         advice.strip_prefix("`prikk format upgrade` verifies the repository and writes format ")?;
+    advice_naming_the_older_prikk(rest, held_unknown)
+        .or_else(|| advice_naming_the_anchor(rest, held_unknown))
+        .filter(|tail| tail.starts_with("; or restore "))
+}
+
+/// `N (prikk before V does not open format N)`, with `the number it held is not known, and ` before `prikk before` when
+/// `held_unknown` (0.61.0's not-well-formed marker). `N` is a format number and the same in both places, `V` a prikk
+/// version. What follows the closing parenthesis.
+fn advice_naming_the_older_prikk(rest: &str, held_unknown: bool) -> Option<&str> {
     let (writes, rest) = rest.split_once(" (")?;
     let rest = if held_unknown {
         rest.strip_prefix("the number it held is not known, and ")?
@@ -1006,6 +1042,21 @@ fn upgrade_advice(advice: &str, held_unknown: bool) -> Option<&str> {
         .split_once(" does not open format ")?;
     let (opens, tail) = rest.split_once(')')?;
     (is_format_number(writes) && is_prikk_version(version) && opens == writes).then_some(tail)
+}
+
+/// prikk 0.63.0's: `N, or M where the chain's anchor (`.prikk/anchor/trust.container`) is there`, followed, when
+/// `held_unknown`, by ` (the number it held is not known)` and by nothing for a lost marker. `N` and `M` are format
+/// numbers. What follows.
+fn advice_naming_the_anchor(rest: &str, held_unknown: bool) -> Option<&str> {
+    let (writes, rest) = rest.split_once(", or ")?;
+    let (anchored, rest) =
+        rest.split_once(" where the chain's anchor (`.prikk/anchor/trust.container`) is there")?;
+    let tail = if held_unknown {
+        rest.strip_prefix(" (the number it held is not known)")?
+    } else {
+        rest
+    };
+    (is_format_number(writes) && is_format_number(anchored)).then_some(tail)
 }
 
 /// What follows the closing double quote of a marker's content as prikk 0.61.0 prints it, when `rest` starts inside

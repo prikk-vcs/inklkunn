@@ -47,7 +47,8 @@ pub enum SignerError {
     /// The call could not run (spawn, a missing tool), or was stopped at its bound. **After a stopped
     /// `commit` the repository's state is not known**: read `log` and `status` before retrying.
     Unavailable(String),
-    /// prikk's output could not be read.
+    /// The repository is damaged, or what prikk printed of it could not be read. **prikk's own refusal over a damaged
+    /// trust chain is this, never [`SignerError::Refused`]** ([`damaged_trust_chain`]; M0-7).
     Damaged(String),
     /// Another act is writing this wiki (another thread, or another process such as the command line beside a
     /// running server), and holds its write lock. **Nothing was done.** Try again when it is over.
@@ -100,6 +101,9 @@ impl std::fmt::Display for SignerError {
                 inklkunn_prikk::marker_sentence(*version)
             ),
             SignerError::Unavailable(m) => write!(f, "the write could not run to completion: {m}"),
+            SignerError::Damaged(m) if damaged_trust_chain(m) => {
+                write!(f, "prikk says the repository is damaged: {m}")
+            }
             SignerError::Damaged(m) => write!(f, "prikk's output could not be read: {m}"),
             SignerError::Busy { wiki, holder } => match holder {
                 Some(pid) => write!(
@@ -524,13 +528,32 @@ fn outcome(
         if let Some(e) = format_error(binary, &run, &stderr) {
             return Err(e);
         }
-        return Err(SignerError::Refused(if text.is_empty() {
-            format!("`{verb}` exited {} without a reason", run.status)
+        return Err(if text.is_empty() {
+            SignerError::Refused(format!("`{verb}` exited {} without a reason", run.status))
         } else {
-            text
-        }));
+            refused(text)
+        });
     }
     Ok(run.stdout)
+}
+
+/// prikk's refusal, in the signer's terms: damage where prikk says the trust chain is damaged, and a refusal otherwise.
+fn refused(why: String) -> SignerError {
+    if damaged_trust_chain(&why) {
+        SignerError::Damaged(why)
+    } else {
+        SignerError::Refused(why)
+    }
+}
+
+/// Is `why` prikk's refusal over a damaged trust chain (0.63.0, format 10: a chain that was lost or cut; M0-7, ledger
+/// PK-55)? The **first line** must begin with that sentence: `integrity error: the trust chain is damaged (`. What
+/// stands in the parentheses and after is prikk's and differs by what it found. A line that only holds the words
+/// somewhere is not this.
+pub(crate) fn damaged_trust_chain(why: &str) -> bool {
+    why.lines()
+        .next()
+        .is_some_and(|line| line.starts_with("integrity error: the trust chain is damaged ("))
 }
 
 /// A patch id is 64 lower-case hex characters: nothing else is put in an argument vector.
@@ -934,7 +957,8 @@ fn report_outcome(
             }
             let message = scrub(r.message.trim());
             if !message.is_empty() {
-                return Err(SignerError::Refused(message));
+                // The document's message is prikk's sentence without `error: `, as stderr's is once it is stripped.
+                return Err(refused(message));
             }
             return match outcome(binary, verb, run, ceiling) {
                 Err(e) => Err(e),

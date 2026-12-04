@@ -3,8 +3,8 @@
 //! prikk 0.57.0 makes repositories in format 8 (`.prikk/FORMAT` holds `8` and a newline) and reads them; prikk 0.55.0
 //! and 0.56.0 refuse them with `error: unsupported format version: 8`. The same words come from prikk 0.57.0 itself when
 //! the marker is damaged (`8` without its newline, measured; from 0.61.0 prikk says the marker is not well formed
-//! instead) or names a number nobody knows (`99`; format 9 is prikk 0.61.0's, which older prikks are known not to
-//! read). The driver and the signer classify them with one classifier: a mismatch only where the running prikk is known not to read the format, a damaged
+//! instead) or names a number nobody knows (`99`; format 9 is prikk 0.61.0's and format 10 is prikk 0.63.0's, which
+//! older prikks are known not to read). The driver and the signer classify them with one classifier: a mismatch only where the running prikk is known not to read the format, a damaged
 //! or unknown marker anywhere else. Each test finds its prikk binaries on `PATH` itself (any directory, not only the
 //! first) and says so when the one it needs is not there.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -234,27 +234,63 @@ fn a_repository_a_newer_prikk_made_read_by_a_prikk_older_than_0_57_0_is_the_oper
         said.contains("format 9") && said.contains("0.61.0") && !said.contains("damaged"),
         "{said}"
     );
+    // M0-7: format 10 is what prikk 0.63.0 makes; 0.62.0 and earlier refuse it with exactly
+    // `unsupported format version: 10` (measured on 0.62.0). The same mismatch, naming 0.63.0.
+    repo.marker(b"10\n");
+    let (driver, signer) = repo.read_by(&old);
+    match driver {
+        Err(StorageError::UnsupportedFormat { version, .. }) => assert_eq!(version, 10),
+        other => panic!("10: the driver said {other:?}"),
+    }
+    match signer {
+        Err(SignerError::UnsupportedFormat { version }) => assert_eq!(version, 10),
+        other => panic!("10: the signer said {other:?}"),
+    }
+    match repo.worktree_by(&old) {
+        Err(SignerError::UnsupportedFormat { version }) => assert_eq!(version, 10),
+        other => panic!("10: the signer's worktree-status said {other:?}"),
+    }
+    let said = StorageError::UnsupportedFormat {
+        verb: "status",
+        version: 10,
+    }
+    .to_string();
+    assert!(
+        said.contains("format 10") && said.contains("0.63.0") && !said.contains("damaged"),
+        "{said}"
+    );
 }
 
 /// The markers prikk answers with its integrity error instead of `unsupported format version` (maintenance M20, finding
 /// T-a): a stray carriage return, a leading space, a word, an empty file. Measured on 0.55.0 and 0.57.0.
-const UNREADABLE_MARKERS: [(&str, &[u8]); 4] = [
-    ("8 with a carriage return", b"8\r\n"),
-    ("8 with a leading space", b" 8\n"),
-    ("a word", b"x\n"),
-    ("an empty file", b""),
+const UNREADABLE_MARKERS: [(&str, Option<&[u8]>); 3] = [
+    ("8 with a carriage return", Some(b"8\r\n")),
+    ("8 with a leading space", Some(b" 8\n")),
+    ("a word", Some(b"x\n")),
 ];
 
-/// Every damaged marker above ends as a damaged marker for the driver and the signer, with no number, read by `reader`
+/// A **lost** marker: a file with nothing in it, and no file (`None`). Tested apart from the damaged ones (M0-7): a
+/// prikk that words both anew would otherwise fail at the first damaged one and never be asked about the lost ones.
+const LOST_MARKERS: [(&str, Option<&[u8]>); 2] = [("an empty file", Some(b"")), ("no file", None)];
+
+/// Every one of `markers` ends as a damaged marker for the driver and the signer, with no number, read by `reader`
 /// of a repository made by `maker`; and the sound marker is put back and read again.
-fn unreadable_markers_are_damaged_markers(maker: &Path, reader: &Path, tag: &str) {
+fn unreadable_markers_are_damaged_markers(
+    maker: &Path,
+    reader: &Path,
+    tag: &str,
+    markers: &[(&str, Option<&[u8]>)],
+) {
     let repo = made_by(maker, tag);
     let sound = std::fs::read(repo.repo.join(".prikk/FORMAT")).unwrap();
     let (driver, signer) = repo.read_by(reader);
     assert!(driver.is_ok(), "{driver:?}");
     assert!(signer.is_ok(), "{signer:?}");
-    for (what, bytes) in UNREADABLE_MARKERS {
-        repo.marker(bytes);
+    for &(what, bytes) in markers {
+        match bytes {
+            Some(bytes) => repo.marker(bytes),
+            None => repo.lose_marker(),
+        }
         let (driver, signer) = repo.read_by(reader);
         assert!(
             matches!(
@@ -287,26 +323,6 @@ fn unreadable_markers_are_damaged_markers(maker: &Path, reader: &Path, tag: &str
             );
         }
     }
-    // A marker that is gone: prikk's `i/o error: required root-relative file is absent: FORMAT` up to 0.58.0, its lost-marker
-    // integrity error from 0.59.0 (and, on 0.60.0, both beside a `refusal-v1` document); a damaged marker on every prikk.
-    repo.lose_marker();
-    let (driver, signer) = repo.read_by(reader);
-    assert!(
-        matches!(
-            driver,
-            Err(StorageError::FormatMarker { version: None, .. })
-        ),
-        "an absent marker: the driver said {driver:?}"
-    );
-    assert!(
-        matches!(signer, Err(SignerError::FormatMarker { version: None })),
-        "an absent marker: the signer said {signer:?}"
-    );
-    let worktree = repo.worktree_by(reader);
-    assert!(
-        matches!(worktree, Err(SignerError::FormatMarker { version: None })),
-        "an absent marker: the signer's worktree-status said {worktree:?}"
-    );
     repo.marker(&sound);
     let (driver, signer) = repo.read_by(reader);
     assert!(driver.is_ok(), "{driver:?}");
@@ -320,7 +336,15 @@ fn a_marker_prikk_0_57_0_cannot_read_as_a_number_is_a_damaged_marker_for_the_dri
     let Some(new) = prikk_probes::prikk_057() else {
         return;
     };
-    unreadable_markers_are_damaged_markers(&new, &new, "unreadable-new");
+    unreadable_markers_are_damaged_markers(&new, &new, "unreadable-new", &UNREADABLE_MARKERS);
+}
+
+#[test]
+fn a_lost_marker_is_a_damaged_marker_for_the_driver_and_the_signer_on_prikk_0_57_0_and_newer() {
+    let Some(new) = prikk_probes::prikk_057() else {
+        return;
+    };
+    unreadable_markers_are_damaged_markers(&new, &new, "lost-new", &LOST_MARKERS);
 }
 
 #[test]
@@ -329,5 +353,13 @@ fn a_marker_an_older_prikk_cannot_read_as_a_number_is_a_damaged_marker_for_the_d
     let Some(old) = prikk_probes::prikk_older_than_057() else {
         return;
     };
-    unreadable_markers_are_damaged_markers(&old, &old, "unreadable-old");
+    unreadable_markers_are_damaged_markers(&old, &old, "unreadable-old", &UNREADABLE_MARKERS);
+}
+
+#[test]
+fn a_lost_marker_is_a_damaged_marker_for_the_driver_and_the_signer_on_a_prikk_before_0_57_0() {
+    let Some(old) = prikk_probes::prikk_older_than_057() else {
+        return;
+    };
+    unreadable_markers_are_damaged_markers(&old, &old, "lost-old", &LOST_MARKERS);
 }

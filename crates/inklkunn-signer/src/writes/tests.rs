@@ -391,6 +391,38 @@ fn only_prikks_refusal_for_a_closed_current_branch_sends_the_list_to_the_check()
     }
 }
 
+#[test]
+fn only_prikks_own_sentence_over_a_damaged_trust_chain_is_damage_and_it_says_the_repository_is() {
+    // M0-7. The first two are what the published 0.63.0 printed, cut after the parenthesis opens.
+    for said in [
+        "integrity error: the trust chain is damaged (the chain holds 0 record(s) and its anchor (outside `.prikk/trust/`) records 1: the chain file was lost or cut); no writer trusts a damaged chain",
+        "integrity error: the trust chain is damaged (the chain's witness (`.prikk/trust/witness.container`) is gone)",
+    ] {
+        assert!(damaged_trust_chain(said), "{said}");
+        assert!(matches!(refused(said.to_owned()), SignerError::Damaged(_)));
+        let shown = refused(said.to_owned()).to_string();
+        assert!(
+            shown.starts_with("prikk says the repository is damaged: integrity error"),
+            "{shown}"
+        );
+    }
+    for other in [
+        "",
+        "integrity error: the trust chain is damaged",
+        "integrity error: the author key container has an incomplete tail at byte offset 0",
+        "page \"integrity error: the trust chain is damaged (\" not found",
+        "precondition not met: x\nintegrity error: the trust chain is damaged (y)",
+    ] {
+        assert!(!damaged_trust_chain(other), "{other}");
+        assert!(matches!(refused(other.to_owned()), SignerError::Refused(_)));
+    }
+    // Damage of the other kind keeps its words.
+    assert_eq!(
+        SignerError::Damaged("x".to_owned()).to_string(),
+        "prikk's output could not be read: x"
+    );
+}
+
 /// A repository directory and a `prikk` that answers `trust maintainer list` with the refusal for a closed current
 /// branch and anything else by printing `report` and then running `ending`.
 fn check_that_ends(tag: &str, report: &str, ending: &str) -> SaysFixture {

@@ -189,9 +189,10 @@ impl Verifier {
         }
     }
 
-    /// Flag a wiki *needs recovery* in `acts` when a check meets a format marker that is damaged or unknown (M17):
-    /// every prikk call fails then, and recovery is the operator's way to the runbook. Set once; a later call changes
-    /// nothing. Without it the check still records the failed verdict.
+    /// Flag a wiki *needs recovery* in `acts` when a check meets a format marker that is damaged or unknown (M17), or a
+    /// report that says the trust chain is damaged (M0-7): nothing is written to such a repository, and recovery is the
+    /// operator's way to what to do. Set once; a later call changes nothing. Without it the check still records the
+    /// failed verdict.
     pub fn flag_format_markers_in(&self, acts: Arc<dyn ActStore>) {
         let _ = self.flags.set(acts);
     }
@@ -266,11 +267,14 @@ impl Verifier {
         }
         let result = self.storage.verify(&self.layout.repo_dir(&wiki.id));
         let at = (self.clock)();
+        // A trust chain prikk says is damaged (M0-7): no writer trusts it and nothing repairs it by itself. Recovery
+        // stops at `doctor-trouble`.
+        let damaged_chain = matches!(&result, Ok(report) if report.trust_chain_is_damaged());
         // A format marker that is damaged or unknown (M17): no prikk opens the repository, so the last verdict cannot
         // stand and the wiki is flagged for recovery, which stops at `format-marker` and names the runbook. A flag that
         // is already there stays as it is (the first reason stays). The reason is `Interrupted`, the store's one reason for
         // a flag whose act is not known (a reason of its own would be a schema change); the plan says so (M20).
-        if matches!(result, Err(StorageError::FormatMarker { .. }))
+        if (damaged_chain || matches!(result, Err(StorageError::FormatMarker { .. })))
             && let Some(acts) = self.flags.get()
             && !matches!(acts.recovery_flag(&wiki.id), Ok(Some(_)))
         {
@@ -292,6 +296,7 @@ impl Verifier {
             ..
         } = &mut outcome
             && !names_received_history
+            && !damaged_chain
             && let Some(reader) = self.retirements.get()
         {
             *explained_by_retirement = reader.explained_by(&wiki.id);
@@ -382,7 +387,9 @@ fn classify(
                 only_received_history_unverified: report.verdict.ok
                     && report.received_history_is_unverified(),
             },
-            None,
+            report.trust_chain_is_damaged().then(|| {
+                "prikk says this repository's trust chain is damaged (PRIKK-TRUST-CHAIN-BROKEN): no writer trusts it and nothing repairs it by itself; `prikk doctor` in the repository says what was found and the way out".to_owned()
+            }),
         ),
         // The marker is damaged or unknown: the repository does not verify, whatever the last verdict said. The failure
         // names no stage (none ran); the operator's text says what it is and what to compare.

@@ -198,9 +198,7 @@ fn accept_error(e: SignerError) -> AcceptError {
     match e {
         SignerError::Refused(m) => AcceptError::Refused(m),
         SignerError::Unavailable(m) => AcceptError::Unavailable(m),
-        SignerError::Damaged(m) => {
-            AcceptError::Unavailable(format!("prikk's output could not be read: {m}"))
-        }
+        e @ SignerError::Damaged(_) => AcceptError::Unavailable(e.to_string()),
         SignerError::SeedsNotRemoved => AcceptError::SeedsNotRemoved { sealed: None },
         SignerError::CeilingExceeded { verb, bytes } => {
             AcceptError::CeilingExceeded { verb, bytes }

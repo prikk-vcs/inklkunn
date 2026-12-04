@@ -8,16 +8,17 @@ const V058: Version = (0, 58, 0);
 const V060: Version = (0, 60, 0);
 const V061: Version = (0, 61, 0);
 const V062: Version = (0, 62, 0);
+const V063: Version = (0, 63, 0);
 const SAYS_8: &str = "error: unsupported format version: 8\n";
 
 #[test]
-fn the_one_table_says_format_8_is_read_from_0_57_0_on_format_9_from_0_61_0_on_and_knows_nothing_else()
+fn the_one_table_says_format_8_is_read_from_0_57_0_on_9_from_0_61_0_on_10_from_0_63_0_on_and_nothing_else()
  {
     assert_eq!(first_reader(8), Some(V057));
     assert_eq!(first_reader(9), Some(V061));
-    // 10 is not here either, and stays out until a prikk that reads it is released (0.63.0 plans it); the tests below
-    // use 99, a number no prikk has planned, for "a format this build knows nothing about".
-    for other in [0, 1, 7, 99, u64::MAX] {
+    assert_eq!(first_reader(10), Some(V063));
+    // The tests below use 99, a number no prikk has planned, for "a format this build knows nothing about".
+    for other in [0, 1, 7, 11, 99, u64::MAX] {
         assert_eq!(first_reader(other), None, "{other}");
     }
 }
@@ -859,7 +860,8 @@ fn prikk_0_61_0_and_0_62_0s_marker_sentences_are_a_damaged_marker_that_names_no_
 
 #[test]
 fn only_the_numbers_of_prikk_0_61_0s_advice_move_with_the_release_not_its_words() {
-    // The day a prikk reads format 10 it writes the same sentences with its own numbers; they stay a damaged marker.
+    // 0.61.0's form is read with whatever numbers stand in it. (prikk 0.63.0, which reads format 10, changed the words
+    // too: its form is its own, below.)
     let well_formed = not_well_formed_0_61(r"x\n")
         .replace("6, 7, 8 or 9", "6, 7, 8, 9 or 10")
         .replace("format 9", "format 10")
@@ -1024,6 +1026,148 @@ fn a_sentence_that_only_looks_like_one_of_prikk_0_61_0s_is_not_a_marker_error() 
     ];
     for (what, said) in near {
         for running in [None, Some(V057), Some(V061)] {
+            assert_eq!(
+                classify_format_error(Some(1), b"", &said, running),
+                None,
+                "{what} on {running:?}: {said}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_format_10_repository_under_a_prikk_before_0_63_0_is_the_operators_mismatch_and_the_sentence_names_0_63_0()
+ {
+    // M0-7. Measured on 0.62.0 over a repository 0.63.0 made: exactly this.
+    let says_10 = "error: unsupported format version: 10\n";
+    for old in [V054, V057, V060, V061, V062] {
+        assert_eq!(
+            classify_format_error(Some(1), b"", says_10, Some(old)),
+            Some(FormatError::Mismatch { format: 10 }),
+            "{old:?}"
+        );
+        let document = refusal_document_0_60("refused", message_of(says_10));
+        assert_eq!(
+            classify_format_error(Some(1), document.as_bytes(), says_10, Some(old)),
+            Some(FormatError::Mismatch { format: 10 }),
+            "{old:?} with the document"
+        );
+    }
+    // From 0.63.0 on prikk reads format 10: the same sentence is a marker this build cannot judge.
+    for running in [Some(V063), Some((0, 64, 0)), None] {
+        assert_eq!(
+            classify_format_error(Some(1), b"", says_10, running),
+            Some(FormatError::Marker { format: Some(10) }),
+            "{running:?}"
+        );
+    }
+    let said = unsupported_format_sentence(10);
+    assert!(
+        said.contains("format 10") && said.contains("0.63.0") && !said.contains("0.61.0"),
+        "{said}"
+    );
+}
+
+/// What prikk 0.63.0 says after `format ` in the advice, as the published binary printed it (M0-7).
+const ANCHOR_0_63: &str =
+    "9, or 10 where the chain's anchor (`.prikk/anchor/trust.container`) is there";
+
+/// prikk 0.63.0's integrity error for a marker that is not one of the formats it reads.
+fn not_well_formed_0_63(holds: &str) -> String {
+    format!(
+        "error: integrity error: the repository format marker .prikk/FORMAT holds \"{holds}\", which is not a well-formed format marker (one of 6, 7, 8, 9 or 10 followed by a newline): `prikk format upgrade` verifies the repository and writes format {ANCHOR_0_63} (the number it held is not known){RESTORE_0_61}"
+    )
+}
+
+/// prikk 0.63.0's integrity error for a lost marker (`absent`, or `empty`).
+fn lost_marker_0_63(reason: &str) -> String {
+    format!(
+        "error: integrity error: the format marker is lost (.prikk/FORMAT is {reason}): `prikk format upgrade` verifies the repository and writes format {ANCHOR_0_63}{RESTORE_0_61}"
+    )
+}
+
+#[test]
+fn the_helpers_write_the_sentences_prikk_0_63_0_printed_word_for_word() {
+    // Measured 2026-12-04 on the published 0.63.0, over a format 10 and a format 9 repository alike (stderr, exit 1).
+    assert_eq!(
+        not_well_formed_0_63(r"x\n"),
+        "error: integrity error: the repository format marker .prikk/FORMAT holds \"x\\n\", which is not a well-formed format marker (one of 6, 7, 8, 9 or 10 followed by a newline): `prikk format upgrade` verifies the repository and writes format 9, or 10 where the chain's anchor (`.prikk/anchor/trust.container`) is there (the number it held is not known); or restore a sound copy of the sealed history: `prikk setup <new-dir>`, then, in <new-dir>, `prikk archive verify <backup>` and `prikk archive import <backup> --adopt` (or `prikk bundle import --input <bundle>` for one branch); the key that sealed the history must be adopted in <new-dir> (`archive verify` reports it). Only sealed history travels in a backup: a commit still waiting for a `prikk seal` is made again there\n"
+    );
+    assert_eq!(
+        lost_marker_0_63("empty"),
+        "error: integrity error: the format marker is lost (.prikk/FORMAT is empty): `prikk format upgrade` verifies the repository and writes format 9, or 10 where the chain's anchor (`.prikk/anchor/trust.container`) is there; or restore a sound copy of the sealed history: `prikk setup <new-dir>`, then, in <new-dir>, `prikk archive verify <backup>` and `prikk archive import <backup> --adopt` (or `prikk bundle import --input <bundle>` for one branch); the key that sealed the history must be adopted in <new-dir> (`archive verify` reports it). Only sealed history travels in a backup: a commit still waiting for a `prikk seal` is made again there\n"
+    );
+}
+
+#[test]
+fn prikk_0_63_0s_marker_sentences_are_a_damaged_marker_that_names_no_number() {
+    let mut sentences: Vec<String> = [r"x\n", "x", "10", r"8\r\n"]
+        .iter()
+        .map(|holds| not_well_formed_0_63(holds))
+        .collect();
+    sentences.extend(["absent", "empty"].map(lost_marker_0_63));
+    for said in &sentences {
+        for running in [None, Some(V054), Some(V062), Some(V063)] {
+            assert_eq!(
+                classify_format_error(Some(1), b"", said, running),
+                Some(FormatError::Marker { format: None }),
+                "{running:?}: {said}"
+            );
+            let document = refusal_document_0_60("damaged-repository", message_of(said));
+            assert_eq!(
+                classify_format_error(Some(1), document.as_bytes(), said, running),
+                Some(FormatError::Marker { format: None }),
+                "{running:?} with the document: {said}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_mix_of_the_two_advices_or_a_changed_one_is_not_a_marker_error() {
+    let (well, lost) = (not_well_formed_0_63(r"x\n"), lost_marker_0_63("absent"));
+    let (older_well, older_lost) = (not_well_formed_0_61(r"x\n"), lost_marker_0_61("absent"));
+    let older_clause = "(prikk before 0.61.0 does not open format 9)";
+    let held = " (the number it held is not known)";
+    let near: Vec<(&str, String)> = vec![
+        // The two forms together.
+        (
+            "0.63.0's, then 0.61.0's clause",
+            lost.replace("is there;", &format!("is there {older_clause};")),
+        ),
+        (
+            "0.61.0's, then 0.63.0's clause",
+            older_lost.replace(
+                &format!("{older_clause};"),
+                &format!("{older_clause}, or 10 where the chain's anchor (`.prikk/anchor/trust.container`) is there;"),
+            ),
+        ),
+        (
+            "0.63.0's with 0.61.0's held clause",
+            well.replace(
+                held,
+                " (the number it held is not known, and prikk before 0.61.0 does not open format 9)",
+            ),
+        ),
+        // The held number: said of a marker that is not well formed, and of no other.
+        ("a damaged marker without it", well.replace(held, "")),
+        (
+            "a lost marker with it",
+            lost.replace("is there;", &format!("is there{held};")),
+        ),
+        // The words and the numbers.
+        ("another anchor", lost.replace("trust.container", "other.container")),
+        ("another word for the anchor", lost.replace("chain's anchor", "chain's root")),
+        ("the first number no number", lost.replace("format 9, or 10", "format nine, or 10")),
+        ("the second number no number", lost.replace("format 9, or 10", "format 9, or ten")),
+        ("no restore", lost.replace("; or restore", "; or rebuild")),
+        ("no restore (0.61.0)", older_well.replace("; or restore", "; or rebuild")),
+        ("more before the restore", lost.replace("is there;", "is there, they say;")),
+        ("the advice cut short", lost.split(" where ").next().unwrap_or_default().to_owned()),
+        ("a second line", format!("{well}and more\n")),
+    ];
+    for (what, said) in near {
+        for running in [None, Some(V062), Some(V063)] {
             assert_eq!(
                 classify_format_error(Some(1), b"", &said, running),
                 None,

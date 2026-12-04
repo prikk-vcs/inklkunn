@@ -4672,10 +4672,22 @@ fn a_format_marker_prikk_will_not_read_fails_the_check_flags_the_wiki_and_stops_
     );
 }
 
-/// M20 (finding T-a): the markers that prikk answers with its own integrity error (`8\r\n`, ` 8\n`, `x\n`, an empty
-/// file), on a repository `w` made and read by one real prikk. Each ends the check flagged and failed, and recovery at
+/// Markers by what the file holds; `None` is no file.
+type Markers = [(&'static str, Option<&'static [u8]>)];
+
+/// The damaged ones (M20, finding T-a): `8\r\n`, ` 8\n`, `x\n`.
+const DAMAGED_MARKERS: [(&str, Option<&[u8]>); 3] = [
+    ("8 with a carriage return", Some(b"8\r\n")),
+    ("8 with a leading space", Some(b" 8\n")),
+    ("a word", Some(b"x\n")),
+];
+
+/// The lost ones, tested apart (M0-7): after the damaged ones in the same test they were not reached on 0.63.0.
+const LOST_MARKERS: [(&str, Option<&[u8]>); 2] = [("an empty file", Some(b"")), ("no file", None)];
+
+/// The markers that prikk answers with its own integrity error, on a repository `w` made and read by one real prikk. Each ends the check flagged and failed, and recovery at
 /// the `format-marker` stop with a plan that says what the flag is; the sound marker put back, recovery finishes.
-fn a_marker_that_is_not_a_number_flags_the_wiki_and_stops_recovery(w: &World) {
+fn a_marker_that_is_not_a_number_flags_the_wiki_and_stops_recovery(w: &World, markers: &Markers) {
     let marker = w.repo.join(".prikk/FORMAT");
     let sound = std::fs::read(&marker).unwrap();
     let verifier = Verifier::new(w.storage.clone(), w.store.clone(), w.layout.clone());
@@ -4686,13 +4698,11 @@ fn a_marker_that_is_not_a_number_flags_the_wiki_and_stops_recovery(w: &World) {
         "{:?}",
         first.outcome
     );
-    for (what, bytes) in [
-        ("8 with a carriage return", b"8\r\n".as_slice()),
-        ("8 with a leading space", b" 8\n".as_slice()),
-        ("a word", b"x\n".as_slice()),
-        ("an empty file", b"".as_slice()),
-    ] {
-        std::fs::write(&marker, bytes).unwrap();
+    for &(what, bytes) in markers {
+        match bytes {
+            Some(bytes) => std::fs::write(&marker, bytes).unwrap(),
+            None => std::fs::remove_file(&marker).unwrap(),
+        }
         let checked = verifier.check_unthrottled(&w.wiki);
         assert!(
             matches!(checked.outcome, CheckOutcome::Failed { .. }),
@@ -4782,7 +4792,7 @@ fn a_marker_that_is_not_a_number_flags_the_wiki_and_stops_recovery_on_the_first_
     let Some(w) = World::new("marker-text-055", LeaseConfig::default()) else {
         return;
     };
-    a_marker_that_is_not_a_number_flags_the_wiki_and_stops_recovery(&w);
+    a_marker_that_is_not_a_number_flags_the_wiki_and_stops_recovery(&w, &DAMAGED_MARKERS);
 }
 
 #[test]
@@ -4790,7 +4800,96 @@ fn a_marker_that_is_not_a_number_flags_the_wiki_and_stops_recovery_on_prikk_0_57
     let Some(w) = World::new_057("marker-text-057", LeaseConfig::default()) else {
         return;
     };
-    a_marker_that_is_not_a_number_flags_the_wiki_and_stops_recovery(&w);
+    a_marker_that_is_not_a_number_flags_the_wiki_and_stops_recovery(&w, &DAMAGED_MARKERS);
+}
+
+#[test]
+fn a_lost_marker_flags_the_wiki_and_stops_recovery_on_the_first_prikk_on_path() {
+    let Some(w) = World::new("marker-lost-055", LeaseConfig::default()) else {
+        return;
+    };
+    a_marker_that_is_not_a_number_flags_the_wiki_and_stops_recovery(&w, &LOST_MARKERS);
+}
+
+#[test]
+fn a_lost_marker_flags_the_wiki_and_stops_recovery_on_prikk_0_57_0() {
+    let Some(w) = World::new_057("marker-lost-057", LeaseConfig::default()) else {
+        return;
+    };
+    a_marker_that_is_not_a_number_flags_the_wiki_and_stops_recovery(&w, &LOST_MARKERS);
+}
+
+// ---- a trust chain that is lost or cut (M0-7) ----
+
+/// prikk 0.63.0 on a format 10 repository says the chain is damaged, in `verify`'s report and `doctor`'s: the check
+/// fails, flags the wiki, and recovery stops at `doctor-trouble` and runs nothing. A prikk before it has no such
+/// report: the check fails by publication trust and flags nothing.
+fn a_damaged_trust_chain_fails_the_check(w: &World) {
+    let verifier = Verifier::new(w.storage.clone(), w.store.clone(), w.layout.clone());
+    verifier.flag_format_markers_in(w.store.clone());
+    let first = verifier.check_unthrottled(&w.wiki);
+    assert!(
+        matches!(first.outcome, CheckOutcome::Verified),
+        "{:?}",
+        first.outcome
+    );
+    for entry in std::fs::read_dir(w.repo.join(".prikk/trust")).unwrap() {
+        std::fs::remove_file(entry.unwrap().path()).unwrap();
+    }
+    let checked = verifier.check_unthrottled(&w.wiki);
+    assert!(
+        matches!(checked.outcome, CheckOutcome::Failed { .. }),
+        "{:?}",
+        checked.outcome
+    );
+    let flag = w.store.recovery_flag(&w.wiki.id).unwrap();
+    prikk_probes::assert_a_damaged_chain_is_flagged_by_this_prikk(&w.storage, flag.is_some());
+    let Some(flag) = flag else { return };
+    assert_eq!(flag.reason, RecoveryReason::Interrupted);
+    let said = checked.operator.expect("the operator's text");
+    assert!(said.contains("trust chain is damaged"), "{said}");
+    let shown = w
+        .recovery
+        .recover(&w.wiki, RecoveryMode::PlanOnly)
+        .expect("a plan");
+    assert_eq!(
+        shown.plan.stop,
+        Some(Stop::DoctorTrouble),
+        "{:#?}",
+        shown.lines()
+    );
+    assert!(
+        shown
+            .lines()
+            .iter()
+            .any(|l| l.contains("records for a damaged trust chain")),
+        "{:#?}",
+        shown.lines()
+    );
+    let run = w.recover();
+    assert!(
+        matches!(run.outcome, RecoveryOutcome::Stopped { .. }),
+        "{:?}",
+        run.outcome
+    );
+    assert!(run.done.is_empty(), "recovery ran nothing");
+    assert!(w.store.recovery_flag(&w.wiki.id).unwrap().is_some());
+}
+
+#[test]
+fn a_damaged_trust_chain_fails_the_check_on_the_first_prikk_on_path() {
+    let Some(w) = World::new("chain-055", LeaseConfig::default()) else {
+        return;
+    };
+    a_damaged_trust_chain_fails_the_check(&w);
+}
+
+#[test]
+fn a_damaged_trust_chain_flags_the_wiki_and_stops_recovery_on_prikk_0_57_0_and_newer() {
+    let Some(w) = World::new_057("chain-057", LeaseConfig::default()) else {
+        return;
+    };
+    a_damaged_trust_chain_fails_the_check(&w);
 }
 
 // ---- a `seal` killed after it moved the ref's pointer and before it appended the ref log (maintenance M61) ----

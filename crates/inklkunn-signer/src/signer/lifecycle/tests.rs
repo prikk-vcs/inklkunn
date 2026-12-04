@@ -89,6 +89,23 @@ fn world_057(tag: &str) -> Option<World> {
 }
 
 fn world_over(tag: &str, prikk: PathBuf) -> Option<World> {
+    world_made(tag, prikk, |_, _| {})
+}
+
+/// As [`world`], in a repository of **format 9 at most**: where prikk can be asked for format 9 (0.62.0 and later) the
+/// repository is made in it first, and the signer's own `init` over it changes nothing; an older prikk makes its own.
+/// For what format 10 answers another way (M0-7).
+fn world_at_format_9(tag: &str) -> Option<World> {
+    let prikk = prikk_probes::prikk_first()?;
+    world_made(
+        tag,
+        prikk,
+        prikk_probes::init_as_format_9_where_it_can_be_asked,
+    )
+}
+
+/// [`world_over`], with `before` run on prikk and the empty repository directory first.
+fn world_made(tag: &str, prikk: PathBuf, before: fn(&Path, &Path)) -> Option<World> {
     let tmp = dir(&std::env::temp_dir(), tag);
     let shm = dir(Path::new("/dev/shm"), tag);
     let root = RootLayout::new(tmp.0.join("wikis"));
@@ -107,6 +124,7 @@ fn world_over(tag: &str, prikk: PathBuf) -> Option<World> {
     let signer = Signer::open_creating_store(cfg, std::sync::Arc::new(NoLedger)).unwrap();
     let wiki = WikiId::new();
     let repo = root.prepare(&wiki).unwrap();
+    before(&prikk, &repo);
     signer
         .create_repository(&repo, &crate::KeyAuthority::for_tests())
         .unwrap();
@@ -2802,8 +2820,12 @@ fn a_retirement_where_prikk_refuses_the_list_ends_as_it_does_where_it_does_not()
 #[test]
 fn a_trust_store_that_prikk_reads_as_empty_is_refused_under_the_fallback() {
     // X-1, with the real prikk's `check`: with every file of the trust store overwritten by a few bytes, `check` says
-    // *not adopted* for the key and does not refuse. Under the fallback that is not taken as an answer.
-    let Some(w) = world("x1-lost") else { return };
+    // *not adopted* for the key and does not refuse. Under the fallback that is not taken as an answer. At format 10
+    // prikk refuses such a store itself (the test below), so this is a format 9 repository at most (M0-7).
+    let Some(w) = world_at_format_9("x1-lost") else {
+        return;
+    };
+    prikk_probes::assert_marker_is_below_10(&w.repo);
     let (ctl, signer) = w.faulty();
     std::fs::write(ctl.join("list-closed"), "").unwrap();
     let current = w.facts().maintainer_key_id;
@@ -2828,6 +2850,43 @@ fn a_trust_store_that_prikk_reads_as_empty_is_refused_under_the_fallback() {
             if why.contains("none of the keys this wiki's key record knows is adopted")),
         "{r:?}"
     );
+}
+
+#[test]
+fn a_damaged_trust_chain_reaches_the_operator_as_damage_never_as_a_plain_refusal() {
+    // M0-7: prikk 0.63.0 makes format 10, and refuses a chain that was lost in its own words before the signer's
+    // fallback is reached. The list, the one-key check under it, and a read of a view's history all say so.
+    let Some(w) = world_057("x1-chain") else {
+        return;
+    };
+    let current = w.facts().maintainer_key_id;
+    assert_eq!(
+        w.trusted_ids_by(&w.signer),
+        std::slice::from_ref(&current),
+        "the control"
+    );
+    for entry in std::fs::read_dir(w.repo.join(".prikk/trust")).unwrap() {
+        std::fs::remove_file(entry.unwrap().path()).unwrap();
+    }
+    let (ctl, faulty) = w.faulty();
+    std::fs::write(ctl.join("list-closed"), "").unwrap();
+    let said = [
+        (
+            "the list",
+            w.signer.trusted_maintainer_ids(&w.repo).map(|_| ()),
+        ),
+        (
+            "the check",
+            faulty.trusted_maintainer_ids(&w.repo).map(|_| ()),
+        ),
+        (
+            "the history",
+            w.signer.writes.tip(&w.repo, "heads/main").map(|_| ()),
+        ),
+    ];
+    for (what, r) in said {
+        prikk_probes::assert_a_damaged_chain_is_said_by_this_prikk(&w.prikk, what, &r);
+    }
 }
 
 #[test]

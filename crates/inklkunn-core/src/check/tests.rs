@@ -101,6 +101,7 @@ fn report(ok: bool, stages: &[(&str, &str)]) -> Report {
         schema_version: "verify-report-v1".to_owned(),
         failed_objects: None,
         received_unadopted: None,
+        publication_trust_issues: None,
         verdict: Verdict {
             ok,
             failed_conditions: Vec::new(),
@@ -811,6 +812,55 @@ fn a_repository_of_a_format_prikk_does_not_read_is_a_check_that_could_not_be_mad
     let after = store.get(&wiki.id).unwrap();
     assert_eq!(after.verification, verified, "the verdict is not replaced");
     assert_eq!(store.recovery_flag(&wiki.id).unwrap(), None);
+}
+
+/// M0-7: a report that says the trust chain is damaged is a failed verdict that also flags the wiki, as a damaged
+/// marker does, and no key retirement explains it. A failure by publication trust of another code does neither.
+#[test]
+fn a_damaged_trust_chain_fails_the_verdict_flags_the_wiki_and_no_retirement_explains_it() {
+    use inklkunn_store::{ActStore, RecoveryReason};
+    let with_code = |code: &str| {
+        let mut r = report(false, &[("refs", "evaluated")]);
+        r.publication_trust_issues = Some(serde_json::json!([{ "code": code }]));
+        r
+    };
+    for (slug, code, damaged) in [
+        ("chain-broken", "PRIKK-TRUST-CHAIN-BROKEN", true),
+        ("another-code", "PRIKK-TRUST-PUBLICATION-UNTRUSTED", false),
+    ] {
+        let store = Arc::new(MemoryStore::new());
+        let wiki = new_wiki(&store, slug);
+        let v = verifier(&store, Arc::new(Canned::of(vec![Ok(with_code(code))])));
+        v.flag_format_markers_in(store.clone());
+        v.explain_retirements_with(Arc::new(Retirements(Ok(Some(excuse(&["old-key"]))))));
+        let c = v.check_unthrottled(&wiki);
+        let CheckOutcome::Failed {
+            explained_by_retirement,
+            ..
+        } = &c.outcome
+        else {
+            panic!("{code}: {:?}", c.outcome);
+        };
+        assert_eq!(explained_by_retirement.is_empty(), damaged, "{code}");
+        assert_eq!(
+            store.get(&wiki.id).unwrap().verification.state,
+            VerificationState::Failed
+        );
+        let flag = store.recovery_flag(&wiki.id).unwrap();
+        assert_eq!(
+            flag.map(|f| f.reason),
+            damaged.then_some(RecoveryReason::Interrupted),
+            "{code}"
+        );
+        assert_eq!(
+            c.operator
+                .as_deref()
+                .is_some_and(|said| said.contains("trust chain is damaged")),
+            damaged,
+            "{code}: {:?}",
+            c.operator
+        );
+    }
 }
 
 /// M17: a format marker prikk will not read (damaged, or a number nobody knows) is not "could not be checked, the last
