@@ -933,7 +933,7 @@ fn is_lock_wait_line(line: &str) -> bool {
 /// * **prikk 0.63.0's two** (M0-7; ledger PK-55; measured on the release binary, for a format 9 and a format 10
 ///   repository alike): the same two heads with other advice, `writes format 9, or 10 where the chain's anchor
 ///   (`.prikk/anchor/trust.container`) is there`, then `(the number it held is not known)` for a marker that is not well
-///   formed and nothing for a lost one, with no *prikk before V* clause ([`upgrade_advice`] reads either advice, whole,
+///   formed and nothing for a lost one, with no *prikk before V* clause (`upgrade_advice` reads either advice, whole,
 ///   and no mix of them).
 ///
 /// The text itself is never kept or shown: it is somebody's file. **Never a substring match**, as for
@@ -956,7 +956,7 @@ fn lost_marker_before_0_59(message: &str) -> bool {
 
 /// prikk's integrity error for a lost marker (see [`unreadable_format_marker`]): 0.59.0's and 0.61.0's, which differ in
 /// the numbers only. The reason in the parentheses is one of the two known (`absent`, `empty`), and the advice that
-/// follows ([`upgrade_advice`]) begins with the command that repairs it and stays on one line.
+/// follows (`upgrade_advice`) begins with the command that repairs it and stays on one line.
 fn lost_format_marker(message: &str) -> bool {
     const HEAD: &str = "integrity error: the format marker is lost (.prikk/FORMAT is ";
     let Some(rest) = message.strip_prefix(HEAD) else {
@@ -976,7 +976,7 @@ fn lost_format_marker(message: &str) -> bool {
 
 /// prikk 0.61.0's integrity error for a marker that is not one of the formats it reads, **whole** (see
 /// [`unreadable_format_marker`]): the marker's content in the byte escapes ([`after_byte_escaped_text`]), the list of
-/// the formats prikk reads (`6, 7, 8 or 9`: numbers only), and the advice ([`upgrade_advice`], which here says that the
+/// the formats prikk reads (`6, 7, 8 or 9`: numbers only), and the advice (`upgrade_advice`, which here says that the
 /// number the marker held is not known).
 fn marker_not_well_formed(message: &str) -> bool {
     const HEAD: &str = "integrity error: the repository format marker .prikk/FORMAT holds \"";

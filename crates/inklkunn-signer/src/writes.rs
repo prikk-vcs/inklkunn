@@ -56,7 +56,7 @@ pub enum SignerError {
     /// `commit` the repository's state is not known**: read `log` and `status` before retrying.
     Unavailable(String),
     /// The repository is damaged, or what prikk printed of it could not be read. **prikk's own refusal over a damaged
-    /// trust chain is this, never [`SignerError::Refused`]** ([`damaged_trust_chain`]; M0-7).
+    /// trust chain is this, never [`SignerError::Refused`]** (`damaged_trust_chain`; M0-7).
     Damaged(String),
     /// Another act is writing this wiki (another thread, or another process such as the command line beside a
     /// running server), and holds its write lock. **Nothing was done.** Try again when it is over.
