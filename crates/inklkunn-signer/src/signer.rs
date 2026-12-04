@@ -42,7 +42,7 @@ use crate::keys::{KeyDir, KeyIds};
 use crate::locks::{WikiLocks, WriteGuard};
 use crate::message::{Kind, Message};
 use crate::worktree::{Applied, Plan};
-use crate::writes::{SealedIds, SeedAccess, SignerError, Writes};
+use crate::writes::{FIRST_VIEW, SealedIds, SeedAccess, SignerError, Writes};
 
 /// A seed or scratch directory older than this is a dead call's: a call is bounded by the write deadline
 /// (two minutes), so five is safe for another process's live one.
@@ -809,7 +809,7 @@ impl RepositoryBootstrap for Signer {
         self.store.remove(&wiki).map(|_| ()).map_err(ks)
     }
 
-    /// Commit the worktree as the repository's **first** change and seal it. Refused unless the message is a
+    /// Commit the worktree as the repository's **first** change, on `heads/main`, and seal it. Refused unless the message is a
     /// `system` message and the repository has no history yet: this entry has no acceptance record behind it,
     /// so it can only ever create the first block of a wiki that is being created.
     fn commit_and_seal(&self, repo: &Path, message: &str) -> Result<SealedIds, SignerError> {
@@ -823,7 +823,8 @@ impl RepositoryBootstrap for Signer {
                 "the first change of a wiki is a system change".to_owned(),
             ));
         }
-        if self.writes.head(repo)?.is_some() {
+        // Asked of the view the first change is made on, never of the current branch (M0-1).
+        if self.writes.tip(repo, FIRST_VIEW)?.is_some() {
             return Err(SignerError::Refused(
                 "the repository already has history; changes go through an acceptance".to_owned(),
             ));

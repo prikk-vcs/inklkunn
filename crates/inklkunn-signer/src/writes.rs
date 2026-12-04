@@ -152,6 +152,10 @@ pub struct SealedIds {
     pub ref_state_id: String,
 }
 
+/// The view a wiki's first change is made on. Every other view is forked from it, or from a view that was, so it has a
+/// block exactly when the wiki has history.
+pub(crate) const FIRST_VIEW: &str = "heads/main";
+
 /// The wall-time bound for one write call.
 pub const WRITE_DEADLINE: Duration = Duration::from_secs(120);
 /// `status --format json`: the pinned schema name (ledger PK-27).
@@ -1104,9 +1108,10 @@ impl Writes {
             .map(|_| ())
     }
 
-    /// `prikk commit -m <message>` under the author seed, then `prikk seal --allow-no-audit` under the
-    /// maintainer seed, then read the tip from `log` (read-only, no keys) and return its ids. A failure
-    /// after `commit` is [`SignerError::Incomplete`]; a failure after `seal` is
+    /// A wiki's first change: `commit` under the author seed and `seal` under the maintainer seed, both on
+    /// [`FIRST_VIEW`], then that view's tip from `log` (read-only, no keys), whose ids are returned. **All three name
+    /// the view** (M0-1): none depends on the repository's current branch, and what is read is what was sealed. A
+    /// failure after `commit` is [`SignerError::Incomplete`]; a failure after `seal` is
     /// [`SignerError::SealedButUnread`].
     pub(crate) fn commit_and_seal(
         &self,
@@ -1114,24 +1119,16 @@ impl Writes {
         seeds: &impl SeedAccess,
         message: &str,
     ) -> Result<SealedIds, SignerError> {
-        self.write_signed(repo, seeds, Role::Author, 0, &["commit", "-m", message])?;
-        self.write_signed(
-            repo,
-            seeds,
-            Role::Maintainer,
-            0,
-            &["seal", "--allow-no-audit"],
-        )
-        .map_err(|e| SignerError::Incomplete {
-            step: "seal",
-            detail: e.to_string(),
-        })?;
-        let stdout = self
-            .read(repo, &["log", "--limit", "1", "--format", "json"])
+        self.commit(repo, seeds, FIRST_VIEW, message, 0)?;
+        self.seal(repo, seeds, FIRST_VIEW, 0)
+            .map_err(|e| SignerError::Incomplete {
+                step: "seal",
+                detail: e.to_string(),
+            })?;
+        let tip = self
+            .tip(repo, FIRST_VIEW)
             .map_err(|e| SignerError::SealedButUnread(e.to_string()))?;
-        let history: History = parse_report("log", &stdout, schema::LOG_REPORT)
-            .map_err(|e| SignerError::SealedButUnread(e.to_string()))?;
-        let Some(tip) = history.blocks.first() else {
+        let Some(tip) = tip else {
             return Err(SignerError::SealedButUnread(
                 "log listed no block after the seal".to_owned(),
             ));
@@ -1549,15 +1546,6 @@ impl Writes {
         let stdout = self.read(repo, &["show", id, "--format", "json"])?;
         parse_report("show", &stdout, schema::SHOW_REPORT)
             .map_err(|e| SignerError::Damaged(e.to_string()))
-    }
-
-    /// The newest block of the repository's **current** branch, or `None` when it has none yet (a fresh
-    /// repository). Read-only, no keys.
-    pub(crate) fn head(&self, repo: &Path) -> Result<Option<HistoryBlock>, SignerError> {
-        let stdout = self.read(repo, &["log", "--limit", "1", "--format", "json"])?;
-        let history: History = parse_report("log", &stdout, schema::LOG_REPORT)
-            .map_err(|e| SignerError::Damaged(e.to_string()))?;
-        Ok(history.blocks.into_iter().next())
     }
 
     /// `prikk verify`: the verdict of the repository's own checks (read-only, no keys). A failing verdict
