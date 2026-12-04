@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-04 — **0.6.0 released (2026-12-04)**; 0.5.0 released 2026-11-27. The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1202,10 +1202,19 @@
 - **2026-12-04 — 0.6.0 released.** The tag `0.6.0` is on `c8f995e2`. Release run 47234778133 succeeded, and the GitHub release
   was published 01:06 UTC with both tarballs checked against their `.sha256`. CI on `c8f995e2` is green. Nothing is assigned until
   0.7.0's plan.
+- **2026-12-04 — 0.7.0's plan authorized** (*"Authorized with all of the recommendations of yours accepted."*;
+  `docs/releases/0.7.0-plan.md`).
+  - **Scope:** permanent removal and account deletion, on one rebuild of a wiki's history.
+  - **The four decisions:**
+    - P-1: by itself;
+    - P-2: chosen through moderation's hide, one named act at a time, and run by the operator alone;
+    - P-3: the prikk floor stays 0.54.0, and 0.8.0 is proposed for moving it;
+    - P-4: account deletion on the same rebuild.
+  - The scope is frozen. The cut target is 2026-12-28.
+  - **R-0** (the maintenance package and two measurements) is handed to the dev team in the maintenance handoff. RFC 013
+    follows the measurements.
 
 ## Pending on the owner
-
-- **0.7.0's plan** (`docs/releases/0.7.0-plan.md`, proposed 2026-12-04): permanent removal and account deletion on one rebuild; P-1 – P-4; the cut target 2026-12-28.
 
 - **After the 0.5.0 release:** publish the nine crates by hand, once, from the tag. Then set up Trusted Publishing on
   crates.io, and tell the architect: the release workflow follows it in 0.6.0's R-0 (M68).

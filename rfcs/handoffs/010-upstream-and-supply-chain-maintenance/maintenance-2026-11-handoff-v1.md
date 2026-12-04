@@ -1274,3 +1274,48 @@ The wording round is **Approved** (`8946a0bd`; `.git-exclude/reviewed/0.6.0-word
 - naming the uncompared trusted keys at a narrowed finish.
 
 **Nothing is assigned until 0.7.0's plan.**
+
+## 0.7.0's R-0: the maintenance package and two measurements (2026-12-04)
+
+0.7.0's plan is authorized (`docs/releases/0.7.0-plan.md`, P-1 – P-4 as recommended; the scope is frozen). R-0 is yours,
+and comes back in **one request by 2026-12-08**. RFC 013 (permanent removal and account deletion) is written after the
+measurements, because its answers depend on them.
+
+### The maintenance package (plan 2j)
+
+- **M0-1 — The signer never reads the current branch by default.**
+  - Two calls run `log --limit 1` without `--ref`:
+    - the read of the tip after a seal (`writes.rs`, about 1130);
+    - `head()` (`writes.rs`, about 1557).
+  - On a closed current branch (prikk 0.61.0 or later, format 9), prikk refuses those and advises `prikk branch switch`,
+    which inklkunn's operators do not run.
+  - **Fix:** name the ref the signer means (the view it sealed, or the one `head()`'s callers mean), as every other `log`
+    inklkunn runs already does. Say what each caller means.
+  - **Then:** search for any other prikk call that depends on `.prikk/current-branch`, and say what you find.
+  - **Test:** each call on a format-9 repository whose current branch is closed, on prikk 0.62.0: it answers, and no
+    prikk advice reaches the operator.
+- **M0-2 — Source comments that quote the 22 reworded messages follow them** (the wording round's request, point 3).
+  Comments only; no code.
+
+### Two measurements (plan §3; for RFC 013, not for code)
+
+Run them one at a time, under the load rules (nice 19, 8 jobs), and report the shape, not milliseconds alone, with the
+machine's load.
+
+- **M0-3 — What a rebuild costs.** Build a wiki's history through the real signer, as 0.5.0's import does:
+  - 1,000 and 3,000 changes, in one view;
+  - and once with a second view forked at the middle;
+  - on prikk 0.54.0 and 0.62.0.
+
+  **Report:**
+  - the total time, and the time per change at the start and at the end (ledger PK-50 says it grows);
+  - the new repository's format on each prikk.
+
+  If 3,000 takes more than an hour, stop it and say so; that is an answer too.
+- **M0-4 — A change that writes nothing.** On prikk 0.54.0 and 0.62.0: does `commit` accept a change that leaves the tree as
+  its parent had it, and does `seal` then seal it? What does `verify` say of it?
+  - A rebuilt history needs this where every change of a chain of revisions is removed.
+  - If prikk refuses, quote the refusal and its id.
+
+**Load:** M0-1 is prikk-facing, so five passes and the floor under rule 8, with 0.61.0 and 0.62.0 among them. M0-2 is
+comments only. **Push nothing.**
