@@ -1205,6 +1205,8 @@
 
 ## Pending on the owner
 
+- **0.7.0's plan** (`docs/releases/0.7.0-plan.md`, proposed 2026-12-04): permanent removal and account deletion on one rebuild; P-1 – P-4; the cut target 2026-12-28.
+
 - **After the 0.5.0 release:** publish the nine crates by hand, once, from the tag. Then set up Trusted Publishing on
   crates.io, and tell the architect: the release workflow follows it in 0.6.0's R-0 (M68).
 
