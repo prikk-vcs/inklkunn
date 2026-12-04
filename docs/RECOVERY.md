@@ -25,7 +25,7 @@ flagged, and what recovery does for it is on this page. A restore needs the secr
 - The flag is cleared only by recovery finishing, never by time and never by a restart alone. Each start of the
   service runs recovery for every flagged wiki, and says in its log which ones it could not finish.
 
-## Not a case for recovery: a wiki that this prikk does not read (format 8, format 9)
+## Not a case for recovery: a wiki that this prikk does not read (format 8, 9 or 10)
 
 A wiki created under prikk 0.57.0 is **format 8**, and prikk 0.55.0 and 0.56.0 refuse it on every command with
 `error: unsupported format version: 8` (the version in the sentence is the repository's). A wiki that was *created* in
@@ -41,6 +41,15 @@ prikk's files.
 it with `error: unsupported format version: 9`. The sentence says the same (`it is format 9, which this prikk does not
 read (prikk 0.61.0 is the first that does)`): install prikk 0.61.0 or later, or restore the wiki from a backup made before
 it was made in format 9. Do not go back below 0.61.0 once a wiki is made there.
+
+**So is format 10.** prikk 0.63.0 makes every new repository in **format 10**, and prikk 0.62.0 and earlier do not open
+it (`unsupported format version: 10`; the sentence names 0.63.0). Do not go back below 0.63.0 once a wiki is made there.
+
+**A damaged trust chain** (a format 10 repository under prikk 0.63.0 or later whose chain file was lost or cut) is a
+case for the operator, not one recovery repairs. A check ends with *Verification failed* and the wiki is flagged; a
+refused call says `prikk says the repository is damaged: integrity error: the trust chain is damaged (…)`;
+`inklkunn wiki recover <wiki> --plan` stops at `doctor-trouble`. `prikk doctor`, run in the wiki's repository, says what
+it found and the way out; otherwise restore the server from a backup.
 
 **The same words from a prikk that reads that format are not this case.** If prikk 0.57.0 or later says
 `unsupported format version: 8`, or any prikk names a number it is not known to refuse (`99`, say), the format marker is

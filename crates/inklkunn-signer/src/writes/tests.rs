@@ -370,9 +370,19 @@ fn the_trust_check_is_read_strictly() {
 fn only_prikks_refusal_for_a_closed_current_branch_sends_the_list_to_the_check() {
     // W-3: both halves of the sentence prikk has used since 0.42.0 (measured through 0.62.0); anything else that
     // refuses a list is its own failure and is not read in another way.
-    assert!(current_branch_is_closed(
-        "precondition not met: .prikk/current-branch names heads/main, which is closed; run `prikk branch switch heads/<name>` to a branch that exists and is open, or `prikk branch create` it"
-    ));
+    // The advice after it is 0.54.0's to 0.62.0's, and 0.63.0's.
+    for said in [
+        "precondition not met: .prikk/current-branch names heads/side, which is closed; run `prikk branch switch heads/<name>` to a branch that exists and is open, or `prikk branch create` it",
+        "precondition not met: .prikk/current-branch names heads/side, which is closed; run `prikk branch switch heads/<name>` to a branch that exists and is open; where none is, `prikk branch create heads/<new> --from heads/<name>` makes one to switch to; `--ref` given explicitly still works meanwhile",
+    ] {
+        assert_eq!(closed_current_branch(said), Some("heads/side"), "{said}");
+        assert_eq!(
+            refused(said.to_owned()),
+            SignerError::CurrentBranchClosed {
+                branch: "heads/side".to_owned()
+            }
+        );
+    }
     for other in [
         "",
         "precondition not met: ref heads/main does not exist in this repository",
@@ -387,8 +397,44 @@ fn only_prikks_refusal_for_a_closed_current_branch_sends_the_list_to_the_check()
         "precondition not met: .prikk/current-branch names a branch that, which is closed; x",
         "precondition not met: .prikk/current-branch names , which is closed; x",
     ] {
-        assert!(!current_branch_is_closed(other), "{other}");
+        assert_eq!(closed_current_branch(other), None, "{other}");
     }
+}
+
+#[test]
+fn a_closed_current_branch_is_said_in_inklkunns_words_with_the_way_out_and_never_prikks_advice() {
+    // M0-5. The way out was measured on prikk 0.54.0, 0.62.0 and 0.63.0; none exists for `heads/main`.
+    let said = |branch: &str| {
+        SignerError::CurrentBranchClosed {
+            branch: branch.to_owned(),
+        }
+        .to_string()
+    };
+    let (view, first) = (said("heads/side"), said("heads/main"));
+    for text in [&view, &first] {
+        assert!(
+            text.contains("was closed outside inklkunn")
+                && text.contains("inklkunn closes no branch"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("branch create") && !text.contains("prikk refused"),
+            "{text}"
+        );
+    }
+    assert!(
+        view.contains("`heads/side`")
+            && view.contains("stop the server")
+            && view.contains("everything except `.prikk`")
+            && view.contains("`prikk branch switch heads/main`"),
+        "{view}"
+    );
+    assert!(
+        first.contains("`heads/main` cannot be opened again")
+            && first.contains("backup")
+            && !first.contains("branch switch"),
+        "{first}"
+    );
 }
 
 #[test]

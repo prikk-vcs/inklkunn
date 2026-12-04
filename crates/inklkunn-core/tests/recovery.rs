@@ -5930,3 +5930,159 @@ fn a_dirty_worktree_of_the_other_view_is_put_back_to_its_own_tip_when_the_act_is
     };
     a_dirty_worktree_is_put_back_to_the_baseline_it_is_a_copy_of(&w, MAIN, ALT);
 }
+
+// ---- a current branch closed outside inklkunn (M0-5) ----
+
+/// `prikk <args>` in the wiki's repository as a person at the host would run it, signing (where it signs) with the key
+/// in `seed`.
+fn by_hand(w: &World, seed: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new(&w.standin)
+        .args(args)
+        .current_dir(&w.repo)
+        .env("PRIKK_MAINTAINER_SEED_FILE", seed)
+        .output()
+        .expect("prikk runs");
+    assert!(
+        out.status.success(),
+        "prikk {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// Make `heads/side` from `heads/main`, with a maintainer key of the operator's own, adopted by hand; let `meanwhile`
+/// run; switch to `heads/side` and close it.
+fn close_a_current_branch(w: &World, meanwhile: impl FnOnce()) {
+    let seed = w._tmp.0.join("hand.seed");
+    let at = seed.to_str().unwrap().to_owned();
+    by_hand(w, &seed, &["key", "generate", "--out", &at]);
+    let public = by_hand(w, &seed, &["key", "public", "--seed-file", &at]);
+    let public = public
+        .lines()
+        .find_map(|l| l.strip_prefix("public key: "))
+        .expect("the public key")
+        .trim()
+        .to_owned();
+    let id = std::fs::read_to_string(format!("{at}.key-id")).unwrap();
+    for args in [
+        &[
+            "trust",
+            "maintainer",
+            "add",
+            "--key-id",
+            id.trim(),
+            "--public-key",
+            &public,
+        ][..],
+        &["branch", "create", "heads/side", "--from", "heads/main"],
+    ] {
+        by_hand(w, &seed, args);
+    }
+    meanwhile();
+    by_hand(w, &seed, &["branch", "switch", "heads/side"]);
+    by_hand(w, &seed, &["branch", "close", "heads/side"]);
+}
+
+/// The files of the wiki's worktree, with what they hold.
+fn worktree_files(root: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut files = std::collections::BTreeMap::new();
+    let mut dirs = vec![root.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.file_name().is_some_and(|n| n == ".prikk") {
+                continue;
+            }
+            if path.is_dir() {
+                dirs.push(path);
+            } else {
+                let name = path.strip_prefix(root).unwrap().to_path_buf();
+                files.insert(name, std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    files
+}
+
+/// An acceptance and a recovery over a closed current branch end in inklkunn's sentence, never prikk's advice; the way
+/// out it names, followed word for word, ends in a working acceptance. The closed branch is **behind** `heads/main` in
+/// a page that both hold, so a plain `branch switch heads/main` is refused (*in the way of its files*).
+fn a_closed_current_branch_is_said_and_the_way_out_works(w: &World) {
+    let page = "pages/Closed.md";
+    let first = w.propose("first", &[(page, Some("# Closed\n\none\n"))]);
+    w.accept(&first).unwrap_or_else(|e| panic!("{e}"));
+    close_a_current_branch(w, || {
+        let second = w.propose("second", &[(page, Some("# Closed\n\ntwo\n"))]);
+        w.accept(&second).unwrap_or_else(|e| panic!("{e}"));
+    });
+    assert!(w.page(page).contains("two"), "main holds the second change");
+    let said = |text: &str| {
+        assert!(
+            text.contains(
+                "the repository's current branch, `heads/side`, was closed outside inklkunn"
+            ) && text.contains("`prikk branch switch heads/main`"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("branch create") && !text.contains("heads/<"),
+            "prikk's advice: {text}"
+        );
+    };
+
+    let third = w.propose("third", &[(page, Some("# Closed\n\nthree\n"))]);
+    match w.accept(&third) {
+        Err(AcceptFailure::Failed { word, detail, .. }) => {
+            assert_eq!(word, inklkunn_core::acceptance::words::REFUSED);
+            said(&detail);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(w.state(&third), ProposalState::HeldForReview);
+    assert_eq!(w.store.recovery_flag(&w.wiki.id).unwrap(), None);
+    match w.recovery.recover(&w.wiki, RecoveryMode::PlanOnly) {
+        Err(RecoveryError::Witness(why)) => said(&why),
+        other => panic!("{other:?}"),
+    }
+
+    // The way out: everything but `.prikk` moved to a place outside, then the switch, with no key.
+    let away = w._tmp.0.join("away");
+    std::fs::create_dir_all(&away).unwrap();
+    for entry in std::fs::read_dir(&w.repo).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_name() != ".prikk" {
+            std::fs::rename(entry.path(), away.join(entry.file_name())).unwrap();
+        }
+    }
+    let had = worktree_files(&away);
+    by_hand(
+        w,
+        &w._tmp.0.join("no-such-seed"),
+        &["branch", "switch", "heads/main"],
+    );
+    let has = worktree_files(&w.repo);
+    assert_eq!(
+        has.keys().collect::<Vec<_>>(),
+        had.keys().collect::<Vec<_>>(),
+        "every file the wiki keeps is back"
+    );
+    assert!(w.verifies());
+    w.accept(&third)
+        .unwrap_or_else(|e| panic!("after the way out: {e}"));
+    assert!(w.page(page).contains("three"));
+}
+
+#[test]
+fn a_closed_current_branch_is_said_and_the_way_out_works_on_the_first_prikk_on_path() {
+    let Some(w) = World::new("closed-055", LeaseConfig::default()) else {
+        return;
+    };
+    a_closed_current_branch_is_said_and_the_way_out_works(&w);
+}
+
+#[test]
+fn a_closed_current_branch_is_said_and_the_way_out_works_on_prikk_0_57_0_and_newer() {
+    let Some(w) = World::new_057("closed-057", LeaseConfig::default()) else {
+        return;
+    };
+    a_closed_current_branch_is_said_and_the_way_out_works(&w);
+}

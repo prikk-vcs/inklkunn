@@ -197,6 +197,7 @@ fn ks(e: KeyStoreError) -> SignerError {
 fn accept_error(e: SignerError) -> AcceptError {
     match e {
         SignerError::Refused(m) => AcceptError::Refused(m),
+        e @ SignerError::CurrentBranchClosed { .. } => AcceptError::Refused(e.to_string()),
         SignerError::Unavailable(m) => AcceptError::Unavailable(m),
         e @ SignerError::Damaged(_) => AcceptError::Unavailable(e.to_string()),
         SignerError::SeedsNotRemoved => AcceptError::SeedsNotRemoved { sealed: None },
@@ -397,7 +398,19 @@ impl Signer {
                 renames_back = false;
             }
         }
-        let clean = files_back && renames_back && self.writes.worktree_clean(repo).unwrap_or(false);
+        // A current branch closed under the sequence is said beside the cause: the worktree then cannot be compared
+        // (M0-5).
+        let mut closed = None;
+        let clean = files_back
+            && renames_back
+            && match self.writes.worktree_clean(repo) {
+                Ok(clean) => clean,
+                Err(e @ SignerError::CurrentBranchClosed { .. }) => {
+                    closed = Some(e.to_string());
+                    false
+                }
+                Err(_) => false,
+            };
         let cause_text = match &cause {
             SignerError::Refused(m) | SignerError::Unavailable(m) | SignerError::Damaged(m) => {
                 m.clone()
@@ -405,10 +418,15 @@ impl Signer {
             other => other.to_string(),
         };
         if !clean {
-            return AcceptError::WorktreeDirty(cause_text);
+            return AcceptError::WorktreeDirty(match closed {
+                Some(closed) if closed != cause_text => format!("{cause_text}; {closed}"),
+                _ => cause_text,
+            });
         }
         match cause {
-            SignerError::Refused(_) => AcceptError::Refused(cause_text),
+            SignerError::Refused(_) | SignerError::CurrentBranchClosed { .. } => {
+                AcceptError::Refused(cause_text)
+            }
             SignerError::CeilingExceeded { verb, bytes } => {
                 AcceptError::CeilingExceeded { verb, bytes }
             }

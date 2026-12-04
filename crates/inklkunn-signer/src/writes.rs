@@ -44,6 +44,14 @@ pub enum SignerError {
         /// The format version prikk named; `None` when the marker holds no number prikk could read.
         version: Option<u64>,
     },
+    /// The repository's **current branch was closed outside inklkunn** (maintenance M0-5): prikk refuses what names no
+    /// ref, `worktree-status` among it, so every change to the wiki stops until the operator acts. inklkunn closes no
+    /// branch. **The text is inklkunn's and says the way out; prikk's advice is never repeated.** Nothing was done by the
+    /// call that met it.
+    CurrentBranchClosed {
+        /// The branch, as prikk named it.
+        branch: String,
+    },
     /// The call could not run (spawn, a missing tool), or was stopped at its bound. **After a stopped
     /// `commit` the repository's state is not known**: read `log` and `status` before retrying.
     Unavailable(String),
@@ -100,6 +108,25 @@ impl std::fmt::Display for SignerError {
                 "prikk cannot open this wiki's repository, and nothing was done: {}",
                 inklkunn_prikk::marker_sentence(*version)
             ),
+            SignerError::CurrentBranchClosed { branch } => {
+                write!(
+                    f,
+                    "the repository's current branch, `{branch}`, was closed outside inklkunn, and inklkunn closes no branch. "
+                )?;
+                if branch == FIRST_VIEW {
+                    // Nothing to switch to: prikk opens no closed branch again, and making another needs a key no
+                    // operator holds.
+                    write!(
+                        f,
+                        "`{FIRST_VIEW}` cannot be opened again: restore the server from a backup taken before it was closed"
+                    )
+                } else {
+                    write!(
+                        f,
+                        "To go on: stop the server; in the wiki's repository directory move everything except `.prikk` to a place outside the data directory, then run `prikk branch switch {FIRST_VIEW}` there as the service's user. `{branch}` stays closed"
+                    )
+                }
+            }
             SignerError::Unavailable(m) => write!(f, "the write could not run to completion: {m}"),
             SignerError::Damaged(m) if damaged_trust_chain(m) => {
                 write!(f, "prikk says the repository is damaged: {m}")
@@ -354,16 +381,18 @@ pub(crate) struct TrustListing {
 /// record names at most 258 ids (the current key, 256 superseded ones and the one being retired).
 const MAX_ASKED: usize = 1024;
 
-/// Is `why` prikk's refusal of a read because the repository's current branch is closed (the rule is old, prikk 0.42.0;
-/// its words have not changed through 0.62.0)? The refusal's **first line** must be that sentence from its start:
+/// The branch, where `why` is prikk's refusal of a call because the repository's current branch is closed (the rule is
+/// old, prikk 0.42.0; this beginning has not changed through 0.63.0, whose advice after it is new). The refusal's
+/// **first line** must be that sentence from its start:
 /// `precondition not met: .prikk/current-branch names <ref>, which is closed;`, the ref one word. A line that only holds
 /// the words somewhere, or a later line that is the sentence, is not this.
-pub(crate) fn current_branch_is_closed(why: &str) -> bool {
+pub(crate) fn closed_current_branch(why: &str) -> Option<&str> {
     why.lines()
         .next()
         .and_then(|line| line.strip_prefix("precondition not met: .prikk/current-branch names "))
         .and_then(|rest| rest.split_once(", which is closed;"))
-        .is_some_and(|(view, _)| !view.is_empty() && !view.contains(char::is_whitespace))
+        .map(|(view, _)| view)
+        .filter(|view| !view.is_empty() && !view.contains(char::is_whitespace))
 }
 
 /// A maintainer key id as it may be put in a `trust maintainer` argument vector: ASCII letters, digits, `-` and `_`, at
@@ -537,10 +566,15 @@ fn outcome(
     Ok(run.stdout)
 }
 
-/// prikk's refusal, in the signer's terms: damage where prikk says the trust chain is damaged, and a refusal otherwise.
+/// prikk's refusal, in the signer's terms: damage where prikk says the trust chain is damaged, the closed current
+/// branch where it says that (M0-5), and a refusal otherwise.
 fn refused(why: String) -> SignerError {
     if damaged_trust_chain(&why) {
         SignerError::Damaged(why)
+    } else if let Some(branch) = closed_current_branch(&why) {
+        SignerError::CurrentBranchClosed {
+            branch: branch.to_owned(),
+        }
     } else {
         SignerError::Refused(why)
     }
@@ -1300,7 +1334,7 @@ impl Writes {
     ) -> Result<TrustListing, SignerError> {
         match self.trusted_maintainers(repo) {
             Ok(keys) => return Ok(TrustListing { keys, among: None }),
-            Err(SignerError::Refused(why)) if current_branch_is_closed(&why) => {}
+            Err(SignerError::CurrentBranchClosed { .. }) => {}
             Err(other) => return Err(other),
         }
         let mut asked: Vec<String> = ids.to_vec();

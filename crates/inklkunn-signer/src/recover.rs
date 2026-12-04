@@ -212,6 +212,8 @@ impl From<SignerError> for RecoverError {
     fn from(e: SignerError) -> Self {
         match e {
             SignerError::Refused(m) => RecoverError::Refused(m),
+            // inklkunn's own sentence (M0-5): not said to be prikk's.
+            e @ SignerError::CurrentBranchClosed { .. } => RecoverError::Unavailable(e.to_string()),
             SignerError::CeilingExceeded { verb, bytes } => {
                 RecoverError::CeilingExceeded { verb, bytes }
             }

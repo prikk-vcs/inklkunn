@@ -141,6 +141,15 @@ it is started again.
 
 `<aa>` is the first two characters of the wiki's id. A wiki's name appears nowhere on disk.
 
+- **Do not run `prikk branch close` on a wiki's repository.** inklkunn closes no branch, and prikk does not open a closed
+  one again. If the repository's current branch is closed, every change to that wiki is refused (a contributor reads
+  *Not signed: the history refused it*; the log says `event=acceptance.failed` with `word=refused`), and
+  `inklkunn wiki recover <wiki> --plan` says which branch it is. Unless that branch is `heads/main`: stop the server;
+  in the wiki's directory (`wikis/<aa>/<wiki id>/`) move everything except `.prikk` to a place outside the data
+  directory; run `prikk branch switch heads/main` there as the service's user; start the server. The command needs no
+  key, and the closed branch stays closed. **A closed `heads/main` has no way back:** restore the server from a backup
+  taken before it was closed.
+
 - **The data directory must be on a filesystem where `flock` works between the processes that share it**: a local
   filesystem, or a bind mount of one. A network filesystem (NFS, SMB) is unsupported.
 - **Free space.** A wiki is extracted into its scratch directory for a moment when its title index is built, and a
