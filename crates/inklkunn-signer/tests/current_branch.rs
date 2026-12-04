@@ -4,8 +4,8 @@
 //! seal and the read after it all name `heads/main`. Against the real prikk, whatever its version. Self-skips with a
 //! visible line when prikk is not on `PATH`.
 //!
-//! What prikk refuses all the same is `worktree-status`, which names no ref (M0-5): an acceptance then ends in
-//! inklkunn's own sentence, and the way out it names is followed here to a working acceptance.
+//! What prikk refuses all the same is `worktree-status` as the signer asks it, naming no ref (M0-5): an acceptance
+//! then ends in inklkunn's own sentence, and the way out it names is followed here to a working acceptance.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::collections::{BTreeMap, HashMap};
