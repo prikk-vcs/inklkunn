@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-03 — **0.5.0 released (2026-11-27); 0.6.0's code is final: the Z round Approved, `0030768f` on `main`, R-8 complete (gates, §7.7, CI, the release rehearsal green)**, cut target 2026-12-18. The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-04 — **0.6.0 released (2026-12-04)**; 0.5.0 released 2026-11-27. The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1185,10 +1185,22 @@
     (run 47134507986), all green on the first attempt.
   - **The cut is 2026-12-18; the tag waits on the owner's authorization.** Before it, the owner's Japanese list (62 messages
     and two term questions).
+- **2026-12-04 — the owner authorized the 0.6.0 cut** (*"Authorized for today."*).
+  - **The Japanese list:**
+    - the owner passed it and kept both terms (出典, この Wiki を運営している人);
+    - the owner found one message unnatural and asked for every new message to be checked, English included;
+    - the architect's check (`.git-exclude/ja-review/0.6.0-naturalness-check.md`, 22 messages) was approved.
+  - **The wording round** (`8946a0bd`) changed those 22, word for word, in both catalogs. It was checked against the approved
+    text, and the architect ran the web, guide and backup tests on 0.62.0; then it was pushed by its sha.
+  - **The CHANGELOG heading** is dated the day of the cut, 2026-12-04 (the target was 2026-12-18). The lead's Japanese paragraph
+    says the review was done.
+  - The crates step skips (no token; Trusted Publishing is M68). The architect tags `0.6.0` and runs the release.
+  - **Recorded for 0.7.0:**
+    - comments in the source that still quote a reworded string;
+    - `log` without `--ref` on a closed current branch;
+    - naming the uncompared trusted keys at a narrowed finish.
 
 ## Pending on the owner
-
-- **The Japanese list's two term questions, and three new messages** (`problem.keys_missing.hint`, `invalid.attachment_on_too_many_pages`, `verification.received_history_not_verified`; `.git-exclude/ja-review/0.6.0-messages-since-0.5.0.md`).
 
 - **After the 0.5.0 release:** publish the nine crates by hand, once, from the tag. Then set up Trusted Publishing on
   crates.io, and tell the architect: the release workflow follows it in 0.6.0's R-0 (M68).
