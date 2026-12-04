@@ -1361,3 +1361,73 @@ machine's load.
 
 **Load:** M0-5 is prikk-facing, so five passes and the floor under rule 8, with 0.61.0 and 0.62.0 among them. **Push
 nothing.**
+
+## prikk 0.63.0 released; M0-7 (2026-12-04; in the same request as M0-5 and M0-6, by 2026-12-08)
+
+**prikk 0.63.0 was released today** (asset `prikk-x86_64-unknown-linux-gnu.tar.gz` checked against its `.sha256`; build
+commit `b019b800`). **The architect's run** on `20118c78`, with prikk 0.63.0 first on PATH (nice 19, 8 jobs), 2026-12-04
+21:02 – 21:08 JST: **4,808 passed, 5 failed**, and each failure fails closed (ledger PK-55).
+
+**What 0.63.0 changes for inklkunn:**
+- **A new repository is format 10** (the trust chain's anchor, `.prikk/anchor/`). inklkunn's `prikk init` names no format,
+  so every wiki made on 0.63.0 is format 10, and prikk 0.62.0 and earlier refuse it with `unsupported format version: 10`.
+- **The advice in all three marker sentences is new** (measured on the release binary, for format 9 and 10 alike):
+  - damaged: *… (one of 6, 7, 8, 9 or 10 followed by a newline): `prikk format upgrade` verifies the repository and
+    writes format 9, or 10 where the chain's anchor (`.prikk/anchor/trust.container`) is there (the number it held is
+    not known); or restore …*;
+  - lost: *the format marker is lost (.prikk/FORMAT is empty)* (or *is absent*)*: `prikk format upgrade` verifies the
+    repository and writes format 9, or 10 where the chain's anchor (`.prikk/anchor/trust.container`) is there; or
+    restore …*.
+  - The *(prikk before V does not open format N)* clause that `upgrade_advice` requires is gone from all three.
+- **At format 10 a trust chain that is lost or cut is prikk's own `integrity error: the trust chain is damaged …`**, before
+  inklkunn's fallback is reached.
+- **Answered:** our letter of 2026-12-03, §1. `trust maintainer list` now answers on a closed current branch, with
+  `for_a_statement.in_history` `null`. The suite passes on it.
+- **No change needed:**
+  - backups copy each repository whole, so `.prikk/anchor/` travels;
+  - inklkunn's worktree temporaries (`.<name>.inklkunn-tmp-<pid>`) are not the shape `commit` now refuses;
+  - the lock wait's line is unchanged, and the refusal after it is not parsed;
+  - `verify`'s new key and `doctor`'s new codes are in open sets.
+
+### M0-7 — Re-baseline on prikk 0.63.0 (Medium: a damaged or lost marker on 0.63.0 is not recognised)
+
+**The failures:**
+- **The marker sentences** (four tests: `format_marker.rs` ×2, `recovery.rs` ×2). On 0.63.0 a damaged marker is reported as
+  *could not be checked* instead of a flagged wiki.
+  - **The fix:** `upgrade_advice` (`inklkunn-prikk/src/storage.rs`) also reads 0.63.0's form:
+    - `writes format 9, or 10 where the chain's anchor (`.prikk/anchor/trust.container`) is there`;
+    - then `(the number it held is not known)` for a damaged marker, and nothing for a lost one;
+    - then the tail.
+  - Keep it anchored and whole, as now. Each of 0.61.0's and 0.63.0's forms is accepted, and a mix of the two is not.
+  - Say why the lost-marker tests did not fail on 0.63.0, and make them run on it.
+- **`a_trust_store_that_prikk_reads_as_empty_is_refused_under_the_fallback`** damages `.prikk/trust/` in a format-10
+  repository, and the anchor now catches it.
+  - **Keep the case where it is still reachable:** make that repository format 9 (`init --repository-format 9` where prikk
+    takes it, and the version's own format below 0.62.0).
+  - **Add the format-10 case:** prikk's *the trust chain is damaged* reaches the operator as damage (`SignerError::Damaged`
+    and a flagged wiki, as inklkunn reports prikk's other integrity errors), never as a plain refusal. Say which way inklkunn
+    reports it now.
+
+**The format table:** add `(10, (0, 63, 0))` to `FIRST_READER` (`inklkunn-prikk/src/format.rs`), as our letter of
+2026-12-03 promised on the day 10 is released and measured. Measure 0.62.0's refusal of a format-10 repository and test it
+as a mismatch, naming 0.63.0.
+
+**CI and the release workflow:** `PRIKK_TEST_VERSION` 0.62.0 → 0.63.0, with the asset's sha256 checked as now. The floor
+stays 0.54.0 (plan P-3).
+
+**The words:**
+- **CHANGELOG:** 0.7.0 is tested on prikk 0.63.0. A wiki made on it is format 10, which prikk 0.62.0 and earlier do not
+  open. One sentence, as W-4 said of format 9.
+- **The operator's guide** (`docs/src/operator-running.md`, where it names prikk's versions): the same, and that a server
+  is not moved back to an older prikk once it has made a wiki.
+
+**Load and passes:**
+- Five passes and the floor under rule 8: 0.54.0, shimmed, 0.61.0, 0.62.0 and **0.63.0**.
+- M0-5's measurement and tests run on 0.63.0 too. Its sentence for a closed current branch is new: one way out, naming
+  `branch create heads/<new> --from …` where no branch is open.
+
+**Push nothing.**
+
+**For RFC 013 (recorded):** a rebuilt repository is made at the format of the repository it replaces (`prikk format show`,
+and `init --repository-format`), not at the running prikk's default. A rebuild must not move a wiki to a format the
+operator did not choose. Below prikk 0.62.0, `init` cannot name a format; the RFC says what the rebuild does there.

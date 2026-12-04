@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 Approved, M0-5 and M0-6 with the dev team** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 Approved, M0-5 – M0-7 with the dev team; prikk 0.63.0 measured** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1223,6 +1223,15 @@
     - an empty commit is refused, but a two-patch block that leaves the tree as it was seals and verifies.
   - **Next, by 2026-12-08:** M0-5 (a closed current branch said in inklkunn's words, with the way out measured) and M0-6
     (the rebuild with one `verify` at the end). RFC 013 follows M0-6.
+
+- **2026-12-04 — prikk 0.63.0 released, and measured the same day** (ledger PK-55): 4,808 tests pass and 5 fail, each
+  failing closed.
+  - **New repositories are format 10**, which prikk 0.62.0 and earlier do not open.
+  - **The marker sentences give new advice**, which inklkunn's reading misses.
+  - **At format 10, prikk itself catches a lost trust chain.**
+  - **Our letter's §1 is answered:** the trust list works on a closed current branch.
+  - **M0-7** (the re-baseline, CI to 0.63.0, and the format-10 row) joins M0-5 and M0-6 in the request due 2026-12-08.
+    Nothing goes to prikk now.
 
 ## Pending on the owner
 
