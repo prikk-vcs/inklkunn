@@ -168,8 +168,8 @@ pub enum BusyWhy {
         /// The recorded holder.
         holder: Option<u32>,
     },
-    /// **A backup holds the wiki** (RFC 012 D-1): its lock's record says so. The act is refused with *this wiki is being backed up;
-    /// try again in a moment*, never a general busy; a backup holds a wiki for the time it takes to copy it locally and no longer.
+    /// **A backup holds the wiki** (RFC 012 D-1): its lock's record says so. The act is refused with *this wiki is being backed up*,
+    /// never a general busy; a backup holds a wiki for the time it takes to copy it locally and no longer.
     BackedUp {
         /// The recorded holder (the backup's process id).
         holder: Option<u32>,

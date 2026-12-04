@@ -147,7 +147,7 @@ struct ProposalTpl<'a> {
 
 /// One file a proposal removes, and what the removal leaves without it.
 struct FileRemovalView {
-    /// *Removes the file {name}* (and its license note, when the proposal removes the sidecar with it).
+    /// *Removes the file {name}* (and its license information, when the proposal removes the sidecar with it).
     line: String,
     /// The page about the file, while the tip still holds it.
     page: Option<LinkView>,

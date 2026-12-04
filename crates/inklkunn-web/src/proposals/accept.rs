@@ -114,13 +114,13 @@ pub enum AcceptOutcome {
         /// What `Retry-After` says.
         retry_after: u64,
     },
-    /// *This wiki is being backed up; try again in a moment* (RFC 012 D-1): a backup holds the wiki's write lease for the time it takes
+    /// *This wiki is being backed up* (RFC 012 D-1): a backup holds the wiki's write lease for the time it takes
     /// to copy the wiki locally. Never the general busy.
     BackedUp {
         /// What `Retry-After` says.
         retry_after: u64,
     },
-    /// *This wiki cannot take changes until the operator restores its keys* (RFC 012 D-6): the wiki's key records are missing.
+    /// *This wiki cannot take changes until the person who runs it restores its keys* (RFC 012 D-6): the wiki's key records are missing.
     KeysMissing,
     /// *The wiki needs recovery.*
     NeedsRecovery,

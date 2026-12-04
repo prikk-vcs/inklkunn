@@ -26,9 +26,9 @@ use crate::tombstone::Mark;
 /// The notes a page says in place of an image it does not show, other than the tombstone (RFC 011 D-1, D-3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmbedNote {
-    /// Whose file it is has not been settled yet: *this file is not checked yet*.
+    /// Whose file it is has not been settled yet: *this file has not been checked yet*.
     NotChecked,
-    /// An older version of a page: *this file has changed since; see the current one*.
+    /// An older version of a page: *this file has changed since this version; see the current one*.
     Changed,
     /// An older version of a page: *this file has since been removed*.
     Removed,

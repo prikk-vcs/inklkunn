@@ -13,7 +13,7 @@
 //! 3. *Every wiki's lease, in a fixed order* (the wiki id's byte order), **each within what is left of 30 seconds**. A lease
 //!    that is not free in time releases every lease taken and refuses, naming the wiki and what holds it. The lease is the wiki's
 //!    write lock, and its record says that its holder is a backup, so a write that meets it is refused with *this wiki is being
-//!    backed up; try again in a moment* and not with a general busy. Reads never stop.
+//!    backed up* and not with a general busy. Reads never stop.
 //! 4. *The store* is copied with `VACUUM INTO` into the staging directory, and the key records are copied. **The wikis are listed
 //!    from that snapshot**, never from an earlier read: the snapshot is the store the backup holds.
 //! 5. *Each repository* is copied into staging, file by file (no link, device or fifo: refused, naming it; modes kept), and **its

@@ -61,9 +61,9 @@ pub enum ViewOutcome {
         /// The bound.
         bound: usize,
     },
-    /// A backup holds the wiki (RFC 012 D-1): *this wiki is being backed up; try again in a moment*. Never the general busy.
+    /// A backup holds the wiki (RFC 012 D-1): *this wiki is being backed up*. Never the general busy.
     BackedUp,
-    /// The wiki's key records are missing (RFC 012 D-6): *this wiki cannot take changes until the operator restores its keys*.
+    /// The wiki's key records are missing (RFC 012 D-6): *this wiki cannot take changes until the person who runs it restores its keys*.
     KeysMissing,
     /// A change to the wiki's keys is not finished.
     RetirementUnfinished,

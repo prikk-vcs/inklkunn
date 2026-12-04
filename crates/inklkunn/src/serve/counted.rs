@@ -3,8 +3,8 @@
 //! **The acceptances this server signs are counted here** (`status.json`), once each, whether they were new or a retry's.
 //!
 //! **The question of the wiki's keys is not asked here.** A wiki whose key records are missing cannot take a change into its history
-//! (RFC 012 D-6), and the refusal is the one sentence a contributor reads (*this wiki cannot take changes until the operator restores
-//! its keys*); but it is the acceptor's to give, **after the act's authorization**
+//! (RFC 012 D-6), and the refusal is the one sentence a contributor reads (*this wiki cannot take changes until the person who runs it
+//! restores its keys*); but it is the acceptor's to give, **after the act's authorization**
 //! ([`inklkunn_core::ProposalAcceptor::with_keys_check`], built in `acceptor.rs` over `health::key_record_present`). Asked before the
 //! authorization, as it was, it told an account that may not accept something a sound wiki would not tell it (N-14). The operator's own
 //! sentence, with the way back, is in `inklkunn status` and the log. Proposals and comments are not changes to the history, and are

@@ -5,6 +5,9 @@ the GitHub release's text, with a link to the whole section (`release.yml`). Kep
 
 ## [Unreleased]
 
+- **M0-1 (0.7.0's R-0): a wiki's first change no longer depends on the repository's current branch.** The check that a wiki has no history, the commit, the seal and the read after it name `heads/main`. With a closed current branch they were refused in `prikk`'s words, which advise `prikk branch switch`.
+- **M0-2 (0.7.0's R-0): source comments that quote the messages 0.6.0 reworded follow them.** Comments only.
+
 ## [0.6.0] — 2026-12-04
 
 **A server you can run and keep: imported pages show their images, a whole server is backed up and restored as one set, and it says how it is doing.**

@@ -106,7 +106,7 @@ pub mod words {
     pub const BUSY: &str = "wiki-busy";
     /// *The wiki needs recovery*.
     pub const NEEDS_RECOVERY: &str = "needs-recovery";
-    /// *This wiki cannot take changes until the operator restores its keys* (RFC 012 D-6).
+    /// *This wiki cannot take changes until the person who runs it restores its keys* (RFC 012 D-6).
     pub const KEYS_MISSING: &str = "keys-missing";
     /// *Refused: (the named limit)*; the limit is named by the refusal.
     pub const REFUSED_LIMIT: &str = "refused-limit";
