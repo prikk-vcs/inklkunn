@@ -1673,3 +1673,29 @@ passed, and it passes 5 of 5 here.
 
 **Load:** M0-17 is prikk-facing, so five passes and the floor under rule 8, with 0.63.0 among them. **Push nothing.**
 After this request R-0 closes.
+
+## M0-17 – M0-20 Approved; M0-21 and M0-22 close R-0 (2026-12-05; by 2026-12-09)
+
+M0-17 – M0-20 are **Approved** (`baac6b55`, pushed to `main` by its sha; green, run 47528174700;
+`.git-exclude/reviewed/0.7.0-r0-m17-m20-review-result.md`). The architect's run: the workspace on prikk 0.63.0, 4,857
+passed; four crates on 0.54.0, 3,776 passed. **The boundary gate's exception** for the fetch tests' `settle` stands.
+
+### M0-21 — A damaged chain's refusal says *could not be done now* (Low; the architect's ruling corrected)
+
+*The wiki needs recovery*'s note (*being checked after an interruption … until the check is done*) is not true of a cut
+chain, and no existing message is.
+- `FactsUnreadable { damaged: true }` answers the *unavailable* pair (503; API `unavailable`), as `damaged: false` does.
+- The log keeps `proposal.facts-damaged`, and the check flags the wiki.
+- **Test:** the cut-chain test asserts *unavailable*, and the log word.
+
+### M0-22 — Settle the six other test writers (Low)
+
+- `inklkunn-signer` (`accept.rs`, `acceptance_kill.rs`, `creation_kill.rs`, `changed_outside.rs`) and `inklkunn-prikk`
+  (`tests/driver.rs`, `tests/prikk_shapes.rs`).
+- **One `settle` per crate,** in its `tests/support/`, not one per file. No gate change.
+- Say whether a shared test-support crate would be cleaner; do not build one.
+
+**Load:** five passes and the floor under rule 8, with 0.63.0 among them. **Push nothing.** **Then R-0 closes.**
+
+**For the build's polish list (not R-0):** a waiting proposal's page on a wiki whose facts cannot be read shows no *Accept*
+and no reason.

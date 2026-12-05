@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; M0-17 – M0-20 with the dev team; the prikk letter with the owner; RFC 013 being written; prikk 0.63.0 measured** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; M0-21 and M0-22 (closing R-0) with the dev team; the prikk letter with the owner; RFC 013 being written; prikk 0.63.0 measured** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1283,6 +1283,14 @@
     - M0-18: a closed default view's remaining pages;
     - M0-19: a false line on the hide form;
     - M0-20: the flaky test.
+
+- **2026-12-05 — M0-17 – M0-20 Approved** (`baac6b55` on `main`; CI green, run 47528174700).
+  - **M0-17:** a write is never refused as *your role* when the facts could not be read.
+  - **M0-18:** a closed default view's remaining pages say *closed*.
+  - **M0-19:** the hide form's false line is gone.
+  - **M0-20:** the flaky test's cause (`ETXTBSY`) is confirmed and fixed.
+  - **R-0 closes with M0-21** (a damaged chain answers *could not be done now*, correcting the architect's ruling) **and
+    M0-22** (the six other test writers settled), by 2026-12-09.
 
 ## Pending on the owner
 
