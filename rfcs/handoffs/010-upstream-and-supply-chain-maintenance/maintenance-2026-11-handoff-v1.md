@@ -1541,3 +1541,40 @@ A format-7 or format-9 wiki with its chain cut and an acceptance queued (M0-9's 
 
 **Load:** M0-13 and M0-15 are prikk-facing, so five passes and the floor under rule 8, with 0.63.0 among them. **Push
 nothing.**
+
+## M0-13 – M0-15 Approved; M0-16 (2026-12-05; one request with M0-12, by 2026-12-09)
+
+M0-13 – M0-15 are **Approved** (`921aee4c`, pushed to `main` by its sha; green, run 47491530262;
+`.git-exclude/reviewed/0.7.0-r0-m12-m15-review-result.md`). The architect's run on `921aee4c`: 2,657 tests in
+`inklkunn-signer`, `inklkunn-core` and `inklkunn` pass on prikk 0.54.0 and 0.63.0.
+
+**The dev team's check found that a closed `heads/main` misleads.** Writes are refused with *your role … does not include*,
+and pages answer *There is no such view*.
+
+**M0-15's two ways round** (a kill between `seal` and `verify`; a torn log) **are known limits**, not built against. Each
+needs a second failure on top of prikk's defect, which M0-14 guards and 0.64.0 fixes. `RECOVERY.md` names them, a
+sentence each.
+
+### M0-16 — A closed view is read, never written (Medium: the UI misleads)
+
+- **The rule,** as prikk itself does: inklkunn reads a closed view and its rules (by `--ref`), and never writes to one.
+- **What follows, with no new message and no new refusal path:**
+  - its pages are served;
+  - the rules come from the closed default view's tip, and the authorizer decides as always;
+  - *Accept* reaches M0-8's check and answers *history blocked* (503) or *view closed* (409);
+  - proposals and comments work as for a wiki whose keys are missing.
+- **First, say the size:** where a view's tip is resolved from the open list (`views()`, `tip_pair`, the rules' source).
+  More than a small change in one or two places: stop and propose. The dev team's proposal (refuse with *history blocked*
+  in `Ctx::refusal`) is the fallback.
+- **The view list** does not show closed views in this round (a marker would be a new message). Say what showing them would
+  need.
+- **Tests:**
+  - the built server by HTTP, for a closed `heads/main` and a closed side view;
+  - the authorizer built with `.with_rules`, as the server builds it.
+- **Words:** the guide's closed-branch bullets and M0-8's changelog entry.
+
+### M0-12 — Unchanged
+
+The four messages as the owner answers.
+
+**Load:** M0-16 is prikk-facing, so five passes and the floor under rule 8, with 0.63.0 among them. **Push nothing.**
