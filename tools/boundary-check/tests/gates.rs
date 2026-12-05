@@ -499,6 +499,39 @@ fn the_kill_test_exemption_is_one_file_and_one_binding_and_nothing_else_may_borr
 }
 
 #[test]
+fn only_the_settling_file_of_the_fetch_tests_may_run_a_script_it_was_handed() {
+    let root = workspace_root();
+    let settle = root.join(FETCH_SETTLE_FILE);
+    assert!(
+        spawn_gate_violations(&root, &settle, "let b = Command::new(script).status();\n")
+            .is_empty()
+    );
+    for bad in [
+        "let b = Command::new(\"sh\").status();\n",
+        "let b = Command::new(prikk).status();\n",
+        "let b = Command::new(path).status();\n",
+    ] {
+        assert_eq!(spawn_gate_violations(&root, &settle, bad).len(), 1, "{bad}");
+    }
+    // Another file of the fetch crate, with the same line, is refused.
+    for other in [
+        "crates/inklkunn-fetch/tests/standin.rs",
+        "crates/inklkunn-fetch/tests/support/other.rs",
+        "crates/inklkunn-fetch/src/vector.rs",
+    ] {
+        assert!(
+            !spawn_gate_violations(
+                &root,
+                &root.join(other),
+                "let b = Command::new(script).status();\n"
+            )
+            .is_empty(),
+            "{other} was let spawn a script"
+        );
+    }
+}
+
+#[test]
 fn the_fetch_crate_spawns_only_bwrap_or_curl() {
     // Allowed: the sandbox by name, by field or by constant, and curl itself.
     for ok in [

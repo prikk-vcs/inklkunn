@@ -195,7 +195,7 @@ fn recording_prlimit(d: &Dir) -> (std::path::PathBuf, std::path::PathBuf) {
     let script = d.raw_script(
         "prlimit",
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\n{SETTLED}printf '%s\\n' \"$@\" > '{}'\nexec '{}' \"$@\"\n",
             rec.display(),
             real.display()
         ),

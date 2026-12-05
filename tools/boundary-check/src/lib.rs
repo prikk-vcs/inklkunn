@@ -768,15 +768,35 @@ pub const KILL_TEST_FILE: &str =
 /// a shell, a computed name or a program found on `PATH`.
 pub const KILL_SPAWN_ALLOWED_ARGS: &[&str] = &["exe"];
 
+/// The one file of the fetch crate's tests that may run a file it was handed (maintenance M0-20): `settle` runs a script a test has just
+/// written, once and harmlessly, until the kernel stops saying *text file busy*. Path equality, relative to the workspace root.
+pub const FETCH_SETTLE_FILE: &str = "crates/inklkunn-fetch/tests/support/mod.rs";
+/// What [`FETCH_SETTLE_FILE`] may give `Command::new`: the binding `script`, and nothing else. (The rest of the fetch crate is held to
+/// [`FETCH_SPAWN_ALLOWED_ARGS`].)
+pub const FETCH_SETTLE_ALLOWED_ARGS: &[&str] = &["script"];
+
 /// What the source file `src` (under `root`) spawns that it may not, as readable lines for the gate's message; empty when it
 /// spawns nothing it may not. The policy of the spawn gate in one place, so the real tree and a planted file are judged by
 /// the same code:
+/// - [`FETCH_SETTLE_FILE`], exactly that path: only `script` besides the fetch crate's own;
 /// - `inklkunn-fetch`: only [`FETCH_SPAWN_ALLOWED_ARGS`] (see [`fetch_spawn_violations`]);
 /// - [`UPGRADE_TEST_FILE`], exactly that path: only [`UPGRADE_SPAWN_ALLOWED_ARGS`];
 /// - [`KILL_TEST_FILE`], exactly that path: only [`KILL_SPAWN_ALLOWED_ARGS`];
 /// - `inklkunn-prikk` and `inklkunn-signer`: anything;
 /// - every other file: nothing (see [`spawn_lines`]).
 pub fn spawn_gate_violations(root: &Path, src: &Path, text: &str) -> Vec<String> {
+    if src == root.join(FETCH_SETTLE_FILE) {
+        return command_new_arguments(text)
+            .into_iter()
+            .filter(|(_, arg)| {
+                !FETCH_SETTLE_ALLOWED_ARGS.contains(&arg.as_str())
+                    && !FETCH_SPAWN_ALLOWED_ARGS.contains(&arg.as_str())
+            })
+            .map(|(line, arg)| {
+                format!("line {line}: Command::new({arg}) (only the script it settles, bound as `script`)")
+            })
+            .collect();
+    }
     if src.starts_with(root.join("crates/inklkunn-fetch")) {
         return fetch_spawn_violations(text)
             .into_iter()

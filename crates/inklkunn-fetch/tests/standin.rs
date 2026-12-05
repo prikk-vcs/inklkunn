@@ -449,7 +449,9 @@ fn a_prlimit_that_cannot_run_is_a_typed_error_found_at_the_probe_and_before_anyt
     // A prlimit that refuses (its own voice, whatever curl would have done) is the same typed error.
     let refuses = d.raw_script(
         "prlimit",
-        "#!/bin/sh\necho 'prlimit: failed to set the DATA resource limit' >&2\nexit 1\n",
+        &format!(
+            "#!/bin/sh\n{SETTLED}echo 'prlimit: failed to set the DATA resource limit' >&2\nexit 1\n"
+        ),
         0o755,
     );
     let e = fetch(&fetcher(&curl).with_prlimit(&refuses), &r).unwrap_err();

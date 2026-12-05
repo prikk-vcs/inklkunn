@@ -17,6 +17,34 @@ pub const SECRET_PIECES: &[&str] = &[
     "authorization_code",
 ];
 
+/// The line a script that is to be **settled** carries first (after its `#!`): run with `INKLKUNN_SETTLE` set, it ends at once
+/// and does nothing else.
+pub const SETTLED: &str = "[ -n \"$INKLKUNN_SETTLE\" ] && exit 0\n";
+
+/// **Wait until `script` can be executed** (M0-20). A test writes a script and the code under test runs it a moment later,
+/// while other test threads start processes. A process started by *fork* holds a copy of every descriptor of its parent until it
+/// execs, so a script whose descriptor was open for writing at that moment is, for the kernel, still being written, and
+/// executing it fails with *text file busy* (`ETXTBSY`), which the code under test reports as a program that cannot be started
+/// (or, where a test ignores the error, as a program that never ran: the args of the recording `prlimit` empty). The writer has
+/// closed its descriptor, so every copy is released at the child's exec, and **an execution that succeeds proves that none is left,
+/// and none can come after**. A script that is not busy is run once, with `INKLKUNN_SETTLE` set, and ends at its first line.
+pub fn settle(script: &std::path::Path) {
+    for _ in 0..5000 {
+        let busy = std::process::Command::new(script)
+            .env("INKLKUNN_SETTLE", "1")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_err_and(|e| e.raw_os_error() == Some(26));
+        if !busy {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("{} stayed busy for five seconds", script.display());
+}
+
 /// A scratch directory under the system temporary directory, removed on drop.
 pub struct Dir(pub PathBuf);
 
@@ -44,16 +72,20 @@ impl Dir {
     pub fn script(&self, name: &str, body: &str) -> PathBuf {
         let rec = self.0.display();
         let text = format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{rec}/{name}.argv'\ncat > '{rec}/{name}.stdin'\n{body}\n"
+            "#!/bin/sh\n{SETTLED}printf '%s\\n' \"$@\" > '{rec}/{name}.argv'\ncat > '{rec}/{name}.stdin'\n{body}\n"
         );
         self.raw_script(name, &text, 0o755)
     }
 
-    /// A file with exactly `text` and mode `mode`.
+    /// A file with exactly `text` and mode `mode`. **A script that begins with [`SETTLED`] is settled** before it is
+    /// returned ([`settle`]): the test that runs it cannot meet *text file busy*.
     pub fn raw_script(&self, name: &str, text: &str, mode: u32) -> PathBuf {
         let p = self.path(name);
         std::fs::write(&p, text).expect("write script");
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).expect("chmod");
+        if text.starts_with("#!/bin/sh\n") && text.contains(SETTLED) {
+            settle(&p);
+        }
         p
     }
 }
