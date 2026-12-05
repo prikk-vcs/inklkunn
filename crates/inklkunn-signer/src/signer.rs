@@ -197,9 +197,14 @@ fn ks(e: KeyStoreError) -> SignerError {
 fn accept_error(e: SignerError) -> AcceptError {
     match e {
         SignerError::Refused(m) => AcceptError::Refused(m),
-        e @ SignerError::CurrentBranchClosed { .. } => AcceptError::Refused(e.to_string()),
+        e @ SignerError::CurrentBranchClosed { .. } => {
+            AcceptError::CurrentBranchClosed(e.to_string())
+        }
+        e @ SignerError::ViewClosed { .. } => AcceptError::ViewClosed(e.to_string()),
         SignerError::Unavailable(m) => AcceptError::Unavailable(m),
-        e @ SignerError::Damaged(_) => AcceptError::Unavailable(e.to_string()),
+        e @ (SignerError::Damaged(_) | SignerError::TrustChainDamaged(_)) => {
+            AcceptError::Unavailable(e.to_string())
+        }
         SignerError::SeedsNotRemoved => AcceptError::SeedsNotRemoved { sealed: None },
         SignerError::CeilingExceeded { verb, bytes } => {
             AcceptError::CeilingExceeded { verb, bytes }
@@ -412,9 +417,10 @@ impl Signer {
                 Err(_) => false,
             };
         let cause_text = match &cause {
-            SignerError::Refused(m) | SignerError::Unavailable(m) | SignerError::Damaged(m) => {
-                m.clone()
-            }
+            SignerError::Refused(m)
+            | SignerError::Unavailable(m)
+            | SignerError::Damaged(m)
+            | SignerError::TrustChainDamaged(m) => m.clone(),
             other => other.to_string(),
         };
         if !clean {
@@ -424,9 +430,9 @@ impl Signer {
             });
         }
         match cause {
-            SignerError::Refused(_) | SignerError::CurrentBranchClosed { .. } => {
-                AcceptError::Refused(cause_text)
-            }
+            SignerError::Refused(_) => AcceptError::Refused(cause_text),
+            SignerError::CurrentBranchClosed { .. } => AcceptError::CurrentBranchClosed(cause_text),
+            SignerError::ViewClosed { .. } => AcceptError::ViewClosed(cause_text),
             SignerError::CeilingExceeded { verb, bytes } => {
                 AcceptError::CeilingExceeded { verb, bytes }
             }
@@ -709,6 +715,10 @@ fn note_leftover(e: AcceptError) -> AcceptError {
     const NOTE: &str = "; also, a temporary directory of decrypted seeds could not be removed (the next start removes it)";
     match e {
         AcceptError::Refused(m) => AcceptError::Refused(format!("{m}{NOTE}")),
+        AcceptError::CurrentBranchClosed(m) => {
+            AcceptError::CurrentBranchClosed(format!("{m}{NOTE}"))
+        }
+        AcceptError::ViewClosed(m) => AcceptError::ViewClosed(format!("{m}{NOTE}")),
         AcceptError::Unavailable(m) => AcceptError::Unavailable(format!("{m}{NOTE}")),
         AcceptError::WorktreeDirty(m) => AcceptError::WorktreeDirty(format!("{m}{NOTE}")),
         AcceptError::Unclean { queued, detail } => AcceptError::Unclean {

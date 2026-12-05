@@ -124,7 +124,7 @@ pub fn assert_a_damaged_chain_is_said_by_this_prikk(
         return;
     }
     assert!(
-        matches!(said, Err(crate::SignerError::Damaged(why))
+        matches!(said, Err(crate::SignerError::TrustChainDamaged(why))
             if why.starts_with("integrity error: the trust chain is damaged (")),
         "{what} on {version:?}: {said:?}"
     );

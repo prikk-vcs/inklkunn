@@ -223,6 +223,9 @@ pub struct Witness {
     /// publication-trust findings of the retired key instead of taking them for damage. The command needs the
     /// operator's key authority; recovery never runs it.
     pub retirement_unfinished: Option<String>,
+    /// The views prikk lists as **closed** (maintenance M0-8). inklkunn closes none, so each was closed outside it; the
+    /// plan says so in a note, and nothing is done about it. Empty when the list could not be read.
+    pub closed_views: Vec<String>,
     /// `prikk worktree-status`; `None` when it could not be asked because the log is torn (prikk refuses to
     /// report a worktree over a log with trailing partial bytes, and says to repair the log first): the worktree
     /// is then taken to need putting back after the torn commit is discarded.
@@ -1204,6 +1207,12 @@ fn build_plan(w: &Witness, discard: &DiscardInput, unused: &mut Option<String>) 
             "prikk does not verify the repository, and only because of a retired maintainer key (DR-10): {note}"
         ));
     }
+    // A view closed outside inklkunn (M0-8) stops no step and flags nothing; this is where its operator reads of it.
+    plan.notes.extend(
+        w.closed_views.iter().map(|view| {
+            inklkunn_signer::SignerError::ViewClosed { view: view.clone() }.to_string()
+        }),
+    );
     if w.doctor.diagnostics.iter().any(|d| d.is_metadata_debris()) {
         plan.notes
             .push("prikk's stale ref metadata; the next accepted change clears it".to_owned());

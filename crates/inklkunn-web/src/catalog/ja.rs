@@ -1464,6 +1464,22 @@ pub const CATALOG: &[Entry] = &[
         "outcome_note.retirement_unfinished",
         "この Wiki の鍵の更新作業が完了していないため、この Wiki を運営している人がその作業を完了するか取りやめるまで、履歴に新しく署名することはできません。何も変更しておらず、提案はそのまま保たれています。その人にお知らせください。完了または取りやめになったら、もう一度この提案を受け入れてください。",
     ),
+    msg(
+        "outcome.history_blocked",
+        "署名されませんでした: この Wiki の履歴は現在、変更を受け付けられません",
+    ),
+    msg(
+        "outcome_note.history_blocked",
+        "この Wiki の履歴が Wiki の外で変更されたため、この Wiki を運営している人が修復するまで、履歴に新しく署名することはできません。何も変更しておらず、提案はそのまま保たれています。その人にお知らせください。",
+    ),
+    msg(
+        "outcome.view_closed",
+        "署名されませんでした: このビューは Wiki の外で閉じられています",
+    ),
+    msg(
+        "outcome_note.view_closed",
+        "このビューは Wiki の外で閉じられたため、これ以上の変更は署名できません。何も変更しておらず、提案はそのまま保たれています。この Wiki を運営している人にお知らせください。",
+    ),
     msg("outcome.unavailable", "今は実行できません"),
     msg(
         "outcome_note.unavailable",

@@ -729,6 +729,7 @@ impl Recovery {
                 },
                 retirement: None,
                 retirement_unfinished: None,
+                closed_views: Vec::new(),
                 worktree: None,
                 locks: Vec::new(),
                 foreign: processes::foreign(&table, &repo, std::process::id()),
@@ -782,6 +783,17 @@ impl Recovery {
             Err(e) => return Err(witness_error("prikk status", e)),
         };
         let torn = status.trailing_partial_wal_bytes > 0;
+        // For the plan's note alone (M0-8): a list that cannot be read stops nothing.
+        let closed_views = p.storage.all_views(&repo).map_or_else(
+            |_| Vec::new(),
+            |all| {
+                all.views
+                    .into_iter()
+                    .filter(|v| v.closed)
+                    .map(|v| v.name)
+                    .collect()
+            },
+        );
         Ok(Witness {
             wiki: wiki.id.clone(),
             flag: p.acts.recovery_flag(&wiki.id)?,
@@ -798,6 +810,7 @@ impl Recovery {
             doctor,
             retirement,
             retirement_unfinished,
+            closed_views,
             worktree: if torn || cleanup_pending.is_some() {
                 // prikk refuses to compare a worktree over a torn log; the plan puts it back after the discard. It
                 // refuses over a publication that is not finished too; the plan puts it back after the seal.

@@ -372,6 +372,42 @@ fn cases() -> Vec<Case> {
             ],
         },
         Case {
+            name: "the proposal's view was closed outside the wiki (M0-8)",
+            answer: || {
+                Err(AcceptFailure::ViewClosed {
+                    view: "heads/side".to_owned(),
+                    whole_wiki: false,
+                })
+            },
+            status: StatusCode::CONFLICT,
+            english: &[
+                "<h1>Not signed: this view was closed outside the wiki</h1>",
+                "This view was closed from outside the wiki, so no more changes can be signed into it.",
+            ],
+            japanese: &[
+                "<h1>署名されませんでした: このビューは Wiki の外で閉じられています</h1>",
+                "このビューは Wiki の外で閉じられたため、これ以上の変更は署名できません。",
+            ],
+        },
+        Case {
+            name: "the wiki's default view was closed outside the wiki (M0-8)",
+            answer: || {
+                Err(AcceptFailure::ViewClosed {
+                    view: "heads/main".to_owned(),
+                    whole_wiki: true,
+                })
+            },
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            english: &[
+                "<h1>Not signed: this wiki&#39;s history cannot take changes now</h1>",
+                "Its history was changed outside the wiki, so nothing new can be signed into it until the person who runs this wiki repairs it.",
+            ],
+            japanese: &[
+                "<h1>署名されませんでした: この Wiki の履歴は現在、変更を受け付けられません</h1>",
+                "この Wiki の履歴が Wiki の外で変更されたため、",
+            ],
+        },
+        Case {
             name: "busy with a depth",
             answer: || {
                 Err(AcceptFailure::Busy(Busy {

@@ -316,6 +316,12 @@ pub(crate) fn acceptance_problem(failure: AcceptFailure, log: &dyn Fn(Line)) -> 
                 .size(field::FILES, refusals.len()));
             Problem::new(Code::AcceptanceFailed).named("word", "knowledge-invalid")
         }
+        // A view closed outside inklkunn (M0-8), refused before the signer was asked: the same answer as the signer's
+        // of the same word.
+        failure @ AcceptFailure::ViewClosed { .. } => {
+            log(Line::warn(event::ACCEPTANCE_FAILED).word(field::WORD, failure.word()));
+            Problem::new(Code::AcceptanceFailed).named("word", failure.word())
+        }
         // The signer pauses every new seal while a key retirement is unfinished (W1): a problem of its own, because the
         // person who runs the wiki is the one who can end it, and the proposal is kept.
         AcceptFailure::Failed { word, .. }

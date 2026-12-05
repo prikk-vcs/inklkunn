@@ -268,6 +268,13 @@ pub enum AcceptError {
     /// view and the worktree as they were; the acceptance can be tried again afterwards. The text is one sentence
     /// naming the command, for operators.
     RetirementUnfinished(String),
+    /// The repository's **current branch was closed outside inklkunn** (maintenance M0-5, M0-8): nothing can be signed
+    /// into this wiki until the person who runs it has put the repository right. Nothing was committed. The text is
+    /// inklkunn's, for operators, and says the way out.
+    CurrentBranchClosed(String),
+    /// **The view was closed outside inklkunn** (maintenance M0-8): it takes no more changes. Nothing was committed.
+    /// The text is inklkunn's, for operators.
+    ViewClosed(String),
 }
 
 impl std::fmt::Display for AcceptError {
@@ -345,7 +352,9 @@ impl std::fmt::Display for AcceptError {
                     ""
                 }
             ),
-            AcceptError::RetirementUnfinished(m) => write!(f, "refused, nothing committed: {m}"),
+            AcceptError::RetirementUnfinished(m)
+            | AcceptError::CurrentBranchClosed(m)
+            | AcceptError::ViewClosed(m) => write!(f, "refused, nothing committed: {m}"),
         }
     }
 }

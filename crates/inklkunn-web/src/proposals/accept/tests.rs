@@ -54,6 +54,53 @@ fn a_retirement_that_is_not_finished_is_a_page_of_its_own_and_the_log_names_the_
 }
 
 #[test]
+fn a_branch_closed_outside_the_wiki_has_words_of_its_own_on_the_page_and_in_the_log() {
+    // M0-8: never *the history refused it*. The signer's two answers, and the closed view core finds before the signer.
+    let failed = |word| AcceptFailure::Failed {
+        acceptance: inklkunn_store::AcceptanceId::new(),
+        word,
+        detail: "`prikk trust maintainer list` shows them".to_owned(),
+    };
+    let found = |whole_wiki| AcceptFailure::ViewClosed {
+        view: "heads/side".to_owned(),
+        whole_wiki,
+    };
+    for (failure, unchanged, word) in [
+        (
+            failed(accept_words::HISTORY_BLOCKED),
+            Unchanged::HistoryBlocked,
+            "word=history-blocked",
+        ),
+        (
+            failed(accept_words::VIEW_CLOSED),
+            Unchanged::ViewClosed,
+            "word=view-closed",
+        ),
+        (found(false), Unchanged::ViewClosed, "word=view-closed"),
+        (
+            found(true),
+            Unchanged::HistoryBlocked,
+            "word=history-blocked",
+        ),
+    ] {
+        let logged = Mutex::new(Vec::new());
+        let log = |line: Line| logged.lock().unwrap().push(line.render_for(None));
+        assert_eq!(
+            outcome_of(Err(failure), &log),
+            AcceptOutcome::Unchanged(unchanged)
+        );
+        let lines = logged.lock().unwrap();
+        assert!(
+            lines.len() == 1
+                && lines.iter().all(|l| l.contains("event=acceptance.failed")
+                    && l.contains(word)
+                    && !l.contains("prikk")),
+            "{lines:?}"
+        );
+    }
+}
+
+#[test]
 fn the_pause_sentence_does_not_promise_that_finishing_resumes_writes() {
     // Z8: with findings nothing traces, `finish-retirement` only refuses, so the sentence people whose proposal is
     // held read names the person who runs the wiki finishing *or giving up* a change to its keys, not a command or a

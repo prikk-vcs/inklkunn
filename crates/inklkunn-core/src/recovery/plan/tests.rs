@@ -121,6 +121,7 @@ fn flagged() -> Witness {
         lease_held: true,
         cleanup_pending: None,
         retirement_unfinished: None,
+        closed_views: Vec::new(),
         format_marker: None,
     }
 }

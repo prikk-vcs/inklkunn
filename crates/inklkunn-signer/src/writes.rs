@@ -52,12 +52,21 @@ pub enum SignerError {
         /// The branch, as prikk named it.
         branch: String,
     },
+    /// A view that is **not** the current branch was closed outside inklkunn (maintenance M0-8): prikk refuses to switch
+    /// to it, so nothing more is signed into it. prikk opens no closed branch again, and its name stays taken. The text
+    /// is inklkunn's; nothing was done by the call that met it.
+    ViewClosed {
+        /// The view, as prikk named it.
+        view: String,
+    },
     /// The call could not run (spawn, a missing tool), or was stopped at its bound. **After a stopped
     /// `commit` the repository's state is not known**: read `log` and `status` before retrying.
     Unavailable(String),
-    /// The repository is damaged, or what prikk printed of it could not be read. **prikk's own refusal over a damaged
-    /// trust chain is this, never [`SignerError::Refused`]** (`damaged_trust_chain`; M0-7).
+    /// What prikk printed of the repository could not be read.
     Damaged(String),
+    /// prikk says the repository's **trust chain is damaged** (format 10; M0-7, M0-10): damage, never a
+    /// [`SignerError::Refused`]. The text is prikk's.
+    TrustChainDamaged(String),
     /// Another act is writing this wiki (another thread, or another process such as the command line beside a
     /// running server), and holds its write lock. **Nothing was done.** Try again when it is over.
     Busy {
@@ -111,7 +120,7 @@ impl std::fmt::Display for SignerError {
             SignerError::CurrentBranchClosed { branch } => {
                 write!(
                     f,
-                    "the repository's current branch, `{branch}`, was closed outside inklkunn, and inklkunn closes no branch. "
+                    "the repository's current branch, `{branch}`, was closed outside inklkunn, and inklkunn closes no branch. {WHO_CAN_CLOSE}. "
                 )?;
                 if branch == FIRST_VIEW {
                     // Nothing to switch to: prikk opens no closed branch again, and making another needs a key no
@@ -123,15 +132,19 @@ impl std::fmt::Display for SignerError {
                 } else {
                     write!(
                         f,
-                        "To go on: stop the server; in the wiki's repository directory move everything except `.prikk` to a place outside the data directory, then run `prikk branch switch {FIRST_VIEW}` there as the service's user. `{branch}` stays closed"
+                        "To go on: stop the server; in the wiki's repository directory move everything except `.prikk` to a place outside the data directory, then run `prikk branch switch {FIRST_VIEW}` there as the service's user. Keep what you moved until the wiki takes changes again. `{branch}` stays closed"
                     )
                 }
             }
+            SignerError::ViewClosed { view } => write!(
+                f,
+                "the view `{view}` was closed outside inklkunn and takes no more changes; inklkunn closes no branch, and prikk opens no closed one again. {WHO_CAN_CLOSE}. Only a server restored from a backup taken before it was closed has the view open"
+            ),
             SignerError::Unavailable(m) => write!(f, "the write could not run to completion: {m}"),
-            SignerError::Damaged(m) if damaged_trust_chain(m) => {
+            SignerError::Damaged(m) => write!(f, "prikk's output could not be read: {m}"),
+            SignerError::TrustChainDamaged(m) => {
                 write!(f, "prikk says the repository is damaged: {m}")
             }
-            SignerError::Damaged(m) => write!(f, "prikk's output could not be read: {m}"),
             SignerError::Busy { wiki, holder } => match holder {
                 Some(pid) => write!(
                     f,
@@ -171,6 +184,11 @@ impl std::fmt::Display for SignerError {
 }
 
 impl std::error::Error for SignerError {}
+
+/// What an operator is told with a branch closed outside inklkunn (M0-8): who could have done it. **A close needs a
+/// maintainer key the repository trusts, not the wiki's own**: `prikk trust maintainer add` asks for no existing key
+/// (measured on 0.63.0), so whoever can write the repository's files can adopt theirs.
+const WHO_CAN_CLOSE: &str = "Closing a branch needs a maintainer key this repository trusts, and whoever can write the repository's files can add one of their own: if no one you know closed it, treat this wiki's maintainer key as exposed and the data directory as written by someone else (`docs/KEYS.md`, the compromise runbook; `prikk trust maintainer list` in the repository shows every key it trusts)";
 
 /// The ids a sealed change leaves behind.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -395,6 +413,19 @@ pub(crate) fn closed_current_branch(why: &str) -> Option<&str> {
         .filter(|view| !view.is_empty() && !view.contains(char::is_whitespace))
 }
 
+/// The view, where `why` is prikk's refusal to switch to a closed branch (M0-8; the same on 0.54.0 and 0.63.0). The
+/// refusal's **first line** must be that sentence from its start:
+/// `precondition not met: <ref> is closed; switch to an open branch`, the ref one word. A line that only holds the
+/// words somewhere, or a later line that is the sentence, is not this.
+pub(crate) fn closed_view(why: &str) -> Option<&str> {
+    why.lines()
+        .next()
+        .and_then(|line| line.strip_prefix("precondition not met: "))
+        .and_then(|rest| rest.split_once(" is closed; switch to an open branch"))
+        .map(|(view, _)| view)
+        .filter(|view| view.starts_with("heads/") && !view.contains(char::is_whitespace))
+}
+
 /// A maintainer key id as it may be put in a `trust maintainer` argument vector: ASCII letters, digits, `-` and `_`, at
 /// most 128 characters, **not beginning with `-`** (it would read as an option). inklkunn makes its own ids, which
 /// are of this shape.
@@ -567,13 +598,17 @@ fn outcome(
 }
 
 /// prikk's refusal, in the signer's terms: damage where prikk says the trust chain is damaged, the closed current
-/// branch where it says that (M0-5), and a refusal otherwise.
+/// branch (M0-5) or closed view (M0-8) where it says that, and a refusal otherwise.
 fn refused(why: String) -> SignerError {
     if damaged_trust_chain(&why) {
-        SignerError::Damaged(why)
+        SignerError::TrustChainDamaged(why)
     } else if let Some(branch) = closed_current_branch(&why) {
         SignerError::CurrentBranchClosed {
             branch: branch.to_owned(),
+        }
+    } else if let Some(view) = closed_view(&why) {
+        SignerError::ViewClosed {
+            view: view.to_owned(),
         }
     } else {
         SignerError::Refused(why)

@@ -351,6 +351,15 @@ fn each_failure_before_the_commit_has_its_own_word() {
             AcceptError::RetirementUnfinished("run `x`".to_owned()),
             words::RETIREMENT_UNFINISHED,
         ),
+        // M0-8: a branch closed outside inklkunn is never *the history refused it*.
+        (
+            AcceptError::CurrentBranchClosed("closed".to_owned()),
+            words::HISTORY_BLOCKED,
+        ),
+        (
+            AcceptError::ViewClosed("closed".to_owned()),
+            words::VIEW_CLOSED,
+        ),
     ];
     for (answer, word) in cases {
         let (rig, maintainer, _m, _a, _aid, p) = rig_with_proposal();
@@ -384,6 +393,8 @@ fn the_list_of_failure_words_is_every_word_a_failed_acceptance_answers() {
         AcceptError::NotPending,
         AcceptError::Refused(String::new()),
         AcceptError::RetirementUnfinished(String::new()),
+        AcceptError::CurrentBranchClosed(String::new()),
+        AcceptError::ViewClosed(String::new()),
     ];
     let mut said: Vec<&str> = signer
         .into_iter()
@@ -398,6 +409,45 @@ fn the_list_of_failure_words_is_every_word_a_failed_acceptance_answers() {
     let mut listed = words::FAILED.to_vec();
     listed.sort_unstable();
     assert_eq!(said, listed);
+}
+
+#[test]
+fn an_acceptance_on_a_closed_view_says_so_before_the_signer_and_a_view_that_is_gone_is_still_no_view()
+ {
+    // M0-8: a closed view is missing from prikk's open list, as a view that never was is. Only the list of every view
+    // tells them apart.
+    for closed in [true, false] {
+        let (rig, maintainer, _m, author, _aid, _p) = rig_with_proposal();
+        rig.fake.add_view("heads/side");
+        let text = HOME.replace("One.", "Uno.");
+        let p = rig.propose_unjudged_in(
+            "heads/side",
+            &author,
+            "Say it in Spanish, there",
+            &[("pages/Home.md", Some(&text))],
+        );
+        rig.fake.take_view("heads/side", closed);
+        let err = rig
+            .acceptor()
+            .accept(&maintainer, &rig.wiki, &p.id, 1)
+            .unwrap_err();
+        if closed {
+            assert!(
+                matches!(&err, AcceptFailure::ViewClosed { view, whole_wiki: false } if view == "heads/side"),
+                "{err:?}"
+            );
+            assert_eq!(err.word(), words::VIEW_CLOSED);
+        } else {
+            assert!(
+                matches!(&err, AcceptFailure::Proposal(ProposalError::NoSuchView(v)) if v == "heads/side"),
+                "{err:?}"
+            );
+        }
+        assert_eq!(rig.state(&p.id), ProposalState::HeldForReview);
+        assert!(rig.store.acceptances_of(&p.id, 1).unwrap().is_empty());
+        assert_eq!(rig.store.recovery_flag(&rig.wiki.id).unwrap(), None);
+        assert!(rig.double.calls().is_empty(), "the signer was not asked");
+    }
 }
 
 #[test]

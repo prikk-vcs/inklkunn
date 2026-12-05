@@ -47,10 +47,11 @@ pub enum Cause {
     Unavailable,
     Store,
     KeysMissing,
+    ViewClosed,
 }
 
 /// Every cause. A cause that is in the enum and not here is found by the test that counts them.
-pub const ALL: [Cause; 23] = [
+pub const ALL: [Cause; 24] = [
     Cause::NotAllowed,
     Cause::Restricted,
     Cause::AuthorNotAllowed,
@@ -74,6 +75,7 @@ pub const ALL: [Cause; 23] = [
     Cause::Unavailable,
     Cause::Store,
     Cause::KeysMissing,
+    Cause::ViewClosed,
 ];
 
 /// The cause of a failure. **No wildcard**: a variant added to [`AcceptFailure`] does not compile here until it is placed.
@@ -102,6 +104,7 @@ pub fn cause_of(failure: &AcceptFailure) -> Cause {
         AcceptFailure::Unavailable(_) => Cause::Unavailable,
         AcceptFailure::Store(_) => Cause::Store,
         AcceptFailure::KeysMissing => Cause::KeysMissing,
+        AcceptFailure::ViewClosed { .. } => Cause::ViewClosed,
     }
 }
 
@@ -120,6 +123,14 @@ pub fn restriction() -> RestrictionNotice {
 /// author is restricted or is not allowed; a rule file cannot be read in one way or another).
 pub fn samples() -> Vec<AcceptFailure> {
     vec![
+        AcceptFailure::ViewClosed {
+            view: "heads/side".to_owned(),
+            whole_wiki: false,
+        },
+        AcceptFailure::ViewClosed {
+            view: "heads/main".to_owned(),
+            whole_wiki: true,
+        },
         AcceptFailure::NotAllowed,
         AcceptFailure::Restricted(restriction()),
         AcceptFailure::AuthorNotAllowed { restricted: true },

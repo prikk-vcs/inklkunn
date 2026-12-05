@@ -350,6 +350,8 @@ fn failed_word(answer: &Result<(), AcceptError>) -> &'static str {
     match answer {
         Err(AcceptError::RetirementUnfinished(_)) => words::RETIREMENT_UNFINISHED,
         Err(AcceptError::CeilingExceeded { .. }) => words::MEMORY_LIMIT,
+        Err(AcceptError::CurrentBranchClosed(_)) => words::HISTORY_BLOCKED,
+        Err(AcceptError::ViewClosed(_)) => words::VIEW_CLOSED,
         Err(AcceptError::Refused(_) | AcceptError::NotPending) => words::REFUSED,
         _ => words::UNAVAILABLE,
     }

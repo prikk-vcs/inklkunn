@@ -426,15 +426,75 @@ fn a_closed_current_branch_is_said_in_inklkunns_words_with_the_way_out_and_never
         view.contains("`heads/side`")
             && view.contains("stop the server")
             && view.contains("everything except `.prikk`")
-            && view.contains("`prikk branch switch heads/main`"),
+            && view.contains("`prikk branch switch heads/main`")
+            && view.contains("Keep what you moved until the wiki takes changes again"),
         "{view}"
     );
+    // M0-8: who can have closed it, in both.
+    for text in [&view, &first] {
+        assert_says_who_can_close(text);
+    }
     assert!(
         first.contains("`heads/main` cannot be opened again")
             && first.contains("backup")
             && !first.contains("branch switch"),
         "{first}"
     );
+}
+
+/// The line that says who can close a branch, and what to do where nobody known did (M0-8).
+fn assert_says_who_can_close(text: &str) {
+    for part in [
+        "Closing a branch needs a maintainer key this repository trusts",
+        "can add one of their own",
+        "treat this wiki's maintainer key as exposed",
+        "`docs/KEYS.md`, the compromise runbook",
+        "`prikk trust maintainer list`",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+}
+
+#[test]
+fn only_prikks_refusal_to_switch_to_a_closed_branch_is_a_closed_view_and_it_is_said_in_inklkunns_words()
+ {
+    // M0-8. The first is what prikk 0.54.0 and 0.63.0 print, word for word.
+    let said = "precondition not met: heads/side is closed; switch to an open branch (`prikk branch list` shows them)";
+    assert_eq!(closed_view(said), Some("heads/side"));
+    assert_eq!(
+        refused(said.to_owned()),
+        SignerError::ViewClosed {
+            view: "heads/side".to_owned()
+        }
+    );
+    for other in [
+        "",
+        "heads/side is closed; switch to an open branch",
+        "precondition not met: heads/side is closed",
+        "precondition not met: heads/side is closed; no more",
+        "precondition not met: tags/one is closed; switch to an open branch",
+        "precondition not met: the branch heads/side is closed; switch to an open branch",
+        "precondition not met: x\nprecondition not met: heads/side is closed; switch to an open branch",
+        // The closed current branch's own sentence is not this.
+        "precondition not met: .prikk/current-branch names heads/side, which is closed; run x",
+    ] {
+        assert_eq!(closed_view(other), None, "{other}");
+    }
+    for view in ["heads/side", "heads/main"] {
+        let shown = SignerError::ViewClosed {
+            view: view.to_owned(),
+        }
+        .to_string();
+        assert!(
+            shown.starts_with(&format!(
+                "the view `{view}` was closed outside inklkunn and takes no more changes"
+            )) && shown.contains("backup taken before it was closed")
+                && !shown.contains("branch list")
+                && !shown.contains("branch switch"),
+            "{shown}"
+        );
+        assert_says_who_can_close(&shown);
+    }
 }
 
 #[test]
@@ -445,7 +505,10 @@ fn only_prikks_own_sentence_over_a_damaged_trust_chain_is_damage_and_it_says_the
         "integrity error: the trust chain is damaged (the chain's witness (`.prikk/trust/witness.container`) is gone)",
     ] {
         assert!(damaged_trust_chain(said), "{said}");
-        assert!(matches!(refused(said.to_owned()), SignerError::Damaged(_)));
+        assert!(matches!(
+            refused(said.to_owned()),
+            SignerError::TrustChainDamaged(_)
+        ));
         let shown = refused(said.to_owned()).to_string();
         assert!(
             shown.starts_with("prikk says the repository is damaged: integrity error"),

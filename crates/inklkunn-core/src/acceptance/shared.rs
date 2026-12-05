@@ -127,6 +127,15 @@ pub(crate) fn tip_block(
     tip_pair(storage, repo, view).map(|(block, _)| block)
 }
 
+/// Is `view` among every view prikk lists, **marked closed**? A view closed outside inklkunn is missing from the open
+/// list as a view that never was is (maintenance M0-8). A list that cannot be read says no, and the view is then
+/// answered as missing.
+pub(crate) fn is_closed(storage: &dyn Storage, repo: &Path, view: &str) -> bool {
+    storage
+        .all_views(repo)
+        .is_ok_and(|all| all.views.iter().any(|v| v.name == view && v.closed))
+}
+
 /// [`tip_block`] with the state the block belongs to (`ref_state_id`), from the same read of the log: the pair a
 /// state-keyed index of exactly that block is asked for (handoff 005 corrections, fifth round, K54 U-l).
 pub(crate) fn tip_pair(

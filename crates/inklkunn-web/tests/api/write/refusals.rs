@@ -118,6 +118,12 @@ fn expected(failure: &AcceptFailure) -> (u16, &'static str, Option<&'static str>
         Cause::Failed => (502, "acceptance-failed", Some("refused")),
         Cause::Unavailable | Cause::Store => (503, "unavailable", None),
         Cause::KeysMissing => (503, "unavailable", Some("keys-missing")),
+        Cause::ViewClosed => match failure {
+            AcceptFailure::ViewClosed {
+                whole_wiki: true, ..
+            } => (502, "acceptance-failed", Some("history-blocked")),
+            _ => (502, "acceptance-failed", Some("view-closed")),
+        },
     }
 }
 

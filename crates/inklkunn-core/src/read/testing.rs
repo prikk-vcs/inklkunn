@@ -149,6 +149,16 @@ impl Fake {
         self.state().closed_views.push(name.to_owned());
     }
 
+    /// A view made by [`Fake::add_view`] is gone from the open list: closed (marked in `all_views`), or, with
+    /// `closed` false, from both lists.
+    pub(crate) fn take_view(&self, name: &str, closed: bool) {
+        let mut s = self.state();
+        s.extra_views.retain(|(view, _)| view != name);
+        if closed {
+            s.closed_views.push(name.to_owned());
+        }
+    }
+
     /// A second view with **its own files** (and its own tip): the content of a view that was changed after it was
     /// forked, for a comparison of two views.
     pub(crate) fn add_view_with(&self, name: &str, files: &[(String, String)]) {

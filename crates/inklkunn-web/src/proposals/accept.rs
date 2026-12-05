@@ -83,6 +83,12 @@ pub enum Unchanged {
     /// A change to the wiki's keys (a key retirement) was begun and is not finished: the signer seals nothing new until
     /// the person who runs the wiki finishes it (handoff 004, W1). The proposal is kept.
     RetirementUnfinished,
+    /// The wiki's history was changed outside the wiki so that nothing new can be signed into it until the person who
+    /// runs the wiki repairs it (maintenance M0-8). The proposal is kept.
+    HistoryBlocked,
+    /// The proposal's view was closed outside the wiki and takes no more changes (maintenance M0-8). The proposal is
+    /// kept.
+    ViewClosed,
 }
 
 /// What an acceptance can come to (RFC 004 D-12), in the glossary's words.
@@ -247,6 +253,15 @@ pub(crate) fn outcome_of(
             AcceptOutcome::ApprovalsMissing { needed, have }
         }
         Err(AcceptFailure::SummaryHidden) => AcceptOutcome::SummaryHidden,
+        Err(failure @ AcceptFailure::ViewClosed { .. }) => {
+            // Refused before the signer was asked; said and logged as the signer's answer of the same word is (M0-8).
+            log(Line::warn(event::ACCEPTANCE_FAILED).word(field::WORD, failure.word()));
+            AcceptOutcome::Unchanged(if failure.word() == accept_words::VIEW_CLOSED {
+                Unchanged::ViewClosed
+            } else {
+                Unchanged::HistoryBlocked
+            })
+        }
         Err(AcceptFailure::Protected { notices, lack }) => {
             AcceptOutcome::Protected { notices, lack }
         }
@@ -263,6 +278,10 @@ pub(crate) fn outcome_of(
                 accept_words::RETIREMENT_UNFINISHED => {
                     AcceptOutcome::Unchanged(Unchanged::RetirementUnfinished)
                 }
+                accept_words::HISTORY_BLOCKED => {
+                    AcceptOutcome::Unchanged(Unchanged::HistoryBlocked)
+                }
+                accept_words::VIEW_CLOSED => AcceptOutcome::Unchanged(Unchanged::ViewClosed),
                 _ => AcceptOutcome::Unavailable,
             }
         }
@@ -411,6 +430,17 @@ pub fn render_accept_outcome(
             StatusCode::SERVICE_UNAVAILABLE,
             Key::OutcomeRetirementUnfinished,
             vec![t.get(Key::OutcomeNoteRetirementUnfinished)],
+        ),
+        AcceptOutcome::Unchanged(Unchanged::HistoryBlocked) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Key::OutcomeHistoryBlocked,
+            vec![t.get(Key::OutcomeNoteHistoryBlocked)],
+        ),
+        // Asking again does not help: the view stays closed.
+        AcceptOutcome::Unchanged(Unchanged::ViewClosed) => (
+            StatusCode::CONFLICT,
+            Key::OutcomeViewClosed,
+            vec![t.get(Key::OutcomeNoteViewClosed)],
         ),
         AcceptOutcome::InProgress => (
             StatusCode::SERVICE_UNAVAILABLE,

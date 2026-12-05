@@ -412,6 +412,36 @@ fn each_way_an_acceptance_can_stop_is_one_problem_a_program_can_act_on() {
 }
 
 #[test]
+fn a_closed_branch_is_a_failed_acceptance_with_a_word_of_its_own() {
+    // M0-8: the signer's answers and the view core finds closed before the signer carry the same words.
+    for (failure, word) in [
+        (
+            AcceptFailure::Failed {
+                acceptance: AcceptanceId::new(),
+                word: "history-blocked",
+                detail: "`heads/side`".to_owned(),
+            },
+            "history-blocked",
+        ),
+        (
+            AcceptFailure::ViewClosed {
+                view: "heads/side".to_owned(),
+                whole_wiki: false,
+            },
+            "view-closed",
+        ),
+    ] {
+        let (problem, logged) = failure_problem(failure);
+        assert_eq!(problem.code, Code::AcceptanceFailed);
+        assert_eq!(at(&body(&problem), "word"), word);
+        assert_eq!(logged.len(), 1);
+        let line = logged.first().unwrap();
+        assert!(line.contains(&format!("word={word}")), "{line}");
+        assert!(!body(&problem).to_string().contains("heads/side"));
+    }
+}
+
+#[test]
 fn an_acceptance_the_signer_paused_for_an_unfinished_retirement_is_a_problem_of_its_own() {
     // W1: the code `retirement-unfinished`, not `acceptance-failed`: the caller can tell it from a failure that may
     // pass by itself. The command the operator reads goes to the log, never to the caller.

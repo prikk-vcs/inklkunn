@@ -660,7 +660,9 @@ impl Signer {
         retired_key: &str,
     ) -> Result<Before, SignerError> {
         let run = self.writes.verify_run(repo).map_err(|e| match e {
-            SignerError::Unavailable(_) | SignerError::Damaged(_) => SignerError::NeedsRecovery(
+            SignerError::Unavailable(_)
+            | SignerError::Damaged(_)
+            | SignerError::TrustChainDamaged(_) => SignerError::NeedsRecovery(
                 format!("`prikk verify` could not be run to the end ({e}); a key is retired only from a repository known to verify"),
             ),
             other => other,

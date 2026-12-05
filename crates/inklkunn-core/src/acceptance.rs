@@ -128,6 +128,13 @@ pub mod words {
     /// until the person who runs the wiki finishes it (handoff 004, W1). Nothing was committed; the proposal stays
     /// open.
     pub const RETIREMENT_UNFINISHED: &str = "retirement-unfinished";
+    /// The repository's current branch was closed outside inklkunn, so nothing new can be signed into the wiki until the
+    /// person who runs it has put the repository right (maintenance M0-8). Nothing was committed; the proposal stays
+    /// open.
+    pub const HISTORY_BLOCKED: &str = "history-blocked";
+    /// The view was closed outside inklkunn and takes no more changes (maintenance M0-8). Nothing was committed; the
+    /// proposal stays as it was.
+    pub const VIEW_CLOSED: &str = "view-closed";
     /// A change to `governance/` is not sound (RFC 006 D-4): refused before the signer is asked; the files and rules are in
     /// the refusal. Nothing was committed and the proposal stays open.
     pub const GOVERNANCE_INVALID: &str = "governance-invalid";
@@ -155,17 +162,19 @@ pub mod words {
 
     /// **Every word an acceptance that ended without its change in the history carries as a failure**: the words of
     /// [`AcceptFailure::Failed`](super::AcceptFailure) (what the signer's answer settles to: [`REFUSED`], [`UNAVAILABLE`],
-    /// [`MEMORY_LIMIT`], [`BUSY`] and [`RETIREMENT_UNFINISHED`]) and [`KNOWLEDGE_INVALID`] (refused before the signer is asked,
+    /// [`MEMORY_LIMIT`], [`BUSY`], [`RETIREMENT_UNFINISHED`], [`HISTORY_BLOCKED`] and [`VIEW_CLOSED`]) and [`KNOWLEDGE_INVALID`] (refused before the signer is asked,
     /// as [`AcceptFailure::KnowledgeInvalid`](super::AcceptFailure)). The API names them in the description of its problem
     /// (`word`), and a test ties this list to the words the signer's answers settle to, so a word added to `settle` is added here
     /// before the tests are green.
-    pub const FAILED: [&str; 6] = [
+    pub const FAILED: [&str; 8] = [
         KNOWLEDGE_INVALID,
         REFUSED,
         UNAVAILABLE,
         MEMORY_LIMIT,
         BUSY,
         RETIREMENT_UNFINISHED,
+        HISTORY_BLOCKED,
+        VIEW_CLOSED,
     ];
 }
 
@@ -333,6 +342,16 @@ pub enum AcceptFailure {
     },
     /// There is no such proposal in this wiki, or it is not the principal's to see. Nothing was done.
     NotFound,
+    /// **A view the change needs was closed outside inklkunn** (maintenance M0-8). The signer was not asked, nothing was
+    /// done or recorded, and the proposal is as it was. `whole_wiki` says the closed view is the wiki's default one,
+    /// which holds its rules: then no change to the wiki can be signed ([`words::HISTORY_BLOCKED`]); otherwise only the
+    /// proposal's view is closed ([`words::VIEW_CLOSED`]).
+    ViewClosed {
+        /// The closed view.
+        view: String,
+        /// It is the wiki's default view.
+        whole_wiki: bool,
+    },
     /// The proposal's state or revision does not allow it (the state machine's word). Nothing was done.
     Proposal(ProposalError),
     /// *The wiki is busy*, with how many acts are ahead and about how long. Nothing was done.
@@ -453,6 +472,10 @@ impl AcceptFailure {
             AcceptFailure::SummaryHidden => words::SUMMARY_HIDDEN,
             AcceptFailure::Protected { .. } => words::PROTECTED,
             AcceptFailure::RulesUnreadable(_) => words::RULES_UNREADABLE,
+            AcceptFailure::ViewClosed {
+                whole_wiki: true, ..
+            } => words::HISTORY_BLOCKED,
+            AcceptFailure::ViewClosed { .. } => words::VIEW_CLOSED,
             AcceptFailure::Failed { word, .. } => word,
             AcceptFailure::Proposal(ProposalError::Invalid(Invalid::GovernanceMixed)) => {
                 words::GOVERNANCE_MIXED
@@ -490,6 +513,10 @@ impl std::fmt::Display for AcceptFailure {
                 }
             ),
             AcceptFailure::NotFound => write!(f, "no such proposal"),
+            AcceptFailure::ViewClosed { view, .. } => {
+                let sentence = inklkunn_signer::SignerError::ViewClosed { view: view.clone() };
+                write!(f, "refused, nothing committed: {sentence}")
+            }
             AcceptFailure::Proposal(e) => write!(f, "{e}"),
             AcceptFailure::Busy(b) => write!(
                 f,
@@ -668,6 +695,14 @@ pub(crate) fn settle(result: Result<SealedChange, AcceptError>) -> Settled {
         },
         Err(e @ AcceptError::RetirementUnfinished(_)) => Settled::Failed {
             word: words::RETIREMENT_UNFINISHED,
+            detail: e.to_string(),
+        },
+        Err(e @ AcceptError::CurrentBranchClosed(_)) => Settled::Failed {
+            word: words::HISTORY_BLOCKED,
+            detail: e.to_string(),
+        },
+        Err(e @ AcceptError::ViewClosed(_)) => Settled::Failed {
+            word: words::VIEW_CLOSED,
             detail: e.to_string(),
         },
         Err(e @ AcceptError::CeilingExceeded { .. }) => Settled::Failed {
@@ -1077,10 +1112,19 @@ impl ProposalAcceptor {
     fn tip_block(&self, wiki: &WikiRecord, view: &str) -> Result<(String, String), AcceptFailure> {
         let repo = self.parts.layout.repo_dir(&wiki.id);
         shared::tip_pair(&*self.parts.storage, &repo, view).map_err(|e| match e {
-            TipError::NoSuchView => {
+            TipError::NoSuchView => self.closed_view(wiki, view).unwrap_or_else(|| {
                 AcceptFailure::Proposal(ProposalError::NoSuchView(view.to_owned()))
-            }
+            }),
             TipError::Unavailable(why) => AcceptFailure::Unavailable(why),
+        })
+    }
+
+    /// The failure for `view`, where it was closed outside inklkunn (maintenance M0-8).
+    fn closed_view(&self, wiki: &WikiRecord, view: &str) -> Option<AcceptFailure> {
+        let repo = self.parts.layout.repo_dir(&wiki.id);
+        shared::is_closed(&*self.parts.storage, &repo, view).then(|| AcceptFailure::ViewClosed {
+            view: view.to_owned(),
+            whole_wiki: view == wiki.default_view,
         })
     }
 

@@ -444,9 +444,16 @@ impl SystemActs {
         let repo = self.layout.repo_dir(&wiki.id);
         let tip =
             shared::tip_block(&*self.storage, &repo, &wiki.default_view).map_err(|e| match e {
-                TipError::NoSuchView => {
-                    SystemActFailure::Unavailable("the wiki has no open default view".to_owned())
-                }
+                TipError::NoSuchView => SystemActFailure::Unavailable(
+                    if shared::is_closed(&*self.storage, &repo, &wiki.default_view) {
+                        inklkunn_signer::SignerError::ViewClosed {
+                            view: wiki.default_view.clone(),
+                        }
+                        .to_string()
+                    } else {
+                        "the wiki has no open default view".to_owned()
+                    },
+                ),
                 TipError::Unavailable(why) => SystemActFailure::Unavailable(why),
             })?;
         let pinned = request.planned_against.clone().unwrap_or(tip);
