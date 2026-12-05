@@ -1578,3 +1578,36 @@ sentence each.
 The four messages as the owner answers.
 
 **Load:** M0-16 is prikk-facing, so five passes and the floor under rule 8, with 0.63.0 among them. **Push nothing.**
+
+## M0-16 ruled again (2026-12-05; with M0-12, by 2026-12-09)
+
+`d8757827` (`RECOVERY.md`: M0-15's two limits) is **Approved** and pushed to `main` by its sha; green, run 47495893150
+(`.git-exclude/reviewed/0.7.0-r0-m16-review-result.md`).
+
+**M0-16 as first ruled is withdrawn.** Serving a closed view would serve hidden text: RFC 006 D-8's *text at a view's tip
+cannot be hidden* is kept by `tip_check` over open views only, and a hide made after a close is allowed (measured by the
+dev team on the built server).
+
+### M0-16 — The rules of a closed default view; the page of a closed view says it is closed
+
+- **The rules only:** `ReadService::rules_of` reads a closed default view's governance files from its newest block. No
+  `Tip`, and no page or file of a closed view. *Accept* then answers 503 `history-blocked`, and records (comments,
+  decisions, hides, grants) work as with missing keys.
+- **A closed view's page** shows *This view is closed* / *The view {view} was closed outside the wiki, so its pages are not
+  shown* (status 404), not *There is no such view*. A missing view keeps the old words, and the API's *no open view* stays.
+  The two new messages (`closed_view.heading`, `closed_view.body`) are in the owner's list. Build them as the owner
+  answers, with M0-12.
+- **A written rule beside `tip_check`:** inklkunn serves nothing of a closed view, and its hide rule looks at open views
+  only; the two hold together. A test ties them: a closed view's page shows no text of it, also after a hide made while it
+  was closed.
+- **Tests:**
+  - the authorizer with `.with_rules` over the real prikk;
+  - the HTTP check by hand (a closed `heads/main`: *Accept* 503 `history-blocked`; a comment accepted; a page *closed*);
+  - the rule's test.
+- **Words:** the guide's closed-branch bullet and M0-8's changelog entry.
+- **Not built:** closed views in the view list, and serving a closed view's pages.
+
+**Load:** five passes and the floor under rule 8, with 0.63.0 among them. **Push nothing.**
+
+**For RFC 013 (recorded):** how removal treats a closed view (rebuilt and closed again, or refused while one exists), and
+whether the surviving-text check (`read/holders.rs`) counts closed views.

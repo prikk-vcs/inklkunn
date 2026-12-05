@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; M0-12 and M0-16 with the dev team; four Japanese messages and a prikk letter with the owner; RFC 013 being written; prikk 0.63.0 measured** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; M0-12 and M0-16 with the dev team; six Japanese messages and a prikk letter with the owner; RFC 013 being written; prikk 0.63.0 measured** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1263,6 +1263,13 @@
   - **M0-15:** recovery stops, and does not restore, over a worktree that differs after an unconfirmed seal.
   - **The dev team found that a closed `heads/main` misleads:** writes are refused as *your role …*, and the pages answer
     *no such view*. **M0-16, by 2026-12-09:** a closed view is read, never written, as prikk itself does.
+
+- **2026-12-05 — M0-16 ruled again** (`d8757827`, `RECOVERY.md`, on `main`; CI green, run 47495893150).
+  - **Serving a closed view would serve hidden text** (RFC 006 D-8 holds for open views only; measured by the dev team), so
+    that ruling is withdrawn.
+  - **In its place:** the rules are read from a closed default view, so *Accept* says *history blocked*. A closed view's
+    page says it is closed. Two more messages join the owner's Japanese list.
+  - **Recorded for RFC 013:** closed views and removal.
 
 ## Pending on the owner
 
