@@ -190,9 +190,7 @@ exec "$REAL" "$@"
         real = real.display()
     );
     let path = ctl.join("prikk");
-    std::fs::write(&path, script).expect("stand-in");
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    prikk_probes::write_stand_in(&path, &script);
     path
 }
 

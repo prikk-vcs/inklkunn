@@ -4,6 +4,8 @@
 //! test so nothing in the crate is ever written.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
+mod support;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -529,10 +531,8 @@ fn shim(dir: &Path, body: &str) -> PathBuf {
 }
 
 fn shim_named(dir: &Path, name: &str, body: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let p = dir.join(name);
-    fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_stand_in(&p, &format!("#!/bin/sh\n{body}\n"));
     p
 }
 
