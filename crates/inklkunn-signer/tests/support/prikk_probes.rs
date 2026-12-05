@@ -171,3 +171,40 @@ pub fn prikk_floor() -> Option<PathBuf> {
     }
     Some(first)
 }
+
+/// Asserts what an acceptance through core comes to over a **cut trust chain** in a wiki that the binary `prikk` made
+/// (maintenance M0-9). From 0.63.0 (format 10, which anchors the chain) a read refuses before anything is written:
+/// the repository is as it was and nothing is queued. Before it, prikk reads such a chain as an empty trust list,
+/// `commit` accepts and `seal` refuses: the patch is queued and the wiki is flagged at once.
+pub fn assert_an_acceptance_on_a_cut_chain_by_this_prikk(
+    prikk: &std::path::Path,
+    said: &Result<inklkunn_core::Accepted, inklkunn_core::AcceptFailure>,
+    repository_unchanged: bool,
+    queued: u64,
+) {
+    use inklkunn_core::AcceptFailure;
+    let version =
+        inklkunn_prikk::probe_version(prikk.as_os_str()).expect("prikk's version is read");
+    if version < (0, 63, 0) {
+        assert!(
+            matches!(said, Err(AcceptFailure::Incomplete { flagged: true, .. })),
+            "{version:?}: {said:?}"
+        );
+        assert!(
+            !repository_unchanged && queued == 1,
+            "{version:?}: {queued}"
+        );
+        return;
+    }
+    let said = match said {
+        Err(AcceptFailure::Unavailable(why)) => why.as_str(),
+        Err(AcceptFailure::Failed { word, detail, .. }) => {
+            assert_eq!(*word, inklkunn_core::acceptance::words::UNAVAILABLE);
+            detail.as_str()
+        }
+        other => panic!("{version:?}: {other:?}"),
+    };
+    assert!(said.contains("trust chain is damaged"), "{said}");
+    assert!(repository_unchanged, "{version:?}: something was written");
+    assert_eq!(queued, 0, "{version:?}");
+}

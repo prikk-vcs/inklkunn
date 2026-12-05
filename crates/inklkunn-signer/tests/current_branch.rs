@@ -381,7 +381,7 @@ fn a_closed_current_branch_is_said_and_the_way_out_works(prikk: &Path, tag: &str
     };
     let three = "# Main\n\nthree\n";
     match accept(&w, &ledger, &two.block_id, three) {
-        Err(AcceptError::Refused(why)) => said(&why),
+        Err(AcceptError::CurrentBranchClosed(why)) => said(&why),
         other => panic!("{other:?}"),
     }
     let witnesses = Witnesses::new(
@@ -438,4 +438,47 @@ fn a_closed_current_branch_is_said_and_the_way_out_works_on_prikk_0_57_0_and_new
         return;
     };
     a_closed_current_branch_is_said_and_the_way_out_works(&prikk, "way-057");
+}
+
+/// The signer asked to sign into a view that was closed under it (M0-8; core asks prikk's list first, so this is the
+/// signer's own answer, for a view closed between that read and the switch): prikk refuses the switch, and what is said
+/// is inklkunn's sentence. Nothing is written.
+fn the_signer_says_a_closed_view_in_inklkunns_words(prikk: &Path, tag: &str) {
+    let ledger = Arc::new(Ledger::default());
+    let w = Wiki::new(prikk, tag, ledger.clone());
+    let one = accept(&w, &ledger, &w.first_block, "# Main\n\none\n").expect("accepted");
+    let seed = w.adopt_a_hand_key(prikk);
+    for args in [
+        &["branch", "create", "heads/side", "--from", "heads/main"][..],
+        &["branch", "switch", "heads/side"],
+        &["branch", "close", "heads/main"],
+    ] {
+        done(prikk, &w.repo, &seed, args);
+    }
+    let before = worktree_files(&w.repo);
+    match accept(&w, &ledger, &one.block_id, "# Main\n\ntwo\n") {
+        Err(AcceptError::ViewClosed(why)) => assert!(
+            why.contains("the view `heads/main` was closed outside inklkunn")
+                && !why.contains("branch list"),
+            "{why}"
+        ),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(worktree_files(&w.repo), before);
+}
+
+#[test]
+fn the_signer_says_a_closed_view_in_inklkunns_words_on_the_first_prikk_on_path() {
+    let Some(prikk) = prikk_probes::prikk_first() else {
+        return;
+    };
+    the_signer_says_a_closed_view_in_inklkunns_words(&prikk, "view-first");
+}
+
+#[test]
+fn the_signer_says_a_closed_view_in_inklkunns_words_on_prikk_0_57_0_and_newer() {
+    let Some(prikk) = prikk_probes::prikk_057() else {
+        return;
+    };
+    the_signer_says_a_closed_view_in_inklkunns_words(&prikk, "view-057");
 }
