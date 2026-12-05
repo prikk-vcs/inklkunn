@@ -147,10 +147,10 @@ it is started again.
     whoever can write the repository's files can add one of their own. Treat the wiki's maintainer key as exposed and the
     data directory as written by someone else: follow the compromise runbook in `docs/KEYS.md`.
     `prikk trust maintainer list` in the repository shows every key it trusts.
-  - **The repository's current branch is closed:** every change to that wiki is refused. A contributor reads *Not signed:
-    this wiki's history cannot take changes now*; the log says `event=acceptance.failed` with `word=history-blocked`;
-    `inklkunn wiki recover <wiki> --plan` says which branch it is. Unless that branch is `heads/main`, or `heads/main`
-    is closed too: stop the server; in the wiki's directory (`wikis/<aa>/<wiki id>/`) move everything except `.prikk` to
+  - **The repository's current branch is closed, and `heads/main` is open:** every change to that wiki is refused. A
+    contributor reads *Not signed: this wiki's history cannot take changes now*; the log says `event=acceptance.failed`
+    with `word=history-blocked`; `inklkunn wiki recover <wiki> --plan` says which branch it is. To repair it: stop the
+    server; in the wiki's directory (`wikis/<aa>/<wiki id>/`) move everything except `.prikk` to
     a place outside the data directory; run `prikk branch switch heads/main` there as the service's user; start the
     server. The command needs no key, and the closed branch stays closed. **Keep what you moved until the wiki takes
     changes again.**
@@ -158,8 +158,11 @@ it is started again.
     asks for a change to it to be signed reads *Not signed: this view was closed outside the wiki*; the log says
     `word=view-closed`. The other views are not affected, the wiki is not flagged, and `--plan` names every closed view
     in a note.
-  - **A closed `heads/main` has no way back:** the wiki's pages are no longer served and no change to it is signed
-    (`word=history-blocked`).
+  - **A closed `heads/main` has no way back,** whether or not it was the current branch: the wiki's pages are no longer
+    served and no change to it is signed. The rules are read from `heads/main`, so the server refuses every change by a
+    signed-in person as *Not allowed* (*your role does not include this*, which is not the reason), and a proposal's page
+    is served without its buttons. No `history-blocked` line is logged; `inklkunn wiki recover <wiki> --plan` names the
+    closed branch.
   - **To have a closed view open again,** restore the server from a backup taken before it was closed. Every change made
     after that backup is lost.
 
