@@ -478,6 +478,9 @@ pub(crate) async fn changes_page(
     let Some((services, wiki)) = resolve(&state, headers.clone(), slug).await else {
         return generic_not_found(&page);
     };
+    if let Some(shown) = crate::wiki::closed_default_async(&services, &wiki).await {
+        return crate::wiki::present(&page, shown);
+    }
     let for_work = filter.clone();
     let listed = blocking(move || list_changes(&services, &headers, wiki, &for_work)).await;
     match listed {

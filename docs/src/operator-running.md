@@ -158,12 +158,12 @@ it is started again.
     closed*. A contributor who asks for a change to it to be signed reads *Not signed: this view was closed outside the
     wiki*; the log says `word=view-closed`. The other views are not affected, the wiki is not flagged, and `--plan` names
     every closed view in a note.
-  - **A closed `heads/main` has no way back,** whether or not it was the current branch. The wiki's pages, and the pages
-    of proposals already accepted into it, say *This view is closed*; no change to it is signed. The rules are still read
-    from it, so people keep their roles: an acceptance reads *Not signed: this wiki's history cannot take changes now*
-    and logs `word=history-blocked`, and what needs no signature, such as a comment, is still recorded. The search page,
-    the list of pages that link to a page, the sitemap and the form that proposes a change to the rules say that they
-    could not be read now: waiting does not help. `inklkunn wiki recover <wiki> --plan` names the closed branch.
+  - **A closed `heads/main` has no way back,** whether or not it was the current branch. The wiki's pages, its search,
+    its list of changes and of views, the pages that link to a page and the form that proposes a change to the rules
+    say *This view is closed* (the sitemap is not served); no change to it is signed. The rules are still read from it,
+    so people keep their roles: an acceptance reads *Not signed: this wiki's history cannot take changes now* and logs
+    `word=history-blocked`, and what needs no signature, such as a comment, is still recorded.
+    `inklkunn wiki recover <wiki> --plan` names the closed branch.
   - **To have a closed view open again,** restore the server from a backup taken before it was closed. Every change made
     after that backup is lost.
 

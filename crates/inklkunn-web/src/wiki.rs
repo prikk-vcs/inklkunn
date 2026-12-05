@@ -488,6 +488,28 @@ pub(crate) fn no_open_view(services: &Services, wiki: Box<WikiRecord>, view: &st
     }
 }
 
+/// The page of a wiki whose **default view is closed** outside inklkunn, for a surface that reads that view's tip (M0-18), else
+/// `None`. It reads the wiki's tip and a list of names, which a request blocks on.
+pub(crate) fn closed_default(services: &Services, wiki: &WikiRecord) -> Option<Shown> {
+    let view = services.read.closed_default_view(wiki)?;
+    let name = view.strip_prefix("heads/").unwrap_or(&view).to_owned();
+    Some(Shown::ClosedView {
+        wiki: Box::new(wiki.clone()),
+        view: name,
+    })
+}
+
+/// [`closed_default`], on a blocking thread, for a handler that has not got one.
+pub(crate) async fn closed_default_async(
+    services: &Arc<Services>,
+    wiki: &WikiRecord,
+) -> Option<Shown> {
+    let (services, wiki) = (services.clone(), wiki.clone());
+    blocking(move || closed_default(&services, &wiki))
+        .await
+        .flatten()
+}
+
 fn read_page(
     services: &Services,
     origins: &Origins,

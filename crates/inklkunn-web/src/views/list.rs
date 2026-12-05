@@ -69,6 +69,9 @@ fn load(services: &Services, headers: &HeaderMap, slug: &str) -> Loaded {
     let Some(wiki) = open(services, headers, slug) else {
         return Loaded::Shown(Shown::NotFound);
     };
+    if let Some(shown) = crate::wiki::closed_default(services, &wiki) {
+        return Loaded::Shown(shown);
+    }
     match list_views(&services.read, &*services.acts, &wiki) {
         Ok(list) => {
             let principal = services.identity.principal(headers);

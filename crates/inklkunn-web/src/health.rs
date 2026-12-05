@@ -957,6 +957,9 @@ pub(crate) async fn links_page(
     let Some((services, wiki)) = resolve(&state, headers, slug).await else {
         return generic_not_found(&page);
     };
+    if let Some(shown) = crate::wiki::closed_default_async(&services, &wiki).await {
+        return crate::wiki::present(&page, shown);
+    }
     let for_work = wiki.clone();
     let asked = title.clone();
     let built = blocking(move || -> Result<_, ReadError> {

@@ -1278,6 +1278,9 @@ pub(crate) async fn edit_form(
         let Some(ctx) = Ctx::open(&services, &headers, &slug) else {
             return generic_not_found(page);
         };
+        if let Some(shown) = crate::wiki::closed_default(&ctx.services, &ctx.wiki) {
+            return crate::wiki::present(page, shown);
+        }
         let Ok(rules) = ctx.services.authorizer.rules(&ctx.wiki.id) else {
             return unavailable(page, &ctx);
         };

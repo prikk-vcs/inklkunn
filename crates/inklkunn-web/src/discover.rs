@@ -511,6 +511,10 @@ pub(crate) async fn sitemap(
     }
     let for_work = wiki.clone();
     let index = blocking(move || services.read.title_index(&for_work, None)).await;
+    // A default view closed outside inklkunn has no pages to list, and a crawler is told there is no sitemap (M0-18).
+    if let Some(Err(inklkunn_core::ReadError::NoSuchView(_))) = &index {
+        return no_document(&page);
+    }
     let Some(Ok(index)) = index else {
         return pages::plain(
             StatusCode::SERVICE_UNAVAILABLE,
