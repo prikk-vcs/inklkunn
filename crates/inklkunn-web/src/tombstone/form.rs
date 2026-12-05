@@ -581,10 +581,11 @@ pub(crate) async fn moderate_post(
 
 fn hide(page: &Page, ctx: &Ctx, item: &Item, typed: &Typed) -> Response {
     let t = page.t();
-    let again = |problem: String, status: StatusCode| match previewed(page, ctx, item) {
-        Ok(preview) => form_page(page, ctx, item, &preview, typed, vec![problem], status),
+    let again_with = |problems: Vec<String>, status: StatusCode| match previewed(page, ctx, item) {
+        Ok(preview) => form_page(page, ctx, item, &preview, typed, problems, status),
         Err(response) => *response,
     };
+    let again = |problem: String, status: StatusCode| again_with(vec![problem], status);
     let Some(category) = typed.category else {
         return again(
             t.get(Key::ModerateProblemNoPart),
@@ -638,9 +639,10 @@ fn hide(page: &Page, ctx: &Ctx, item: &Item, typed: &Typed) -> Response {
         Err(ModerationError::Changed) => {
             again(t.get(Key::ModerateProblemChanged), StatusCode::CONFLICT)
         }
-        // The tip's text is told by the form itself (its sentence, and the link to the change), above the same choices.
+        // The tip's text is told by the form itself (its sentence, and the link to the change), above the same choices: **no
+        // line under *Please fix this first*** (M0-19; it said *this item has no such part*, which is not so).
         Err(ModerationError::TipContent { .. } | ModerationError::TipUnresolved) => {
-            again(t.get(Key::ModerateProblemNoSuchPart), StatusCode::CONFLICT)
+            again_with(Vec::new(), StatusCode::CONFLICT)
         }
         Err(other) => refused(page, ctx, &other),
     }

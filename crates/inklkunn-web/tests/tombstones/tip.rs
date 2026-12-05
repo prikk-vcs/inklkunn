@@ -87,6 +87,14 @@ async fn a_page_moved_with_its_bytes_is_still_the_tip_and_its_text_cannot_be_hid
         "{}",
         refused.body()
     );
+    // The sentence is the form's own, and nothing stands under *Please fix this first* (M0-19): it said *This item has no
+    // such part*, which is not so.
+    assert!(
+        !refused.body().contains("no such part")
+            && !refused.body().contains("Please fix this first"),
+        "{}",
+        refused.body()
+    );
     let form = s.form(2).await;
     assert!(
         form.body().contains("current text of a page"),
@@ -296,6 +304,12 @@ async fn a_closed_default_views_pages_say_it_is_closed() {
         "/handbook/-/history/Foo",
         "/handbook/-/why/Foo",
         "/handbook/-/proposals/new?new=1",
+        // The pages that read the default view's tip and said *try again* (M0-18).
+        "/handbook/-/search?q=Foo",
+        "/handbook/-/links/Foo",
+        "/handbook/-/changes",
+        "/handbook/-/views",
+        "/handbook/-/policy/edit",
     ] {
         let answer = get_as(&s.w, address, Some(&s.maintainer)).await;
         let body = answer.body();
@@ -306,6 +320,9 @@ async fn a_closed_default_views_pages_say_it_is_closed() {
         );
         assert!(!body.contains("555-0100"), "{address}: {body}");
     }
+    // The sitemap is for machines: no document, and not *try again*.
+    let sitemap = get_as(&s.w, "/handbook/-/sitemap.xml", None).await;
+    assert_eq!(sitemap.status, StatusCode::NOT_FOUND, "{}", sitemap.body());
     let rules = get_as(&s.w, "/handbook/-/policy", Some(&s.maintainer)).await;
     let body = rules.body();
     assert_eq!(rules.status, StatusCode::OK, "{body}");
