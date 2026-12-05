@@ -401,6 +401,15 @@ pub struct WorktreeState {
     pub declarations: usize,
 }
 
+/// One way a worktree differs from its baseline (maintenance M0-15): for the plan an operator reads, never for a record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Difference {
+    /// prikk's word (`modified`, `missing`, `untracked`), or `renamed` for a declared rename.
+    pub kind: String,
+    /// The path in the repository; for a rename, `old -> new`.
+    pub path: String,
+}
+
 /// The keyless, read-only side of recovery: prikk's `doctor` and its lock listing, which have no JSON form, read by
 /// the strict readers of [`text`]. Nothing here writes, signs or takes a lock. Runs confined with the repository
 /// read-only.
@@ -460,5 +469,19 @@ impl Witnesses {
             changes: w.changes.len(),
             declarations: w.declarations.len(),
         })
+    }
+
+    /// Which paths [`Witnesses::worktree`] counts, in prikk's order, the declared renames after them.
+    pub fn differences(&self, wiki: &WikiId) -> Result<Vec<Difference>, SignerError> {
+        let w = self.writes.worktree_full(&self.root.repo_dir(wiki))?;
+        let changes = w.changes.into_iter().map(|c| Difference {
+            kind: c.kind,
+            path: c.path,
+        });
+        let renames = w.declarations.into_iter().map(|d| Difference {
+            kind: "renamed".to_owned(),
+            path: format!("{} -> {}", d.old_path, d.new_path),
+        });
+        Ok(changes.chain(renames).collect())
     }
 }

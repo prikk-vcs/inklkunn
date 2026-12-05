@@ -14,6 +14,7 @@
 //! act's own block (maintenance M61).
 
 use inklkunn_prikk::{RepoStatus, storage::QueuedPatch};
+use inklkunn_signer::recover::Difference;
 use inklkunn_signer::recover::text::{
     ACCEPTANCE_LOCK_KINDS, DoctorReport, HeldLock, PUBLICATION_UNTRUSTED_CODE, UncommitPlan,
 };
@@ -194,6 +195,18 @@ pub struct ViewActWitness {
     pub shown: ViewShown,
 }
 
+/// What a plan names when a change was signed and could not be confirmed, and the worktree differs from the view
+/// (maintenance M0-15).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnconfirmedSeal {
+    /// The act the wiki was flagged for, when the flag names one.
+    pub act: Option<ActRef>,
+    /// The proposal that was signed, for an acceptance.
+    pub proposal: Option<ProposalId>,
+    /// What differs.
+    pub differing: Vec<Difference>,
+}
+
 /// Everything recovery read before it made a plan.
 #[derive(Debug, Clone)]
 pub struct Witness {
@@ -230,6 +243,8 @@ pub struct Witness {
     /// report a worktree over a log with trailing partial bytes, and says to repair the log first): the worktree
     /// is then taken to need putting back after the torn commit is discarded.
     pub worktree: Option<WorktreeState>,
+    /// Present when the flag is *sealed-unconfirmed* and the worktree differs (M0-15): what the plan then names.
+    pub unconfirmed: Option<UnconfirmedSeal>,
     /// The locks that are held.
     pub locks: Vec<HeldLock>,
     /// Processes of somebody else's that may be working in the repository.
@@ -304,6 +319,10 @@ pub enum Stop {
     /// words name that command; recovery never runs it: it removes things from the repository, and a person reads its
     /// plan first (maintenance M69 (d)).
     RefCandidates,
+    /// A change was signed and could not be confirmed, and the worktree differs from what the view holds (maintenance
+    /// M0-15). The worktree may hold what the signed change lacks (a prikk `commit` that left a file out, say), so
+    /// nothing is restored over it and the flag stays until a person has looked.
+    SealedWorktreeDiffers,
 }
 
 impl Stop {
@@ -326,6 +345,7 @@ impl Stop {
             Stop::FormatMarker => "format-marker",
             Stop::ViewCreationUnclear => "view-creation-unclear",
             Stop::RefCandidates => "ref-candidates",
+            Stop::SealedWorktreeDiffers => "sealed-worktree-differs",
         }
     }
 
@@ -364,6 +384,9 @@ impl Stop {
             }
             Stop::ViewCreationUnclear => {
                 "the creation of a view never ended, and what prikk shows is not a state recovery can tell apart: the view is at another block than the one it was forked from, or its block cannot be read, or the view is not listed while doctor names its publication"
+            }
+            Stop::SealedWorktreeDiffers => {
+                "a change was signed and could not be confirmed, and the worktree differs from what the view holds: it may hold what the signed change lacks, so recovery restores nothing over it (see the notes, and docs/RECOVERY.md, sealed-worktree-differs)"
             }
             Stop::RefCandidates => {
                 "prikk's doctor reports a file or a directory left in `.prikk/refs/tmp`, which keeps `verify` and `doctor` failing; prikk's own command for it is `prikk doctor --remove-ref-candidates --plan-only`, then `prikk doctor --remove-ref-candidates` (it saves the bytes of what it removes to prikk's recovery log first); recovery never runs it, because it removes things from the repository and a person reads its plan first; run it as the user that owns the repository, then recover again (docs/RECOVERY.md, ref-candidates)"
@@ -603,6 +626,9 @@ pub struct Plan {
     pub stop: Option<Stop>,
     /// Things recorded that do not block: unreached objects, a held-open stale lease record.
     pub notes: Vec<String>,
+    /// Notes that are shown and **not kept** in the recorded plan ([`Plan::to_json`]): they name page paths
+    /// (maintenance M0-15), which the records of a recovery do not carry.
+    pub unrecorded: Vec<String>,
     /// Why the patch id a person typed with `--discard-queued-patch` was **not used**, when one was typed and no
     /// `discard-queued` step results (maintenance M4): the audit trail says what happened, not what was asked.
     pub discard_unused: Option<String>,
@@ -738,7 +764,12 @@ impl Plan {
                 .unwrap_or_default()
         )];
         out.extend(self.witnesses.iter().map(|w| format!("  saw: {w}")));
-        out.extend(self.notes.iter().map(|n| format!("  note: {n}")));
+        out.extend(
+            self.notes
+                .iter()
+                .chain(&self.unrecorded)
+                .map(|n| format!("  note: {n}")),
+        );
         match (&self.stop, self.steps.is_empty()) {
             (Some(stop), true) => {
                 out.push(format!(
@@ -1035,7 +1066,64 @@ pub fn build_with(w: &Witness, discard: &DiscardInput) -> Plan {
         let why = why.unwrap_or_else(|| unused_reason(w, &plan));
         word_unused(&mut plan, given, &why);
     }
+    name_the_queued_act(w, &mut plan);
     plan
+}
+
+/// A plan that stops with an act's own patch still queued names both (maintenance M0-13): the patch by its id and the
+/// act by what a person can open. Beside a pending cleanup the queue is already in a block, which is that row's words.
+fn name_the_queued_act(w: &Witness, plan: &mut Plan) {
+    if plan.stop.is_some()
+        && w.cleanup_pending.is_none()
+        && let [patch] = w.status.queue.patches.as_slice()
+        && let [act] = w.acts.as_slice()
+        && matches_queued(act, patch, w.status.queue.target_ref.as_deref())
+    {
+        let of = match &act.proposal {
+            Some(proposal) => format!("proposal {proposal} (acceptance {})", act.act.token()),
+            None => format!("system act {}", act.act.token()),
+        };
+        plan.notes.push(format!(
+            "the queued patch {} is the change of {of}; recovery has not sealed it and does not remove it",
+            patch.patch_id
+        ));
+    }
+}
+
+/// Was a change signed and not confirmed, and does the worktree now differ from the view (maintenance M0-15)? **With
+/// nothing queued:** a change still waiting in the queue is not in the view, and the queue's own rows decide for it.
+fn unconfirmed_differs(w: &Witness) -> bool {
+    w.flag
+        .as_ref()
+        .is_some_and(|f| f.reason == inklkunn_store::RecoveryReason::SealedUnconfirmed)
+        && w.status.queue.count == 0
+        && w.worktree.is_some_and(|s| !s.clean)
+}
+
+/// What the operator reads when [`unconfirmed_differs`]: what was signed, what differs, and how to go on.
+fn unconfirmed_notes(w: &Witness) -> Vec<String> {
+    let view = w.status.current_branch.as_deref().unwrap_or("the view");
+    let mut out = Vec::new();
+    if let Some(u) = &w.unconfirmed {
+        out.push(match (&u.proposal, &u.act) {
+            (Some(proposal), Some(act)) => format!(
+                "signed and not confirmed: proposal {proposal} (acceptance {})",
+                act.token()
+            ),
+            (_, Some(act)) => format!("signed and not confirmed: system act {}", act.token()),
+            _ => "signed and not confirmed: the flag names no act".to_owned(),
+        });
+        // A path is what the repository holds, which a foreign write chose: quoted, with its control characters escaped.
+        out.extend(
+            u.differing
+                .iter()
+                .map(|d| format!("differs from {view}: {:?} ({})", d.path, d.kind)),
+        );
+    }
+    out.push(format!(
+        "to go on: read what was signed; put each path that differs back to what {view} holds (`prikk cat --ref {view} --path <path>`, written over the file; a file {view} does not hold is removed), run recovery again, and then propose again what the history lacks"
+    ));
+    out
 }
 
 /// Does `doctor` say the trust chain is damaged (M0-7)?
@@ -1054,6 +1142,7 @@ fn build_plan(w: &Witness, discard: &DiscardInput, unused: &mut Option<String>) 
         steps: Vec::new(),
         stop: None,
         notes: Vec::new(),
+        unrecorded: Vec::new(),
         discard_unused: None,
     };
     // --- What was read.
@@ -1224,6 +1313,11 @@ fn build_plan(w: &Witness, discard: &DiscardInput, unused: &mut Option<String>) 
         ));
     }
 
+    // Said before every stop, so that it is there whichever one is taken (M0-15).
+    if unconfirmed_differs(w) {
+        plan.unrecorded = unconfirmed_notes(w);
+    }
+
     // --- Stops that concern the repository as a whole.
     let stop = |plan: &mut Plan, why: Stop| {
         plan.steps.clear();
@@ -1308,6 +1402,12 @@ fn build_plan(w: &Witness, discard: &DiscardInput, unused: &mut Option<String>) 
         }
     }) {
         stop(&mut plan, Stop::DoctorTrouble);
+        return plan;
+    }
+    // After a seal that could not be confirmed, a worktree that differs is not restored over (M0-15): prikk 0.63.0's
+    // `doctor` stops above for a commit that left a file out, and older ones report nothing.
+    if unconfirmed_differs(w) {
+        stop(&mut plan, Stop::SealedWorktreeDiffers);
         return plan;
     }
     if w.acts.len() + w.view_acts.len() > 1 {

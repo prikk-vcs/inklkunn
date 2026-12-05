@@ -122,6 +122,7 @@ fn flagged() -> Witness {
         cleanup_pending: None,
         retirement_unfinished: None,
         closed_views: Vec::new(),
+        unconfirmed: None,
         format_marker: None,
     }
 }
@@ -2795,4 +2796,118 @@ fn a_file_or_a_directory_in_the_ref_candidates_is_a_stop_that_names_prikks_comma
     let plan = build(&beside);
     assert_eq!(plan.stop, Some(Stop::RefCandidates));
     assert!(plan.steps.is_empty() && plan.ops().is_empty());
+}
+
+// ---- a patch queued beside a stop, and a seal that could not be confirmed (maintenance M0-13, M0-15) ----
+
+fn doctor_trouble() -> DoctorReport {
+    doctor(vec![diag(Severity::Error, "PRIKK-SOMETHING-ELSE", None)])
+}
+
+fn noted(plan: &Plan, said: &str) -> bool {
+    plan.lines()
+        .iter()
+        .any(|l| l.starts_with("  note: ") && l.contains(said))
+}
+
+#[test]
+fn a_stop_over_an_acts_own_queued_patch_names_the_patch_and_the_proposal() {
+    let mut w = flagged();
+    let a = act(Chain::NotSealed);
+    w.status = status(vec![patch(MESSAGE)], 0);
+    w.acts = vec![a.clone()];
+    let named = format!(
+        "the queued patch {} is the change of proposal {} (acceptance {})",
+        "a".repeat(64),
+        a.proposal.as_ref().unwrap(),
+        a.act.token()
+    );
+    // A plan that goes on seals it and says so in its steps: no note.
+    assert!(!noted(&build(&w), &named));
+    w.doctor = doctor_trouble();
+    let plan = build(&w);
+    assert_eq!(plan.stop, Some(Stop::DoctorTrouble));
+    assert!(plan.steps.is_empty() && noted(&plan, &named), "{plan:?}");
+    // A patch that is not the act's is not called the act's.
+    w.status = status(vec![patch("Another\n\nKind: proposal\n")], 0);
+    assert!(!noted(&build(&w), "is the change of"));
+}
+
+/// Flagged *sealed-unconfirmed*, the act ended, and one page differs from the view.
+fn unconfirmed_and_differing() -> (Witness, ProposalId) {
+    let mut w = flagged();
+    let (acceptance, proposal) = (AcceptanceId::new(), ProposalId::new());
+    if let Some(flag) = &mut w.flag {
+        flag.reason = RecoveryReason::SealedUnconfirmed;
+        flag.act = Some(acceptance.to_string());
+    }
+    w.worktree = Some(WorktreeState {
+        clean: false,
+        changes: 1,
+        declarations: 0,
+    });
+    w.unconfirmed = Some(UnconfirmedSeal {
+        act: Some(ActRef::Acceptance(acceptance)),
+        proposal: Some(proposal.clone()),
+        differing: vec![inklkunn_signer::recover::Difference {
+            kind: "modified".to_owned(),
+            path: "pages/Home.md".to_owned(),
+        }],
+    });
+    (w, proposal)
+}
+
+#[test]
+fn a_worktree_that_differs_after_a_seal_that_was_not_confirmed_is_not_restored_over() {
+    let (mut w, proposal) = unconfirmed_and_differing();
+    let named = [
+        format!("signed and not confirmed: proposal {proposal} (acceptance "),
+        "differs from heads/main: \"pages/Home.md\" (modified)".to_owned(),
+        "`prikk cat --ref heads/main --path <path>`".to_owned(),
+    ];
+    let plan = build(&w);
+    assert_eq!(plan.stop, Some(Stop::SealedWorktreeDiffers));
+    assert!(plan.steps.is_empty(), "{plan:?}");
+    assert!(named.iter().all(|n| noted(&plan, n)), "{:#?}", plan.lines());
+    // The recorded plan names no path; it does keep the stop.
+    let kept = plan.to_json();
+    assert!(kept.contains("sealed-worktree-differs") && !kept.contains("pages/Home.md"));
+
+    // Whatever else stops the plan first, the notes are there.
+    w.doctor = doctor_trouble();
+    let plan = build(&w);
+    assert_eq!(plan.stop, Some(Stop::DoctorTrouble));
+    assert!(named.iter().all(|n| noted(&plan, n)), "{:#?}", plan.lines());
+}
+
+#[test]
+fn the_restore_is_still_taken_where_the_seal_was_not_in_doubt_and_a_clean_worktree_is_checked() {
+    let (mut w, _) = unconfirmed_and_differing();
+    if let Some(flag) = &mut w.flag {
+        flag.reason = RecoveryReason::WorktreeDirty;
+    }
+    w.unconfirmed = None;
+    let plan = build(&w);
+    assert_eq!(plan.stop, None);
+    assert_eq!(names(&plan).first(), Some(&"restore-worktree"));
+    assert!(plan.unrecorded.is_empty());
+
+    // A change still queued is not in the view: the queue's rows decide, and nothing says "put the files back".
+    let (mut w, _) = unconfirmed_and_differing();
+    w.status = status(vec![patch(MESSAGE)], 0);
+    w.acts = vec![act(Chain::NotSealed)];
+    let plan = build(&w);
+    assert_ne!(plan.stop, Some(Stop::SealedWorktreeDiffers));
+    assert!(plan.unrecorded.is_empty(), "{plan:?}");
+
+    let (mut w, _) = unconfirmed_and_differing();
+    w.worktree = Some(WorktreeState {
+        clean: true,
+        changes: 0,
+        declarations: 0,
+    });
+    w.unconfirmed = None;
+    let plan = build(&w);
+    assert_eq!(plan.stop, None);
+    assert_eq!(names(&plan), ["verify", "reconcile", "clear-flag"]);
 }

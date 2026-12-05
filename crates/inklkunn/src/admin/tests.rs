@@ -1673,6 +1673,7 @@ fn the_end_event_says_what_became_of_the_word_whatever_the_run_did() {
         steps,
         stop: None,
         notes: Vec::new(),
+        unrecorded: Vec::new(),
         discard_unused: None,
     };
     let report = |plan: Plan, done: Vec<StepDone>| RecoveryReport {
@@ -1734,6 +1735,7 @@ fn the_end_event_is_derived_from_the_steps_that_finished_never_from_the_plans_in
         steps,
         stop: None,
         notes: Vec::new(),
+        unrecorded: Vec::new(),
         discard_unused: unused.map(str::to_owned),
     };
     let done = |name: &'static str| StepDone {

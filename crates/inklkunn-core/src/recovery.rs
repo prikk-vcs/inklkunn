@@ -38,11 +38,11 @@ use inklkunn_signer::{
     AcceptanceToken, Recover, RecoveryToken, SignerError, ViewCreationAct, Witnesses,
 };
 use inklkunn_store::{
-    AcceptanceOutcome, AcceptanceResult, AcceptanceStore, ActStore, AuditEvent, AuditOutcome,
-    AuditSink, IntentCompletion, IntentEnd, IntentId, LeaseHolder, ProposalChange, ProposalOp,
-    ProposalState, ProposalStore, ProposalTransition, RecoveryActEnd, RecoveryActId,
+    AcceptanceId, AcceptanceOutcome, AcceptanceResult, AcceptanceStore, ActStore, AuditEvent,
+    AuditOutcome, AuditSink, IntentCompletion, IntentEnd, IntentId, LeaseHolder, ProposalChange,
+    ProposalOp, ProposalState, ProposalStore, ProposalTransition, RecoveryActEnd, RecoveryActId,
     RecoveryActRecord, RecoveryEnding, RecoveryFlag, RecoveryReason, RootLayout, StoreError,
-    SystemActEnd, ViewActEnd, ViewActId, ViewActOutcome, WikiId, WikiRecord,
+    SystemActEnd, SystemActId, ViewActEnd, ViewActId, ViewActOutcome, WikiId, WikiRecord,
 };
 
 use crate::acceptance::{AfterSeal, NoFollowUp, Reconciled, message_digest, shared, words};
@@ -58,8 +58,8 @@ pub mod processes;
 
 pub use plan::{
     ActRef, ActWitness, Chain, CleanupPending, DiscardInput, DiscardOffer, Ended, LockEntry,
-    MarkerError, Plan, Published, Step, Stop, ViewActWitness, ViewShown, Witness, build,
-    build_with, facts_of, word_unused,
+    MarkerError, Plan, Published, Step, Stop, UnconfirmedSeal, ViewActWitness, ViewShown, Witness,
+    build, build_with, facts_of, word_unused,
 };
 pub use processes::{Foreign, ProcFs, ProcessInfo, ProcessTable};
 
@@ -691,6 +691,35 @@ impl Recovery {
         Ok(out)
     }
 
+    /// What was signed and what differs, for a flag *sealed-unconfirmed* that names `act` (maintenance M0-15).
+    fn unconfirmed(
+        &self,
+        wiki: &WikiRecord,
+        act: Option<&str>,
+    ) -> Result<UnconfirmedSeal, RecoveryError> {
+        let p = &self.parts;
+        let differing = p
+            .witnesses
+            .differences(&wiki.id)
+            .map_err(|e| witness_error("prikk worktree-status", e))?;
+        let accepted = match act.and_then(AcceptanceId::parse) {
+            Some(id) => p
+                .acceptances
+                .acceptance_entry(&id)?
+                .map(|entry| (id, entry.acceptance.proposal)),
+            None => None,
+        };
+        let (act, proposal) = match accepted {
+            Some((id, proposal)) => (Some(ActRef::Acceptance(id)), Some(proposal)),
+            None => (act.and_then(SystemActId::parse).map(ActRef::System), None),
+        };
+        Ok(UnconfirmedSeal {
+            act,
+            proposal,
+            differing,
+        })
+    }
+
     fn gather(
         &self,
         wiki: &WikiRecord,
@@ -731,6 +760,7 @@ impl Recovery {
                 retirement_unfinished: None,
                 closed_views: Vec::new(),
                 worktree: None,
+                unconfirmed: None,
                 locks: Vec::new(),
                 foreign: processes::foreign(&table, &repo, std::process::id()),
                 lease_held,
@@ -794,9 +824,31 @@ impl Recovery {
                     .collect()
             },
         );
+        let worktree = if torn || cleanup_pending.is_some() {
+            // prikk refuses to compare a worktree over a torn log; the plan puts it back after the discard. It
+            // refuses over a publication that is not finished too; the plan puts it back after the seal.
+            None
+        } else {
+            Some(
+                p.witnesses
+                    .worktree(&wiki.id)
+                    .map_err(|e| witness_error("prikk worktree-status", e))?,
+            )
+        };
+        let flag = p.acts.recovery_flag(&wiki.id)?;
+        // A change signed and not confirmed over a worktree that differs: the plan names it (M0-15).
+        let unconfirmed = match &flag {
+            Some(f)
+                if f.reason == RecoveryReason::SealedUnconfirmed
+                    && worktree.is_some_and(|s| !s.clean) =>
+            {
+                Some(self.unconfirmed(wiki, f.act.as_deref())?)
+            }
+            _ => None,
+        };
         Ok(Witness {
             wiki: wiki.id.clone(),
-            flag: p.acts.recovery_flag(&wiki.id)?,
+            flag,
             dead_holder: dead,
             interrupted_recoveries: p
                 .acts
@@ -811,17 +863,8 @@ impl Recovery {
             retirement,
             retirement_unfinished,
             closed_views,
-            worktree: if torn || cleanup_pending.is_some() {
-                // prikk refuses to compare a worktree over a torn log; the plan puts it back after the discard. It
-                // refuses over a publication that is not finished too; the plan puts it back after the seal.
-                None
-            } else {
-                Some(
-                    p.witnesses
-                        .worktree(&wiki.id)
-                        .map_err(|e| witness_error("prikk worktree-status", e))?,
-                )
-            },
+            worktree,
+            unconfirmed,
             locks: p
                 .witnesses
                 .locks(&wiki.id)
@@ -1697,6 +1740,7 @@ fn build_empty(wiki: &WikiId) -> Plan {
         steps: Vec::new(),
         stop: None,
         notes: Vec::new(),
+        unrecorded: Vec::new(),
         discard_unused: None,
     }
 }

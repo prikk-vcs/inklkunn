@@ -208,3 +208,56 @@ pub fn assert_an_acceptance_on_a_cut_chain_by_this_prikk(
     assert!(repository_unchanged, "{version:?}: something was written");
     assert_eq!(queued, 0, "{version:?}");
 }
+
+/// [`prikk_057`], as a prikk whose `init` makes a repository **below format 10** (maintenance M0-13): from 0.62.0 a
+/// stand-in written into `dir` asks for format 9 (0.63.0 makes 10 unasked); an older one's own `init` is already below.
+pub fn prikk_057_making_a_format_below_10(dir: &std::path::Path) -> Option<PathBuf> {
+    let Some(prikk) = prikk_where(|v| v >= (0, 57, 0)) else {
+        println!("skipping: prikk 0.57.0 or newer not found");
+        return None;
+    };
+    let version =
+        inklkunn_prikk::probe_version(prikk.as_os_str()).expect("prikk's version is read");
+    let stand_in = dir.join("prikk");
+    let real = prikk.display();
+    // Before 0.62.0 there is no flag to ask with: the stand-in is then the same prikk.
+    let asked = if version < (0, 62, 0) {
+        String::new()
+    } else {
+        format!(
+            "if [ \"$1\" = init ]; then shift; exec '{real}' init --repository-format 9 \"$@\"; fi\n"
+        )
+    };
+    std::fs::write(
+        &stand_in,
+        format!("#!/bin/sh\n{asked}exec '{real}' \"$@\"\n"),
+    )
+    .expect("the stand-in");
+    std::fs::set_permissions(
+        &stand_in,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .expect("executable");
+    Some(stand_in)
+}
+
+/// Asserts the word recovery stops with after a `commit` left a file out and the seal could not be confirmed
+/// (maintenance M0-15): from 0.57.0 prikk's `doctor` reports the commit-index itself, and recovery stops on that; an
+/// older `doctor` reports nothing, and the stop is inklkunn's own.
+pub fn assert_the_stop_after_a_left_out_edit(prikk: &std::path::Path, stop: Option<&str>) {
+    let version =
+        inklkunn_prikk::probe_version(prikk.as_os_str()).expect("prikk's version is read");
+    let word = if version < (0, 57, 0) {
+        "sealed-worktree-differs"
+    } else {
+        "doctor-trouble"
+    };
+    assert_eq!(stop, Some(word), "{version:?}");
+}
+
+/// Asserts that the repository's format marker is a number below 10: the older, unanchored trust chain.
+pub fn assert_marker_is_below_10(repo: &std::path::Path) {
+    let marker = std::fs::read_to_string(repo.join(".prikk/FORMAT")).expect("a marker");
+    let format: u64 = marker.trim().parse().expect("a number");
+    assert!(format < 10, "format {format}");
+}

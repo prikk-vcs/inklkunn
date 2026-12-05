@@ -1,5 +1,6 @@
 //! What an acceptance **through core** comes to over a repository that was changed outside inklkunn: a branch closed by
-//! hand (maintenance M0-8) and a trust chain that was cut (M0-9: written to or not by the format). The real prikk, the real signer, driver, records and
+//! hand (maintenance M0-8) and a trust chain that was cut (M0-9: written to or not by the format), and what recovery
+//! then does with a patch that stayed queued (M0-13) and with a seal that could not be confirmed (M0-15). The real prikk, the real signer, driver, records and
 //! acceptor; it is here and not in `inklkunn-core` because only this crate may spawn a process (the boundary gate).
 //! Self-skips with a visible line when prikk is not on `PATH`.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -19,8 +20,9 @@ use inklkunn_core::proposal::{ProposalEdit, ProposalService, QuotaConfig};
 use inklkunn_core::{
     AcceptFailure, AcceptStep, AcceptanceParts, Authorizer, CheckOutcome, IdentityAuthority,
     KeyAuthority, LeaseConfig, Principal, ProposalAcceptor, ReadConfig, ReadError, ReadService,
-    Recover, Recovery, RecoveryMode, RecoveryParts, Signer, SignerConfig, StoreAuthz, StoreLedger,
-    SystemActs, Verifier, WikiLeases, Witnesses, WriteLeases, create_wiki,
+    Recover, Recovery, RecoveryMode, RecoveryOutcome, RecoveryParts, RecoveryReport, Signer,
+    SignerConfig, StoreAuthz, StoreLedger, SystemActs, Verifier, WikiLeases, Witnesses,
+    WriteLeases, create_wiki,
 };
 use inklkunn_prikk::{Admission, PrikkCli, Sandbox, Storage};
 use inklkunn_store::{
@@ -381,7 +383,7 @@ impl World {
         verifier.check_unthrottled(&self.wiki)
     }
 
-    fn plan(&self) -> Vec<String> {
+    fn recovery(&self) -> Recovery {
         Recovery::new(RecoveryParts {
             acceptances: self.store.clone(),
             acts: self.store.clone(),
@@ -393,9 +395,16 @@ impl World {
             layout: self.layout.clone(),
             audit: self.store.clone(),
         })
-        .recover(&self.wiki, RecoveryMode::PlanOnly)
-        .expect("a plan")
-        .lines()
+    }
+
+    fn recover(&self, mode: RecoveryMode) -> RecoveryReport {
+        self.recovery()
+            .recover(&self.wiki, mode)
+            .expect("recovery answers")
+    }
+
+    fn plan(&self) -> Vec<String> {
+        self.recover(RecoveryMode::PlanOnly).lines()
     }
 }
 
@@ -622,4 +631,207 @@ fn an_acceptance_whose_chain_is_cut_under_the_signer_writes_nothing_on_an_anchor
         return;
     };
     an_acceptance_on_a_cut_chain(prikk, "chain-under", Cut::UnderTheSigner);
+}
+
+/// Without `.prikk/cache/`, which a read of prikk's may rewrite and which holds no history, queue or trust.
+fn without_prikks_caches(mut files: BTreeMap<PathBuf, Vec<u8>>) -> BTreeMap<PathBuf, Vec<u8>> {
+    files.retain(|path, _| !path.to_string_lossy().contains("/.prikk/cache/"));
+    files
+}
+
+/// A patch queued over a cut chain on a wiki below format 10 (M0-9's row) is never sealed and never dropped (M0-13):
+/// recovery stops, names the patch and the proposal, and changes nothing.
+fn a_patch_queued_over_a_cut_chain_is_left_queued_and_named(prikk: PathBuf, tag: &str) {
+    let Some(w) = World::new(prikk, tag) else {
+        return;
+    };
+    prikk_probes::assert_marker_is_below_10(&w.repo);
+    let pending = w.propose("heads/main", "One.", "Uno.");
+    cut_the_chain(&w.repo);
+    w.reads.forget_wiki(&w.wiki);
+    let said = w.accept(&pending);
+    let Err(AcceptFailure::Incomplete {
+        acceptance,
+        flagged: true,
+        ..
+    }) = &said
+    else {
+        panic!("{said:?}");
+    };
+    let queued = w.storage.status(&w.repo).unwrap().queue;
+    assert_eq!(queued.count, 1);
+    let named = format!(
+        "the queued patch {} is the change of proposal {pending} (acceptance {acceptance}); recovery has not sealed it and does not remove it",
+        queued.patches.first().expect("one patch").patch_id
+    );
+    let before = without_prikks_caches(w.files());
+    for mode in [RecoveryMode::PlanOnly, RecoveryMode::Run] {
+        let report = w.recover(mode);
+        let lines = report.lines();
+        assert!(report.plan.stop.is_some(), "{lines:#?}");
+        assert!(
+            report.plan.steps.is_empty() && report.done.is_empty(),
+            "{lines:#?}"
+        );
+        assert!(lines.iter().any(|l| l.contains(&named)), "{lines:#?}");
+    }
+    assert!(matches!(
+        w.recover(RecoveryMode::Run).outcome,
+        RecoveryOutcome::Stopped { .. }
+    ));
+    assert_eq!(
+        without_prikks_caches(w.files()),
+        before,
+        "nothing was written"
+    );
+    assert_eq!(w.storage.status(&w.repo).unwrap().queue.count, 1);
+    assert_eq!(w.state(&pending), ProposalState::HeldForReview);
+    assert!(w.flagged());
+}
+
+#[test]
+fn a_patch_queued_over_a_cut_chain_is_left_queued_and_named_on_a_prikk_before_0_57_0() {
+    let Some(prikk) = prikk_probes::prikk_older_than_057() else {
+        return;
+    };
+    a_patch_queued_over_a_cut_chain_is_left_queued_and_named(prikk, "queued-old");
+}
+
+#[test]
+fn a_patch_queued_over_a_cut_chain_is_left_queued_and_named_on_prikk_0_57_0_and_newer() {
+    let dir = dir_under(&std::env::temp_dir(), "queued-new-prikk");
+    let Some(stand_in) = prikk_probes::prikk_057_making_a_format_below_10(&dir.0) else {
+        return;
+    };
+    a_patch_queued_over_a_cut_chain_is_left_queued_and_named(stand_in, "queued-new");
+}
+
+/// A `commit` that leaves a file out (prikk's modification-time defect: a stand-in puts the old time back on one file
+/// just before it), then the seal and its `verify`: the change is signed and not confirmed. Recovery restores nothing
+/// over the file that differs, names it and the proposal, and keeps the flag; the plan that is recorded names no path.
+/// What it then tells the operator to do ends with a wiki that takes changes again (M0-15).
+fn a_left_out_edit_is_not_restored_over(real: PathBuf, tag: &str) {
+    let ctl = dir_under(&std::env::temp_dir(), &format!("{tag}-ctl"));
+    let stand_in = ctl.0.join("prikk");
+    std::fs::write(
+        &stand_in,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = commit ] && [ -f '{c}/time' ]; then touch -r '{c}/time' pages/Home.md; rm '{c}/time'; fi\nexec '{p}' \"$@\"\n",
+            c = ctl.0.display(),
+            p = real.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let Some(w) = World::new(stand_in, tag) else {
+        return;
+    };
+    let edit = ProposalEdit {
+        summary: "Two files".to_owned(),
+        files: vec![
+            FileChange {
+                path: "pages/Home.md".to_owned(),
+                text: Some(HOME.replace("One.", "Uno.")),
+            },
+            FileChange {
+                path: "pages/Other.md".to_owned(),
+                text: Some("---\ntitle: Other\nid: p-other\n---\n\nOther.\n".to_owned()),
+            },
+        ],
+        ..ProposalEdit::default()
+    };
+    let who = w.who(&w.contributor);
+    let draft = w.proposals.create(&who, &w.wiki, None, edit).unwrap();
+    let pending = w.proposals.submit(&who, &w.wiki, &draft.id).unwrap().id;
+    // The cache holds the page as it is now (0.57.0 and later keep no entry for a file just written, so one is asked
+    // for; an older prikk has no such flag, and keeps the entry from its own commit).
+    let _ = Command::new(&real)
+        .args(["doctor", "--rebuild-caches"])
+        .current_dir(&w.repo)
+        .output()
+        .unwrap();
+    let was = std::fs::metadata(w.repo.join("pages/Home.md"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    std::fs::File::create(ctl.0.join("time"))
+        .unwrap()
+        .set_modified(was)
+        .unwrap();
+
+    w.accept(&pending).expect("signed");
+    assert!(w.flagged());
+    let page = || std::fs::read_to_string(w.repo.join("pages/Home.md")).unwrap();
+    let in_history = || {
+        let out = Command::new(&real)
+            .args(["cat", "--ref", "heads/main", "--path", "pages/Home.md"])
+            .current_dir(&w.repo)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        out.stdout
+    };
+    assert!(page().contains("Uno."));
+    assert_eq!(in_history(), HOME.as_bytes(), "the edit was left out");
+
+    for mode in [RecoveryMode::PlanOnly, RecoveryMode::Run] {
+        let report = w.recover(mode);
+        let lines = report.lines();
+        prikk_probes::assert_the_stop_after_a_left_out_edit(
+            &real,
+            report.plan.stop.map(|s| s.as_str()),
+        );
+        assert!(
+            report.plan.steps.is_empty() && report.done.is_empty(),
+            "{lines:#?}"
+        );
+        for said in [
+            format!("signed and not confirmed: proposal {pending} (acceptance "),
+            "differs from heads/main: \"pages/Home.md\" (modified)".to_owned(),
+            "`prikk cat --ref heads/main --path <path>`".to_owned(),
+        ] {
+            assert!(
+                lines.iter().any(|l| l.contains(&said)),
+                "{said}: {lines:#?}"
+            );
+        }
+    }
+    assert!(page().contains("Uno."), "nothing was restored over it");
+    assert!(w.flagged());
+    let kept = w.store.recovery_acts(&w.wiki.id).unwrap();
+    assert!(
+        !kept.is_empty() && kept.iter().all(|e| !e.act.plan.contains("pages/Home.md")),
+        "{kept:#?}"
+    );
+
+    // What the note says to do, done by hand; then the missing part is proposed again.
+    std::fs::write(w.repo.join("pages/Home.md"), in_history()).unwrap();
+    let report = w.recover(RecoveryMode::Run);
+    assert!(
+        matches!(report.outcome, RecoveryOutcome::Recovered),
+        "{:#?}",
+        report.lines()
+    );
+    assert!(!w.flagged());
+    w.reads.forget_wiki(&w.wiki);
+    let again = w.propose("heads/main", "One.", "Uno.");
+    w.accept(&again).expect("signed");
+    assert!(!w.flagged());
+    assert!(String::from_utf8(in_history()).unwrap().contains("Uno."));
+}
+
+#[test]
+fn a_left_out_edit_is_not_restored_over_on_the_first_prikk_on_path() {
+    let Some(prikk) = prikk_probes::prikk_first() else {
+        return;
+    };
+    a_left_out_edit_is_not_restored_over(prikk, "left-first");
+}
+
+#[test]
+fn a_left_out_edit_is_not_restored_over_on_prikk_0_57_0_and_newer() {
+    let Some(prikk) = prikk_probes::prikk_057() else {
+        return;
+    };
+    a_left_out_edit_is_not_restored_over(prikk, "left-057");
 }

@@ -51,6 +51,11 @@ refused call says `prikk says the repository is damaged: integrity error: the tr
 `inklkunn wiki recover <wiki> --plan` stops at `doctor-trouble`. `prikk doctor`, run in the wiki's repository, says what
 it found and the way out; otherwise restore the server from a backup.
 
+**A wiki older than format 10** has no such check on the way in: with its trust files lost, an acceptance can leave its
+change queued (the wiki is flagged at once, and nothing is sealed). `wiki recover <wiki> --plan` stops, and a note names
+the queued patch and the proposal it came from. Recovery neither seals that patch nor removes it, and the proposal still
+holds the change. Do not seal it by hand.
+
 **The same words from a prikk that reads that format are not this case.** If prikk 0.57.0 or later says
 `unsupported format version: 8`, or any prikk names a number it is not known to refuse (`99`, say), the format marker is
 damaged or unknown, and the next section applies: the wiki is flagged and nothing is called intact.
@@ -239,9 +244,31 @@ either rewrites the history or puts an unaccepted change into it:
 The other STOP words (`queued-patch-is-not-the-act`, `published-block-is-not-the-act`, `several-queued`,
 `several-acts`, `tip-moved`, `interrupted-state`, `doctor-trouble`, `unknown-lock`, `foreign-process`,
 `history-unreadable`, and those of the sections below: `retirement-unfinished`,
-`cleanup-beside-trust-findings`, `view-creation-unclear`, `format-marker` and `ref-candidates`) are printed with their meaning by `inklkunn wiki recover <wiki> --plan`. Each one is a state
+`cleanup-beside-trust-findings`, `view-creation-unclear`, `format-marker`, `ref-candidates` and
+`sealed-worktree-differs`) are printed with their meaning by `inklkunn wiki recover <wiki> --plan`. Each one is a state
 where the witnesses disagree or recovery has no answer; the principle is the same: read, export, decide, and do not
 guess. Two states have no word, because recovery cannot even read them; they are the next two sections.
+
+## STOP `sealed-worktree-differs`: signed, not confirmed, and the files differ
+
+**What you see.** The wiki is flagged *sealed-unconfirmed* (a change was signed and the check after it did not pass), and
+`inklkunn wiki recover <wiki> --plan` ends with `STOP`. Its notes name the proposal that was signed and each path in the
+repository that differs from what the view holds. From prikk 0.57.0 the word is `doctor-trouble`, because `prikk doctor`
+reports the difference itself; with an older prikk it is `sealed-worktree-differs`. The notes are the same.
+
+**Why recovery stops.** The history may hold less than what was accepted, and the files may be the only other copy of the
+rest. One known cause is prikk leaving an edited file out of a `commit` when its size and modification time did not
+change. Restoring the files to the view would hide that, so recovery restores nothing and keeps the flag.
+
+**How to go on.**
+
+1. Read the proposal the note names: it holds the whole change.
+2. In the wiki's repository, put each named path back to what the view holds:
+   `prikk cat --ref <view> --path <path>`, written over the file. A file the view does not hold is removed.
+3. Run `inklkunn wiki recover <wiki>` again.
+4. Propose again what the history lacks, and accept it.
+
+The notes are printed for you and are not kept in the recorded plan, which names no page.
 
 ## A `seal` that was killed after it published its block: finished by recovery
 
