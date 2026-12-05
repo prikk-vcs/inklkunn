@@ -270,6 +270,12 @@ change. Restoring the files to the view would hide that, so recovery restores no
 
 The notes are printed for you and are not kept in the recorded plan, which names no page.
 
+**Two known limits.** Each needs prikk to have left a file out at the same time. If the service is killed between the
+`seal` and the check after it, the wiki is flagged for another reason, and a second run of recovery can restore over the
+file. If the log is torn or a publication is unfinished, the files are not compared until that is repaired, and the
+restore that follows does not ask why the wiki was flagged. In either case, if a change looks partly missing, read its
+proposal and propose the missing part again.
+
 ## A `seal` that was killed after it published its block: finished by recovery
 
 Not a stop, and nothing for you to do: this is what recovery does by itself, so that you know what its plan means.
