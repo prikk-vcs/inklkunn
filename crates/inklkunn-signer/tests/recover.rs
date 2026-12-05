@@ -90,6 +90,7 @@ fn account(name: &str) -> Actor {
 fn write_standin(ctl: &Path, real: &Path) -> PathBuf {
     let script = format!(
         r#"#!/bin/sh
+[ -n "$INKLKUNN_SETTLE" ] && exit 0
 CTL="{ctl}"
 verb="$1"
 # A seed directory that cannot be removed afterwards (the signer cannot remove what is not writable), for `ref` as a
@@ -129,7 +130,27 @@ exec "{real}" "$@"
     let path = ctl.join("prikk");
     std::fs::write(&path, script).expect("stand-in");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    settle(&path);
     path
+}
+
+/// Wait until `script` can be executed (M0-20's cause, met again here under prikk 0.61.0: *Text file busy*). A process started by
+/// fork by another test thread holds a copy of the descriptor this thread wrote the stand-in through until it execs, and the kernel
+/// refuses to execute a file that is open for writing anywhere. The stand-in ends at once when `INKLKUNN_SETTLE` is set, so
+/// one execution that succeeds proves that none of those copies is left.
+fn settle(script: &Path) {
+    for _ in 0..5000 {
+        let busy = std::process::Command::new(script)
+            .env("INKLKUNN_SETTLE", "1")
+            .stdin(std::process::Stdio::null())
+            .status()
+            .is_err_and(|e| e.raw_os_error() == Some(26));
+        if !busy {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("{} stayed busy for five seconds", script.display());
 }
 
 struct Fixture {
