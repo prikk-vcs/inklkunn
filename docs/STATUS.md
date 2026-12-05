@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; M0-12 and M0-16 with the dev team; the prikk letter with the owner; RFC 013 being written; prikk 0.63.0 measured** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; M0-17 – M0-20 with the dev team; the prikk letter with the owner; RFC 013 being written; prikk 0.63.0 measured** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1273,6 +1273,16 @@
 
 - **2026-12-05 — the owner approved the six messages** (M0-12, M0-16) as proposed, with 閉じる kept. The owner's lists
   moved to `.git-exclude/tasks/owner/` (`ja-review/` is gone).
+
+- **2026-12-05 — M0-12 and M0-16 Approved** (`be4aaef2` on `main`; CI green on its second attempt, run 47514037874).
+  - The six owner-approved messages are built, and the rules are read from a closed default view.
+  - **CI's first attempt failed in a flaky test** of `inklkunn-fetch` (and so did `8b79e11e`'s run, which the architect did
+    not watch). M0-20 finds why.
+  - **Next, the last of R-0, by 2026-12-09:**
+    - M0-17: *your role* is never the answer when the facts could not be read;
+    - M0-18: a closed default view's remaining pages;
+    - M0-19: a false line on the hide form;
+    - M0-20: the flaky test.
 
 ## Pending on the owner
 

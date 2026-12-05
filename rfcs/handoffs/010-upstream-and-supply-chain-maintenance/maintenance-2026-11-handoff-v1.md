@@ -1624,3 +1624,52 @@ Build both in the one request due 2026-12-09.
 **The owner's lists now live in `.git-exclude/tasks/owner/`** (the owner, 2026-12-05: too many subdirectories are noise).
 `.git-exclude/ja-review/` is gone. Its files were moved there, and every reference was repointed. Write the next
 *messages since* list there. Do not make the old directory again (your `tmp/dev/jadelta*.py` scripts still name it).
+
+## M0-12 and M0-16 Approved; M0-17 – M0-20, the last of R-0 (2026-12-05; by 2026-12-09)
+
+M0-12 and M0-16 are **Approved** (`be4aaef2`, pushed to `main` by its sha; green on its second attempt, run 47514037874 (the first failed in a flaky test: M0-20);
+`.git-exclude/reviewed/0.7.0-r0-m12-m16-review-result.md`).
+- The six messages are word for word as the owner approved them, checked by script against 0.6.0.
+- The architect's run: 3,708 tests in `inklkunn-signer`, `inklkunn-core` and `inklkunn-web` pass on prikk 0.54.0 and 0.63.0.
+
+### M0-17 — *Your role* is never the answer when the facts could not be read (Medium)
+
+- **The root:** `Authorizer::write_refusal` begins `self.facts(…).ok()?`, so a failure to read the facts becomes *no
+  reason*, and the page falls to `NotAllowed`. M0-8's closed default view and M0-9's cut chain are the same gap.
+- **The rule:** *your role* only when the rules were read and deny. Otherwise, in an existing message:
+  - known damage (`TrustChainDamaged`, a damaged marker): *the wiki needs recovery*;
+  - else: *could not be done now*.
+- Say if this tells an anonymous visitor more than the pages already do. If no existing message is true for a case,
+  propose words for the owner.
+- **Tests:**
+  - the authorizer with `.with_rules` over the real prikk, with a cut chain at format 10;
+  - M0-9's tests rebuilt on `.with_rules`;
+  - the HTTP check by hand after a restart.
+
+### M0-18 — A closed default view's remaining pages say *closed* (Low)
+
+- Search, `/-/links/{title}`, the rule-change form, `/-/changes` and `/-/views` show the closed page with the approved
+  messages. The sitemap answers a plain 404.
+- The guide's *waiting does not help* goes.
+
+### M0-19 — The hide form shows no false line (Low)
+
+For `TipContent` and `TipUnresolved`, `tombstone/form.rs` no longer passes `NoSuchPart`'s message. No new words unless the
+form needs a line; if it does, propose them.
+
+### M0-20 — A flaky test in CI (Low)
+
+`inklkunn-fetch`'s `the_real_curl_is_the_command_the_wrapper_runs_with_exactly_the_configured_ceiling` failed on GitHub
+in two of the last three runs: on `8b79e11e` (documents only) and on `be4aaef2`'s first attempt (run 47514037874). It
+failed on a different iteration each time, with `prlimit.args` empty (`[]`): the recording wrapper never ran. The rerun
+passed, and it passes 5 of 5 here.
+
+- **A likely cause, for you to confirm:** the test writes its wrapper script and executes it at once. Another test thread
+  that forks at that moment holds the script's write descriptor, so the exec fails with *text file busy* (`ETXTBSY`)
+  before the wrapper runs.
+- **Find the cause, and make the test deterministic.** For example, write the script and close it before any spawn
+  (a lock around write-then-exec), or retry the spawn on `ETXTBSY` in the test helper only. Say whether production code
+  can meet the same race (the fetcher spawns `prlimit`, which the operator installs, so it should not).
+
+**Load:** M0-17 is prikk-facing, so five passes and the floor under rule 8, with 0.63.0 among them. **Push nothing.**
+After this request R-0 closes.
