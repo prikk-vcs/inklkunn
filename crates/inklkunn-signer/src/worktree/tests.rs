@@ -338,3 +338,90 @@ fn removing_what_is_not_there_or_not_a_file_is_refused() {
     assert!(applied.delete(&tmp.0, "pages/Missing.md").is_err());
     assert!(applied.delete(&tmp.0, "pages/Sub").is_err());
 }
+
+fn time_of(p: &Path) -> SystemTime {
+    std::fs::metadata(p).unwrap().modified().unwrap()
+}
+
+fn set_time(p: &Path, to: SystemTime) {
+    std::fs::File::options()
+        .write(true)
+        .open(p)
+        .unwrap()
+        .set_modified(to)
+        .unwrap();
+}
+
+/// A time a filesystem can hold exactly, whatever it keeps of the fraction.
+const THEN: u64 = 1_700_000_000;
+
+/// Maintenance M0-14: a file written, or put back, that would have the size and time of the file it replaces gets a
+/// time 2 s earlier; one that would not is left as written. The clock is stood still to make the two meet.
+#[test]
+fn a_write_that_would_look_like_the_file_it_replaces_is_moved_earlier_and_another_is_left() {
+    let then = SystemTime::UNIX_EPOCH + Duration::from_secs(THEN);
+    let two = Duration::from_secs(2);
+    let d = temp("stamp");
+    let root = &d.0;
+    std::fs::create_dir_all(root.join("pages")).unwrap();
+    let page = root.join("pages/Home.md");
+    // (what is there, its time, what is written, the time the write must be left with)
+    for (had, had_at, written, left_at) in [
+        // the same size at the same time: moved
+        ("AAAA", then, "BBBB", then - two),
+        // the same time, another size: left
+        ("AAAA", then, "BBBBB", then),
+        // the same size, another time: left
+        ("AAAA", then - Duration::from_secs(60), "BBBB", then),
+    ] {
+        std::fs::write(&page, had).unwrap();
+        set_time(&page, had_at);
+        let mut applied = Applied {
+            clock_stands_at: Some(then),
+            ..Applied::default()
+        };
+        applied
+            .write(root, "pages/Home.md", written.as_bytes())
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&page).unwrap(), written);
+        assert_eq!(time_of(&page), left_at, "{had} -> {written}");
+    }
+    // Nothing is replaced: nothing to be told from.
+    let mut applied = Applied {
+        clock_stands_at: Some(then),
+        ..Applied::default()
+    };
+    applied.write(root, "pages/New.md", b"CCCC").unwrap();
+    assert_eq!(time_of(&root.join("pages/New.md")), then);
+}
+
+/// The same for what `undo` puts back: the file it replaces is the one the change wrote.
+#[test]
+fn a_file_put_back_is_told_from_the_one_it_replaces() {
+    let then = SystemTime::UNIX_EPOCH + Duration::from_secs(THEN);
+    let two = Duration::from_secs(2);
+    let d = temp("stamp-undo");
+    let root = &d.0;
+    std::fs::create_dir_all(root.join("pages")).unwrap();
+    let page = root.join("pages/Home.md");
+    for (written, written_at, back_at) in [
+        // the file to be replaced has the size and the time the restore would get: moved
+        ("BBBB", then, then - two),
+        // another size: left
+        ("BBBBB", then, then),
+        // another time: left
+        ("BBBB", then - Duration::from_secs(60), then),
+    ] {
+        std::fs::write(&page, "AAAA").unwrap();
+        set_time(&page, then - Duration::from_secs(600));
+        let mut applied = Applied::default();
+        applied
+            .write(root, "pages/Home.md", written.as_bytes())
+            .unwrap();
+        set_time(&page, written_at);
+        applied.clock_stands_at = Some(then);
+        assert!(applied.undo());
+        assert_eq!(std::fs::read_to_string(&page).unwrap(), "AAAA");
+        assert_eq!(time_of(&page), back_at, "{written} -> AAAA");
+    }
+}

@@ -12,11 +12,15 @@
 //!   kept; [`Applied::undo`] puts the worktree back (the caller undoes renames with prikk, which cancels a
 //!   declaration moved back: ledger PK-29). A change that fails before `commit` leaves the worktree as it
 //!   was found, or says plainly that it could not.
+//! - **A file written never keeps the size and time of the file it replaces** (maintenance M0-14; see
+//!   [`keep_apart`]), so that prikk's `commit` cannot take it for unchanged.
 
 use std::collections::HashSet;
+use std::fs::{File, Metadata};
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use crate::accept::PreparedChange;
 
@@ -179,6 +183,36 @@ pub(crate) struct Applied {
     done: Vec<Done>,
     /// Directories this change created, outermost first.
     made_dirs: Vec<PathBuf>,
+    /// In a test, the time every file written gets, as a filesystem whose clock has not moved would give it.
+    #[cfg(test)]
+    pub(crate) clock_stands_at: Option<SystemTime>,
+}
+
+/// A file's size and modification time.
+type Stamp = (u64, SystemTime);
+
+fn stamp(m: &Metadata) -> Option<Stamp> {
+    m.modified().ok().map(|time| (m.len(), time))
+}
+
+/// How much earlier [`keep_apart`] sets a time: past a filesystem that keeps whole seconds, or two.
+const KEPT_APART: Duration = Duration::from_secs(2);
+
+/// `written` has just taken the place of a file that had `replaced`: if it has the same size and time, its time is set
+/// [`KEPT_APART`] earlier (never later: a time in the future reads to other tools as a skewed clock).
+///
+/// **Why** (prikk's letter of 2026-12-05; measured on 0.54.0 to 0.63.0, maintenance M0-11): prikk's `commit` takes a
+/// file whose size and modification time are the ones it last saw for unchanged, and leaves the edit out of the commit.
+/// A write within one tick of the filesystem's clock, or on a filesystem that keeps whole seconds, can have both. This
+/// stays when the floor reaches 0.64.0, which fixes it: it costs a `stat`, and such a filesystem is not prikk's to fix.
+fn keep_apart(written: &File, replaced: Option<Stamp>) -> std::io::Result<()> {
+    if let Some((len, time)) = replaced
+        && stamp(&written.metadata()?) == Some((len, time))
+        && let Some(earlier) = time.checked_sub(KEPT_APART)
+    {
+        written.set_modified(earlier)?;
+    }
+    Ok(())
 }
 
 /// One thing done to a worktree.
@@ -241,6 +275,10 @@ impl Applied {
         if let Some(parent) = dest.parent() {
             self.make_dirs(root, parent)?;
         }
+        let replaced = std::fs::symlink_metadata(&dest)
+            .ok()
+            .as_ref()
+            .and_then(stamp);
         let tmp = dest.with_file_name(format!(
             ".{}.inklkunn-tmp-{}",
             dest.file_name().and_then(|n| n.to_str()).unwrap_or("f"),
@@ -253,6 +291,11 @@ impl Applied {
                 .mode(0o644)
                 .open(&tmp)?;
             f.write_all(bytes)?;
+            #[cfg(test)]
+            if let Some(now) = self.clock_stands_at {
+                f.set_modified(now)?;
+            }
+            keep_apart(&f, replaced)?;
             f.sync_all()?;
             std::fs::rename(&tmp, &dest)
         })();
@@ -327,9 +370,24 @@ impl Applied {
     /// `false` if anything could not be restored (the caller then says recovery is needed).
     pub(crate) fn undo(self) -> bool {
         let mut ok = true;
+        #[cfg(test)]
+        let clock_stands_at = self.clock_stands_at;
         for done in self.done.into_iter().rev() {
             let r = match done {
-                Done::File(path, Some(bytes)) => std::fs::write(&path, bytes),
+                Done::File(path, Some(bytes)) => {
+                    let replaced = std::fs::symlink_metadata(&path)
+                        .ok()
+                        .as_ref()
+                        .and_then(stamp);
+                    File::create(&path).and_then(|mut f| {
+                        f.write_all(&bytes)?;
+                        #[cfg(test)]
+                        if let Some(now) = clock_stands_at {
+                            f.set_modified(now)?;
+                        }
+                        keep_apart(&f, replaced)
+                    })
+                }
                 Done::File(path, None) => match std::fs::remove_file(&path) {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                     other => other,
