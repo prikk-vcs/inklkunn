@@ -125,6 +125,11 @@ pub const CATALOG: &[Entry] = &[
     msg("unchecked.body", "Try again in a little while."),
     msg("no_view.heading", "There is no such view"),
     msg("no_view.body", "This wiki has no view called {view}."),
+    msg("closed_view.heading", "This view is closed"),
+    msg(
+        "closed_view.body",
+        "The view {view} was closed outside the wiki, so its pages are not shown.",
+    ),
     msg("invalid_title.heading", "That title cannot name a page"),
     msg(
         "invalid_title.body",

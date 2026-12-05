@@ -143,13 +143,6 @@ fn unavailable(
     })
 }
 
-fn no_such_view(wiki: WikiRecord, view: &str) -> Loaded {
-    Loaded::Shown(Shown::NoSuchView {
-        wiki: Box::new(wiki),
-        view: view.strip_prefix("heads/").unwrap_or(view).to_owned(),
-    })
-}
-
 fn load(
     services: &Services,
     headers: &HeaderMap,
@@ -206,7 +199,9 @@ fn load(
             b,
             comparison: Box::new(comparison),
         },
-        Err(ReadError::NoSuchView(view)) => no_such_view(wiki, &view),
+        Err(ReadError::NoSuchView(view)) => {
+            Loaded::Shown(crate::wiki::no_open_view(services, Box::new(wiki), &view))
+        }
         Err(e) => unavailable(services, wiki, "a comparison of views", e.log_kind()),
     }
 }
@@ -514,10 +509,9 @@ fn load_page(
             diff,
         },
         Ok(ViewPageOutcome::Absent) => PageLoaded::Absent(Box::new(wiki)),
-        Err(ReadError::NoSuchView(view)) => PageLoaded::Shown(Shown::NoSuchView {
-            wiki: Box::new(wiki),
-            view: view.strip_prefix("heads/").unwrap_or(&view).to_owned(),
-        }),
+        Err(ReadError::NoSuchView(view)) => {
+            PageLoaded::Shown(crate::wiki::no_open_view(services, Box::new(wiki), &view))
+        }
         Err(ReadError::InvalidTitle(_)) => PageLoaded::Shown(Shown::InvalidTitle {
             wiki: Box::new(wiki),
         }),

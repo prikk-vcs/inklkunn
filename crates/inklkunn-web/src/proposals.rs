@@ -244,6 +244,11 @@ pub(crate) fn refused_offering(
     if let ProposalError::Store(cause) = error {
         ctx.log(Line::warn(event::PROPOSAL_RECORDS_UNUSABLE).kind(cause.log_kind()));
     }
+    // A view that is not open is either closed or not there, and the page says which (maintenance M0-16).
+    if let ProposalError::NoSuchView(view) = error {
+        let wiki = Box::new(ctx.wiki.clone());
+        return crate::wiki::present(page, crate::wiki::no_open_view(&ctx.services, wiki, view));
+    }
     match words::refusal(page.t(), error) {
         None => crate::wiki::generic_not_found(page),
         Some(r) => {

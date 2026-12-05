@@ -63,6 +63,8 @@ struct State {
     extra_views: Vec<String>,
     /// The version (the block and the files) an extra view sits at, when it is not the newest.
     view_versions: BTreeMap<String, u64>,
+    /// Views closed outside the wiki, by full ref name: out of the open list, marked in the list of all.
+    closed_views: Vec<String>,
     /// The pages (paths) each change touched, by block id.
     touched: BTreeMap<String, Vec<String>>,
     /// How many times `show` was asked.
@@ -258,6 +260,11 @@ impl Fake {
         s.view_versions.insert(name.to_owned(), version);
     }
 
+    /// Close a view outside the wiki (`prikk branch close`), by its full ref name.
+    pub fn close_view(&self, full: &str) {
+        self.state().closed_views.push(full.to_owned());
+    }
+
     /// An older change of `view`, after the ones already added (so add the newest first).
     pub fn push_change(&self, view: &str, block: &str, message: &str) {
         self.state()
@@ -357,11 +364,12 @@ fn unsupported<T>(verb: &'static str) -> Result<T> {
 }
 
 impl Storage for Fake {
-    /// The double has no closed views: every view it has is open.
-    fn all_views(&self, repo: &Path) -> Result<Views> {
-        self.views(repo)
+    fn views(&self, repo: &Path) -> Result<Views> {
+        let mut all = self.all_views(repo)?;
+        all.views.retain(|v| !v.closed);
+        Ok(all)
     }
-    fn views(&self, _: &Path) -> Result<Views> {
+    fn all_views(&self, _: &Path) -> Result<Views> {
         let s = self.state();
         if let Some(e) = &s.fail_views {
             return Err(e.clone());
@@ -378,6 +386,9 @@ impl Storage for Fake {
             closed: false,
             current: false,
         }));
+        for view in &mut views {
+            view.closed = s.closed_views.contains(&view.name);
+        }
         Ok(Views {
             schema_version: "branch-list-v1".to_owned(),
             views,

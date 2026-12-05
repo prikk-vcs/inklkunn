@@ -157,6 +157,11 @@ pub const CATALOG: &[Entry] = &[
         "no_view.body",
         "この Wiki に「{view}」というビューはありません。",
     ),
+    msg("closed_view.heading", "このビューは閉じられています"),
+    msg(
+        "closed_view.body",
+        "ビュー「{view}」は Wiki を通さずに閉じられたため、ページは表示されません。",
+    ),
     msg(
         "invalid_title.heading",
         "そのタイトルはページの名前にできません",

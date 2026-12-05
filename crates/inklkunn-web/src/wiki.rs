@@ -460,6 +460,11 @@ pub(crate) enum Shown {
         wiki: Box<WikiRecord>,
         view: String,
     },
+    /// A view that was closed outside inklkunn (maintenance M0-16): the page says so, and nothing of the view is read.
+    ClosedView {
+        wiki: Box<WikiRecord>,
+        view: String,
+    },
     InvalidTitle {
         wiki: Box<WikiRecord>,
     },
@@ -470,6 +475,17 @@ pub(crate) enum Shown {
     NotChecked {
         wiki: Box<WikiRecord>,
     },
+}
+
+/// The page for a view the wiki has no open view of: **closed**, where it was closed outside inklkunn, and *no such view*
+/// otherwise. `view` is the full ref name.
+pub(crate) fn no_open_view(services: &Services, wiki: Box<WikiRecord>, view: &str) -> Shown {
+    let name = view.strip_prefix("heads/").unwrap_or(view).to_owned();
+    if services.read.view_is_closed(&wiki, view) {
+        Shown::ClosedView { wiki, view: name }
+    } else {
+        Shown::NoSuchView { wiki, view: name }
+    }
 }
 
 fn read_page(
@@ -568,10 +584,7 @@ fn read_page(
             problem,
         },
         Err(ReadError::InvalidTitle(_)) => Shown::InvalidTitle { wiki },
-        Err(ReadError::NoSuchView(view)) => Shown::NoSuchView {
-            wiki,
-            view: view.strip_prefix("heads/").unwrap_or(&view).to_owned(),
-        },
+        Err(ReadError::NoSuchView(view)) => no_open_view(services, wiki, &view),
         Err(ReadError::PageUnreadable(problem)) => Shown::Unreadable { wiki, problem },
         Err(ReadError::NotCheckedYet) => Shown::NotChecked { wiki },
         Err(ReadError::CouldNotBeReadNow(cause)) => {
@@ -756,6 +769,15 @@ pub(crate) fn present(page: &Page, shown: Shown) -> Response {
             StatusCode::NOT_FOUND,
             Key::NoViewHeading,
             vec![t.msg(Key::NoViewBody).with("view", &view).text()],
+            Vec::new(),
+            None,
+        ),
+        Shown::ClosedView { wiki, view } => notice(
+            page,
+            &wiki,
+            StatusCode::NOT_FOUND,
+            Key::ClosedViewHeading,
+            vec![t.msg(Key::ClosedViewBody).with("view", &view).text()],
             Vec::new(),
             None,
         ),

@@ -264,6 +264,9 @@ impl Held {
 pub(super) struct Tips {
     ttl: Duration,
     held: Mutex<HashMap<WikiId, Held>>,
+    /// The names of each wiki's **closed** views, held as long as the open ones: asked only for a view that is not open
+    /// (maintenance M0-16). Names alone: nothing of a closed view is read through them.
+    closed: Mutex<HashMap<WikiId, (Instant, Vec<String>)>>,
     /// The block each `(view, state id)` of a wiki belongs to, learned once per state id.
     blocks: Mutex<HashMap<WikiId, HashMap<ViewState, String>>>,
     /// The last answer's `(view, state id)` pairs whatever its age, and kept when the hold is forgotten: what
@@ -279,6 +282,7 @@ impl Tips {
         Tips {
             ttl,
             held: Mutex::new(HashMap::new()),
+            closed: Mutex::new(HashMap::new()),
             blocks: Mutex::new(HashMap::new()),
             last: Mutex::new(HashMap::new()),
             sizes: Mutex::new(HashMap::new()),
@@ -297,6 +301,27 @@ impl Tips {
                 .find(|(name, _)| name == view)
                 .map(|(name, state)| (name.clone(), state.clone())),
         )
+    }
+
+    /// Whether `view` is among the held names of closed views, if they are younger than the hold.
+    pub(super) fn fresh_closed(&self, wiki: &WikiId, view: &str) -> Option<bool> {
+        let closed = self.closed.lock().unwrap_or_else(PoisonError::into_inner);
+        let (_, names) = closed.get(wiki).filter(|(at, _)| at.elapsed() < self.ttl)?;
+        Some(names.iter().any(|name| name == view))
+    }
+
+    /// Hold the names of the closed views in a fresh `branch list --all` answer.
+    pub(super) fn hold_closed(&self, wiki: &WikiId, all: &Views) {
+        let names = all
+            .views
+            .iter()
+            .filter(|v| v.closed)
+            .map(|v| v.name.clone())
+            .collect();
+        self.closed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(wiki.clone(), (Instant::now(), names));
     }
 
     /// The names of the open views, from the held answer, if it is younger than the hold (correction L-1).
@@ -434,6 +459,10 @@ impl Tips {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(wiki);
+        self.closed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(wiki);
         self.blocks
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -449,6 +478,22 @@ impl Tips {
 }
 
 impl ReadService {
+    /// Is `view` (a full ref name) a view that was **closed** outside inklkunn (maintenance M0-16)? It is missing from
+    /// the open list as a view that never was is, and a page says which of the two it is. Only the list of names is read
+    /// (`branch list --all`), nothing of the view, and the answer is held as long as the open list is, so that
+    /// addresses naming views that are not there cost no call each. A list that cannot be read says no.
+    pub fn view_is_closed(&self, wiki: &WikiRecord, view: &str) -> bool {
+        if let Some(closed) = self.tips.fresh_closed(&wiki.id, view) {
+            return closed;
+        }
+        let repo = self.layout.repo_dir(&wiki.id);
+        let Ok(all) = self.storage.all_views(&repo) else {
+            return false;
+        };
+        self.tips.hold_closed(&wiki.id, &all);
+        all.views.iter().any(|v| v.name == view && v.closed)
+    }
+
     /// The tip of `view` (the wiki's default view when `None`). Held for [`ReadConfig::tip_ttl`](super::ReadConfig::tip_ttl): a
     /// held answer makes no prikk call. **The one place a [`Tip`] is made.**
     pub fn tip(&self, wiki: &WikiRecord, view: Option<&str>) -> Result<Tip, ReadError> {

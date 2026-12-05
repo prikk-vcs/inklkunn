@@ -156,10 +156,7 @@ fn load(
     let (tip, index) = match read {
         Ok(found) => found,
         Err(ReadError::NoSuchView(v)) => {
-            return Loaded::Shown(Shown::NoSuchView {
-                wiki: Box::new(wiki),
-                view: v.strip_prefix("heads/").unwrap_or(&v).to_owned(),
-            });
+            return Loaded::Shown(crate::wiki::no_open_view(services, Box::new(wiki), &v));
         }
         Err(e) => {
             Line::warn(event::KNOWLEDGE_CLAIMS_UNREADABLE)

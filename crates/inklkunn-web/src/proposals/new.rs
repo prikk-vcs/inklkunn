@@ -592,10 +592,7 @@ pub(super) fn read_failure(page: &Page, ctx: &Ctx, error: ReadError) -> Response
     let wiki = Box::new(ctx.wiki.clone());
     let shown = match error {
         ReadError::InvalidTitle(_) => Shown::InvalidTitle { wiki },
-        ReadError::NoSuchView(view) => Shown::NoSuchView {
-            wiki,
-            view: view.strip_prefix("heads/").unwrap_or(&view).to_owned(),
-        },
+        ReadError::NoSuchView(view) => crate::wiki::no_open_view(&ctx.services, wiki, &view),
         ReadError::PageUnreadable(problem) => Shown::Unreadable { wiki, problem },
         ReadError::NotCheckedYet => Shown::NotChecked { wiki },
         ReadError::CouldNotBeReadNow(cause) => {

@@ -202,6 +202,8 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `unchecked.body` | its sentence | "Try again in a little while." | "しばらくしてから、もう一度お試しください。" |
 | `no_view.heading` | the heading of the page shown for a view the wiki does not have | "There is no such view" | "そのビューはありません" |
 | `no_view.body` | its sentence; `{view}` is the name asked for | "This wiki has no view called {view}." | "この Wiki に「{view}」というビューはありません。" |
+| `closed_view.heading` | the heading of the page shown for a view that was closed outside the wiki; nothing of the view is shown | "This view is closed" | "このビューは閉じられています" |
+| `closed_view.body` | its sentence; `{view}` is the view's name | "The view {view} was closed outside the wiki, so its pages are not shown." | "ビュー「{view}」は Wiki を通さずに閉じられたため、ページは表示されません。" |
 | `invalid_title.heading` | the heading of the page shown for a title that cannot name a page | "That title cannot name a page" | "そのタイトルはページの名前にできません" |
 | `invalid_title.body` | its sentence | "A title cannot be empty, cannot have an empty part between slashes, and cannot be longer than the wiki can store." | "タイトルを空にすることはできません。スラッシュで区切った部分を空にすることも、Wiki が保存できる長さを超えることもできません。" |
 | `assurance.verified` | the label of a wiki whose last check found nothing wrong | "Verified" | "検証済み" |

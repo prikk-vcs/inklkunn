@@ -60,8 +60,9 @@ pub const WALK_BLOCKS: u64 = 256;
 const MAX_REMEMBERED_BLOCKS: usize = 20_000;
 
 /// **A state of the wiki's default view whose governance files are read** (correction L-4): the one place [`ReadService::rules_at`]
-/// reads from. It is made from a [`Tip`] ([`GovernancePoint::of_tip`]) or, by the write path that has just read the repository's
-/// tip itself, from the block and the state it read ([`GovernancePoint::just_read`]).
+/// reads from. It is made from a [`Tip`] ([`GovernancePoint::of_tip`]) or from a block and a state just read from the
+/// repository ([`GovernancePoint::just_read`]): by the write path, of the tip it signs on, and, of a default view that was
+/// closed outside inklkunn and so has no tip, of its newest block (maintenance M0-16).
 ///
 /// It is **not** a [`BlockPoint`](super::BlockPoint): a block point is a place whose every read of a page's text passes the one reader
 /// ([`ReadService::text_at`]), and nothing here does. The two governance files (`governance/constitution.toml`, `governance/policy.toml`)
@@ -85,8 +86,8 @@ impl GovernancePoint {
         }
     }
 
-    /// The state of the default view that a write path **has just read from the repository** under the write lease: its view, the
-    /// state id and the block that state is of.
+    /// A state of the default view **just read from the repository**: its view, the state id and the block that state is of.
+    /// The write path reads it under the write lease; a closed view's rules read it from the view's log.
     pub(crate) fn just_read(
         view: impl Into<String>,
         state_id: impl Into<String>,
@@ -226,9 +227,43 @@ impl ReadService {
     /// The tip is **held for a few seconds** ([`ReadConfig::tip_ttl`](super::ReadConfig)), so this answers what the rules were
     /// a moment ago. That is right for a decision that is advisory or that a later one repeats; what *decides* an act that is
     /// about to be signed reads the rules of the tip it has just read from the repository (`rules_at`, which the write path calls).
+    ///
+    /// A default view **closed** outside inklkunn has no tip, and its rules are still read: those of its newest block
+    /// (maintenance M0-16), so that a person is not told that their role is what refuses a change, and the records that
+    /// need no signature can still be made. Its governance files are read and nothing else of it.
     pub fn rules_of(&self, wiki: &WikiRecord) -> Result<Arc<Rules>, ReadError> {
-        let tip = self.tip(wiki, None)?;
-        self.rules_at(wiki, &GovernancePoint::of_tip(&tip))
+        let at = match self.tip(wiki, None) {
+            Ok(tip) => GovernancePoint::of_tip(&tip),
+            Err(ReadError::NoSuchView(view)) => self.closed_view_rules_point(wiki, view)?,
+            Err(error) => return Err(error),
+        };
+        self.rules_at(wiki, &at)
+    }
+
+    /// Where the rules of a closed default view are read: its newest block. [`ReadError::NoSuchView`] when `view` is not
+    /// a closed view. **No [`Tip`] is made of it**, so no page or file of it can be read this way (the rule is written in
+    /// [`tipcheck`](super::tipcheck)).
+    fn closed_view_rules_point(
+        &self,
+        wiki: &WikiRecord,
+        view: String,
+    ) -> Result<GovernancePoint, ReadError> {
+        if !self.view_is_closed(wiki, &view) {
+            return Err(ReadError::NoSuchView(view));
+        }
+        let repo = self.layout.repo_dir(&wiki.id);
+        let log = self
+            .storage
+            .history(&repo, &inklkunn_prikk::Point::View(view.clone()), Some(1))
+            .map_err(|e| self.storage_error(wiki, e))?;
+        match log.blocks.into_iter().next() {
+            Some(block) => Ok(GovernancePoint::just_read(
+                view,
+                block.ref_state_id,
+                block.block_id,
+            )),
+            None => Err(ReadError::NoSuchView(view)),
+        }
     }
 
     /// The rules in force at `tip`, **a block of the wiki's default view that the caller has just read from the repository**,

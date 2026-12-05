@@ -217,3 +217,101 @@ async fn a_page_too_long_for_the_count_says_at_least() {
             .collect::<String>()
     );
 }
+
+/// **The two hold together** (maintenance M0-16): the tip rule looks at open views only, and nothing of a closed view is
+/// served. A text that stands at a view's tip cannot be hidden while the view is open; once the view is closed the hide is
+/// allowed, and every address that names the view then answers without its text. A page of it says that it is closed, and a
+/// view that never was keeps the words it had.
+#[tokio::test]
+async fn a_closed_views_page_says_closed_and_shows_no_text_also_after_a_hide_made_while_closed() {
+    let s = wiki(&foo("Foo as first written."));
+    s.w.fake.set(FOO, &foo("Call 555-0100 today."));
+    s.w.fake.say(2, &service_text("Add the contact"));
+    s.w.fake.show(2, shown(vec![op("edit-text", &[FOO])]));
+    s.w.fake.set(FOO, &foo("Call nobody."));
+    s.w.fake.say(3, &service_text("Take it out"));
+    s.w.fake.show(3, shown(vec![op("edit-text", &[FOO])]));
+    // The view `side` stays at the change that wrote the number.
+    s.w.fake.add_view_at("side", 2);
+    let refused = s.hide(2).await;
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.body());
+
+    s.w.fake.close_view("heads/side");
+    s.w.services.read.forget_wiki(&s.w.wiki);
+    let done = s.hide(2).await;
+    assert_eq!(done.status, StatusCode::OK, "{}", done.body());
+
+    let pages = [
+        "/handbook/~side/Foo",
+        "/handbook/-/history/Foo?view=side",
+        "/handbook/-/why/Foo?view=side",
+        "/handbook/-/views/compare?a=main&b=side",
+        "/handbook/-/views/compare/Foo?a=main&b=side",
+        "/handbook/-/proposals/new?new=1&view=side",
+    ];
+    for address in pages {
+        let answer = get_as(&s.w, address, Some(&s.maintainer)).await;
+        let body = answer.body();
+        assert_eq!(answer.status, StatusCode::NOT_FOUND, "{address}: {body}");
+        assert!(body.contains("This view is closed"), "{address}: {body}");
+        assert!(
+            body.contains("The view side was closed outside the wiki, so its pages are not shown."),
+            "{address}: {body}"
+        );
+        assert!(!body.contains("555-0100"), "{address}: {body}");
+    }
+    // The API keeps its word, which is true, and shows nothing either.
+    for address in [
+        "/handbook/-/api/v1/pages/Foo?view=side",
+        "/handbook/-/api/v1/pages?view=side",
+    ] {
+        let answer = get_as(&s.w, address, Some(&s.maintainer)).await;
+        let body = answer.body();
+        assert_eq!(answer.status, StatusCode::NOT_FOUND, "{address}: {body}");
+        assert!(body.contains("no-such-view"), "{address}: {body}");
+        assert!(!body.contains("555-0100"), "{address}: {body}");
+    }
+    // A view that never was keeps the old words.
+    let missing = get_as(&s.w, "/handbook/~nowhere/Foo", None).await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+    assert!(
+        missing.body().contains("There is no such view"),
+        "{}",
+        missing.body()
+    );
+    // The default view is open and reads.
+    let main = get_as(&s.w, "/handbook/Foo", None).await;
+    assert_eq!(main.status, StatusCode::OK, "{}", main.body());
+}
+
+/// A closed **default** view's pages are the wiki's pages: each says that the view is closed, and shows nothing of it.
+/// The rules page is served from the view's governance files, and does not say of the map it did not read that there is
+/// none.
+#[tokio::test]
+async fn a_closed_default_views_pages_say_it_is_closed() {
+    let s = wiki(&foo("Call 555-0100 today."));
+    s.w.fake.close_view("heads/main");
+    for address in [
+        "/handbook/Foo",
+        "/handbook/-/history/Foo",
+        "/handbook/-/why/Foo",
+        "/handbook/-/proposals/new?new=1",
+    ] {
+        let answer = get_as(&s.w, address, Some(&s.maintainer)).await;
+        let body = answer.body();
+        assert_eq!(answer.status, StatusCode::NOT_FOUND, "{address}: {body}");
+        assert!(
+            body.contains("The view main was closed outside the wiki"),
+            "{address}: {body}"
+        );
+        assert!(!body.contains("555-0100"), "{address}: {body}");
+    }
+    let rules = get_as(&s.w, "/handbook/-/policy", Some(&s.maintainer)).await;
+    let body = rules.body();
+    assert_eq!(rules.status, StatusCode::OK, "{body}");
+    assert!(!body.contains("This wiki has no interwiki map."), "{body}");
+    assert!(
+        body.contains("The interwiki map could not be read now."),
+        "{body}"
+    );
+}

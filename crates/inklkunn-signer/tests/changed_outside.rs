@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use inklkunn_core::acceptance::words;
-use inklkunn_core::proposal::{ProposalEdit, ProposalService, QuotaConfig};
+use inklkunn_core::proposal::{NewComment, ProposalEdit, ProposalService, QuotaConfig};
 use inklkunn_core::{
     AcceptFailure, AcceptStep, AcceptanceParts, Authorizer, CheckOutcome, IdentityAuthority,
     KeyAuthority, LeaseConfig, Principal, ProposalAcceptor, ReadConfig, ReadError, ReadService,
@@ -311,6 +311,26 @@ impl World {
         self.store.recovery_flag(&self.wiki.id).unwrap().is_some()
     }
 
+    /// Authorize **as the server does**: from here on the proposals' authorizer reads the wiki's own rules
+    /// (`.with_rules`), where the world's other authorizers decide by the default ones.
+    fn authorize_as_served(&mut self) {
+        let authorizer = Authorizer::new(
+            Arc::new(
+                StoreAuthz::new(self.store.clone(), self.store.clone())
+                    .with_rules(self.reads.clone()),
+            ),
+            self.store.clone(),
+        );
+        self.proposals = Arc::new(ProposalService::new(
+            self.store.clone(),
+            self.store.clone(),
+            self.store.clone(),
+            authorizer,
+            self.reads.clone(),
+            QuotaConfig::default(),
+        ));
+    }
+
     /// A second view, made by the service.
     fn side_view(&self) {
         self.acceptor()
@@ -560,6 +580,64 @@ fn a_closed_default_view_blocks_the_whole_wiki() {
     w.reads
         .title_index(&w.wiki, Some("heads/side"))
         .expect("the other view reads");
+}
+
+/// A closed default view **with the authorizer the server builds** (maintenance M0-16). The rules are read from the
+/// closed view's newest block, so a maintainer's acceptance reaches the acceptor, which says *history blocked*, and a
+/// comment is made; before, the rules could not be read, and everyone was refused by role. The rules still decide, and
+/// no page of the view is read.
+#[test]
+fn with_the_wikis_rules_a_closed_default_view_blocks_history_and_refuses_nobody_by_role() {
+    let Some(prikk) = prikk_probes::prikk_first() else {
+        return;
+    };
+    let Some(mut w) = World::new(prikk, "served") else {
+        return;
+    };
+    w.authorize_as_served();
+    w.side_view();
+    let on_main = w.propose("heads/main", "Two.", "Zwei.");
+    w.by_hand(&["branch", "close", "heads/main"]);
+    w.reads.forget_wiki(&w.wiki);
+    let before = w.files();
+
+    w.reads
+        .rules_of(&w.wiki)
+        .expect("the closed view's rules are read");
+    let err = w.accept(&on_main).unwrap_err();
+    assert_eq!(err.word(), words::HISTORY_BLOCKED, "{err:?}");
+    assert_eq!(w.state(&on_main), ProposalState::HeldForReview);
+    let by_the_contributor = w
+        .acceptor()
+        .accept(&w.who(&w.contributor), &w.wiki, &on_main, 1)
+        .map(|_| ())
+        .unwrap_err();
+    assert_ne!(
+        by_the_contributor.word(),
+        words::HISTORY_BLOCKED,
+        "the rules still decide who may accept: {by_the_contributor:?}"
+    );
+    w.proposals
+        .comment(
+            &w.who(&w.contributor),
+            &w.wiki,
+            &on_main,
+            NewComment {
+                body: "Waiting for the repair.".to_owned(),
+                parent: None,
+                anchor: None,
+            },
+        )
+        .expect("a record needs no signature");
+    assert_eq!(w.files(), before, "nothing was written to the repository");
+
+    assert!(w.reads.view_is_closed(&w.wiki, "heads/main"));
+    assert!(!w.reads.view_is_closed(&w.wiki, "heads/side"));
+    assert!(!w.reads.view_is_closed(&w.wiki, "heads/nowhere"));
+    assert!(matches!(
+        w.reads.title_index(&w.wiki, None),
+        Err(ReadError::NoSuchView(_))
+    ));
 }
 
 /// When the chain is cut, in an acceptance.

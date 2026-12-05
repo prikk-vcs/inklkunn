@@ -387,6 +387,8 @@ keys! {
     UncheckedBody => "unchecked.body",
     NoViewHeading => "no_view.heading",
     NoViewBody => "no_view.body",
+    ClosedViewHeading => "closed_view.heading",
+    ClosedViewBody => "closed_view.body",
     InvalidTitleHeading => "invalid_title.heading",
     InvalidTitleBody => "invalid_title.body",
     // verification

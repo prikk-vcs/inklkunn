@@ -14,6 +14,17 @@
 //! A change too large to list, a change with an operation whose path could not be resolved (it may have written any file, so no
 //! tip can be shown not to hold it; L-2), or a file too large to compare, is **refused**, not allowed: what cannot be checked is
 //! not hidden. Reverting or removing the content first, by proposal, is the way (soft security first).
+//!
+//! # A closed view is not served (maintenance M0-16)
+//!
+//! **inklkunn serves nothing of a closed view, and this check looks at open views only. The two hold together, and neither
+//! may change without the other.** A read at a [`Tip`](super::Tip) is not checked for hidden content, which is safe only
+//! because text standing at a tip cannot be hidden, and this check is what keeps that so. A hide made after a view was
+//! closed is not judged against that view. So no `Tip` is ever made of a closed view
+//! ([`ReadService::tip`](super::ReadService::tip)); a page of one says that it is closed
+//! ([`ReadService::view_is_closed`](super::ReadService::view_is_closed) reads names only); and of a closed default view
+//! the governance files are read, which are never hidden ([`ReadService::rules_of`](super::ReadService::rules_of)).
+//! To serve a closed view's pages, read them through the checked reader, as a block of history is read.
 
 use inklkunn_prikk::Point;
 use inklkunn_store::WikiRecord;

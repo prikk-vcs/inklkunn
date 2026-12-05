@@ -118,7 +118,6 @@ exact :: request.rs :: cursor= :: a format of a machine-readable value (the addr
 # --- T5: a page's past (handoff 003): the history, change, difference and permalink handlers
 exact :: history.rs :: view :: the name of a query parameter, and a placeholder name of a catalog message
 exact :: history.rs :: after :: the name of the query parameter that says where in a history to go on from
-exact :: history.rs :: heads/ :: the prefix of a view's name in the repository, taken off for the address
 exact :: history.rs :: a page's history :: what the operator's log line above was about (a log, not a page)
 exact :: history.rs :: a change :: what the operator's log line above was about (a log, not a page)
 exact :: history.rs :: a difference :: what the operator's log line above was about (a log, not a page)
@@ -417,7 +416,6 @@ exact :: list.rs :: -/views :: the address of the list, as the page head names i
 exact :: new.rs :: bound :: a placeholder name of a catalog message
 exact :: compare.rs :: the views :: the subject of that line for the person who runs the server; no response carries it
 exact :: compare.rs :: a comparison of views :: the subject of that line for the person who runs the server; no response carries it
-exact :: compare.rs :: heads/ :: the repository's prefix of a view's name, taken off to name the view the way an address does (no sentence)
 exact :: compare.rs :: wiki :: a placeholder name of a catalog message
 exact :: compare.rs :: view :: a placeholder name of a catalog message
 exact :: compare.rs :: page :: a placeholder name of a catalog message

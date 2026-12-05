@@ -127,6 +127,13 @@ impl ReadService {
     /// (correction W-4), as an owned value; [`ReadService::interwiki`] is the same shared. There is no view to name: the wiki has one
     /// map, and a parameter that said otherwise would say what is not so (readiness item Y-3).
     pub fn interwiki_of(&self, wiki: &WikiRecord) -> Result<Interwiki, ReadError> {
+        // What is shown or edited as *the wiki's map* must not be the empty one of a default view that was closed outside
+        // inklkunn and not read: that is *could not be read*, not *there is none* (maintenance M0-16).
+        if let Err(ReadError::NoSuchView(view)) = self.tip(wiki, None)
+            && self.view_is_closed(wiki, &view)
+        {
+            return Err(ReadError::NoSuchView(view));
+        }
         Ok(self.interwiki(wiki)?.as_ref().clone())
     }
 }

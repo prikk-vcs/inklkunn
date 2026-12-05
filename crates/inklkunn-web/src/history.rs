@@ -112,10 +112,7 @@ pub(crate) fn shown_for(
 ) -> Shown {
     match e {
         ReadError::InvalidTitle(_) => Shown::InvalidTitle { wiki },
-        ReadError::NoSuchView(view) => Shown::NoSuchView {
-            wiki,
-            view: view.strip_prefix("heads/").unwrap_or(&view).to_owned(),
-        },
+        ReadError::NoSuchView(view) => crate::wiki::no_open_view(services, wiki, &view),
         ReadError::PageUnreadable(problem) => Shown::Unreadable { wiki, problem },
         ReadError::NotCheckedYet => Shown::NotChecked { wiki },
         ReadError::CouldNotBeReadNow(cause) => {

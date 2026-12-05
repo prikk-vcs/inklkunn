@@ -154,15 +154,16 @@ it is started again.
     a place outside the data directory; run `prikk branch switch heads/main` there as the service's user; start the
     server. The command needs no key, and the closed branch stays closed. **Keep what you moved until the wiki takes
     changes again.**
-  - **Another view is closed:** it takes no more changes, and the wiki no longer lists or shows it. A contributor who
-    asks for a change to it to be signed reads *Not signed: this view was closed outside the wiki*; the log says
-    `word=view-closed`. The other views are not affected, the wiki is not flagged, and `--plan` names every closed view
-    in a note.
-  - **A closed `heads/main` has no way back,** whether or not it was the current branch: the wiki's pages are no longer
-    served and no change to it is signed. The rules are read from `heads/main`, so the server refuses every change by a
-    signed-in person as *Not allowed* (*your role does not include this*, which is not the reason), and a proposal's page
-    is served without its buttons. No `history-blocked` line is logged; `inklkunn wiki recover <wiki> --plan` names the
-    closed branch.
+  - **Another view is closed:** it takes no more changes, the wiki no longer lists it, and its pages say *This view is
+    closed*. A contributor who asks for a change to it to be signed reads *Not signed: this view was closed outside the
+    wiki*; the log says `word=view-closed`. The other views are not affected, the wiki is not flagged, and `--plan` names
+    every closed view in a note.
+  - **A closed `heads/main` has no way back,** whether or not it was the current branch. The wiki's pages, and the pages
+    of proposals already accepted into it, say *This view is closed*; no change to it is signed. The rules are still read
+    from it, so people keep their roles: an acceptance reads *Not signed: this wiki's history cannot take changes now*
+    and logs `word=history-blocked`, and what needs no signature, such as a comment, is still recorded. The search page,
+    the list of pages that link to a page, the sitemap and the form that proposes a change to the rules say that they
+    could not be read now: waiting does not help. `inklkunn wiki recover <wiki> --plan` names the closed branch.
   - **To have a closed view open again,** restore the server from a backup taken before it was closed. Every change made
     after that backup is lost.
 
