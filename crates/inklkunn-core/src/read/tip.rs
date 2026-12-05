@@ -494,6 +494,16 @@ impl ReadService {
         all.views.iter().any(|v| v.name == view && v.closed)
     }
 
+    /// The name of the wiki's default view when it is **closed** outside inklkunn (maintenance M0-18), else `None`: the pages of
+    /// a wiki that read its default view's tip say so rather than that they could not be read. Names only are read, as in
+    /// [`ReadService::view_is_closed`], and an open default view costs the tip the page would read anyway.
+    pub fn closed_default_view(&self, wiki: &WikiRecord) -> Option<String> {
+        match self.tip(wiki, None) {
+            Err(ReadError::NoSuchView(view)) if self.view_is_closed(wiki, &view) => Some(view),
+            _ => None,
+        }
+    }
+
     /// The tip of `view` (the wiki's default view when `None`). Held for [`ReadConfig::tip_ttl`](super::ReadConfig::tip_ttl): a
     /// held answer makes no prikk call. **The one place a [`Tip`] is made.**
     pub fn tip(&self, wiki: &WikiRecord, view: Option<&str>) -> Result<Tip, ReadError> {

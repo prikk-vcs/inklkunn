@@ -149,7 +149,7 @@ impl World {
         );
         let authorizer = || {
             Authorizer::new(
-                Arc::new(StoreAuthz::new(store.clone(), store.clone())),
+                Arc::new(StoreAuthz::new(store.clone(), store.clone()).with_rules(reads.clone())),
                 store.clone(),
             )
         };
@@ -309,26 +309,6 @@ impl World {
 
     fn flagged(&self) -> bool {
         self.store.recovery_flag(&self.wiki.id).unwrap().is_some()
-    }
-
-    /// Authorize **as the server does**: from here on the proposals' authorizer reads the wiki's own rules
-    /// (`.with_rules`), where the world's other authorizers decide by the default ones.
-    fn authorize_as_served(&mut self) {
-        let authorizer = Authorizer::new(
-            Arc::new(
-                StoreAuthz::new(self.store.clone(), self.store.clone())
-                    .with_rules(self.reads.clone()),
-            ),
-            self.store.clone(),
-        );
-        self.proposals = Arc::new(ProposalService::new(
-            self.store.clone(),
-            self.store.clone(),
-            self.store.clone(),
-            authorizer,
-            self.reads.clone(),
-            QuotaConfig::default(),
-        ));
     }
 
     /// A second view, made by the service.
@@ -591,10 +571,9 @@ fn with_the_wikis_rules_a_closed_default_view_blocks_history_and_refuses_nobody_
     let Some(prikk) = prikk_probes::prikk_first() else {
         return;
     };
-    let Some(mut w) = World::new(prikk, "served") else {
+    let Some(w) = World::new(prikk, "served") else {
         return;
     };
-    w.authorize_as_served();
     w.side_view();
     let on_main = w.propose("heads/main", "Two.", "Zwei.");
     w.by_hand(&["branch", "close", "heads/main"]);
@@ -709,6 +688,39 @@ fn an_acceptance_whose_chain_is_cut_under_the_signer_writes_nothing_on_an_anchor
         return;
     };
     an_acceptance_on_a_cut_chain(prikk, "chain-under", Cut::UnderTheSigner);
+}
+
+/// **Not *your role*** (M0-17). With the trust chain cut and the server's authorizer reading the wiki's rules (`.with_rules`),
+/// a contributor who proposes a change is told the facts could not be read, and that it is damage: before, the rules could not
+/// be read, the refusal had no reason, and the page said *your role does not include this*. The same wiki, whose chain is
+/// whole, is not told that.
+#[test]
+fn a_proposal_after_a_cut_chain_is_not_refused_as_a_matter_of_role() {
+    let Some(prikk) = prikk_probes::prikk_057() else {
+        return;
+    };
+    let Some(w) = World::new(prikk.clone(), "chain-facts") else {
+        return;
+    };
+    let who = w.who(&w.contributor);
+    let edit = || ProposalEdit {
+        summary: "Say Uno".to_owned(),
+        files: vec![FileChange {
+            path: "pages/Home.md".to_owned(),
+            text: Some(HOME.replace("One.", "Uno.")),
+        }],
+        ..ProposalEdit::default()
+    };
+    w.proposals
+        .create(&who, &w.wiki, Some("heads/main"), edit())
+        .expect("a whole chain: a contributor proposes");
+    cut_the_chain(&w.repo);
+    w.reads.forget_wiki(&w.wiki);
+    let said = w
+        .proposals
+        .create(&who, &w.wiki, Some("heads/main"), edit())
+        .map(|_| ());
+    prikk_probes::assert_a_proposal_after_a_cut_chain(&prikk, &said);
 }
 
 /// Without `.prikk/cache/`, which a read of prikk's may rewrite and which holds no history, queue or trust.

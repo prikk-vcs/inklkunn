@@ -708,4 +708,15 @@ impl RulesSource for ReadService {
         self.rules_of(&record)
             .map_err(|e| SourceError(e.to_string()))
     }
+
+    fn damaged(&self, wiki: &WikiId) -> bool {
+        // The failure is not held, so this reads again: it is asked only to word a refusal.
+        let Ok(record) = self.wikis.get(wiki) else {
+            return false;
+        };
+        matches!(
+            self.rules_of(&record),
+            Err(ReadError::CouldNotBeReadNow(Cause::Storage(e))) if e.is_damaged_trust_chain()
+        )
+    }
 }

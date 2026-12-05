@@ -509,6 +509,20 @@ pub struct Standing {
     pub policy_block: Option<String>,
 }
 
+/// **Why every write of a wiki refuses**, when it is not the person's role ([`Authorizer::write_refusal`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WriteRefusal {
+    /// A governance file cannot be read (it is broken): the file, the line and the rule.
+    Rules(ReadFault),
+    /// The facts a write is judged by could not be read now: the rules, the grants or the wiki's record. **Not** *your role does
+    /// not include this*. `damaged` is when the cause is known to be damage that waiting does not mend (a lost or cut trust
+    /// chain), which a recovery looks at.
+    Unreadable {
+        /// A lost or cut trust chain.
+        damaged: bool,
+    },
+}
+
 /// A source that could not answer. The text is for operators (it never reaches a user); the decision
 /// given is *deny*.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -548,6 +562,12 @@ pub trait AuthzSource: Send + Sync {
         let _ = wiki;
         Ok(Arc::new(Rules::defaults()))
     }
+    /// Is it **known damage** (a lost or cut trust chain) that keeps the rules of the wiki from being read? Asked only after
+    /// they could not be, to say which words the refusal is in (M0-17). The default is no: the cause is not known.
+    fn rules_are_damaged(&self, wiki: &WikiId) -> bool {
+        let _ = wiki;
+        false
+    }
 }
 
 /// Where the rules of a wiki are read from: the tip of its default view. Implemented by the read service
@@ -555,6 +575,11 @@ pub trait AuthzSource: Send + Sync {
 pub trait RulesSource: Send + Sync {
     /// The rules in force for the wiki. An error is *could not be read now*, and the decision it was for is **deny**.
     fn rules(&self, wiki: &WikiId) -> Result<Arc<Rules>, SourceError>;
+    /// Is the failure to read them **known damage** (a lost or cut trust chain)? The default is no: the cause is not known.
+    fn damaged(&self, wiki: &WikiId) -> bool {
+        let _ = wiki;
+        false
+    }
 }
 
 /// The facts from the service store: the wiki record and the role grants.
@@ -638,6 +663,12 @@ impl AuthzSource for StoreAuthz {
             Some(source) => source.rules(wiki),
             None => Ok(Arc::new(Rules::defaults())),
         }
+    }
+
+    fn rules_are_damaged(&self, wiki: &WikiId) -> bool {
+        self.rules
+            .as_ref()
+            .is_some_and(|source| source.damaged(wiki))
     }
 }
 
@@ -792,16 +823,34 @@ impl Authorizer {
     }
 
     /// **Why every write of this wiki refuses**, for a principal who may read the wiki: the governance file that cannot be
-    /// read, with its line and the rule it breaks ([`ReadFault`]'s `Display`). `None` when nothing is wrong, when the
-    /// principal may not read the wiki (it is told what anyone is told about a wiki it may not see: nothing), or when the
-    /// facts cannot be read. Nothing is recorded.
-    pub fn write_refusal(&self, principal: &Principal, wiki: &WikiId) -> Option<ReadFault> {
-        let facts = self.facts(principal, Action::Propose, wiki).ok()?;
-        let reads = decide_under(facts.snapshot, &facts.rules, principal, Action::Read, false);
+    /// read, with its line and the rule it breaks ([`ReadFault`]'s `Display`), or **that the facts could not be read at all**
+    /// ([`WriteRefusal::Unreadable`]; M0-17: it was *no reason*, and the page fell to *your role does not include this*).
+    /// `None` when nothing is wrong, or when the principal may not read the wiki (it is told what anyone is told about a wiki
+    /// it may not see: nothing). Nothing is recorded.
+    pub fn write_refusal(&self, principal: &Principal, wiki: &WikiId) -> Option<WriteRefusal> {
+        // Whether the principal may read the wiki decides whether it is told anything: a read is judged by the defaults
+        // and the visibility and the grant, never by the rules, so only the store can fail here.
+        let Ok(reading) = self.facts(principal, Action::Read, wiki) else {
+            return Some(WriteRefusal::Unreadable { damaged: false });
+        };
+        let reads = decide_under(
+            reading.snapshot,
+            &reading.rules,
+            principal,
+            Action::Read,
+            false,
+        );
         if !reads.is_allowed() {
             return None;
         }
-        facts.rules.fault().cloned()
+        match self.facts(principal, Action::Propose, wiki) {
+            Ok(facts) => facts.rules.fault().cloned().map(WriteRefusal::Rules),
+            // The facts a write is judged by could not be read, so the refusal is **not** that the role does not include
+            // the act (M0-17): it is that the wiki cannot be read now, and, when the source knows it, that it is damaged.
+            Err(_) => Some(WriteRefusal::Unreadable {
+                damaged: self.source.rules_are_damaged(wiki),
+            }),
+        }
     }
 
     /// May this account, **carrying the whole authority of its role** as a browser session does, do the

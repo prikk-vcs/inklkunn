@@ -30,7 +30,9 @@ use inklkunn_store::{
     Rename, RevisionContent, RevisionRecord, Role, RoleStore, StoreError, Visibility, WikiRecord,
 };
 
-use crate::authorize::{Action, Authorizer, Principal, Resource, RestrictionNotice, Standing};
+use crate::authorize::{
+    Action, Authorizer, Principal, Resource, RestrictionNotice, Standing, WriteRefusal,
+};
 use crate::governance::{
     ApprovalsWarning, Fault, GovernanceFile, Interwiki, MappedNamespace, ReadFault, Rules,
     approvals_warning, is_below_governance, is_governance_path, mixes_rules_with_other_paths,
@@ -424,6 +426,13 @@ pub enum ProposalError {
     /// model C-3d): the refusal names the file and the line. Said only to someone who may read the wiki; anyone else is
     /// told *not allowed*, as they are about a wiki they may not see.
     RulesUnreadable(ReadFault),
+    /// **The facts a write is judged by could not be read now** (the rules, the grants, the wiki's record), so *not allowed* would
+    /// be untrue: the rules were not read, and so did not deny (M0-17). `damaged` is when the cause is known to be a lost or cut
+    /// trust chain, which waiting does not mend and a recovery looks at.
+    FactsUnreadable {
+        /// A lost or cut trust chain.
+        damaged: bool,
+    },
     /// **The person is restricted** in this wiki, and without the restriction they could have done this (RFC 006 D-7; threat
     /// model C-3g): the reason and the end. Said only to the restricted person, whose own restriction it is; anyone else is
     /// told *not allowed*.
@@ -488,6 +497,15 @@ impl std::fmt::Display for ProposalError {
             ProposalError::NotAllowed => write!(f, "not allowed"),
             ProposalError::RulesUnreadable(fault) => {
                 write!(f, "the rules of this wiki cannot be read: {fault}")
+            }
+            ProposalError::FactsUnreadable { damaged: true } => {
+                write!(
+                    f,
+                    "the facts of a write could not be read: the wiki's trust chain is damaged"
+                )
+            }
+            ProposalError::FactsUnreadable { damaged: false } => {
+                write!(f, "the facts of a write could not be read now")
             }
             ProposalError::Restricted(notice) => {
                 write!(f, "restricted until {}: {}", notice.until, notice.reason)
@@ -924,8 +942,14 @@ impl ProposalService {
             let refusal = (action != Action::Read)
                 .then(|| self.authorizer.write_refusal(principal, resource.wiki()))
                 .flatten();
-            if let Some(fault) = refusal {
-                return Err(ProposalError::RulesUnreadable(fault));
+            match refusal {
+                Some(WriteRefusal::Rules(fault)) => {
+                    return Err(ProposalError::RulesUnreadable(fault));
+                }
+                Some(WriteRefusal::Unreadable { damaged }) => {
+                    return Err(ProposalError::FactsUnreadable { damaged });
+                }
+                None => {}
             }
             // A write refused because the person is restricted says so, with the reason and the end, to them alone.
             Err(self

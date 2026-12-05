@@ -42,6 +42,8 @@ impl ProposalError {
             ProposalError::BaseUnavailable(_) => "proposal.base-unavailable",
             ProposalError::NotAllowed => "proposal.not-allowed",
             ProposalError::RulesUnreadable(_) => "proposal.rules-unreadable",
+            ProposalError::FactsUnreadable { damaged: true } => "proposal.facts-damaged",
+            ProposalError::FactsUnreadable { damaged: false } => "proposal.facts-unreadable",
             ProposalError::Restricted(_) => "proposal.restricted",
             ProposalError::NotFound => "proposal.not-found",
             ProposalError::NotInThisState { .. } => "proposal.not-in-this-state",

@@ -15,6 +15,8 @@ struct Governed {
     facts: Facts,
     rules: Mutex<Result<Arc<Rules>, SourceError>>,
     asked: AtomicUsize,
+    /// What the source says of a failure to read the rules: known damage, or not known.
+    damaged: AtomicBool,
 }
 
 impl Governed {
@@ -23,6 +25,7 @@ impl Governed {
             facts,
             rules: Mutex::new(Ok(Arc::new(rules))),
             asked: AtomicUsize::new(0),
+            damaged: AtomicBool::new(false),
         }
     }
 }
@@ -39,6 +42,18 @@ impl AuthzSource for Governed {
     fn rules(&self, _: &WikiId) -> Result<Arc<Rules>, SourceError> {
         self.asked.fetch_add(1, Ordering::SeqCst);
         self.rules.lock().unwrap().clone()
+    }
+
+    fn rules_are_damaged(&self, _: &WikiId) -> bool {
+        self.damaged.load(Ordering::SeqCst)
+    }
+}
+
+/// The governance fault a write's refusal tells, when it is one.
+fn fault_told(told: Option<WriteRefusal>) -> Option<ReadFault> {
+    match told {
+        Some(WriteRefusal::Rules(fault)) => Some(fault),
+        Some(WriteRefusal::Unreadable { .. }) | None => None,
     }
 }
 
@@ -423,7 +438,7 @@ fn only_someone_who_may_read_the_wiki_is_told_why_its_writes_refuse() {
     let (a, _, _) = over(Governed::new(f, faulted()));
     let reader = session(&account());
     // An account may read an internal wiki, and is told.
-    let fault = a.write_refusal(&reader, &w.internal).expect("told");
+    let fault = fault_told(a.write_refusal(&reader, &w.internal)).expect("told");
     assert_eq!(
         fault.to_string(),
         "governance/policy.yaml, line 4: the file has a key the rules of a wiki do not have"
@@ -457,8 +472,7 @@ fn what_stands_where_a_governance_file_belongs_is_told_to_whoever_may_read_the_w
         Rules::faulted(Some(BLOCK.to_owned()), fault),
     ));
     let told = |who: &Principal, wiki: &WikiId| {
-        a.write_refusal(who, wiki)
-            .map(|f| (f.found().to_vec(), f.more()))
+        fault_told(a.write_refusal(who, wiki)).map(|f| (f.found().to_vec(), f.more()))
     };
     let listing = Some((
         vec![
@@ -637,7 +651,43 @@ fn rules_that_cannot_be_read_deny_a_write_and_say_so_in_the_trail_and_leave_a_re
     assert!(events.iter().all(|e| !e.detail.contains("busy")));
     // `standing` says the same: could not be read.
     assert!(a.standing(&p, &w.internal).is_err());
-    assert!(a.write_refusal(&p, &w.internal).is_none());
+    // The refusal is not *your role* (M0-17): the rules were not read, so they did not deny. The cause is not known damage...
+    assert_eq!(
+        a.write_refusal(&p, &w.internal),
+        Some(WriteRefusal::Unreadable { damaged: false })
+    );
+    // ...until the source knows it.
+    source.damaged.store(true, Ordering::SeqCst);
+    assert_eq!(
+        a.write_refusal(&p, &w.internal),
+        Some(WriteRefusal::Unreadable { damaged: true })
+    );
+}
+
+/// What is told of facts that could not be read is told to whoever may read the wiki, and to nobody else: a stranger to a
+/// restricted wiki is told what they are told of one that is not there.
+#[test]
+fn unreadable_rules_are_told_to_whoever_may_read_the_wiki_and_to_nobody_else() {
+    let w = wikis();
+    let member = account();
+    let mut f = facts(&w, &[]);
+    f.roles
+        .insert((member.clone(), w.restricted.clone()), Role::Contributor);
+    let (a, source, _) = over(Governed::new(f, Rules::defaults()));
+    *source.rules.lock().unwrap() = Err(SourceError("the repository is busy".into()));
+    let reader = session(&account());
+    assert_eq!(
+        a.write_refusal(&reader, &w.internal),
+        Some(WriteRefusal::Unreadable { damaged: false })
+    );
+    assert!(a.write_refusal(&session(&member), &w.restricted).is_some());
+    assert!(a.write_refusal(&reader, &w.restricted).is_none());
+    assert!(a.write_refusal(&reader, &WikiId::new()).is_none());
+    // Nobody who is not signed in is asked for rules at all, so the refusal of a write is not about them.
+    assert!(
+        a.write_refusal(&Principal::Anonymous, &w.internal)
+            .is_none()
+    );
 }
 
 #[test]

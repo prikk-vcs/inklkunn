@@ -28,7 +28,7 @@ use std::sync::Arc;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use inklkunn_core::proposal::ProposalError;
-use inklkunn_core::{Action, Principal, Resource};
+use inklkunn_core::{Action, Principal, Resource, WriteRefusal};
 use inklkunn_store::{AccountId, ProposalId, WikiRecord};
 
 use crate::catalog::{Key, T};
@@ -126,12 +126,15 @@ impl Ctx {
     /// a restriction is the reason (RFC 006 D-7; told to the restricted person alone); else *not allowed*.
     pub(crate) fn refusal(&self, action: Action, resource: &Resource) -> ProposalError {
         if action != Action::Read
-            && let Some(fault) = self
+            && let Some(refusal) = self
                 .services
                 .authorizer
                 .write_refusal(&self.principal, &self.wiki.id)
         {
-            return ProposalError::RulesUnreadable(fault);
+            return match refusal {
+                WriteRefusal::Rules(fault) => ProposalError::RulesUnreadable(fault),
+                WriteRefusal::Unreadable { damaged } => ProposalError::FactsUnreadable { damaged },
+            };
         }
         self.services
             .authorizer

@@ -570,6 +570,7 @@ pub(crate) async fn accept(
             ) {
                 ProposalError::Restricted(notice) => AcceptOutcome::Restricted(notice),
                 ProposalError::RulesUnreadable(fault) => AcceptOutcome::RulesUnreadable(fault),
+                unread @ ProposalError::FactsUnreadable { .. } => AcceptOutcome::Proposal(unread),
                 _ => AcceptOutcome::NotAllowed,
             }
         } else if ctx

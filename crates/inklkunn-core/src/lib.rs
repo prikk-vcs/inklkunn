@@ -86,8 +86,8 @@ pub use assurance::Assurance;
 pub use authorize::{
     AccountPrincipal, Action, Authorizer, AuthzSource, Decision, HeldBy, Holding,
     IdentityAuthority, Principal, ProtectError, Resource, RestrictionNotice, RulesSource, Setting,
-    Snapshot, SourceError, Standing, StoreAuthz, SystemPrincipal, decide, decide_under, entry_rung,
-    rung_of,
+    Snapshot, SourceError, Standing, StoreAuthz, SystemPrincipal, WriteRefusal, decide,
+    decide_under, entry_rung, rung_of,
 };
 pub use check::{
     CONCURRENT_CHECKS, CheckOutcome, Checked, Declined, MIN_RECHECK_SECS, NotChecked,

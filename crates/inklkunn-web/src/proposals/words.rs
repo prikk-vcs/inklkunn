@@ -232,6 +232,19 @@ pub(crate) fn refusal(t: T, error: &ProposalError) -> Option<Refusal> {
             Key::OutcomeRulesUnreadable,
             super::governance::unreadable_paragraphs(t, fault),
         ),
+        // The facts could not be read: the recovery sentence where the cause is known damage, else the one for a thing that
+        // could not be done now. Both exist already (M0-17); neither says *your role*.
+        ProposalError::FactsUnreadable { damaged: true } => page(
+            StatusCode::SERVICE_UNAVAILABLE,
+            Key::OutcomeRecovery,
+            vec![t.get(Key::OutcomeNoteRecovery)],
+        ),
+        ProposalError::FactsUnreadable { damaged: false } => Some(Refusal {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            heading: Key::OutcomeUnavailable,
+            paragraphs: vec![t.get(Key::OutcomeNoteUnavailable)],
+            retry: true,
+        }),
         ProposalError::NotInThisState { state, .. } => page(
             StatusCode::CONFLICT,
             Key::RefusedNotNowHeading,

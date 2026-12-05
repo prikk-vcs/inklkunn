@@ -646,6 +646,20 @@ pub enum Unavailable {
     OutputExceeded,
 }
 
+impl StorageError {
+    /// Is this prikk's refusal over a **damaged trust chain** (0.63.0, format 10: a chain that was lost or cut; M0-7, ledger
+    /// PK-55)? The **first line** of its message must begin with that sentence, `integrity error: the trust chain is damaged
+    /// (`; what stands in the parentheses and after is prikk's. A message that only holds the words somewhere is not this,
+    /// and the refusal's code is not looked at (the set of codes is prikk's and open).
+    #[must_use]
+    pub fn is_damaged_trust_chain(&self) -> bool {
+        matches!(self, StorageError::Refused { message, .. } if message
+            .lines()
+            .next()
+            .is_some_and(|line| line.starts_with("integrity error: the trust chain is damaged (")))
+    }
+}
+
 /// Every way a storage call ends other than with its value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StorageError {

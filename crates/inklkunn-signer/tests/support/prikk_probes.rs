@@ -196,6 +196,18 @@ pub fn assert_an_acceptance_on_a_cut_chain_by_this_prikk(
         );
         return;
     }
+    // The authorizer **reads the wiki's rules**, as the server's does (M0-17): a chain cut before the acceptance begins keeps
+    // the rules from being read, and the acceptance is refused on that, as *the facts could not be read* and not as *not
+    // allowed*: nothing is written and nothing is queued, and the repository's damage is known.
+    if let Err(AcceptFailure::Proposal(inklkunn_core::proposal::ProposalError::FactsUnreadable {
+        damaged,
+    })) = said
+    {
+        assert!(*damaged, "{version:?}: not known to be damage");
+        assert!(repository_unchanged, "{version:?}: something was written");
+        assert_eq!(queued, 0, "{version:?}");
+        return;
+    }
     let said = match said {
         Err(AcceptFailure::Unavailable(why)) => why.as_str(),
         Err(AcceptFailure::Failed { word, detail, .. }) => {
@@ -207,6 +219,27 @@ pub fn assert_an_acceptance_on_a_cut_chain_by_this_prikk(
     assert!(said.contains("trust chain is damaged"), "{said}");
     assert!(repository_unchanged, "{version:?}: something was written");
     assert_eq!(queued, 0, "{version:?}");
+}
+
+/// What a person who proposes a change is told when the wiki's trust chain was lost or cut **and the server has read its
+/// rules** (M0-17), by the prikk that made the wiki: from 0.63.0 (format 10) prikk refuses to read a damaged chain, so the
+/// rules cannot be read and the answer is *the facts could not be read, and it is known damage*, never *not allowed*;
+/// before it, a cut chain does not stop a read, and the proposal is made.
+pub fn assert_a_proposal_after_a_cut_chain(
+    prikk: &std::path::Path,
+    said: &Result<(), inklkunn_core::proposal::ProposalError>,
+) {
+    use inklkunn_core::proposal::ProposalError;
+    let version =
+        inklkunn_prikk::probe_version(prikk.as_os_str()).expect("prikk's version is read");
+    if version < (0, 63, 0) {
+        assert!(said.is_ok(), "{version:?}: {said:?}");
+    } else {
+        assert!(
+            matches!(said, Err(ProposalError::FactsUnreadable { damaged: true })),
+            "{version:?}: {said:?}"
+        );
+    }
 }
 
 /// [`prikk_057`], as a prikk whose `init` makes a repository **below format 10** (maintenance M0-13): from 0.62.0 a

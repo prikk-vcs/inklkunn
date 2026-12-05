@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use inklkunn_store::{
     Account, AccountStore, DisplayName, MemoryAudit, MemoryStore, NewWiki, RoleGrant, Slug,
