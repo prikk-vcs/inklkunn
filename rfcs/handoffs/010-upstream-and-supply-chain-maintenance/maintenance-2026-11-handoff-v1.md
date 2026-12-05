@@ -1237,7 +1237,7 @@ and is **0.6.0's release tree**.
 
 The owner reviewed the Japanese list. *"Almost all passed"*, with one message found unnatural. The owner then asked for a careful
 check of every new message, **English included**, for what may read unnaturally to a user. The architect's check proposes 22
-messages; **the owner approved it, 2026-12-04**. The text is in `.git-exclude/ja-review/0.6.0-naturalness-check.md`: A, the eight
+messages; **the owner approved it, 2026-12-04**. The text is in `.git-exclude/tasks/owner/0.6.0-naturalness-check.md`: A, the eight
 rows of B and the thirteen of C. Use its **proposed** columns **word for word**, in both catalogs; A is このファイルの最新の変更.
 
 - **Change the 22 messages and nothing else.**
@@ -1500,7 +1500,7 @@ M0-8 – M0-11 are **Approved** (`a29cb2f4`, pushed to `main` by its sha; green,
 - **The key sentence is the dev team's** (`WHO_CAN_CLOSE`): closing a branch needs a key the repository trusts, and anyone
   who can write its files can adopt one.
 - **Two words** (`history-blocked`, `view-closed`) and their status codes stand. A closed default view stops every view.
-- **The four texts go to the owner** with four small changes (`.git-exclude/ja-review/0.7.0-r0-naturalness-check.md`).
+- **The four texts go to the owner** with four small changes (`.git-exclude/tasks/owner/0.7.0-r0-naturalness-check.md`).
 - **The small file-time guard: yes.** The wider guard: no.
 - **The reply to prikk is drafted for the owner**
   (`.git-exclude/upstream/prikk/send/draft/2026-12-05-0-63-0-measured-the-anchor-closed-branches-and-file-times.md`). It
@@ -1611,3 +1611,16 @@ dev team on the built server).
 
 **For RFC 013 (recorded):** how removal treats a closed view (rebuilt and closed again, or refused while one exists), and
 whether the surviving-text check (`read/holders.rs`) counts closed views.
+
+## The owner approved the six messages; where the owner's lists live (2026-12-05)
+
+**Approved by the owner, 2026-12-05** (*"Reviewed and approved."*): all six in
+`.git-exclude/tasks/owner/0.7.0-r0-naturalness-check.md`, as the architect proposed, with 閉じる kept.
+- **M0-12:** the four `history_blocked` and `view_closed` texts, as that file's *Proposed* column says.
+- **M0-16:** `closed_view.heading` and `closed_view.body`, as its last section says.
+
+Build both in the one request due 2026-12-09.
+
+**The owner's lists now live in `.git-exclude/tasks/owner/`** (the owner, 2026-12-05: too many subdirectories are noise).
+`.git-exclude/ja-review/` is gone. Its files were moved there, and every reference was repointed. Write the next
+*messages since* list there. Do not make the old directory again (your `tmp/dev/jadelta*.py` scripts still name it).

@@ -187,7 +187,7 @@ Hand back O-T4 – O-T5 as `012-operations-o-t4-o-t5-review-request.md`.
   - upgrading (*back up first, with the new binary*);
   - **the secret: kept apart from the backups and as carefully;** without it inklkunn cannot restore a backup, and its
     repositories stay readable with prikk alone.
-- **The words of O-T1 – O-T5** join `.git-exclude/ja-review/0.6.0-messages-since-0.5.0.md` (DR-7).
+- **The words of O-T1 – O-T5** join `.git-exclude/tasks/owner/0.6.0-messages-since-0.5.0.md` (DR-7).
 
 Hand back O-T6 as `012-operations-o-t6-review-request.md`.
 

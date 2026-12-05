@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; M0-12 and M0-16 with the dev team; six Japanese messages and a prikk letter with the owner; RFC 013 being written; prikk 0.63.0 measured** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; M0-12 and M0-16 with the dev team; the prikk letter with the owner; RFC 013 being written; prikk 0.63.0 measured** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -739,7 +739,7 @@
   - **The J round states the rule instead:** text is hidden exactly when the change that last wrote it (following
     renames) is hidden. The check is a lookup in a derived index of writes; `Tip` is private to `tip()`; one point type
     goes through the reader for every read at a block, and the scan covers every content API.
-  - **The owner's Japanese review list is ready early:** `.git-exclude/ja-review/0.4.0-messages-since-sign-off.md`, with
+  - **The owner's Japanese review list is ready early:** `.git-exclude/tasks/owner/0.4.0-messages-since-sign-off.md`, with
     531 new messages, 2 changed and four term questions. What changes after it is listed at readiness.
   - **Schedule:** the build-reviewed target is 2026-12-04 and the cut 2026-12-10. Both hold if the J round is approved
     by 2026-11-28.
@@ -784,13 +784,13 @@
     versions *not checked yet* for minutes.
   - **The next prikk letter is drafted** (PK-49's order, PK-50 `show`'s cost, our cases for prikk's 0.59.0 trust round):
     `.git-exclude/upstream/prikk/send/draft/2026-11-25-a-recovery-order-show-cost-and-our-cases-for-the-trust-round.md`.
-  - **For the owner:** the Japanese delta list (`.git-exclude/ja-review/0.4.0-messages-since-2026-11-24.md`: 20 new, 3
+  - **For the owner:** the Japanese delta list (`.git-exclude/tasks/owner/0.4.0-messages-since-2026-11-24.md`: 20 new, 3
     changed, 1 removed, and 184 *Wiki* spellings as one line), and the letter.
   - **CI 45512105485 on `198bb2d`:** one test failed on its first attempt (two `free_port()` calls gave the same port: a
     test race, now P-8). It was green on the rerun of the failed job.
 
 - **2026-11-25 — the owner reviewed and accepted the Japanese changed since 2026-11-24**
-  (`.git-exclude/ja-review/0.4.0-messages-since-2026-11-24.md`). **Every Japanese message of 0.4.0 up to `b6d005f` is
+  (`.git-exclude/tasks/owner/0.4.0-messages-since-2026-11-24.md`). **Every Japanese message of 0.4.0 up to `b6d005f` is
   now the owner's.** Anything the P round or the candidate adds or changes is listed for the owner at R-8, in the same
   format, before the cut.
 
@@ -1189,7 +1189,7 @@
   - **The Japanese list:**
     - the owner passed it and kept both terms (出典, この Wiki を運営している人);
     - the owner found one message unnatural and asked for every new message to be checked, English included;
-    - the architect's check (`.git-exclude/ja-review/0.6.0-naturalness-check.md`, 22 messages) was approved.
+    - the architect's check (`.git-exclude/tasks/owner/0.6.0-naturalness-check.md`, 22 messages) was approved.
   - **The wording round** (`8946a0bd`) changed those 22, word for word, in both catalogs. It was checked against the approved
     text, and the architect ran the web, guide and backup tests on 0.62.0; then it was pushed by its sha.
   - **The CHANGELOG heading** is dated the day of the cut, 2026-12-04 (the target was 2026-12-18). The lead's Japanese paragraph
@@ -1252,7 +1252,7 @@
     who could have closed it.
   - **A damaged chain is its own signer variant.**
   - **prikk's file-time defect is assessed:** not reached on sub-second filesystems, and a small guard follows (M0-14).
-  - **Four new Japanese messages** go to the owner (`.git-exclude/ja-review/0.7.0-r0-naturalness-check.md`).
+  - **Four new Japanese messages** go to the owner (`.git-exclude/tasks/owner/0.7.0-r0-naturalness-check.md`).
   - **The reply to prikk's 0.63.0 letter is drafted** for the owner. Its point for prikk: at format 10 an emptied trust
     anchor passes `verify` with no warning (measured by the architect).
   - **Next, by 2026-12-09:** M0-12 – M0-15.
@@ -1270,6 +1270,9 @@
   - **In its place:** the rules are read from a closed default view, so *Accept* says *history blocked*. A closed view's
     page says it is closed. Two more messages join the owner's Japanese list.
   - **Recorded for RFC 013:** closed views and removal.
+
+- **2026-12-05 — the owner approved the six messages** (M0-12, M0-16) as proposed, with 閉じる kept. The owner's lists
+  moved to `.git-exclude/tasks/owner/` (`ja-review/` is gone).
 
 ## Pending on the owner
 

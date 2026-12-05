@@ -183,7 +183,7 @@ Hand back A-T3 as `011-attachments-a-t3-review-request.md`, with an independent 
   - the expired link;
   - the removal proposal's line;
   - *hide this file* and the removal action.
-- They go on the owner's Japanese list as `.git-exclude/ja-review/0.6.0-messages-since-0.5.0.md` (DR-7), appended as
+- They go on the owner's Japanese list as `.git-exclude/tasks/owner/0.6.0-messages-since-0.5.0.md` (DR-7), appended as
   RFC 012's words come.
 - The glossary (M65's file) gains *attachment page* and *signed address* if the words appear in the interface; say
   which in the request.

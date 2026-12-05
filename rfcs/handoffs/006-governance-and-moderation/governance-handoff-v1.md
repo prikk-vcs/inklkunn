@@ -293,7 +293,7 @@ The details and tests are in the results. In short:
 Hand back as `006-governance-h1-review-request.md`, with G-1 – G-3. **Readiness (R-5)** is assigned when it is
 approved: the end-to-end proof on a real prikk, the upgrade from 0.3.0, the CHANGELOG lead, the report, the longer
 kill-matrix soak with every failing log kept, and the list of Japanese messages changed after
-`.git-exclude/ja-review/0.4.0-messages-since-sign-off.md`.
+`.git-exclude/tasks/owner/0.4.0-messages-since-sign-off.md`.
 
 ## The J round reviewed; the L round; readiness R-5 assigned (2026-11-24)
 
@@ -343,15 +343,15 @@ says why it must be.
 6. **The writes index measured** on `tools/corpus`'s long history: a first anonymous request's cost on an unwarmed
    index, the number of requests to settle, and a warmed request's cost.
 7. **The Japanese list's update:** the messages added, changed or removed since
-   `.git-exclude/ja-review/0.4.0-messages-since-sign-off.md` (2026-11-24, at `9b8ace1`), in the same format, as
-   `.git-exclude/ja-review/0.4.0-messages-since-2026-11-24.md`.
+   `.git-exclude/tasks/owner/0.4.0-messages-since-sign-off.md` (2026-11-24, at `9b8ace1`), in the same format, as
+   `.git-exclude/tasks/owner/0.4.0-messages-since-2026-11-24.md`.
 8. **planeter 0.6.0 – 0.8.0** (RFC 010; last re-baselined at 0.5.0, PL-14): read their release notes for anything inklkunn
    relies on (the ledger's PL rows). Fold the result into the ledger, and list any letter item for the owner.
 9. **The GitHub release title is the bare version** (the owner, 2026-11-24, *"Yes"*). In `.github/workflows/release.yml`,
    `gh release create … --title "${GITHUB_REF_NAME}"`, not `"inklkunn ${GITHUB_REF_NAME}"`. This matches prikk and
    planeter. The signed tag's message stays `inklkunn X.Y.Z` (`docs/RELEASING.md`). The architect has already retitled
    0.1.0 – 0.3.0 on GitHub. The rehearsal at R-8 shows the new title.
-10. **The owner's review of the Japanese** (`.git-exclude/ja-review/0.4.0-messages-since-sign-off.md`, 531 new and 2
+10. **The owner's review of the Japanese** (`.git-exclude/tasks/owner/0.4.0-messages-since-sign-off.md`, 531 new and 2
     changed): **accepted on 2026-11-24**, with these rulings.
     - The four term questions as recommended: 閲覧者, 申し立て, 非表示. 管理者 stays as written.
     - **(a) *wiki* is written `Wiki` in Latin letters in Japanese**, not ウィキ: in every catalog message (204 places, the
@@ -424,7 +424,7 @@ Q-6 (binding, small, before the candidate):**
   - start-up's resume says a store error;
   - the doc says the worker is not joined, and why that is safe.
 - **Q-5:** `moderate.tip_unchecked` is reworded for both causes, in both languages.
-- **Q-6:** the Japanese added or changed since `b6d005f`, listed as `.git-exclude/ja-review/0.4.0-messages-since-2026-11-25.md`.
+- **Q-6:** the Japanese added or changed since `b6d005f`, listed as `.git-exclude/tasks/owner/0.4.0-messages-since-2026-11-25.md`.
 
 Hand back as `0.4.0-readiness-q-review-request.md`. **R-7, the candidate,** follows its approval:
 `0.4.0-candidate-review-request.md`, with the version 0.4.0 and the CHANGELOG heading only.

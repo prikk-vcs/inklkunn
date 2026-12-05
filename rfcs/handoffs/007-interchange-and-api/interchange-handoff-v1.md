@@ -189,7 +189,7 @@ Readiness (R-5) follows the plan:
 - the upgrade from 0.4.0 against its release binary (pin its asset by checksum, as 0.3.0's);
 - the CHANGELOG lead, with its *Output changes*;
 - the report against criteria 1 – 12 and threat model v0.5's §7 lines;
-- the Japanese list since `162f0cc`, in `.git-exclude/ja-review/` format.
+- the Japanese list since `162f0cc`, in `.git-exclude/tasks/owner/` format.
 
 Hand back as `0.5.0-readiness-review-request.md`.
 
@@ -287,7 +287,7 @@ standard reads `%2E%2E` as `..`.
 - the upgrade from 0.4.0 against its release binary, pinned by checksum (`277e7962…` for the x86_64 tarball);
 - the CHANGELOG lead with its *Output changes*;
 - the report against RFC 007's criteria 1 – 12 and threat model v0.5's §7 lines;
-- the Japanese list since `162f0cc` in `.git-exclude/ja-review/` format, with the five term questions (バンドル,
+- the Japanese list since `162f0cc` in `.git-exclude/tasks/owner/` format, with the five term questions (バンドル,
   チェックサム, インポート元, Wiki 間リンクの対応表, 接頭辞);
 - **Y-1:** the broken-map repair end to end, fixed if it is refused;
 - **Y-2:** `web/history.rs`'s doc comments;
