@@ -1431,3 +1431,61 @@ stays 0.54.0 (plan P-3).
 **For RFC 013 (recorded):** a rebuilt repository is made at the format of the repository it replaces (`prikk format show`,
 and `init --repository-format`), not at the running prikk's default. A rebuild must not move a wiki to a format the
 operator did not choose. Below prikk 0.62.0, `init` cannot name a format; the RFC says what the rebuild does there.
+
+## R-0 complete; M0-8 – M0-11 (2026-12-05; one request by 2026-12-08)
+
+The follow-up is **Approved** (`02c6a4bd`, pushed to `main` by its sha; green, run 47452301008;
+`.git-exclude/reviewed/0.7.0-r0-follow-up-review-result.md`). **R-0 is complete.**
+
+The architect's run on `02c6a4bd`: 2,443 tests in `inklkunn-prikk`, `inklkunn-signer` and `inklkunn-core` pass on prikk
+0.54.0 and 0.63.0, with no skips. CI's test-prikk checksum is confirmed.
+
+**Rulings:**
+- **The signer does not switch out of a closed branch by itself.** Closing one needs the wiki's maintainer key, so inklkunn
+  stops and says so.
+- **A closed branch gets its own word,** in place of `refused`, and a closed view that is not the current one is said in
+  inklkunn's words too.
+- **A damaged chain is its own signer variant.**
+
+**For RFC 013 (recorded; M0-6):** 3,000 changes build in 877 s with one `verify` at the end, against 2,210 s with one after
+every seal (prikk 0.62.0, load 7 – 21). The growth left is about 0.04 s a change per 1,000 blocks.
+
+### M0-8 — A closed branch, said whole (Low)
+
+- **The operator's sentence gains:**
+  - *closing a branch needs this wiki's maintainer key; if no one you know closed it, treat that key as exposed*
+    (`docs/KEYS.md`, the compromise runbook);
+  - *keep what you moved until the wiki takes changes again*.
+- **A closed view that is not the current one:**
+  - measure on 0.54.0 and 0.63.0 what an acceptance on it meets, and whether its reads answer;
+  - recognise prikk's refusal from the start of its first line;
+  - say in inklkunn's words that the view was closed outside inklkunn and takes no more changes, with the key line;
+  - the guide says it too.
+- **Its own word** in `acceptance::words`, with glossary text in each language, for both cases, in place of `refused`.
+  Propose the text in both languages; the architect checks it and sends it to the owner. The starting point (shaped like
+  `retirement_unfinished`) is in the review result. If a closed view needs other words (it is never repaired), propose
+  them.
+- **Tests:** real prikk; the web and the log show the word.
+
+### M0-9 — An acceptance on a damaged chain writes nothing (Low; a test)
+
+A format-10 wiki with its chain cut, and an acceptance through core on prikk 0.63.0: no file is written, nothing is
+queued, and the next check flags the wiki. If it does write, say what before fixing.
+
+### M0-10 — The damaged chain is its own variant (Nit)
+
+`SignerError::TrustChainDamaged`, made in `refused()`, so that `Damaged` again means only *prikk's output could not be
+read*. `Damaged` no longer decides its `Display` by its text.
+
+### M0-11 — prikk's modification-time defect, assessed for inklkunn (a judgement; no code until ruled)
+
+prikk's letter of 2026-12-05, §4: `commit` left out an edit that kept a file's size and modification time (0.57.0 on;
+fixed in 0.64.0, unreleased; in 0.63.0 the way out is `doctor --rebuild-caches`). Answer from the code, with a run where you
+can:
+- **The restore after a refused commit,** same size and same coarse tick: can a later commit record the refused bytes?
+- **A server restore** (`restore/read.rs` sets times to the second): can the worktree and its cache disagree in the
+  dangerous direction?
+- **Does any check before `seal` compare what was committed with what inklkunn wrote?**
+- **Say:** exposed or not, and the smallest guard if it is. The answer goes into the reply to prikk.
+
+**Load:** M0-8 is prikk-facing, so five passes and the floor under rule 8, with 0.63.0 among them. **Push nothing.**

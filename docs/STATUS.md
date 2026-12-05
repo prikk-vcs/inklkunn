@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 Approved, M0-5 – M0-7 with the dev team; prikk 0.63.0 measured** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; M0-8 – M0-11 with the dev team; RFC 013 being written; prikk 0.63.0 measured** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1232,6 +1232,20 @@
   - **Our letter's §1 is answered:** the trust list works on a closed current branch.
   - **M0-7** (the re-baseline, CI to 0.63.0, and the format-10 row) joins M0-5 and M0-6 in the request due 2026-12-08.
     Nothing goes to prikk now.
+
+- **2026-12-05 — 0.7.0's R-0 complete** (the follow-up Approved: `02c6a4bd` on `main`; CI green, run 47452301008).
+  - **M0-5:** a current branch closed outside inklkunn is said in inklkunn's words, with a way out that needs no key.
+  - **M0-7:** the re-baseline on prikk 0.63.0. CI tests on 0.63.0, and the floor stays 0.54.0.
+  - **M0-6, for RFC 013:** a rebuild of 3,000 changes takes 877 s with one `verify` at the end, against 2,210 s with one
+    after every seal.
+  - **Next, by 2026-12-08 (M0-8 – M0-11):**
+    - a closed branch gets its own word (new Japanese for the owner);
+    - an acceptance on a damaged chain is tested;
+    - the damaged chain gets its own signer variant;
+    - prikk's modification-time defect is assessed for inklkunn.
+  - **prikk's letter of 2026-12-05** (0.63.0's release letter) is answered after M0-11, in one reply. inklkunn runs no
+    `checkout`, so its warning does not touch us.
+  - **RFC 013 is being written,** for the owner by 2026-12-10.
 
 ## Pending on the owner
 
