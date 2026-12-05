@@ -1489,3 +1489,55 @@ can:
 - **Say:** exposed or not, and the smallest guard if it is. The answer goes into the reply to prikk.
 
 **Load:** M0-8 is prikk-facing, so five passes and the floor under rule 8, with 0.63.0 among them. **Push nothing.**
+
+## M0-8 – M0-11 Approved; M0-12 – M0-15 (2026-12-05; one request by 2026-12-09)
+
+M0-8 – M0-11 are **Approved** (`a29cb2f4`, pushed to `main` by its sha; green, run 47467837840;
+`.git-exclude/reviewed/0.7.0-r0-m08-m11-review-result.md`). The architect's run on `a29cb2f4`: 3,696 tests in
+`inklkunn-signer`, `inklkunn-core` and `inklkunn-web` pass on prikk 0.54.0 and 0.63.0, with no skips.
+
+**Rulings:**
+- **The key sentence is the dev team's** (`WHO_CAN_CLOSE`): closing a branch needs a key the repository trusts, and anyone
+  who can write its files can adopt one.
+- **Two words** (`history-blocked`, `view-closed`) and their status codes stand. A closed default view stops every view.
+- **The four texts go to the owner** with four small changes (`.git-exclude/ja-review/0.7.0-r0-naturalness-check.md`).
+- **The small file-time guard: yes.** The wider guard: no.
+- **The reply to prikk is drafted for the owner**
+  (`.git-exclude/upstream/prikk/send/draft/2026-12-05-0-63-0-measured-the-anchor-closed-branches-and-file-times.md`). It
+  carries the architect's measurement: at format 10 an emptied anchor passes `verify` with no warning.
+
+### M0-12 — The four messages as the owner answers
+
+Change the catalog when the owner has answered; the architect forwards the answer. The proposal: Wiki を通さずに;
+運営している人; 変更に署名; *once it is repaired, accept the proposal again* on `history_blocked`; *outside the wiki* in
+both English texts.
+
+### M0-13 — What recovery does with a patch queued over a cut chain (a measurement; Low)
+
+A format-7 or format-9 wiki with its chain cut and an acceptance queued (M0-9's row), on 0.54.0 and 0.63.0: run
+`wiki recover <wiki> --plan`, and the recovery if the plan runs anything.
+- **The rule:** recovery never seals a patch queued while the trust store reads empty, and never drops it without saying
+  so. It stops for the operator, naming the patch and the proposal.
+- Test it. Change code only if today's plan breaks the rule.
+
+### M0-14 — A file the signer writes never keeps the size and time of the file it replaces (Low)
+
+- **Where:** `Applied::write` and `undo`.
+- **What:** where the replaced file's size and time equal the new file's, set the new file's time **2 s earlier**, never in
+  the future.
+- **Test:** a write that would collide is moved, and one that would not is left.
+- **Comment:** name prikk's defect (letter of 2026-12-05). The guard stays when the floor reaches 0.64.0.
+
+### M0-15 — After `sealed-unconfirmed`, recovery does not restore over a differing worktree without the operator (Low)
+
+- Where the plan finds the worktree differing from the tip after a seal `verify` refused, it names the paths and the
+  proposal, and stops. It neither restores nor clears the flag, as 0.63.0's `doctor-trouble` stop already does; make
+  0.54.0 the same.
+- Say how the operator goes on (the proposal holds the change). If that needs more than a sentence, say so before building.
+- **Test:** M0-11's stand-in run, on 0.54.0 and 0.63.0.
+
+**Check, not code:** with `heads/main` closed, is a proposal's page still served, so that a reviewer can read
+`history_blocked`? Say what a reviewer sees.
+
+**Load:** M0-13 and M0-15 are prikk-facing, so five passes and the floor under rule 8, with 0.63.0 among them. **Push
+nothing.**

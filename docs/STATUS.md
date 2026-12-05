@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; M0-8 – M0-11 with the dev team; RFC 013 being written; prikk 0.63.0 measured** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; M0-12 – M0-15 with the dev team; four Japanese messages and a prikk letter with the owner; RFC 013 being written; prikk 0.63.0 measured** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1246,6 +1246,16 @@
   - **prikk's letter of 2026-12-05** (0.63.0's release letter) is answered after M0-11, in one reply. inklkunn runs no
     `checkout`, so its warning does not touch us.
   - **RFC 013 is being written,** for the owner by 2026-12-10.
+
+- **2026-12-05 — M0-8 – M0-11 Approved** (`a29cb2f4` on `main`; CI green, run 47467837840).
+  - **A branch closed outside inklkunn is said whole:** two words (`history-blocked`, `view-closed`), and a sentence saying
+    who could have closed it.
+  - **A damaged chain is its own signer variant.**
+  - **prikk's file-time defect is assessed:** not reached on sub-second filesystems, and a small guard follows (M0-14).
+  - **Four new Japanese messages** go to the owner (`.git-exclude/ja-review/0.7.0-r0-naturalness-check.md`).
+  - **The reply to prikk's 0.63.0 letter is drafted** for the owner. Its point for prikk: at format 10 an emptied trust
+    anchor passes `verify` with no warning (measured by the architect).
+  - **Next, by 2026-12-09:** M0-12 – M0-15.
 
 ## Pending on the owner
 
