@@ -382,11 +382,11 @@ fn cases() -> Vec<Case> {
             status: StatusCode::CONFLICT,
             english: &[
                 "<h1>Not signed: this view was closed outside the wiki</h1>",
-                "This view was closed from outside the wiki, so no more changes can be signed into it.",
+                "This view was closed outside the wiki, so no more changes can be signed into it.",
             ],
             japanese: &[
-                "<h1>署名されませんでした: このビューは Wiki の外で閉じられています</h1>",
-                "このビューは Wiki の外で閉じられたため、これ以上の変更は署名できません。",
+                "<h1>署名されませんでした: このビューは Wiki を通さずに閉じられています</h1>",
+                "このビューは Wiki を通さずに閉じられたため、これ以上の変更に署名することはできません。",
             ],
         },
         Case {
@@ -400,11 +400,13 @@ fn cases() -> Vec<Case> {
             status: StatusCode::SERVICE_UNAVAILABLE,
             english: &[
                 "<h1>Not signed: this wiki&#39;s history cannot take changes now</h1>",
-                "Its history was changed outside the wiki, so nothing new can be signed into it until the person who runs this wiki repairs it.",
+                "The history was changed outside the wiki, so nothing new can be signed into it until the person who runs this wiki repairs it.",
+                "Tell that person; once it is repaired, accept the proposal again.",
             ],
             japanese: &[
                 "<h1>署名されませんでした: この Wiki の履歴は現在、変更を受け付けられません</h1>",
-                "この Wiki の履歴が Wiki の外で変更されたため、",
+                "この Wiki の履歴が Wiki を通さずに変更されたため、運営している人が修復するまで、",
+                "修復されたら、もう一度この提案を受け入れてください。",
             ],
         },
         Case {

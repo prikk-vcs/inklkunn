@@ -5,6 +5,7 @@ the GitHub release's text, with a link to the whole section (`release.yml`). Kep
 
 ## [Unreleased]
 
+- **M0-12 (0.7.0's R-0): the messages for a refused acceptance over a history changed outside the wiki are reworded** as the owner approved them, in both languages; the first now says to accept the proposal again once the history is repaired.
 - **M0-15 (0.7.0's R-0): after a change that was signed and not confirmed, recovery no longer restores over files that differ.** `wiki recover` names the proposal and each path that differs, says how to go on, and keeps the flag. With a prikk older than 0.57.0 the stop is `sealed-worktree-differs` (before, the files were restored to the view and the flag cleared); from 0.57.0 it stays `doctor-trouble`, with the same notes. The paths are printed and not recorded.
 - **M0-14 (0.7.0's R-0): a file inklkunn writes never has the size and modification time of the file it replaces.** Where both would be equal, the new file's time is set 2 seconds earlier. prikk's `commit` takes such a file for unchanged and leaves the edit out.
 - **M0-13 (0.7.0's R-0): recovery that stops over a queued change names it.** On a wiki older than format 10 with a lost trust chain, `wiki recover` already stopped and sealed nothing; it now also names the queued patch and its proposal.
