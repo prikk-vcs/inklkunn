@@ -201,7 +201,12 @@ pub(crate) fn outcome_of(
         Err(AcceptFailure::AuthorNotAllowed { restricted }) => {
             AcceptOutcome::AuthorNotAllowed { restricted }
         }
-        Err(AcceptFailure::Proposal(error)) => AcceptOutcome::Proposal(error),
+        Err(AcceptFailure::Proposal(error)) => {
+            if matches!(error, ProposalError::FactsUnreadable { .. }) {
+                log(Line::warn(event::PROPOSAL_FACTS_UNREADABLE).kind(error.log_kind()));
+            }
+            AcceptOutcome::Proposal(error)
+        }
         Err(AcceptFailure::Busy(busy)) if matches!(busy.why, BusyWhy::BackedUp { .. }) => {
             AcceptOutcome::BackedUp {
                 retry_after: busy.estimate.as_secs().clamp(1, LONGEST_WAIT),
@@ -570,7 +575,10 @@ pub(crate) async fn accept(
             ) {
                 ProposalError::Restricted(notice) => AcceptOutcome::Restricted(notice),
                 ProposalError::RulesUnreadable(fault) => AcceptOutcome::RulesUnreadable(fault),
-                unread @ ProposalError::FactsUnreadable { .. } => AcceptOutcome::Proposal(unread),
+                unread @ ProposalError::FactsUnreadable { .. } => {
+                    ctx.log(Line::warn(event::PROPOSAL_FACTS_UNREADABLE).kind(unread.log_kind()));
+                    AcceptOutcome::Proposal(unread)
+                }
                 _ => AcceptOutcome::NotAllowed,
             }
         } else if ctx

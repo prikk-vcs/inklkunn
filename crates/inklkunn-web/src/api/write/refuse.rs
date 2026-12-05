@@ -155,8 +155,11 @@ impl Request {
                 _ => Problem::new(Code::Failed),
             },
             ProposalError::NoSuchView(view) => Problem::new(Code::NoSuchView).named("view", view),
-            ProposalError::FactsUnreadable { damaged: true } => Problem::new(Code::NeedsRecovery),
-            ProposalError::FactsUnreadable { damaged: false } => Problem::new(Code::Unavailable),
+            // *Unavailable* whatever the cause (M0-21); the log keeps whether it is known damage.
+            ProposalError::FactsUnreadable { .. } => {
+                self.log(Line::warn(event::PROPOSAL_FACTS_UNREADABLE).kind(error.log_kind()));
+                Problem::new(Code::Unavailable)
+            }
             ProposalError::BaseUnavailable(_) => {
                 self.log(Line::warn(event::PROPOSAL_BASE_UNREADABLE));
                 Problem::new(Code::Unavailable)

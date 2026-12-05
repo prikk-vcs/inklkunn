@@ -232,14 +232,10 @@ pub(crate) fn refusal(t: T, error: &ProposalError) -> Option<Refusal> {
             Key::OutcomeRulesUnreadable,
             super::governance::unreadable_paragraphs(t, fault),
         ),
-        // The facts could not be read: the recovery sentence where the cause is known damage, else the one for a thing that
-        // could not be done now. Both exist already (M0-17); neither says *your role*.
-        ProposalError::FactsUnreadable { damaged: true } => page(
-            StatusCode::SERVICE_UNAVAILABLE,
-            Key::OutcomeRecovery,
-            vec![t.get(Key::OutcomeNoteRecovery)],
-        ),
-        ProposalError::FactsUnreadable { damaged: false } => Some(Refusal {
+        // The facts could not be read: *could not be done now*, whether or not the cause is known damage (M0-21). *The wiki needs
+        // recovery* says a check is under way and that waiting helps, which a cut chain does not; this one tells the one thing a
+        // writer can do, to tell the person who runs the server. The log keeps the difference (`proposal.facts-damaged`).
+        ProposalError::FactsUnreadable { .. } => Some(Refusal {
             status: StatusCode::SERVICE_UNAVAILABLE,
             heading: Key::OutcomeUnavailable,
             paragraphs: vec![t.get(Key::OutcomeNoteUnavailable)],

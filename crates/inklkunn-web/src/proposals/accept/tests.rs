@@ -405,6 +405,50 @@ mod governance_pages {
     }
 
     #[test]
+    fn a_write_whose_facts_could_not_be_read_says_could_not_be_done_now_whether_or_not_the_cause_is_known_damage_and_the_log_keeps_which()
+     {
+        // M0-21: *the wiki needs recovery* says a check is under way and that waiting helps; a cut chain is neither, so a
+        // person reads the same sentence for both and the operator reads the difference in the log.
+        let logged = Mutex::new(Vec::new());
+        let log = |line: Line| logged.lock().unwrap().push(line.render_for(None));
+        for damaged in [true, false] {
+            let error = ProposalError::FactsUnreadable { damaged };
+            assert_eq!(
+                outcome_of(Err(AcceptFailure::Proposal(error.clone())), &log),
+                AcceptOutcome::Proposal(error.clone())
+            );
+            for t in both() {
+                let refusal = words::refusal(t, &error).expect("a page of its own");
+                assert_eq!(refusal.status, StatusCode::SERVICE_UNAVAILABLE);
+                assert_eq!(
+                    refusal.heading,
+                    Key::OutcomeUnavailable,
+                    "damaged {damaged}"
+                );
+                assert_eq!(refusal.paragraphs, vec![t.get(Key::OutcomeNoteUnavailable)]);
+                assert!(refusal.retry);
+                for said in std::iter::once(refusal.heading)
+                    .map(|k| t.get(k))
+                    .chain(refusal.paragraphs)
+                {
+                    assert!(!said.contains(&t.get(Key::OutcomeRecovery)), "{said}");
+                }
+            }
+        }
+        let lines = logged.lock().unwrap();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("kind=proposal.facts-damaged"))
+                && lines
+                    .iter()
+                    .any(|l| l.contains("kind=proposal.facts-unreadable")),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
     fn a_proposal_whose_author_may_no_longer_replace_a_file_the_wiki_cannot_read_says_so_in_both_languages_and_never_the_restrictions_reason()
      {
         let log = |_: Line| {};

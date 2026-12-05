@@ -97,6 +97,9 @@ pub mod event {
     pub const PEOPLE_PAGE_NOT_DRAWN: &str = "people.page_not_drawn";
     /// `proposal.base_unreadable`.
     pub const PROPOSAL_BASE_UNREADABLE: &str = "proposal.base_unreadable";
+    /// `proposal.facts_unreadable`: the facts a write is judged by could not be read (M0-17); its kind says whether the cause is
+    /// known damage (`proposal.facts-damaged`) or not (`proposal.facts-unreadable`), which a person is not told (M0-21).
+    pub const PROPOSAL_FACTS_UNREADABLE: &str = "proposal.facts_unreadable";
     /// `proposal.feed_unreadable`.
     pub const PROPOSAL_FEED_UNREADABLE: &str = "proposal.feed_unreadable";
     /// `proposal.governance_base_unreadable`.
