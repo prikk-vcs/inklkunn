@@ -114,6 +114,13 @@ check could not.
 
 ## If a wiki's keys may have leaked (the compromise runbook)
 
+**A branch of a wiki's repository that was closed, and no one you know closed it,** belongs here (inklkunn closes no
+branch). Closing one needs a maintainer key the repository trusts: the wiki's, or one that somebody who can write the
+repository's files added. `prikk trust maintainer list` in the repository shows every key it trusts; a key that is not
+the wiki's means the data directory was written by someone else, and `inklkunn wiki keys status` does not show it (it
+lists the wiki's own keys). Take the case as a host that was taken over. What a closed branch does to the wiki, and the
+way out, are in the guide (*Running the server*).
+
 1. **Look first** (`inklkunn wiki keys status <wiki>`): a block sealed by a superseded key after its rotation
    is evidence that an old seed is in use. It is evidence of a leaked *copy* only if the service's own records
    are intact; if the host was taken over, trust nothing this report says.
