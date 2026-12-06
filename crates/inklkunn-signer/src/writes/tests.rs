@@ -435,7 +435,7 @@ fn a_closed_current_branch_is_said_in_inklkunns_words_with_the_way_out_and_never
         assert_says_who_can_close(text);
     }
     assert!(
-        first.contains("`heads/main` cannot be opened again")
+        first.contains("inklkunn does not open `heads/main` again")
             && first.contains("backup")
             && !first.contains("branch switch"),
         "{first}"

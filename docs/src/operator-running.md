@@ -158,7 +158,7 @@ it is started again.
     closed*. A contributor who asks for a change to it to be signed reads *Not signed: this view was closed outside the
     wiki*; the log says `word=view-closed`. The other views are not affected, the wiki is not flagged, and `--plan` names
     every closed view in a note.
-  - **A closed `heads/main` has no way back,** whether or not it was the current branch. The wiki's pages, its search,
+  - **inklkunn has no way back for a closed `heads/main`,** whether or not it was the current branch. The wiki's pages, its search,
     its list of changes and of views, the pages that link to a page and the form that proposes a change to the rules
     say *This view is closed* (the sitemap is not served); no change to it is signed. The rules are still read from it,
     so people keep their roles: an acceptance reads *Not signed: this wiki's history cannot take changes now* and logs
@@ -166,6 +166,11 @@ it is started again.
     `inklkunn wiki recover <wiki> --plan` names the closed branch.
   - **To have a closed view open again,** restore the server from a backup taken before it was closed. Every change made
     after that backup is lost.
+  - **Why not prikk's own `seal`?** Through prikk 0.64.0 a `commit --ref` and `seal --ref` onto a closed branch, signed with
+    a key an operator adopted, does open it again, and measured on 0.64.0 inklkunn does not notice: for `heads/main` the wiki
+    is not flagged, the next acceptance is signed, and the history now holds a block no proposal made; for a view the next
+    acceptance is refused and `wiki recover --plan` stops at *doctor-trouble* until `prikk branch switch heads/main` brings the
+    worktree's record up to date. inklkunn gives no instruction for it: the backup is the way back.
 
 - **The data directory must be on a filesystem where `flock` works between the processes that share it**: a local
   filesystem, or a bind mount of one. A network filesystem (NFS, SMB) is unsupported.

@@ -53,7 +53,7 @@ pub enum SignerError {
         branch: String,
     },
     /// A view that is **not** the current branch was closed outside inklkunn (maintenance M0-8): prikk refuses to switch
-    /// to it, so nothing more is signed into it. prikk opens no closed branch again, and its name stays taken. The text
+    /// to it, so nothing more is signed into it. inklkunn opens no closed branch again (what prikk's own `seal --ref` does to one is measured in the operator's guide), and its name stays taken. The text
     /// is inklkunn's; nothing was done by the call that met it.
     ViewClosed {
         /// The view, as prikk named it.
@@ -123,11 +123,11 @@ impl std::fmt::Display for SignerError {
                     "the repository's current branch, `{branch}`, was closed outside inklkunn, and inklkunn closes no branch. {WHO_CAN_CLOSE}. "
                 )?;
                 if branch == FIRST_VIEW {
-                    // Nothing to switch to: prikk opens no closed branch again, and making another needs a key no
+                    // Nothing to switch to: inklkunn opens no closed branch again, and making another needs a key no
                     // operator holds.
                     write!(
                         f,
-                        "`{FIRST_VIEW}` cannot be opened again: restore the server from a backup taken before it was closed"
+                        "inklkunn does not open `{FIRST_VIEW}` again: restore the server from a backup taken before it was closed"
                     )
                 } else {
                     write!(
@@ -138,7 +138,7 @@ impl std::fmt::Display for SignerError {
             }
             SignerError::ViewClosed { view } => write!(
                 f,
-                "the view `{view}` was closed outside inklkunn and takes no more changes; inklkunn closes no branch, and prikk opens no closed one again. {WHO_CAN_CLOSE}. Only a server restored from a backup taken before it was closed has the view open"
+                "the view `{view}` was closed outside inklkunn and takes no more changes; inklkunn closes no branch and opens none again. {WHO_CAN_CLOSE}. Only a server restored from a backup taken before it was closed has the view open"
             ),
             SignerError::Unavailable(m) => write!(f, "the write could not run to completion: {m}"),
             SignerError::Damaged(m) => write!(f, "prikk's output could not be read: {m}"),
