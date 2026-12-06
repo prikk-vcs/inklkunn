@@ -1269,7 +1269,7 @@ fn a_sigkill_before_inside_and_after_mv_and_branch_switch_is_recovered_and_the_n
                     .any(|e| e.file_name().to_string_lossy().contains(".inklkunn-tmp-"));
                 assert!(
                     temp && matches!(&report.outcome, RecoveryOutcome::Stopped { at: Some(a), why }
-                            if a.to_string() == "restore-worktree" && why.contains("does not start with a dot")),
+                            if *a == "restore-worktree" && why.contains("does not start with a dot")),
                     "{label}: {:#?}",
                     report.lines()
                 );
