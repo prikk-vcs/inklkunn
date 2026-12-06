@@ -26,9 +26,9 @@ env:
   # when that one has the verb. The with-prikk run fails on either line. It goes on PATH after the floor, so the
   # floor stays the prikk every other test uses. The checksum is the architect's measurement of the release asset against its `.sha256` (floor-check
   # holds it equal to release.yml's). `0.57.0` in those lines is the release that added what the tests exercise (a
-  # threshold: they run on any newer prikk, today the test-only one, 0.63.0), not the version installed below.
-  PRIKK_TEST_VERSION: "0.63.0"
-  PRIKK_TEST_SHA256_X86_64: "dd2cdee0df10db4d6805343f4e91eb869b581b164eafb770189c1f0219489d5a"
+  # threshold: they run on any newer prikk, today the test-only one, 0.64.0), not the version installed below.
+  PRIKK_TEST_VERSION: "0.64.0"
+  PRIKK_TEST_SHA256_X86_64: "60256627d246c0b96a17db1026e0ac2d28ba7d53fb0b479e84e0dd3dcbd866bb"
   # The releases the upgrade tests start from (0.3.0 readiness R-3; 0.4.0 G-T1; 0.6.0 CI5; held by floor-check): the 0.2.0, the
   # 0.3.0, the 0.4.0 and the 0.5.0 release binaries of this project, pinned release assets like the test-only prikk, the version spelled in each
   # variable's name. Each upgrade test has its binary make a data directory (a wiki, accounts, a key store, accepted

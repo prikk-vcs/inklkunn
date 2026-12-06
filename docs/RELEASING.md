@@ -82,7 +82,7 @@ glibc 2.35 or newer; a step refuses a binary that needs a newer glibc. The conta
 **The floor and the test-only prikk.** The floor (`PRIKK_VERSION`, today 0.54.0) is the oldest prikk inklkunn
 runs against: it is the driver's `MIN_PRIKK_VERSION`, the prikk in the image, and the first prikk on `PATH` in the
 test runs, so every test that takes "the prikk" takes it. CI and the release gates also install **one test-only
-prikk** (`PRIKK_TEST_VERSION`, today 0.63.0; RFC 010 D-3, amended by maintenance M25): a newer release, with its own
+prikk** (`PRIKK_TEST_VERSION`, today 0.64.0; RFC 010 D-3, amended by maintenance M25): a newer release, with its own
 checksum recorded in the workflow (`PRIKK_TEST_SHA256_X86_64`, the checksum of the release asset inklkunn measured,
 not one fetched beside it), whose only use is to run the tests of what the floor cannot (the take-back, the
 stale-lock preview, the format-marker classifier). It is never a floor, never in the driver's constant or the image,
@@ -90,7 +90,7 @@ and it is the second prikk on `PATH`. Each such test finds it itself, runs its s
 `skipping: prikk 0.57.0 or newer not found` (or `skipping: no prikk older than 0.57.0 (and at the floor) found`
 for the test of the floor's *no verb* answer) when it is not there; the with-prikk run fails if either line
 appears, so in CI no such test passes by skipping. The `0.57.0` in those two lines is the release that added what the
-tests exercise, a threshold and not the test-only prikk's version (which is 0.63.0, newer, so the tests run on it);
+tests exercise, a threshold and not the test-only prikk's version (which is 0.64.0, newer, so the tests run on it);
 0.57.0 itself is run by the architect's gates, not by a workflow. Moving the test-only prikk is a one-value change in `ci.yml`
 and `release.yml` (version and checksum), checked by `floor-check`; moving the floor is a decision (RFC 010 D-3).
 

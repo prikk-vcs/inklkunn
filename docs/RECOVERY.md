@@ -258,7 +258,8 @@ reports the difference itself; with an older prikk it is `sealed-worktree-differ
 
 **Why recovery stops.** The history may hold less than what was accepted, and the files may be the only other copy of the
 rest. One known cause is prikk leaving an edited file out of a `commit` when its size and modification time did not
-change. Restoring the files to the view would hide that, so recovery restores nothing and keeps the flag.
+change (prikk 0.64.0 and later also read the file's change time and identity, which mends it, except on a file system that
+keeps no change time). Restoring the files to the view would hide that, so recovery restores nothing and keeps the flag.
 
 **How to go on.**
 
