@@ -203,8 +203,11 @@ const KEPT_APART: Duration = Duration::from_secs(2);
 ///
 /// **Why** (prikk's letter of 2026-12-05; measured on 0.54.0 to 0.63.0, maintenance M0-11): prikk's `commit` takes a
 /// file whose size and modification time are the ones it last saw for unchanged, and leaves the edit out of the commit.
-/// A write within one tick of the filesystem's clock, or on a filesystem that keeps whole seconds, can have both. This
-/// stays when the floor reaches 0.64.0, which fixes it: it costs a `stat`, and such a filesystem is not prikk's to fix.
+/// A write within one tick of the filesystem's clock, or on a filesystem that keeps whole seconds, can have both. **prikk
+/// 0.64.0 fixes it** (maintenance M0-24): its commit index also records each file's change time and identity, so the same
+/// rewrite is recorded (measured by the architect, and by the dev team's test on 0.64.0, which signs the whole change);
+/// **it does not fix a file system that keeps no change time**, which prikk names as one it cannot tell apart. So this stays,
+/// as it must while the floor is below 0.64.0: it costs a `stat`.
 fn keep_apart(written: &File, replaced: Option<Stamp>) -> std::io::Result<()> {
     if let Some((len, time)) = replaced
         && stamp(&written.metadata()?) == Some((len, time))

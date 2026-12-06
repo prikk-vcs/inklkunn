@@ -848,7 +848,7 @@ fn a_left_out_edit_is_not_restored_over(real: PathBuf, tag: &str) {
         .unwrap();
 
     w.accept(&pending).expect("signed");
-    assert!(w.flagged());
+    prikk_probes::assert_a_left_out_edit_is_flagged_only_before_0_64_0(&real, w.flagged());
     let page = || std::fs::read_to_string(w.repo.join("pages/Home.md")).unwrap();
     let in_history = || {
         let out = Command::new(&real)
@@ -859,6 +859,28 @@ fn a_left_out_edit_is_not_restored_over(real: PathBuf, tag: &str) {
         assert!(out.status.success(), "{out:?}");
         out.stdout
     };
+    if !w.flagged() {
+        // From prikk 0.64.0 (the change time and the file's identity are read): the same steps record both files, `verify`
+        // confirms them, and there is nothing to restore (M0-24).
+        assert!(
+            String::from_utf8(in_history()).unwrap().contains("Uno."),
+            "the edit is in the history"
+        );
+        let other = Command::new(&real)
+            .args(["cat", "--ref", "heads/main", "--path", "pages/Other.md"])
+            .current_dir(&w.repo)
+            .output()
+            .unwrap();
+        assert!(other.status.success(), "{other:?}");
+        let verify = Command::new(&real)
+            .arg("verify")
+            .current_dir(&w.repo)
+            .output()
+            .unwrap();
+        assert!(verify.status.success(), "{verify:?}");
+        assert!(w.store.recovery_acts(&w.wiki.id).unwrap().is_empty());
+        return;
+    }
     assert!(page().contains("Uno."));
     assert_eq!(in_history(), HOME.as_bytes(), "the edit was left out");
 

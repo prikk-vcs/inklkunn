@@ -101,16 +101,21 @@ fn inside_seconds() -> String {
 ///   killed: the block is published and the ref's pointer moved, the ref log was not appended and the queue is not
 ///   drained, which is what a `seal` killed between the pointer and the log leaves (found by the soak of 2026-11-21),
 ///   made every time and not by the luck of a delay;
+/// - `locked-<verb>` = n (maintenance M0-24): runs the real verb to completion, then leaves the active session's lock as a killed
+///   one leaves it (prikk 0.64.0's `mv` and `branch switch` take it; the lock is the one a killed `seal` leaves, recording the
+///   stand-in's own process id), writes its id to `blocked-locked-<verb>-<n>` and becomes a sleep until killed;
 /// - `inside-<verb>` = n: starts the real verb, waits [`inside_seconds`], writes its id and the verb's to
 ///   `blocked-inside-<verb>-<n>` and waits for the verb (the parent kills both as fast as it can).
 ///
-/// Every other call goes to the real prikk.
+/// `branch switch` is the verb `branch-switch` (the other `branch` calls are `branch`). Every other call goes to the real prikk.
 fn write_standin(ctl: &Path, real: &Path) -> PathBuf {
     let script = format!(
         r#"#!/bin/sh
 CTL="{ctl}"
 REAL="{real}"
 verb="$1"
+# `branch switch` is a verb of its own here (M0-24): the ctl files are named `<kind>-branch-switch`.
+if [ "$1" = branch ] && [ "$2" = switch ]; then verb=branch-switch; fi
 n="$(cat "$CTL/count-$verb" 2>/dev/null || echo 0)"
 echo "$((n + 1))" > "$CTL/count-$verb"
 if [ -e "$CTL/block-$verb" ] && [ "$(cat "$CTL/block-$verb")" = "$n" ]; then
@@ -145,6 +150,12 @@ if [ -e "$CTL/unlogged-$verb" ] && [ "$(cat "$CTL/unlogged-$verb")" = "$n" ]; th
     printf 'pid=%s\nkind=%s\nnote=PR-007 lock has no stale-lock stealing yet\n' "$$" "$1" > "$2"
   done
   echo "$$" > "$CTL/blocked-unlogged-$verb-$n"
+  exec sleep 3600
+fi
+if [ -e "$CTL/locked-$verb" ] && [ "$(cat "$CTL/locked-$verb")" = "$n" ]; then
+  "$REAL" "$@"
+  printf 'pid=%s\nkind=active\nnote=PR-007 lock has no stale-lock stealing yet\n' "$$" > ".prikk/active/default/active.lock"
+  echo "$$" > "$CTL/blocked-locked-$verb-$n"
   exec sleep 3600
 fi
 if [ -e "$CTL/inside-$verb" ] && [ "$(cat "$CTL/inside-$verb")" = "$n" ]; then
@@ -447,6 +458,9 @@ enum At {
     /// block is published, the ref's pointer leads the ref log by one transition and the queue is not drained, with the
     /// locks the killed process held (maintenance M61).
     Unlogged(&'static str, u32),
+    /// The same call, held after the real verb ran, **with the active session's lock left**, as a killed `mv` or `branch switch` of
+    /// prikk 0.64.0 leaves it (maintenance M0-24).
+    Locked(&'static str, u32),
     /// The acceptance is killed before the seal (a patch is queued); then **recovery** is killed after its
     /// `seal-queued` step sealed (the real seal ran to completion), before any record of it was written.
     RecoveryAfterSeal,
@@ -462,6 +476,7 @@ impl At {
             At::Inside(verb, n) => format!("inside prikk {verb} #{n}"),
             At::Halfway(verb, n) => format!("prikk {verb} #{n} published, queue not drained"),
             At::Unlogged(verb, n) => format!("prikk {verb} #{n} published, ref log not written"),
+            At::Locked(verb, n) => format!("prikk {verb} #{n} done, the active lock left"),
             At::RecoveryAfterSeal => "recovery, after seal-queued".to_owned(),
         }
     }
@@ -745,6 +760,8 @@ struct Fixture {
     base_blocks: usize,
     /// The real prikk, whatever stands in front of it.
     real: PathBuf,
+    /// The proposal the child accepts, when it is not `first` (M0-24: a rename's, a view's).
+    target: std::cell::RefCell<Option<ProposalId>>,
 }
 
 fn fixture(tag: &str) -> Option<Fixture> {
@@ -917,6 +934,7 @@ fn fixture_over(tag: &str, real: PathBuf) -> Option<Fixture> {
         second,
         base_blocks,
         real,
+        target: std::cell::RefCell::default(),
     })
 }
 
@@ -927,7 +945,8 @@ impl Fixture {
             "root": self.paths.root, "keys": self.paths.keys, "secret": self.paths.secret,
             "shm": self.paths.shm, "store": self.paths.store, "prikk": self.paths.prikk,
             "ctl": self.ctl, "wiki": self.wiki.id.as_str(), "maintainer": self.maintainer.as_str(),
-            "proposal": self.first.id.as_str(), "step": step, "mode": mode,
+            "proposal": self.target.borrow().as_ref().unwrap_or(&self.first.id).as_str(),
+            "step": step, "mode": mode,
         })
     }
 
@@ -1041,6 +1060,10 @@ impl Fixture {
                 std::fs::write(self.ctl.join(format!("halfway-{verb}")), n.to_string()).unwrap();
                 (None, self.ctl.join(format!("blocked-halfway-{verb}-{n}")))
             }
+            At::Locked(verb, n) => {
+                std::fs::write(self.ctl.join(format!("locked-{verb}")), n.to_string()).unwrap();
+                (None, self.ctl.join(format!("blocked-locked-{verb}-{n}")))
+            }
             At::Unlogged(verb, n) => {
                 std::fs::write(self.ctl.join(format!("unlogged-{verb}")), n.to_string()).unwrap();
                 (None, self.ctl.join(format!("blocked-unlogged-{verb}-{n}")))
@@ -1050,8 +1073,16 @@ impl Fixture {
         let label = format!("{}: {}", who.label(), at.label());
         self.run_and_kill(&self.spec(who.mode(), step), &marker, &label);
         // Nothing of the kill may go on to write: the stand-in's hold is a pass-through again.
-        for verb in ["block", "after", "halfway", "unlogged", "inside"] {
-            for name in ["status", "worktree-status", "commit", "seal", "verify"] {
+        for verb in ["block", "after", "halfway", "unlogged", "inside", "locked"] {
+            for name in [
+                "status",
+                "worktree-status",
+                "commit",
+                "seal",
+                "verify",
+                "mv",
+                "branch-switch",
+            ] {
                 let _ = std::fs::remove_file(self.ctl.join(format!("{verb}-{name}")));
             }
         }
@@ -1135,6 +1166,155 @@ fn clear_empty_locks(dir: &Path) -> usize {
 }
 
 /// What the kill left in prikk, read before recovery looked: the three states a kill of `commit` or `seal` can leave.
+/// The two proposals whose acceptance runs the verbs the matrix did not reach (M0-24): a **rename** of a page (`prikk mv`), and a change
+/// to a **view** other than the repository's current branch (`prikk branch switch`). Made in the parent, after the fixture.
+fn the_proposals_of_mv_and_switch(f: &Fixture) -> (ProposalId, ProposalId) {
+    let s = open_services(&f.paths, "extras", false);
+    let maintainer = Principal::session(authority(), f.maintainer.clone());
+    s.acceptor()
+        .create_view(
+            &maintainer,
+            &f.wiki,
+            "side",
+            None,
+            inklkunn_store::ViewKind::Experimental,
+        )
+        .unwrap_or_else(|e| panic!("a view: {e}"));
+    // The repository is on `heads/main` again: an acceptance on `side` has to switch.
+    let back = Command::new(&f.real)
+        .args(["branch", "switch", MAIN])
+        .current_dir(&f.repo)
+        .output()
+        .unwrap();
+    assert!(back.status.success(), "{back:?}");
+    let author = Principal::session(authority(), f.first.author.clone());
+    let make = |view: Option<&str>, edit: ProposalEdit| {
+        let draft = s.proposals.create(&author, &f.wiki, view, edit).unwrap();
+        s.proposals.submit(&author, &f.wiki, &draft.id).unwrap().id
+    };
+    let rename = make(
+        None,
+        ProposalEdit {
+            summary: "Move a page".to_owned(),
+            renames: vec![inklkunn_store::Rename {
+                from: "pages/Other.md".to_owned(),
+                to: "pages/Moved.md".to_owned(),
+            }],
+            ..ProposalEdit::default()
+        },
+    );
+    let in_view = make(
+        Some("heads/side"),
+        ProposalEdit {
+            summary: "Say it in Spanish, aside".to_owned(),
+            files: vec![FileChange {
+                path: "pages/Home.md".to_owned(),
+                text: Some(HOME.replace("Two.", "Dos.")),
+            }],
+            ..ProposalEdit::default()
+        },
+    );
+    (rename, in_view)
+}
+
+/// **A kill before, inside and after `prikk mv` and `prikk branch switch`** (maintenance M0-24). prikk 0.64.0 makes `mv` and the
+/// checkouts take the active lock, so a killed one can leave it. The rows are those of `commit` and `seal`: whichever way the verb
+/// had got, recovery makes the wiki whole (its plan runs to `Recovered`, `verify` is green, nothing is queued, the records
+/// agree) and **the wiki takes the next acceptance**.
+#[test]
+fn a_sigkill_before_inside_and_after_mv_and_branch_switch_is_recovered_and_the_next_acceptance_goes_through()
+ {
+    if std::env::var_os("INKLKUNN_AK_CHILD").is_some() {
+        return; // the child runs `child_accepts_and_is_stopped`, not this test
+    }
+    let mut row = 0;
+    for verb in ["mv", "branch-switch"] {
+        for kind in ["before", "after", "inside", "locked"] {
+            row += 1;
+            let Some(f) = fixture(&format!("m{row}")) else {
+                return;
+            };
+            let (rename, in_view) = the_proposals_of_mv_and_switch(&f);
+            *f.target.borrow_mut() = Some(if verb == "mv" { rename } else { in_view });
+            let at = match kind {
+                "before" => At::Prikk(verb, 0),
+                "after" => At::After(verb, 0),
+                "locked" => At::Locked(verb, 0),
+                _ => At::Inside(verb, 0),
+            };
+            let label = format!("{verb} {kind}");
+            f.kill_at(Who::Acceptance, at);
+
+            let s = open_services(&f.paths, "restarted", false);
+            let recovery = s.recovery();
+            assert!(
+                !recovery.needs_recovery(&f.wiki.id).unwrap().is_empty(),
+                "{label}: the kill left no witness"
+            );
+            let shown = recovery
+                .recover(&f.wiki, RecoveryMode::PlanOnly)
+                .unwrap_or_else(|e| panic!("{label}: {e}"));
+            let report = recovery
+                .recover(&f.wiki, RecoveryMode::Run)
+                .unwrap_or_else(|e| panic!("{label}: the plan was {:#?}: {e}", shown.lines()));
+            assert_eq!(
+                report.outcome,
+                RecoveryOutcome::Recovered,
+                "{label}: {:#?}",
+                report.lines()
+            );
+            println!(
+                "{label}: recovered by {:?}",
+                report
+                    .plan
+                    .steps
+                    .iter()
+                    .map(|x| x.name())
+                    .collect::<Vec<_>>()
+            );
+            assert!(
+                s.storage.verify(&f.repo).unwrap().verdict.ok,
+                "{label}: verify"
+            );
+            assert_eq!(
+                s.storage.status(&f.repo).unwrap().queue.count,
+                0,
+                "{label}: nothing is left queued"
+            );
+            assert!(
+                recovery.needs_recovery(&f.wiki.id).unwrap().is_empty(),
+                "{label}: still flagged"
+            );
+            assert!(
+                s.store.open_intents(&f.wiki.id).unwrap().is_empty(),
+                "{label}: an intent is still open"
+            );
+            assert!(
+                s.store.pending_acceptances(&f.wiki.id).unwrap().is_empty(),
+                "{label}: an acceptance is still pending"
+            );
+
+            // The wiki takes the next acceptance: the first proposal, on `heads/main`.
+            let before = log(&s, &f.repo).len();
+            let accepted = s.acceptor().accept(
+                &Principal::session(authority(), f.maintainer.clone()),
+                &f.wiki,
+                &f.first.id,
+                1,
+            );
+            assert!(
+                accepted.is_ok(),
+                "{label}: the next acceptance: {accepted:?}"
+            );
+            assert_eq!(log(&s, &f.repo).len(), before + 1, "{label}");
+            assert!(
+                s.storage.verify(&f.repo).unwrap().verdict.ok,
+                "{label}: verify after"
+            );
+        }
+    }
+}
+
 fn left_by_the_kill(base: usize, killed: usize, queued: u64) -> &'static str {
     if killed > base {
         "a sealed block"

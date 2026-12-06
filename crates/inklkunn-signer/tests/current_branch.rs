@@ -338,6 +338,20 @@ fn worktree_files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     files
 }
 
+/// A copy of the directory tree `from` at `to` (files, directories and their modes; no links are expected in a wiki's repository).
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}
+
 /// An acceptance over a closed current branch, and the question recovery's plan asks (`worktree`), end in inklkunn's
 /// sentence, never prikk's advice; the way out it names, followed word for word with no key, ends in a working
 /// acceptance. The closed branch is **behind** `heads/main` in a file that both hold, so a plain
@@ -360,12 +374,12 @@ fn a_closed_current_branch_is_said_and_the_way_out_works(prikk: &Path, tag: &str
     ] {
         done(prikk, &w.repo, &seed, args);
     }
-    let plain = by_hand(prikk, &w.repo, &seed, &["branch", "switch", "heads/main"]);
-    assert!(
-        !plain.status.success()
-            && String::from_utf8_lossy(&plain.stderr).contains("in the way of its files"),
-        "{plain:?}"
-    );
+    // The plain switch is made in a copy of the repository: from prikk 0.64.0 it succeeds, and the repository under test must stay on
+    // its closed branch (M0-24).
+    let copy = w.tmp.0.join("plain-switch");
+    copy_tree(&w.repo, &copy);
+    let plain = by_hand(prikk, &copy, &seed, &["branch", "switch", "heads/main"]);
+    prikk_probes::assert_a_plain_switch_off_a_closed_branch(prikk, &plain);
 
     let said = |text: &str| {
         assert!(
@@ -404,12 +418,18 @@ fn a_closed_current_branch_is_said_and_the_way_out_works(prikk: &Path, tag: &str
         }
     }
     let had = worktree_files(&away);
-    done(
-        prikk,
-        &w.repo,
-        &w.tmp.0.join("no-such-seed"),
-        &["branch", "switch", "heads/main"],
-    );
+    let no_key = w.tmp.0.join("no-such-seed");
+    let way_out = by_hand(prikk, &w.repo, &no_key, &["branch", "switch", "heads/main"]);
+    prikk_probes::assert_the_documented_way_out_works_only_before_0_64_0(prikk, &way_out);
+    if !way_out.status.success() {
+        // From prikk 0.64.0 the worktree must be clean against the closed branch for a switch off it: put everything back, and
+        // the plain switch is the way out (M0-24; the sentence still names the move, which is refused here).
+        for entry in std::fs::read_dir(&away).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::rename(entry.path(), w.repo.join(entry.file_name())).unwrap();
+        }
+        done(prikk, &w.repo, &no_key, &["branch", "switch", "heads/main"]);
+    }
     assert_eq!(
         worktree_files(&w.repo).keys().collect::<Vec<_>>(),
         had.keys().collect::<Vec<_>>(),
