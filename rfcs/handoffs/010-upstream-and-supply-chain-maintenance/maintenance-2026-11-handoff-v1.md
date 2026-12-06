@@ -1748,3 +1748,40 @@ failed, all from 0.64.0's fixes; the product is unaffected. CI stays on 0.63.0 u
 - **Nothing else changes:** no new format, and the floor stays 0.54.0.
 
 **Load:** five passes and the floor under rule 8, with 0.64.0 among them. **Push nothing.**
+
+## prikk's reply of 2026-12-06: M0-24 gains one item (2026-12-06; by 2026-12-09)
+
+prikk answered our letter of 2026-12-06
+(`.git-exclude/upstream/prikk/receive/2026-12-06-reply-the-anchor-a-key-s-reach-and-a-closed-branch.md`; ledger PK-57).
+- **The anchor:** an anchor may be at most one record behind the chain, the state a kill leaves between two appends. An
+  emptied anchor passes only where the chain holds one record. The table row is recorded for prikk 0.65.0.
+- **A key's reach:** a key adopted unsigned signs seals and closes branches, by design: whoever can run `trust maintainer
+  add` can already write the repository. `trust maintainer list`'s sentence is corrected in 0.65.0. This is what
+  `WHO_CAN_CLOSE` already says.
+- **A closed branch:** through 0.64.0, `commit --ref` then `seal --ref` onto a closed branch opens it again. In 0.65.0 both
+  refuse, and a new `branch reopen heads/<name>` opens one without changing files or history, under a maintainer key.
+
+### M0-24 (f) — *prikk opens no closed one again* is not true (Low; words, and one measurement)
+
+- **Where:**
+  - `writes.rs`: `CurrentBranchClosed` for `heads/main`, and `ViewClosed`;
+  - `docs/src/operator-running.md`: *A closed `heads/main` has no way back*, and *To have a closed view open again*.
+- **Measure first, on 0.64.0:** a wiki whose `heads/main` (and, separately, a side view) is closed. Then do what prikk's
+  way needs: an operator adopts their own maintainer key, and runs `commit --ref` and `seal --ref` onto the branch with a
+  change. **What does inklkunn do then?** Read the next acceptance, `wiki recover --plan` and the check.
+- **Then the words say what is true, and make no claim about prikk:**
+  - the signer's sentences say that **inklkunn** closes no branch and opens none again;
+  - the guide keeps the backup as inklkunn's way back, and says in one sentence why not prikk's seal, from what you
+    measured;
+  - prikk 0.65.0's `branch reopen` is not named until we use it.
+- **Not now:** an inklkunn command that opens a view again. When prikk 0.65.0 ships `branch reopen`, the architect plans
+  whether inklkunn offers one. It would need the wiki's maintainer key, which only inklkunn holds.
+- **Tests:** any test that asserts the old sentences changes with them. No new behaviour.
+
+**Recorded for RFC 013's threat model:** write access to a wiki's data directory is authority over its history. Anyone who
+has it can adopt a key that signs and closes, and prikk confirms that this is by design. The data directory's permissions
+are the boundary, and the threat model says so.
+
+**A known limit until prikk 0.65.0:** a branch closed outside inklkunn **while** an acceptance is between its check and its
+`seal` would be opened again by that seal. It needs an outside act on a running server, inside one acceptance. prikk
+0.65.0's refusing seal closes it. Nothing to build; the measurement in (f) says whether that seal also stops the wiki.
