@@ -1699,3 +1699,24 @@ chain, and no existing message is.
 
 **For the build's polish list (not R-0):** a waiting proposal's page on a wiki whose facts cannot be read shows no *Accept*
 and no reason.
+
+## M0-21 and M0-22 Approved; M0-23 (tests only) remains (2026-12-06; by 2026-12-09)
+
+M0-21 and M0-22 are **Approved** (`b4a6f0a6` on `main`, the dev team's `dc338d2f` cherry-picked onto `eaa3392b`; `.git-exclude/reviewed/0.7.0-r0-m21-m22-review-result.md`; CI green, run 47584154002). R-0's product
+work is closed. `proposal.facts_unreadable` (kind `proposal.facts-damaged` or `proposal.facts-unreadable`) is now logged
+where the refusal is rendered; nothing had logged it before.
+
+### M0-23 — One settled stand-in writer for the whole workspace (Low; tests only; the architect's M0-22 list was incomplete)
+
+- **Unsettled writers remain** in `inklkunn-core` (`tests/acceptance.rs`, `tests/recovery.rs`, `tests/view_recovery.rs`)
+  and in the unit tests of `inklkunn-signer`, `inklkunn-prikk` (`src/sandbox/tests.rs`) and `inklkunn`. The review result
+  lists them. Confirm each, since some modes may be directories.
+- **One function in `inklkunn-prikk`, behind `test-knobs`.** `inklkunn-core` and `inklkunn` may not spawn (LAY-3), and unit
+  tests cannot reach `tests/support/`. Both crates already depend on `inklkunn-prikk`, and `TEST_ONLY_FEATURES` keeps the
+  feature out of the shipped build. So there is no new crate and no new gate entry. M0-22's two copies go. `inklkunn-fetch`
+  keeps its own `settle`.
+- **If a gate objects,** stop and name the rule before any exception.
+- **The API arm's test:** `FactsUnreadable`, with both values of `damaged`, gives `unavailable`.
+- **Changelog:** M0-22's *every test … is settled* becomes true, and the entry says where the helper is.
+
+**Load:** three passes: the floor 0.54.0, the shimmed 0.55.0 and 0.63.0. **Push nothing.** **Then R-0 closes.**

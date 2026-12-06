@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; M0-21 and M0-22 (closing R-0) with the dev team; the prikk letter with the owner; RFC 013 being written; prikk 0.63.0 measured** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0's product work closed 2026-12-06, M0-23 (tests only) with the dev team; the prikk letter with the owner; RFC 013 being written; prikk 0.63.0 measured** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1291,6 +1291,13 @@
   - **M0-20:** the flaky test's cause (`ETXTBSY`) is confirmed and fixed.
   - **R-0 closes with M0-21** (a damaged chain answers *could not be done now*, correcting the architect's ruling) **and
     M0-22** (the six other test writers settled), by 2026-12-09.
+- **2026-12-06 — M0-21 and M0-22 Approved** (`b4a6f0a6` on `main`; CI green, run 47584154002).
+  - **M0-21:** a damaged trust chain's refusal says *could not be done now*. The log keeps `proposal.facts-damaged`; it had
+    not been logged before.
+  - **M0-22:** the listed test writers are settled.
+  - **R-0's product work is closed.** One test-only item, **M0-23**, by 2026-12-09: one settled stand-in writer in
+    `inklkunn-prikk` (`test-knobs`), used by every writer. The architect's M0-22 list had missed `inklkunn-core`, `inklkunn`
+    and the unit tests.
 
 ## Pending on the owner
 
