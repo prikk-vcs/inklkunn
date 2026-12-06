@@ -1,7 +1,5 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use std::os::unix::fs::PermissionsExt;
-
 use inklkunn_store::{DisplayName, NewWiki, Slug, WikiRecord};
 
 use super::*;
@@ -24,8 +22,10 @@ fn dir(tag: &str) -> Dir {
 /// A `prikk` that says `version` and nothing else.
 fn prikk_saying(dir: &Path, version: &str) -> OsString {
     let path = dir.join("prikk");
-    std::fs::write(&path, format!("#!/bin/sh\necho 'prikk {version}'\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    inklkunn_prikk::test_support::write_stand_in(
+        &path,
+        &format!("#!/bin/sh\necho 'prikk {version}'\n"),
+    );
     path.into_os_string()
 }
 

@@ -471,18 +471,13 @@ fn a_retirement_that_fails_is_a_rotation_that_happened_and_says_the_old_key_is_s
     // so that the removal itself fails (the new key's adoption must succeed first, so only the removal fails).
     // A stand-in is the clean way to do that: wrap prikk so that `trust maintainer remove` fails.
     let standin = w._tmp.0.join("prikk-standin");
-    std::fs::write(
+    inklkunn_prikk::test_support::write_stand_in(
         &standin,
-        format!(
+        &format!(
             "#!/bin/sh\nif [ \"$1 $2 $3\" = \"trust maintainer remove\" ]; then echo 'error: precondition not met: injected' >&2; exit 1; fi\nexec {} \"$@\"\n",
             w.prikk.display()
         ),
-    )
-    .unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&standin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    );
     let signer = w.signer_with_prikk(&standin);
     let rotation = signer
         .rotate_keys(&crate::KeyAuthority::for_tests(), &w.repo, OldKey::Retire)
@@ -732,19 +727,14 @@ fn a_verdict_and_a_text_that_disagree_conclude_nothing() {
         .rotate_keys(&crate::KeyAuthority::for_tests(), &w.repo, OldKey::Retire)
         .unwrap();
     let standin = w._tmp.0.join("prikk-disagrees");
-    std::fs::write(
+    inklkunn_prikk::test_support::write_stand_in(
         &standin,
-        format!(
+        &format!(
             "#!/bin/sh\nif [ \"$1\" = verify ] && [ $# -eq 1 ]; then {} verify; exit 0; fi\nexec {} \"$@\"\n",
             w.prikk.display(),
             w.prikk.display()
         ),
-    )
-    .unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&standin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    );
     let signer = w.signer_with_prikk(&standin);
     let r = signer.retirement_explains(&w.repo, &w.wiki);
     assert!(
@@ -855,11 +845,7 @@ exec "$REAL" "$@"
             keys = self.key_dir.display()
         );
         let path = self._tmp.0.join("prikk-faulty");
-        std::fs::write(&path, script).unwrap();
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        inklkunn_prikk::test_support::write_stand_in(&path, &script);
         (ctl, self.signer_with_prikk(&path))
     }
 

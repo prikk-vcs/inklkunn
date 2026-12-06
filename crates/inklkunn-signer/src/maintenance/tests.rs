@@ -25,8 +25,7 @@ impl Drop for Fixture {
 }
 
 fn script(path: &Path, text: &str) {
-    std::fs::write(path, text).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    inklkunn_prikk::test_support::write_stand_in(path, text);
 }
 
 /// A wiki directory, a stand-in `prikk` and a fake `bwrap` that logs its arguments and runs what follows `--`.

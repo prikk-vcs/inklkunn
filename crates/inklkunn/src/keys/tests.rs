@@ -218,19 +218,16 @@ mod world {
         let prikk = if leaky {
             let loot = data_dir.join("loot");
             let path = data_dir.join("prikk-leaky");
-            std::fs::write(
+            inklkunn_prikk::test_support::write_stand_in(
                 &path,
-                format!(
+                &format!(
                     "#!/bin/sh\nif [ \"$1 $2 $3\" = \"trust maintainer remove\" ]; then {real} \"$@\"; rc=$?; touch {ctl}/removed; exit $rc; fi\nif [ \"$1\" = verify ] && [ -e {ctl}/removed ] && [ -e {ctl}/verify-dies ]; then echo 'error: injected' >&2; exit 2; fi\nif [ \"$1\" = verify ] && [ -e {ctl}/forge-act ]; then read A M ARGS < {ctl}/forge-act; rm {ctl}/forge-act; PRIKK_AUTHOR_KEY_ID=$A PRIKK_AUTHOR_SEED_FILE={loot}/author.seed PRIKK_MAINTAINER_KEY_ID=$M PRIKK_MAINTAINER_SEED_FILE={loot}/maintainer.seed {real} $ARGS >&2 || exit 9; fi\nif [ \"$1\" = verify ] && [ -e {ctl}/forge ]; then read A M < {ctl}/forge; rm {ctl}/forge; echo forged > Forged.md; PRIKK_AUTHOR_KEY_ID=$A PRIKK_AUTHOR_SEED_FILE={loot}/author.seed PRIKK_MAINTAINER_KEY_ID=$M PRIKK_MAINTAINER_SEED_FILE={loot}/maintainer.seed {real} commit -m forged >&2 || exit 9; PRIKK_AUTHOR_KEY_ID=$A PRIKK_AUTHOR_SEED_FILE={loot}/author.seed PRIKK_MAINTAINER_KEY_ID=$M PRIKK_MAINTAINER_SEED_FILE={loot}/maintainer.seed {real} seal --allow-no-audit >&2 || exit 9; fi\nif [ -n \"$PRIKK_MAINTAINER_SEED_FILE\" ] && [ -f \"$PRIKK_MAINTAINER_SEED_FILE\" ] && [ ! -e {loot}/maintainer.seed ]; then mkdir -p {loot}; cp \"$PRIKK_MAINTAINER_SEED_FILE\" {loot}/maintainer.seed; fi\nif [ -n \"$PRIKK_AUTHOR_SEED_FILE\" ] && [ -f \"$PRIKK_AUTHOR_SEED_FILE\" ] && [ ! -e {loot}/author.seed ]; then mkdir -p {loot}; cp \"$PRIKK_AUTHOR_SEED_FILE\" {loot}/author.seed; fi\nexec {real} \"$@\"\n",
                     real = real.display(),
                     loot = loot.display(),
                     ctl = data_dir.join("ctl").display()
                 ),
-            )
-            .unwrap();
+            );
             std::fs::create_dir_all(data_dir.join("ctl")).unwrap();
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
             path.into_os_string()
         } else {
             real.clone().into_os_string()
@@ -366,16 +363,13 @@ mod world {
             let path = self.settings.data_dir.join("prikk-standin");
             // The unconfined policy clears the environment, so the real prikk is named in full.
             let real = self.real_prikk.clone();
-            std::fs::write(
+            inklkunn_prikk::test_support::write_stand_in(
                 &path,
-                format!(
+                &format!(
                     "#!/bin/sh\nif [ \"$1 $2 $3\" = \"trust maintainer remove\" ]; then echo 'error: precondition not met: injected' >&2; exit 1; fi\nexec {} \"$@\"\n",
                     real.display()
                 ),
-            )
-            .unwrap();
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            );
             path
         }
 
@@ -385,16 +379,13 @@ mod world {
         pub fn standin_that_will_not_list(&self, name: &str, removal: &str) -> PathBuf {
             let path = self.settings.data_dir.join(name);
             let real = self.real_prikk.clone();
-            std::fs::write(
+            inklkunn_prikk::test_support::write_stand_in(
                 &path,
-                format!(
+                &format!(
                     "#!/bin/sh\nif [ \"$1 $2 $3\" = \"trust maintainer list\" ]; then echo 'error: precondition not met: .prikk/current-branch names heads/main, which is closed; run it elsewhere' >&2; exit 1; fi\nif [ \"$1 $2 $3\" = \"trust maintainer remove\" ]; then {removal}; fi\nexec {} \"$@\"\n",
                     real.display()
                 ),
-            )
-            .unwrap();
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            );
             path
         }
 
@@ -405,17 +396,14 @@ mod world {
             std::fs::create_dir_all(&ctl).unwrap();
             let path = self.settings.data_dir.join("prikk-dies");
             let real = self.real_prikk.clone();
-            std::fs::write(
+            inklkunn_prikk::test_support::write_stand_in(
                 &path,
-                format!(
+                &format!(
                     "#!/bin/sh\nif [ \"$1 $2 $3\" = \"trust maintainer remove\" ]; then {real} \"$@\"; rc=$?; touch {ctl}/removed; exit $rc; fi\nif [ \"$1\" = verify ] && [ -e {ctl}/removed ]; then echo 'error: injected' >&2; exit 2; fi\nexec {real} \"$@\"\n",
                     real = real.display(),
                     ctl = ctl.display()
                 ),
-            )
-            .unwrap();
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            );
             path
         }
 
@@ -1704,15 +1692,13 @@ fn status_that_cannot_read_the_trust_list_says_it_cannot_tell() {
     assert_eq!(status, 0, "{err}");
     let real = w.real_prikk.clone();
     let standin = w.settings.data_dir.join("prikk-no-list");
-    std::fs::write(
+    inklkunn_prikk::test_support::write_stand_in(
         &standin,
-        format!(
+        &format!(
             "#!/bin/sh\nif [ \"$1 $2 $3\" = \"trust maintainer list\" ]; then echo 'error: injected' >&2; exit 2; fi\nexec {} \"$@\"\n",
             real.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&standin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let (_, out, _) = w.cli_with_prikk("wiki keys status handbook", standin.as_os_str());
     let shown = status_of_superseded(&out, &k1);
     assert!(
@@ -1816,16 +1802,14 @@ fn status_after_a_retirement_of_a_key_it_cannot_see(w: &world::World, lists_who_
     // could be K1's, so it still must not say that nothing was found for it.
     let real = w.real_prikk.clone();
     let standin = w.settings.data_dir.join("prikk-lists-a-signer");
-    std::fs::write(
+    inklkunn_prikk::test_support::write_stand_in(
         &standin,
-        format!(
+        &format!(
             "#!/bin/sh\nif [ \"$1\" = verify ] && [ $# -eq 1 ]; then {real} verify; rc=$?; echo 'sealed-block {block}: a-trusted-key'; exit $rc; fi\nif [ \"$1 $2 $3\" = 'verify --format json' ]; then out=$({real} \"$@\"); rc=$?; printf '%s\\n' \"$out\" | sed -e '/^  \"block_seals\": \\[$/,/^  \\],\\?$/d' -e '/^  \"block_seals\": \\[\\],\\?$/d'; exit $rc; fi\nexec {real} \"$@\"\n",
             real = real.display(),
             block = "a".repeat(64)
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&standin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let (status, out, err) = w.cli_with_prikk("wiki keys status handbook", standin.as_os_str());
     assert_eq!(status, 0, "{out}{err}");
     assert!(
@@ -1860,16 +1844,14 @@ fn status_says_when_the_record_calls_a_key_retired_but_the_repository_trusts_it_
     let real = w.real_prikk.clone();
     let ctl = w.settings.data_dir.join("trust-list");
     let standin = w.settings.data_dir.join("prikk-old-repository");
-    std::fs::write(
+    inklkunn_prikk::test_support::write_stand_in(
         &standin,
-        format!(
+        &format!(
             "#!/bin/sh\nif [ \"$1 $2 $3\" = \"trust maintainer list\" ]; then if [ -e {ctl}.replay ]; then cat {ctl}; exit 0; fi; if [ -e {ctl} ]; then exec {real} \"$@\"; fi; {real} \"$@\" | tee {ctl}; exit 0; fi\nexec {real} \"$@\"\n",
             real = real.display(),
             ctl = ctl.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&standin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let (status, out, _) = w.cli_with_prikk("wiki keys status handbook", standin.as_os_str());
     assert_eq!(status, 0, "{out}");
     assert!(

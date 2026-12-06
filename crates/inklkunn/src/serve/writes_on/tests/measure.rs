@@ -114,16 +114,14 @@ impl Counting {
         let log = world.tmp.0.join("prikk-calls.log");
         let script = world.tmp.0.join("prikk-counting");
         std::fs::write(&log, "").unwrap();
-        std::fs::write(
+        inklkunn_prikk::test_support::write_stand_in(
             &script,
-            format!(
+            &format!(
                 "#!/bin/sh\necho \"$1\" >> '{}'\nexec '{}' \"$@\"\n",
                 log.display(),
                 real.to_string_lossy()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         world.settings.prikk = script.clone().into_os_string();
         Counting { log }
     }

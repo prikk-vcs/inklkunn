@@ -701,7 +701,6 @@ struct SealsFixture {
 
 impl SealsFixture {
     fn new(tag: &str, json: &str, text: &str, json_exit: i32) -> Self {
-        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("inklkunn-seals-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("repo/.prikk")).unwrap();
@@ -714,8 +713,7 @@ impl SealsFixture {
             d = dir.display()
         );
         let path = dir.join("prikk");
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        inklkunn_prikk::test_support::write_stand_in(&path, &script);
         SealsFixture { dir }
     }
 
@@ -966,7 +964,6 @@ impl UncommitFixture {
     /// A `prikk` whose `uncommit <patch> --plan-only` prints `plan` to stdout and `plan_err` to stderr and exits with
     /// `plan_exit`, and whose `uncommit <patch>` prints `done`; every call is appended to `calls`.
     fn new(tag: &str, plan: &str, plan_err: &str, plan_exit: i32, done: &str) -> Self {
-        use std::os::unix::fs::PermissionsExt;
         let dir =
             std::env::temp_dir().join(format!("inklkunn-uncommit-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -981,8 +978,7 @@ impl UncommitFixture {
             d = dir.display()
         );
         let path = dir.join("prikk");
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        inklkunn_prikk::test_support::write_stand_in(&path, &script);
         UncommitFixture { dir }
     }
 
@@ -1114,18 +1110,17 @@ struct VersionOnly {
 
 impl VersionOnly {
     fn new(tag: &str, version: &str) -> Self {
-        use std::os::unix::fs::PermissionsExt;
         let dir =
             std::env::temp_dir().join(format!("inklkunn-version-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("prikk");
-        std::fs::write(
+        inklkunn_prikk::test_support::write_stand_in(
             &path,
-            format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'prikk {version}'; exit 0; fi\nexit 2\n"),
-        )
-        .unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            &format!(
+                "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'prikk {version}'; exit 0; fi\nexit 2\n"
+            ),
+        );
         // A script just written can be refused with `ETXTBSY` while a sibling test forks.
         for _ in 0..100 {
             if std::process::Command::new(&path)
@@ -1318,7 +1313,6 @@ struct SaysFixture {
 
 impl SaysFixture {
     fn new(tag: &str, stdout: &str, stderr: &str, exit: i32) -> Self {
-        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("inklkunn-says-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("repo/.prikk")).unwrap();
@@ -1329,8 +1323,7 @@ impl SaysFixture {
             d = dir.display()
         );
         let path = dir.join("prikk");
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        inklkunn_prikk::test_support::write_stand_in(&path, &script);
         SaysFixture { dir }
     }
 
@@ -1520,7 +1513,6 @@ impl AdoptionFixture {
     /// A `prikk` whose `trust maintainer add …` exits `add_exit` and whose `trust maintainer list --format json`
     /// prints `list` (exit `list_exit`); every call is appended to `calls`.
     fn new(tag: &str, add_exit: i32, list: &str, list_exit: i32) -> Self {
-        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("inklkunn-adopt-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("repo/.prikk")).unwrap();
@@ -1532,8 +1524,7 @@ impl AdoptionFixture {
             d = dir.display()
         );
         let path = dir.join("prikk");
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        inklkunn_prikk::test_support::write_stand_in(&path, &script);
         AdoptionFixture { dir }
     }
 
@@ -1690,7 +1681,6 @@ struct VerifyAs {
 
 impl VerifyAs {
     fn new(tag: &str, report: &str, exit: i32, version_said: Option<&str>) -> Self {
-        use std::os::unix::fs::PermissionsExt;
         let dir =
             std::env::temp_dir().join(format!("inklkunn-verify-as-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1707,8 +1697,7 @@ impl VerifyAs {
             d = dir.display()
         );
         let path = dir.join("prikk");
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        inklkunn_prikk::test_support::write_stand_in(&path, &script);
         VerifyAs { dir }
     }
 

@@ -686,7 +686,6 @@ fn the_0_5_0_binary_refuses_a_key_record_of_a_narrowed_unfinished_retirement_and
     };
     let mut world = bare_world(&prikk, "upgrade-0-5-0-retiring");
     let stand_in = |world: &World, name: &str, closed: bool| {
-        use std::os::unix::fs::PermissionsExt;
         let path = world.tmp.0.join(name);
         let list = if closed {
             "if [ \"$1 $2 $3\" = 'trust maintainer list' ]; then echo 'error: precondition not met: .prikk/current-branch names heads/main, which is closed; run it elsewhere' >&2; exit 1; fi\n"
@@ -697,8 +696,7 @@ fn the_0_5_0_binary_refuses_a_key_record_of_a_narrowed_unfinished_retirement_and
             "#!/bin/sh\n{list}if [ \"$1 $2 $3\" = 'trust maintainer remove' ]; then echo 'error: precondition not met: injected' >&2; exit 1; fi\nexec '{}' \"$@\"\n",
             prikk.display()
         );
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        inklkunn_prikk::test_support::write_stand_in(&path, &script);
         path.into_os_string()
     };
     let closed = stand_in(&world, "prikk-closed", true);

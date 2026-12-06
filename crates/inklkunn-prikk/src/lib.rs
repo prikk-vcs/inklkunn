@@ -19,6 +19,8 @@ pub mod format;
 mod log_kind;
 pub mod sandbox;
 pub mod storage;
+#[cfg(feature = "test-knobs")]
+pub mod test_support;
 
 pub use admission::{Admission, Permit, Refusal};
 pub use cost::{ReadVerb, SizeHints};

@@ -24,16 +24,14 @@ const MARK_PRIKK: &str = "PLANTEDPRIKKPATH7";
 fn failing_on_demand(world: &mut World) -> PathBuf {
     let flag = world.tmp.0.join("fail");
     let wrapper = world.tmp.0.join("prikk-wrapper");
-    std::fs::write(
+    inklkunn_prikk::test_support::write_stand_in(
         &wrapper,
-        format!(
+        &format!(
             "#!/bin/sh\nif [ \"$1\" != \"--version\" ] && [ -e '{}' ]; then echo 'error: precondition not met: /srv/wikis/{MARK_PRIKK}/secret' >&2; exit 1; fi\nexec '{}' \"$@\"\n",
             flag.display(),
             world.settings.prikk.to_string_lossy()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     world.settings.prikk = wrapper.into_os_string();
     flag
 }
@@ -504,16 +502,14 @@ fn a_wiki_whose_keys_are_gone_is_degraded_with_200_named_to_the_operator_and_ref
 fn under_the_floor_on_demand(world: &mut World) -> PathBuf {
     let flag = world.tmp.0.join("old");
     let wrapper = world.tmp.0.join("prikk-old-version");
-    std::fs::write(
+    inklkunn_prikk::test_support::write_stand_in(
         &wrapper,
-        format!(
+        &format!(
             "#!/bin/sh\nif [ \"$1\" = \"--version\" ] && [ -e '{}' ]; then echo 'prikk 0.50.0'; exit 0; fi\nexec '{}' \"$@\"\n",
             flag.display(),
             world.settings.prikk.to_string_lossy()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     world.settings.prikk = wrapper.into_os_string();
     flag
 }

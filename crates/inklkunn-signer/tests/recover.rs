@@ -127,7 +127,7 @@ exec "{real}" "$@"
         real = real.display()
     );
     let path = ctl.join("prikk");
-    prikk_probes::write_stand_in(&path, &script);
+    inklkunn_prikk::test_support::write_stand_in(&path, &script);
     path
 }
 

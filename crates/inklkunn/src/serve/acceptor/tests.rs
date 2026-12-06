@@ -62,8 +62,7 @@ exec "{real}" "$@"
         real = real.display()
     );
     let path = ctl.join("prikk");
-    std::fs::write(&path, script).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    inklkunn_prikk::test_support::write_stand_in(&path, &script);
     path
 }
 

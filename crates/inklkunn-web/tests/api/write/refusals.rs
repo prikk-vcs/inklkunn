@@ -188,6 +188,53 @@ async fn every_cause_of_a_refusal_comes_to_a_problem_that_names_it_in_both_langu
     }
 }
 
+/// M0-21, M0-23: **a write whose facts could not be read is `unavailable`, whether or not the cause is known damage, and never
+/// `needs-recovery`**: that code says a check is under way and that asking again helps, and a cut trust chain is neither. The log keeps
+/// the difference (`proposal.facts-damaged`, `proposal.facts-unreadable`), once.
+#[tokio::test]
+async fn a_write_whose_facts_could_not_be_read_is_unavailable_whatever_the_cause_and_the_log_keeps_which()
+ {
+    for (damaged, kind) in [
+        (true, "proposal.facts-damaged"),
+        (false, "proposal.facts-unreadable"),
+    ] {
+        let failure = AcceptFailure::Proposal(ProposalError::FactsUnreadable { damaged });
+        let said = sent(&failure, "en").await;
+        assert_eq!(
+            (said.status, said.code.as_str(), said.name.as_deref()),
+            (503, "unavailable", None),
+            "{said:?}"
+        );
+        let mut c = cast();
+        let p = open(&c, &c.contributor, true).await;
+        serving(&mut c, failure);
+        let accept = format!("{API}/proposals/{}/acceptances", id_of(&p));
+        let a = post(
+            &c.w,
+            &accept,
+            &[token("accept", &c.maintainer), tag_header(&p)],
+            "{}".to_owned(),
+        )
+        .await;
+        assert_eq!(a.status.as_u16(), 503);
+        assert!(
+            !a.json().to_string().contains("needs-recovery"),
+            "{}",
+            a.json()
+        );
+        let lines: Vec<String> =
+            c.w.logged_all()
+                .into_iter()
+                .filter(|l| l.contains("event=proposal.facts_unreadable"))
+                .collect();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            lines.iter().all(|l| l.contains(&format!("kind={kind}"))),
+            "{lines:?}"
+        );
+    }
+}
+
 /// The `Retry-After` of the answer to the failure sent to the accept endpoint, with the status.
 async fn waiting_told(failure: &AcceptFailure) -> (u16, Option<String>) {
     let mut c = cast();

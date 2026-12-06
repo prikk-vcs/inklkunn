@@ -803,7 +803,7 @@ fn a_patch_queued_over_a_cut_chain_is_left_queued_and_named_on_prikk_0_57_0_and_
 fn a_left_out_edit_is_not_restored_over(real: PathBuf, tag: &str) {
     let ctl = dir_under(&std::env::temp_dir(), &format!("{tag}-ctl"));
     let stand_in = ctl.0.join("prikk");
-    prikk_probes::write_stand_in(
+    inklkunn_prikk::test_support::write_stand_in(
         &stand_in,
         &format!(
             "#!/bin/sh\nif [ \"$1\" = commit ] && [ -f '{c}/time' ]; then touch -r '{c}/time' pages/Home.md; rm '{c}/time'; fi\nexec '{p}' \"$@\"\n",

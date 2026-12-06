@@ -291,8 +291,7 @@ exec "$REAL" "$@"
             report = dir.join("fail-report").display()
         );
         let path = dir.join("prikk-spy");
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        inklkunn_prikk::test_support::write_stand_in(&path, &script);
         if fail_verify {
             std::fs::write(dir.join("fail-verify"), "").unwrap();
         }

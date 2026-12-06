@@ -5,8 +5,6 @@
 //! (exit 1) is an error and never an empty answer.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-mod support;
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -51,7 +49,7 @@ fn gate() -> Admission {
 /// A shell script standing in for prikk.
 fn shim(dir: &Path, name: &str, body: &str) -> PathBuf {
     let p = dir.join(name);
-    support::write_stand_in(&p, &format!("#!/bin/sh\n{body}\n"));
+    inklkunn_prikk::test_support::write_stand_in(&p, &format!("#!/bin/sh\n{body}\n"));
     p
 }
 

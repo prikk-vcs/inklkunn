@@ -44,6 +44,8 @@ inklkunn-markup = { path = "../inklkunn-markup", version = "0.6.0" }
 inklkunn-core = { path = "../inklkunn-core", version = "0.6.0", features = ["test-authority"] }
 # The outbound wiring's tests run the fetcher unconfined with a stand-in curl; the product build never enables it.
 inklkunn-fetch = { path = "../inklkunn-fetch", version = "0.6.0", features = ["test-knobs"] }
+# The one settled writer of a stand-in prikk (M0-23).
+inklkunn-prikk = { path = "../inklkunn-prikk", version = "0.6.0", features = ["test-knobs"] }
 
 [lints]
 workspace = true

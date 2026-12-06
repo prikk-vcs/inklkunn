@@ -167,13 +167,12 @@ fn resolve_binary_makes_paths_absolute() {
 /// `<tmp>/etc/alternatives/prikk` and an absolute one at `<tmp>/repo/prikk` (a place the sandbox mounts, as `/usr` is).
 /// Returns the file's own (canonical) path and the end of the chain.
 fn linked_program(tmp: &Tmp) -> (PathBuf, PathBuf) {
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::symlink;
     let real = tmp.0.join("opt/prikk");
     std::fs::create_dir_all(real.parent().unwrap()).unwrap();
     std::fs::create_dir_all(tmp.0.join("etc/alternatives")).unwrap();
     std::fs::create_dir_all(tmp.0.join("repo")).unwrap();
-    std::fs::write(&real, "#!/bin/sh\necho ran-as-the-file\n").unwrap();
-    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::test_support::write_stand_in(&real, "#!/bin/sh\necho ran-as-the-file\n");
     symlink("../../opt/prikk", tmp.0.join("etc/alternatives/prikk")).unwrap();
     symlink(
         tmp.0.join("etc/alternatives/prikk"),
@@ -570,17 +569,14 @@ fn a_run_can_be_given_input_and_a_child_that_never_reads_it_is_not_an_error() {
 /// `probe_bwrap` over a stand-in `bwrap` that prints `stderr` and exits with `code`, retrying while the kernel says
 /// the script just written is still open in a concurrently forked child (`ETXTBSY`).
 fn probe_stand_in(tag: &str, stderr: &[u8], code: i32) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = Tmp::new(tag);
     let said = tmp.0.join("said");
     std::fs::write(&said, stderr).expect("stderr file");
     let script = tmp.0.join("bwrap");
-    std::fs::write(
+    crate::test_support::write_stand_in(
         &script,
-        format!("#!/bin/sh\ncat '{}' >&2\nexit {code}\n", said.display()),
-    )
-    .expect("script");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        &format!("#!/bin/sh\ncat '{}' >&2\nexit {code}\n", said.display()),
+    );
     for _ in 0..50 {
         match probe_bwrap(script.as_os_str()) {
             Err(e) if e.contains("busy") => std::thread::sleep(Duration::from_millis(40)),
@@ -807,16 +803,13 @@ fn prikks_sandbox_lays_out_its_root_as_root_layout_does_for_the_root_it_is_given
 /// The arguments a stand-in `bwrap` was given by `probe_bwrap_in(root, ..)`: the stand-in writes one per line and
 /// succeeds, retrying while the kernel says the script just written is still open in a concurrently forked child.
 fn probe_args(tag: &str, root: &Path) -> Vec<String> {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = Tmp::new(tag);
     let seen = tmp.0.join("seen");
     let script = tmp.0.join("bwrap");
-    std::fs::write(
+    crate::test_support::write_stand_in(
         &script,
-        format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", seen.display()),
-    )
-    .expect("script");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        &format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", seen.display()),
+    );
     for _ in 0..50 {
         match probe_bwrap_in(root, script.as_os_str()) {
             Err(e) if e.contains("busy") => std::thread::sleep(Duration::from_millis(40)),

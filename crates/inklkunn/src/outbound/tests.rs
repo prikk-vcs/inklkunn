@@ -1,6 +1,5 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 use std::net::SocketAddr;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use inklkunn_auth::oidc::MAX_RESPONSE_BYTES;
@@ -37,12 +36,10 @@ impl Scratch {
     fn standin(&self, body: &str) -> PathBuf {
         let rec = self.0.display();
         let p = self.0.join("standin");
-        std::fs::write(
+        inklkunn_prikk::test_support::write_stand_in(
             &p,
-            format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{rec}/argv'\ncat > /dev/null\n{body}\n"),
-        )
-        .unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            &format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{rec}/argv'\ncat > /dev/null\n{body}\n"),
+        );
         p
     }
 
