@@ -1720,3 +1720,31 @@ where the refusal is rendered; nothing had logged it before.
 - **Changelog:** M0-22's *every test … is settled* becomes true, and the entry says where the helper is.
 
 **Load:** three passes: the floor 0.54.0, the shimmed 0.55.0 and 0.63.0. **Push nothing.** **Then R-0 closes.**
+
+## M0-23 Approved: R-0 closed; prikk 0.64.0 and M0-24 (2026-12-06; by 2026-12-09)
+
+M0-23 is **Approved** (`c6417dfb` on `main`, CI green, run 47650732932; `.git-exclude/reviewed/0.7.0-r0-m23-review-result.md`). There is one settled
+stand-in writer, `inklkunn_prikk::test_support::write_stand_in` (`test-knobs`), with 39 writers converted. **R-0 is closed.**
+
+**prikk 0.64.0** was released 2026-12-06 (asset sha256 `bf6cd986…`; ledger PK-56). The workspace on it: 4,855 passed, 4
+failed, all from 0.64.0's fixes; the product is unaffected. CI stays on 0.63.0 until M0-24.
+
+### M0-24 — Re-baseline on prikk 0.64.0 (Low)
+
+- **Two tests rest on defects 0.64.0 fixed:**
+  - `changed_outside.rs`, `a_left_out_edit_is_not_restored_over_*`: the left-out edit is fixed;
+  - `current_branch.rs`, `a_closed_current_branch_is_said_and_the_way_out_works_*`: the plain switch away from a closed
+    branch now succeeds.
+
+  Each keeps its row on a prikk with the defect, and gains a row that pins 0.64.0's answer. A probe that needs the defect
+  asks for a prikk below 0.64.0, and skips visibly when there is none.
+- **Kill inside `mv` and `branch switch`** (0.64.0's `mv` takes the active lock, so a kill leaves it). Recovery clears the lock,
+  and the wiki takes the next acceptance, on the floor and on 0.64.0. If it does not, stop and report before changing anything.
+- **CI's test prikk to 0.64.0** (`bf6cd986c75440906bd8125325cc36b2c741f425b9cd067fb4e769de8b4c6909`), in `ci.yml` and
+  `release.yml`. `release.yml` is approved on a rehearsal run.
+- **Words:**
+  - `worktree.rs`'s comment says what 0.64.0 fixed and what it does not;
+  - a sentence that says the plain switch *is refused* says *before 0.64.0*.
+- **Nothing else changes:** no new format, and the floor stays 0.54.0.
+
+**Load:** five passes and the floor under rule 8, with 0.64.0 among them. **Push nothing.**

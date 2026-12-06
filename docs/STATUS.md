@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-04 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0's product work closed 2026-12-06, M0-23 (tests only) with the dev team; the prikk letter with the owner; RFC 013 being written; prikk 0.63.0 measured** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-06 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured, its re-baseline M0-24 with the dev team; the prikk letter with the owner; RFC 013 being written** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1298,6 +1298,11 @@
   - **R-0's product work is closed.** One test-only item, **M0-23**, by 2026-12-09: one settled stand-in writer in
     `inklkunn-prikk` (`test-knobs`), used by every writer. The architect's M0-22 list had missed `inklkunn-core`, `inklkunn`
     and the unit tests.
+- **2026-12-06 — M0-23 Approved; R-0 closed** (`c6417dfb` on `main`; CI green, run 47650732932). One settled stand-in writer, 39 writers.
+- **2026-12-06 — prikk 0.64.0 released and measured** (ledger PK-56).
+  - It fixes the left-out edit and the switch away from a closed branch.
+  - Two of our tests rested on those defects. The re-baseline is **M0-24**, by 2026-12-09, and CI stays on 0.63.0 until then.
+  - The reply to prikk is redrafted as one letter answering both of their letters. It is with the owner.
 
 ## Pending on the owner
 
