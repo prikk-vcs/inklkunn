@@ -503,3 +503,33 @@ fn the_sweep_removes_the_exact_files_below_the_roots_and_nothing_else() {
     assert!(tmp.join("pages/.Dir.inklkunn-tmp-5").is_dir());
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// A directory that cannot be read stops the sweep with **nothing removed** (maintenance M0-27): the files found before it
+/// are still there, and no removal is left out of what the caller records.
+#[test]
+fn a_directory_that_cannot_be_read_stops_the_sweep_with_nothing_removed() {
+    let tmp =
+        std::env::temp_dir().join(format!("inklkunn-sweep-unreadable-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(tmp.join("pages/zz-locked")).unwrap();
+    let own = tmp.join("pages/.Home.md.inklkunn-tmp-533235");
+    std::fs::write(&own, "half").unwrap();
+    let locked = tmp.join("pages/zz-locked");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let readable_anyway = std::fs::read_dir(&locked).is_ok();
+    let result = remove_own_temps(&tmp);
+    // Put the mode back first, so the directory can be removed whatever the assertions say.
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if readable_anyway {
+        eprintln!("skipped: a directory with mode 000 can be read here (running as root?)");
+        let _ = std::fs::remove_dir_all(&tmp);
+        return;
+    }
+    let said = result.expect_err("an unreadable directory stops the sweep");
+    assert!(said.contains("could not be read"), "{said}");
+    assert!(
+        own.exists(),
+        "nothing is removed before the whole worktree has been read"
+    );
+    let _ = std::fs::remove_dir_all(&tmp);
+}

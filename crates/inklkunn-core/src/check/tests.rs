@@ -559,6 +559,14 @@ impl Recover for Retirements {
     ) -> Result<Vec<String>, RecoverError> {
         Err(RecoverError::NoLease)
     }
+    fn remove_own_temp_files(
+        &self,
+        _: &WikiId,
+        _: &str,
+        _: &RecoveryToken,
+    ) -> Result<Vec<String>, RecoverError> {
+        Err(RecoverError::NoLease)
+    }
     fn restore_worktree(
         &self,
         _: &WikiId,

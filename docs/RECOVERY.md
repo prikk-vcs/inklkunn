@@ -361,7 +361,8 @@ writing process's id) beside its place and renamed over it; a kill between the t
 untracked file in the worktree. Before the `restore-worktree` step reads the worktree, it **removes every file in the wiki's
 worktree whose name is exactly that shape** (a name, then `.inklkunn-tmp-`, then digits and nothing else), as it does for a
 lock, on the lease's word that the writer is gone: no process id is checked. Each path removed is named in the step's sentence
-and has its own record in the audit trail (`recovery-temp-file-removed`). A dot file of any other shape (`.Home.md.tmp-1`,
+and has its own record in the audit trail (`recovery-temp-file-removed`). The whole worktree is read first and the files are
+removed only after that has succeeded: a directory that cannot be read stops the step with nothing removed. A dot file of any other shape (`.Home.md.tmp-1`,
 `..inklkunn-tmp-1`, a non-numeric ending) is not inklkunn's: the step still stops at it, flagged, and nothing is guessed.
 
 **What still stops.** Everything else is a stop or a witness that cannot be read; nothing is written and the wiki stays

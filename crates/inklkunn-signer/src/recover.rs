@@ -345,7 +345,7 @@ pub trait Recover: Send + Sync {
     /// Remove the temporary files of the signer's own file writes that a killed writer left in the worktree
     /// (`.<name>.inklkunn-tmp-<digits>`, exactly; maintenance M0-26), under the act that names the `restore-worktree` step
     /// for `view`. Nothing else is touched: any other dot path stays. Returns the paths removed, relative to the
-    /// repository. The default removes nothing.
+    /// repository. The default refuses, as the others do: a signer that cannot sweep must not report a clean sweep.
     fn remove_own_temp_files(
         &self,
         wiki: &WikiId,
@@ -353,7 +353,9 @@ pub trait Recover: Send + Sync {
         act: &RecoveryToken,
     ) -> Result<Vec<String>, RecoverError> {
         let _ = (wiki, view, act);
-        Ok(Vec::new())
+        Err(RecoverError::Unavailable(
+            "this signer cannot remove its temporary files".to_owned(),
+        ))
     }
 
     /// Put the worktree back to what the tip of the view it is on says: declared renames moved back, changed and

@@ -3090,22 +3090,9 @@ fn a_doctor_report_of_a_shape_nobody_knows_stops_recovery_before_anything_is_pla
     );
 }
 
-#[test]
-fn an_acceptance_that_stopped_before_commit_is_abandoned_and_a_dirty_worktree_is_put_back() {
-    let Some(w) = World::new("abandon", LeaseConfig::default()) else {
-        return;
-    };
-    let p = w.propose(
-        "Never committed",
-        &[("pages/Home.md", Some(&HOME.replace("One.", "Uno.")))],
-    );
-    // The acceptance's records are written and the files are in the worktree; `commit` never ran.
-    w.control("fail-commit", "");
-    let err = w.accept(&p).unwrap_err();
-    w.uncontrol("fail-commit");
-    assert!(matches!(err, AcceptFailure::Failed { .. }), "{err:?}");
-    // The failure ended the acceptance on its own account; plant what a kill leaves instead: a pending acceptance
-    // with an open intent, and a changed file in the worktree.
+/// What a kill between the files and `commit` leaves: a pending acceptance with an open intent, a changed file and a stray
+/// file in the worktree, and the signer's own temporary file of a write killed half way (M0-26). Returns the proposal.
+fn plant_a_killed_commit_with_a_dirty_worktree(w: &World) -> ProposalRecord {
     let q = w.propose(
         "Killed",
         &[("pages/Other.md", Some(&OTHER.replace("Hello.", "Hola.")))],
@@ -3147,6 +3134,25 @@ fn an_acceptance_that_stopped_before_commit_is_abandoned_and_a_dirty_worktree_is
     std::fs::write(w.repo.join("pages/Stray.md"), "stray\n").unwrap();
     // And what a kill inside the signer's own file write leaves (M0-26): its temporary file, exactly in its own shape.
     std::fs::write(w.repo.join("pages/.Other.md.inklkunn-tmp-4242"), "half\n").unwrap();
+    q
+}
+
+#[test]
+fn an_acceptance_that_stopped_before_commit_is_abandoned_and_a_dirty_worktree_is_put_back() {
+    let Some(w) = World::new("abandon", LeaseConfig::default()) else {
+        return;
+    };
+    let p = w.propose(
+        "Never committed",
+        &[("pages/Home.md", Some(&HOME.replace("One.", "Uno.")))],
+    );
+    // The acceptance's records are written and the files are in the worktree; `commit` never ran.
+    w.control("fail-commit", "");
+    let err = w.accept(&p).unwrap_err();
+    w.uncontrol("fail-commit");
+    assert!(matches!(err, AcceptFailure::Failed { .. }), "{err:?}");
+    // The failure ended the acceptance on its own account; plant what a kill leaves instead.
+    let q = plant_a_killed_commit_with_a_dirty_worktree(&w);
     let before = w.history();
     let reasons = w.recovery.needs_recovery(&w.wiki.id).unwrap();
     assert!(
@@ -3216,6 +3222,90 @@ fn an_acceptance_that_stopped_before_commit_is_abandoned_and_a_dirty_worktree_is
         "the proposal stays open"
     );
     assert!(w.accept(&q).is_ok(), "and may be accepted");
+}
+
+/// The real signer for everything, except that it says nothing about its own temporary files: a signer that keeps the
+/// trait's default for `remove_own_temp_files`.
+struct KeepsTheDefaultSweep(Arc<Signer>);
+
+impl Recover for KeepsTheDefaultSweep {
+    fn seal_queued(
+        &self,
+        wiki: &inklkunn_store::WikiId,
+        view: &str,
+        act: &inklkunn_core::RecoveryToken,
+        acceptance: &AcceptanceToken,
+    ) -> Result<(), inklkunn_core::RecoverError> {
+        self.0.seal_queued(wiki, view, act, acceptance)
+    }
+
+    fn discard_damaged(
+        &self,
+        wiki: &inklkunn_store::WikiId,
+        act: &inklkunn_core::RecoveryToken,
+    ) -> Result<inklkunn_signer::recover::text::Discarded, inklkunn_core::RecoverError> {
+        self.0.discard_damaged(wiki, act)
+    }
+
+    fn clear_locks(
+        &self,
+        wiki: &inklkunn_store::WikiId,
+        act: &inklkunn_core::RecoveryToken,
+        locks: &[String],
+    ) -> Result<Vec<String>, inklkunn_core::RecoverError> {
+        self.0.clear_locks(wiki, act, locks)
+    }
+
+    fn restore_worktree(
+        &self,
+        wiki: &inklkunn_store::WikiId,
+        view: &str,
+        act: &inklkunn_core::RecoveryToken,
+    ) -> Result<usize, inklkunn_core::RecoverError> {
+        self.0.restore_worktree(wiki, view, act)
+    }
+}
+
+/// A signer that cannot remove its temporary files stops the `restore-worktree` step with the trait's sentence (maintenance
+/// M0-27): it does not report a clean sweep, and it removes nothing and puts nothing back.
+#[test]
+fn a_signer_that_keeps_the_default_sweep_stops_at_the_restore_step_and_removes_nothing() {
+    let Some(w) = World::new("default-sweep", LeaseConfig::default()) else {
+        return;
+    };
+    plant_a_killed_commit_with_a_dirty_worktree(&w);
+    let before = w.history();
+    let recovery = w.recovery_with(Arc::new(KeepsTheDefaultSweep(w.signer.clone())));
+    let r = recovery.recover(&w.wiki, RecoveryMode::Run).unwrap();
+    match &r.outcome {
+        RecoveryOutcome::Stopped {
+            at: Some("restore-worktree"),
+            why,
+        } => assert!(
+            why.contains("this signer cannot remove its temporary files"),
+            "{why}"
+        ),
+        other => panic!("{other:?}: {:#?}", r.lines()),
+    }
+    assert!(
+        r.done.iter().all(|d| d.step != "restore-worktree"),
+        "{:#?}",
+        r.lines()
+    );
+    assert!(w.repo.join("pages/.Other.md.inklkunn-tmp-4242").exists());
+    assert_eq!(
+        std::fs::read_to_string(w.repo.join("pages/Other.md")).unwrap(),
+        "scribbled\n",
+        "nothing was put back either"
+    );
+    assert!(w.repo.join("pages/Stray.md").exists());
+    assert!(
+        w.audit()
+            .iter()
+            .all(|(a, _, _)| a != "recovery-temp-file-removed")
+    );
+    assert_eq!(w.history(), before);
+    assert!(w.store.recovery_flag(&w.wiki.id).unwrap().is_some());
 }
 
 // ---- the corrections of the review of 2026-10-31 (handoff 004, P1 – P3, P7, P8) ----
@@ -3422,6 +3512,15 @@ impl Recover for ExcusesFirst {
         self.0.clear_locks(wiki, act, locks)
     }
 
+    fn remove_own_temp_files(
+        &self,
+        wiki: &inklkunn_store::WikiId,
+        view: &str,
+        act: &inklkunn_core::RecoveryToken,
+    ) -> Result<Vec<String>, inklkunn_core::RecoverError> {
+        self.0.remove_own_temp_files(wiki, view, act)
+    }
+
     fn restore_worktree(
         &self,
         wiki: &inklkunn_store::WikiId,
@@ -3531,6 +3630,15 @@ impl Recover for StillExcuses {
         locks: &[String],
     ) -> Result<Vec<String>, inklkunn_core::RecoverError> {
         self.0.clear_locks(wiki, act, locks)
+    }
+
+    fn remove_own_temp_files(
+        &self,
+        wiki: &inklkunn_store::WikiId,
+        view: &str,
+        act: &inklkunn_core::RecoveryToken,
+    ) -> Result<Vec<String>, inklkunn_core::RecoverError> {
+        self.0.remove_own_temp_files(wiki, view, act)
     }
 
     fn restore_worktree(
@@ -3655,6 +3763,15 @@ impl Recover for ForgetsTheBlocks {
         locks: &[String],
     ) -> Result<Vec<String>, inklkunn_core::RecoverError> {
         self.0.clear_locks(wiki, act, locks)
+    }
+
+    fn remove_own_temp_files(
+        &self,
+        wiki: &inklkunn_store::WikiId,
+        view: &str,
+        act: &inklkunn_core::RecoveryToken,
+    ) -> Result<Vec<String>, inklkunn_core::RecoverError> {
+        self.0.remove_own_temp_files(wiki, view, act)
     }
 
     fn restore_worktree(
@@ -4203,6 +4320,15 @@ impl Recover for Tweaked {
         locks: &[String],
     ) -> Result<Vec<String>, inklkunn_core::RecoverError> {
         self.signer.clear_locks(wiki, act, locks)
+    }
+
+    fn remove_own_temp_files(
+        &self,
+        wiki: &inklkunn_store::WikiId,
+        view: &str,
+        act: &inklkunn_core::RecoveryToken,
+    ) -> Result<Vec<String>, inklkunn_core::RecoverError> {
+        self.signer.remove_own_temp_files(wiki, view, act)
     }
 
     fn restore_worktree(

@@ -867,6 +867,15 @@ impl Recover for SaysDone {
         self.0.clear_locks(wiki, act, locks)
     }
 
+    fn remove_own_temp_files(
+        &self,
+        wiki: &inklkunn_store::WikiId,
+        view: &str,
+        act: &inklkunn_core::RecoveryToken,
+    ) -> Result<Vec<String>, inklkunn_core::RecoverError> {
+        self.0.remove_own_temp_files(wiki, view, act)
+    }
+
     fn restore_worktree(
         &self,
         wiki: &inklkunn_store::WikiId,
@@ -1207,6 +1216,15 @@ impl Recover for Meddles {
         locks: &[String],
     ) -> Result<Vec<String>, inklkunn_core::RecoverError> {
         self.signer.clear_locks(wiki, act, locks)
+    }
+
+    fn remove_own_temp_files(
+        &self,
+        wiki: &inklkunn_store::WikiId,
+        view: &str,
+        act: &inklkunn_core::RecoveryToken,
+    ) -> Result<Vec<String>, inklkunn_core::RecoverError> {
+        self.signer.remove_own_temp_files(wiki, view, act)
     }
 
     fn restore_worktree(

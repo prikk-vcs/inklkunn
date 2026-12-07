@@ -289,11 +289,20 @@ pub(crate) fn is_own_temp_name(name: &str) -> bool {
 /// Remove every temporary file of [`Applied::write`] in the worktree below `root` (never inside `.prikk`; no link is followed
 /// and only a regular file is removed), as a writer killed between writing it and renaming it leaves it. Returns the paths it
 /// removed, relative to `root`, in order. **The caller has decided that the writer is gone** (recovery under its lease).
+///
+/// The whole worktree is read first, and the files found are removed only after that has succeeded: a directory or an entry
+/// that cannot be read stops it with **nothing removed**, so a removal is never lost from what the caller records (maintenance
+/// M0-27). If a removal itself fails, the error names the paths already removed.
 pub(crate) fn remove_own_temps(root: &Path) -> Result<Vec<String>, String> {
-    fn walk(root: &Path, dir: &Path, removed: &mut Vec<String>) -> Result<(), String> {
+    fn walk(root: &Path, dir: &Path, found: &mut Vec<PathBuf>) -> Result<(), String> {
         let entries = std::fs::read_dir(dir)
             .map_err(|e| io_text("a directory of the worktree could not be read", &e))?;
-        let mut names: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        let mut names = Vec::new();
+        for entry in entries {
+            let entry =
+                entry.map_err(|e| io_text("a directory of the worktree could not be read", &e))?;
+            names.push(entry.path());
+        }
         names.sort();
         for path in names {
             let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
@@ -305,19 +314,29 @@ pub(crate) fn remove_own_temps(root: &Path) -> Result<Vec<String>, String> {
                 if dir == root && name == ".prikk" {
                     continue;
                 }
-                walk(root, &path, removed)?;
+                walk(root, &path, found)?;
             } else if kind.is_file() && is_own_temp_name(name) {
-                std::fs::remove_file(&path)
-                    .map_err(|e| io_text("a temporary file could not be removed", &e))?;
-                if let Ok(rel) = path.strip_prefix(root) {
-                    removed.push(rel.to_string_lossy().into_owned());
-                }
+                found.push(path);
             }
         }
         Ok(())
     }
+    let mut found = Vec::new();
+    walk(root, root, &mut found)?;
     let mut removed = Vec::new();
-    walk(root, root, &mut removed)?;
+    for path in found {
+        if let Err(e) = std::fs::remove_file(&path) {
+            let said = io_text("a temporary file could not be removed", &e);
+            return Err(if removed.is_empty() {
+                said
+            } else {
+                format!("{said}; already removed: {}", removed.join(", "))
+            });
+        }
+        if let Ok(rel) = path.strip_prefix(root) {
+            removed.push(rel.to_string_lossy().into_owned());
+        }
+    }
     Ok(removed)
 }
 
