@@ -1386,11 +1386,34 @@ impl Recovery {
                 ))
             }
             Step::RestoreWorktree { view } => {
+                // First, the signer's own temporary files that a killed write left (M0-26): exactly its own name, and each
+                // path goes into the trail before the worktree is read, so a stop after it still says what was removed.
+                let temps = p
+                    .signer
+                    .remove_own_temp_files(&wiki.id, view, token)
+                    .map_err(|e| e.to_string())?;
+                let resource = format!("wiki:{}", wiki.id);
+                for path in &temps {
+                    self.trail(
+                        "recovery-temp-file-removed",
+                        &resource,
+                        AuditOutcome::Allowed,
+                        path,
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
                 let n = p
                     .signer
                     .restore_worktree(&wiki.id, view, token)
                     .map_err(|e| e.to_string())?;
-                Ok(format!("{n} path(s) put back"))
+                if temps.is_empty() {
+                    Ok(format!("{n} path(s) put back"))
+                } else {
+                    Ok(format!(
+                        "{n} path(s) put back; the signer's own temporary file(s) removed: {}",
+                        temps.join(", ")
+                    ))
+                }
             }
             Step::EndFailed { act, discarded } => self.end_failed(wiki, act, *discarded),
             Step::EndSealed { act, .. } => self.end_sealed(wiki, act),

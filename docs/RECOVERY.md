@@ -356,6 +356,14 @@ view's new tip and the step finds nothing to put back (a full recovery on a real
 view, and the plan, its record and the audit trail say so. The signer refuses a step that names another view than the
 worktree's, changing nothing, so the record cannot say one view while another is restored.
 
+**The signer's own temporary files.** A file of the worktree is written to `.<name>.inklkunn-tmp-<digits>` (the digits are the
+writing process's id) beside its place and renamed over it; a kill between the two leaves the temporary file, and prikk sees an
+untracked file in the worktree. Before the `restore-worktree` step reads the worktree, it **removes every file in the wiki's
+worktree whose name is exactly that shape** (a name, then `.inklkunn-tmp-`, then digits and nothing else), as it does for a
+lock, on the lease's word that the writer is gone: no process id is checked. Each path removed is named in the step's sentence
+and has its own record in the audit trail (`recovery-temp-file-removed`). A dot file of any other shape (`.Home.md.tmp-1`,
+`..inklkunn-tmp-1`, a non-numeric ending) is not inklkunn's: the step still stops at it, flagged, and nothing is guessed.
+
 **What still stops.** Everything else is a stop or a witness that cannot be read; nothing is written and the wiki stays
 flagged. (While the publication is unfinished prikk's own `status` (up to 0.57.0) and `worktree-status` refuse with an
 integrity error; where recovery has not recognized the state it cannot read them, so the plan and the run end with the

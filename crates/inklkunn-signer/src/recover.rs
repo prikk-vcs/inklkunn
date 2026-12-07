@@ -342,6 +342,20 @@ pub trait Recover: Send + Sync {
         locks: &[String],
     ) -> Result<Vec<String>, RecoverError>;
 
+    /// Remove the temporary files of the signer's own file writes that a killed writer left in the worktree
+    /// (`.<name>.inklkunn-tmp-<digits>`, exactly; maintenance M0-26), under the act that names the `restore-worktree` step
+    /// for `view`. Nothing else is touched: any other dot path stays. Returns the paths removed, relative to the
+    /// repository. The default removes nothing.
+    fn remove_own_temp_files(
+        &self,
+        wiki: &WikiId,
+        view: &str,
+        act: &RecoveryToken,
+    ) -> Result<Vec<String>, RecoverError> {
+        let _ = (wiki, view, act);
+        Ok(Vec::new())
+    }
+
     /// Put the worktree back to what the tip of the view it is on says: declared renames moved back, changed and
     /// missing files written from the tip, files the baseline does not have removed. Refuses while a patch is queued.
     /// Returns how many paths it put back. The history is not touched.

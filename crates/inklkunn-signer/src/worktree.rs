@@ -259,6 +259,68 @@ fn check_route(root: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// A kill test's hold (behind `test-knobs`, which a product crate never enables): when `INKLKUNN_TEST_HOLD_AFTER_TEMP` names a
+/// file, the file is made and the write waits here, **after the temporary file is complete and before it is renamed**, for the
+/// parent to kill the process (maintenance M0-26).
+#[cfg(feature = "test-knobs")]
+fn hold_for_a_test_after_the_temporary_file() {
+    if let Some(marker) = std::env::var_os("INKLKUNN_TEST_HOLD_AFTER_TEMP") {
+        let _ = std::fs::write(marker, "");
+        std::thread::sleep(Duration::from_secs(3600));
+    }
+}
+
+/// The marker in the name of the temporary file [`Applied::write`] makes beside a destination.
+const TEMP_MARK: &str = ".inklkunn-tmp-";
+
+/// Is `name` **exactly** the name of a temporary file of [`Applied::write`], `.<name>.inklkunn-tmp-<digits>` (maintenance
+/// M0-26)? `<name>` is not empty and `<digits>` is one or more ASCII digits (the writer's process id). Nothing near it is:
+/// `.Home.md.inklkunn-tmp-x`, `.Home.md.tmp-1` and `..inklkunn-tmp-1` are other dot paths, and stay refused.
+pub(crate) fn is_own_temp_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix('.') else {
+        return false;
+    };
+    let Some((stem, pid)) = rest.rsplit_once(TEMP_MARK) else {
+        return false;
+    };
+    !stem.is_empty() && !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Remove every temporary file of [`Applied::write`] in the worktree below `root` (never inside `.prikk`; no link is followed
+/// and only a regular file is removed), as a writer killed between writing it and renaming it leaves it. Returns the paths it
+/// removed, relative to `root`, in order. **The caller has decided that the writer is gone** (recovery under its lease).
+pub(crate) fn remove_own_temps(root: &Path) -> Result<Vec<String>, String> {
+    fn walk(root: &Path, dir: &Path, removed: &mut Vec<String>) -> Result<(), String> {
+        let entries = std::fs::read_dir(dir)
+            .map_err(|e| io_text("a directory of the worktree could not be read", &e))?;
+        let mut names: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        names.sort();
+        for path in names {
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            let kind = std::fs::symlink_metadata(&path)
+                .map_err(|e| io_text("a path of the worktree could not be read", &e))?;
+            if kind.is_dir() {
+                if dir == root && name == ".prikk" {
+                    continue;
+                }
+                walk(root, &path, removed)?;
+            } else if kind.is_file() && is_own_temp_name(name) {
+                std::fs::remove_file(&path)
+                    .map_err(|e| io_text("a temporary file could not be removed", &e))?;
+                if let Ok(rel) = path.strip_prefix(root) {
+                    removed.push(rel.to_string_lossy().into_owned());
+                }
+            }
+        }
+        Ok(())
+    }
+    let mut removed = Vec::new();
+    walk(root, root, &mut removed)?;
+    Ok(removed)
+}
+
 impl Applied {
     /// Write `bytes` to `rel` below `root`: parents created (and noted), the file made beside its
     /// destination and renamed over it.
@@ -283,7 +345,7 @@ impl Applied {
             .as_ref()
             .and_then(stamp);
         let tmp = dest.with_file_name(format!(
-            ".{}.inklkunn-tmp-{}",
+            ".{}{TEMP_MARK}{}",
             dest.file_name().and_then(|n| n.to_str()).unwrap_or("f"),
             std::process::id()
         ));
@@ -300,6 +362,8 @@ impl Applied {
             }
             keep_apart(&f, replaced)?;
             f.sync_all()?;
+            #[cfg(feature = "test-knobs")]
+            hold_for_a_test_after_the_temporary_file();
             std::fs::rename(&tmp, &dest)
         })();
         if let Err(e) = result {

@@ -425,3 +425,81 @@ fn a_file_put_back_is_told_from_the_one_it_replaces() {
         assert_eq!(time_of(&page), back_at, "{written} -> AAAA");
     }
 }
+
+#[test]
+fn only_the_exact_name_of_the_writers_temporary_file_is_its_own() {
+    // M0-26: `.<name>.inklkunn-tmp-<digits>`, with a name and at least one digit.
+    for own in [
+        ".Home.md.inklkunn-tmp-1",
+        ".Home.md.inklkunn-tmp-533235",
+        ".a.inklkunn-tmp-0",
+        ".x.inklkunn-tmp-7.inklkunn-tmp-8",
+        "..hidden.md.inklkunn-tmp-12",
+    ] {
+        assert!(is_own_temp_name(own), "{own}");
+    }
+    for near in [
+        ".Home.md.inklkunn-tmp-x",
+        ".Home.md.inklkunn-tmp-",
+        ".Home.md.inklkunn-tmp-12a",
+        ".Home.md.inklkunn-tmp- 1",
+        ".Home.md.tmp-1",
+        "..inklkunn-tmp-1",
+        ".inklkunn-tmp-1",
+        "Home.md.inklkunn-tmp-1",
+        ".Home.md.INKLKUNN-TMP-1",
+        ".keep",
+        "",
+    ] {
+        assert!(!is_own_temp_name(near), "{near}");
+    }
+}
+
+#[test]
+fn the_sweep_removes_the_exact_files_below_the_roots_and_nothing_else() {
+    let tmp = std::env::temp_dir().join(format!("inklkunn-sweep-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(tmp.join("pages/sub")).unwrap();
+    std::fs::create_dir_all(tmp.join(".prikk/active")).unwrap();
+    std::fs::create_dir_all(tmp.join("pages/.Dir.inklkunn-tmp-5")).unwrap();
+    for (path, own) in [
+        ("pages/.Home.md.inklkunn-tmp-533235", true),
+        ("pages/sub/.Deep.md.inklkunn-tmp-9", true),
+        ("pages/.Home.md.inklkunn-tmp-x", false),
+        ("pages/.Home.md.tmp-1", false),
+        ("pages/..inklkunn-tmp-1", false),
+        ("pages/Home.md", false),
+        ("pages/.Dir.inklkunn-tmp-5/inside.md", false),
+        (".prikk/active/.Own.inklkunn-tmp-3", false),
+    ] {
+        std::fs::write(tmp.join(path), path).unwrap();
+        let _ = own;
+    }
+    std::os::unix::fs::symlink("Home.md", tmp.join("pages/.Link.inklkunn-tmp-4")).unwrap();
+    let removed = remove_own_temps(&tmp).expect("swept");
+    assert_eq!(
+        removed,
+        vec![
+            "pages/.Home.md.inklkunn-tmp-533235".to_owned(),
+            "pages/sub/.Deep.md.inklkunn-tmp-9".to_owned()
+        ]
+    );
+    for (path, gone) in [
+        ("pages/.Home.md.inklkunn-tmp-533235", true),
+        ("pages/sub/.Deep.md.inklkunn-tmp-9", true),
+        ("pages/.Home.md.inklkunn-tmp-x", false),
+        ("pages/.Home.md.tmp-1", false),
+        ("pages/..inklkunn-tmp-1", false),
+        ("pages/Home.md", false),
+        ("pages/.Dir.inklkunn-tmp-5/inside.md", false),
+        (".prikk/active/.Own.inklkunn-tmp-3", false),
+    ] {
+        assert_eq!(!tmp.join(path).exists(), gone, "{path}");
+    }
+    assert!(
+        std::fs::symlink_metadata(tmp.join("pages/.Link.inklkunn-tmp-4")).is_ok(),
+        "a link is not followed or removed"
+    );
+    assert!(tmp.join("pages/.Dir.inklkunn-tmp-5").is_dir());
+    let _ = std::fs::remove_dir_all(&tmp);
+}

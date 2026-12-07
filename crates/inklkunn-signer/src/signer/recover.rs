@@ -732,6 +732,27 @@ impl Recover for Signer {
         Ok(cleared)
     }
 
+    fn remove_own_temp_files(
+        &self,
+        wiki: &WikiId,
+        view: &str,
+        act: &RecoveryToken,
+    ) -> Result<Vec<String>, RecoverError> {
+        if !is_view_ref(view) {
+            return Err(RecoverError::Refused("a view is `heads/<name>`".to_owned()));
+        }
+        // The act that names the `restore-worktree` step names this one (it is the first thing that step does), and the
+        // lease says the writer is gone, as it does for a lock: no process id is checked (PL-8).
+        let _held = self.recovering(
+            wiki,
+            act,
+            &RecoveryOp::RestoreWorktree {
+                view: view.to_owned(),
+            },
+        )?;
+        worktree::remove_own_temps(&self.root.repo_dir(wiki)).map_err(RecoverError::Unavailable)
+    }
+
     fn restore_worktree(
         &self,
         wiki: &WikiId,

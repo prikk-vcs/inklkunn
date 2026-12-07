@@ -461,6 +461,8 @@ enum At {
     /// The same call, held after the real verb ran, **with the active session's lock left**, as a killed `mv` or `branch switch` of
     /// prikk 0.64.0 leaves it (maintenance M0-24).
     Locked(&'static str, u32),
+    /// Inside the signer's own file write: the temporary file is complete and is not yet renamed (maintenance M0-26).
+    TempWritten,
     /// The acceptance is killed before the seal (a patch is queued); then **recovery** is killed after its
     /// `seal-queued` step sealed (the real seal ran to completion), before any record of it was written.
     RecoveryAfterSeal,
@@ -477,6 +479,7 @@ impl At {
             At::Halfway(verb, n) => format!("prikk {verb} #{n} published, queue not drained"),
             At::Unlogged(verb, n) => format!("prikk {verb} #{n} published, ref log not written"),
             At::Locked(verb, n) => format!("prikk {verb} #{n} done, the active lock left"),
+            At::TempWritten => "the signer's temporary file written, not renamed".to_owned(),
             At::RecoveryAfterSeal => "recovery, after seal-queued".to_owned(),
         }
     }
@@ -762,6 +765,8 @@ struct Fixture {
     real: PathBuf,
     /// The proposal the child accepts, when it is not `first` (M0-24: a rename's, a view's).
     target: std::cell::RefCell<Option<ProposalId>>,
+    /// The file the signer's own write makes and waits at, when the child is to be held inside it (M0-26).
+    hold_temp: std::cell::RefCell<Option<PathBuf>>,
 }
 
 fn fixture(tag: &str) -> Option<Fixture> {
@@ -935,6 +940,7 @@ fn fixture_over(tag: &str, real: PathBuf) -> Option<Fixture> {
         base_blocks,
         real,
         target: std::cell::RefCell::default(),
+        hold_temp: std::cell::RefCell::default(),
     })
 }
 
@@ -976,6 +982,12 @@ impl Fixture {
                 "--test-threads=1",
             ])
             .env("INKLKUNN_AK_CHILD", spec.to_string())
+            .envs(
+                self.hold_temp
+                    .borrow()
+                    .iter()
+                    .map(|m| ("INKLKUNN_TEST_HOLD_AFTER_TEMP", m)),
+            )
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             // Its own process group, the child its leader: the group is the child and what it started.
@@ -1068,10 +1080,16 @@ impl Fixture {
                 std::fs::write(self.ctl.join(format!("unlogged-{verb}")), n.to_string()).unwrap();
                 (None, self.ctl.join(format!("blocked-unlogged-{verb}-{n}")))
             }
+            At::TempWritten => {
+                let marker = self.ctl.join("temp-written");
+                *self.hold_temp.borrow_mut() = Some(marker.clone());
+                (None, marker)
+            }
             At::RecoveryAfterSeal => unreachable!("a recovery is killed by `kill_recovery`"),
         };
         let label = format!("{}: {}", who.label(), at.label());
         self.run_and_kill(&self.spec(who.mode(), step), &marker, &label);
+        *self.hold_temp.borrow_mut() = None;
         // Nothing of the kill may go on to write: the stand-in's hold is a pass-through again.
         for verb in ["block", "after", "halfway", "unlogged", "inside", "locked"] {
             for name in [
@@ -1259,32 +1277,6 @@ fn a_sigkill_before_inside_and_after_mv_and_branch_switch_is_recovered_and_the_n
                 .unwrap_or_else(|e| panic!("{label}: the plan was {:#?}: {e}", shown.lines()));
             if report.outcome != RecoveryOutcome::Recovered {
                 keep_for_study(&f.repo, &label);
-                // **A known gap, found by this row (M0-24, for the architect to rule):** a kill that lands while inklkunn itself is
-                // writing a file of the worktree (after the verb returned, before the write is renamed into place) leaves
-                // `pages/.<name>.inklkunn-tmp-<pid>`, which `restore-worktree` refuses by its own path rule and so stops, flagged,
-                // with nothing guessed. That is the only other outcome this row accepts, and only with that file there.
-                let temp = std::fs::read_dir(f.repo.join("pages"))
-                    .unwrap()
-                    .flatten()
-                    .any(|e| e.file_name().to_string_lossy().contains(".inklkunn-tmp-"));
-                assert!(
-                    temp && matches!(&report.outcome, RecoveryOutcome::Stopped { at: Some(a), why }
-                            if *a == "restore-worktree" && why.contains("does not start with a dot")),
-                    "{label}: {:#?}",
-                    report.lines()
-                );
-                assert!(
-                    !recovery.needs_recovery(&f.wiki.id).unwrap().is_empty(),
-                    "{label}: the stop keeps the flag"
-                );
-                assert!(
-                    s.storage.verify(&f.repo).unwrap().verdict.ok,
-                    "{label}: verify"
-                );
-                println!(
-                    "{label}: STOPPED at restore-worktree, a temp file of inklkunn's own write is in the worktree"
-                );
-                continue;
             }
             assert_eq!(
                 report.outcome,
@@ -1342,6 +1334,82 @@ fn a_sigkill_before_inside_and_after_mv_and_branch_switch_is_recovered_and_the_n
             );
         }
     }
+}
+
+/// **A kill inside the signer's own file write** (maintenance M0-26): the temporary file `.<name>.inklkunn-tmp-<pid>` is complete and
+/// not yet renamed. prikk sees an untracked file, and a later `commit` would record it; recovery's restore step removes exactly that
+/// name, says which path, puts the worktree back, and the wiki takes the next acceptance. The temporary file is shown to be there
+/// first, so the row cannot pass by never reaching the window.
+#[test]
+fn a_sigkill_inside_the_signers_own_file_write_is_recovered_and_the_temporary_file_is_removed_and_named()
+ {
+    if std::env::var_os("INKLKUNN_AK_CHILD").is_some() {
+        return; // the child runs `child_accepts_and_is_stopped`, not this test
+    }
+    let Some(f) = fixture("tempfile") else {
+        return;
+    };
+    f.kill_at(Who::Acceptance, At::TempWritten);
+    let temps = |dir: &str| -> Vec<String> {
+        std::fs::read_dir(f.repo.join(dir))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with('.') && n.contains(".inklkunn-tmp-"))
+            .collect()
+    };
+    let left = temps("pages");
+    assert_eq!(left.len(), 1, "the kill left one temporary file: {left:?}");
+    let shown = format!("pages/{}", left.first().unwrap());
+
+    let s = open_services(&f.paths, "restarted", false);
+    let recovery = s.recovery();
+    assert!(!recovery.needs_recovery(&f.wiki.id).unwrap().is_empty());
+    let plan = recovery
+        .recover(&f.wiki, RecoveryMode::PlanOnly)
+        .expect("a plan");
+    assert!(
+        plan.plan
+            .steps
+            .iter()
+            .any(|x| x.name() == "restore-worktree"),
+        "{:#?}",
+        plan.lines()
+    );
+    let report = recovery
+        .recover(&f.wiki, RecoveryMode::Run)
+        .expect("recovery runs");
+    assert_eq!(
+        report.outcome,
+        RecoveryOutcome::Recovered,
+        "{:#?}",
+        report.lines()
+    );
+    let restore = report
+        .done
+        .iter()
+        .find(|d| d.step == "restore-worktree")
+        .expect("the restore step ran");
+    assert!(
+        restore.detail.contains(&shown),
+        "the step names the path it removed: {}",
+        restore.detail
+    );
+    assert!(temps("pages").is_empty(), "the temporary file is gone");
+    assert!(s.storage.verify(&f.repo).unwrap().verdict.ok);
+    assert_eq!(s.storage.status(&f.repo).unwrap().queue.count, 0);
+    assert!(recovery.needs_recovery(&f.wiki.id).unwrap().is_empty());
+    // The wiki takes the next acceptance.
+    let before = log(&s, &f.repo).len();
+    let accepted = s.acceptor().accept(
+        &Principal::session(authority(), f.maintainer.clone()),
+        &f.wiki,
+        &f.first.id,
+        1,
+    );
+    assert!(accepted.is_ok(), "the next acceptance: {accepted:?}");
+    assert_eq!(log(&s, &f.repo).len(), before + 1);
+    assert!(temps("pages").is_empty());
 }
 
 fn left_by_the_kill(base: usize, killed: usize, queued: u64) -> &'static str {

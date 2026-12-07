@@ -1017,6 +1017,72 @@ fn a_lock_the_plan_did_not_name_or_of_a_kind_an_acceptance_does_not_leave_is_not
     assert_eq!(f.witnesses.locks(&f.wiki).unwrap().len(), 2);
 }
 
+/// **A kill inside the signer's own file write leaves `.<name>.inklkunn-tmp-<digits>`** (maintenance M0-26): recovery's restore step
+/// removes exactly that shape, names each path, and puts back what else differs. A dot path of any other shape is still
+/// refused (the stop as before), and nothing is guessed.
+#[test]
+fn the_signers_own_temporary_file_is_removed_by_the_restore_step_and_named() {
+    let Some(f) = fixture("own-temp") else {
+        return;
+    };
+    let act = f.act(vec![RecoveryOp::RestoreWorktree {
+        view: MAIN.to_owned(),
+    }]);
+    // As prikk's `worktree-status` sees it: one untracked path, so the worktree is not clean (measured on 0.54.0 and 0.64.0).
+    let own = "pages/.Home.md.inklkunn-tmp-533235";
+    std::fs::write(f.repo.join(own), "half a page").unwrap();
+    std::fs::write(f.repo.join("pages/Home.md"), "scribbled\n").unwrap();
+    assert!(!f.worktree_clean());
+    let removed = f
+        .leased(|| f.signer.remove_own_temp_files(&f.wiki, MAIN, &act))
+        .expect("removed");
+    assert_eq!(removed, vec![own.to_owned()]);
+    assert!(!f.repo.join(own).exists());
+    let n = f
+        .leased(|| f.signer.restore_worktree(&f.wiki, MAIN, &act))
+        .expect("restored");
+    assert_eq!(n, 1, "only the page that was scribbled on");
+    assert!(f.worktree_clean());
+    assert_eq!(f.blocks(), 1, "the history is untouched");
+    // Nothing of that shape left: the step is a no-op the second time.
+    assert_eq!(
+        f.leased(|| f.signer.remove_own_temp_files(&f.wiki, MAIN, &act)),
+        Ok(Vec::new())
+    );
+    // Near shapes are not the writer's: left where they are, and the restore step stops at them as it did.
+    for near in [
+        "pages/.Home.md.inklkunn-tmp-x",
+        "pages/.Home.md.tmp-1",
+        "pages/..inklkunn-tmp-1",
+    ] {
+        std::fs::write(f.repo.join(near), "not ours").unwrap();
+        assert_eq!(
+            f.leased(|| f.signer.remove_own_temp_files(&f.wiki, MAIN, &act)),
+            Ok(Vec::new()),
+            "{near}"
+        );
+        assert!(f.repo.join(near).exists(), "{near}");
+        let r = f.leased(|| f.signer.restore_worktree(&f.wiki, MAIN, &act));
+        assert!(
+            matches!(&r, Err(RecoverError::DoesNotMatch(why)) if why.contains("does not start with a dot")),
+            "{near}: {r:?}"
+        );
+        std::fs::remove_file(f.repo.join(near)).unwrap();
+    }
+    // Without the act's word, or without the lease, nothing is removed.
+    std::fs::write(f.repo.join(own), "again").unwrap();
+    assert!(f.signer.remove_own_temp_files(&f.wiki, MAIN, &act).is_err());
+    assert!(f.repo.join(own).exists());
+    let other = f.act(vec![RecoveryOp::RestoreWorktree {
+        view: OTHER.to_owned(),
+    }]);
+    assert!(
+        f.leased(|| f.signer.remove_own_temp_files(&f.wiki, MAIN, &other))
+            .is_err()
+    );
+    assert!(f.repo.join(own).exists());
+}
+
 #[test]
 fn a_dirty_worktree_is_put_back_to_the_tip_and_a_queued_patch_is_never_touched() {
     let Some(f) = fixture("restore") else {

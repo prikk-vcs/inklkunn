@@ -3145,6 +3145,8 @@ fn an_acceptance_that_stopped_before_commit_is_abandoned_and_a_dirty_worktree_is
         .unwrap();
     std::fs::write(w.repo.join("pages/Other.md"), "scribbled\n").unwrap();
     std::fs::write(w.repo.join("pages/Stray.md"), "stray\n").unwrap();
+    // And what a kill inside the signer's own file write leaves (M0-26): its temporary file, exactly in its own shape.
+    std::fs::write(w.repo.join("pages/.Other.md.inklkunn-tmp-4242"), "half\n").unwrap();
     let before = w.history();
     let reasons = w.recovery.needs_recovery(&w.wiki.id).unwrap();
     assert!(
@@ -3170,6 +3172,27 @@ fn an_acceptance_that_stopped_before_commit_is_abandoned_and_a_dirty_worktree_is
         OTHER
     );
     assert!(!w.repo.join("pages/Stray.md").exists());
+    // The temporary file is gone, and it is named in the step's report and, one record to a path, in the audit trail.
+    assert!(!w.repo.join("pages/.Other.md.inklkunn-tmp-4242").exists());
+    let restore = r
+        .done
+        .iter()
+        .find(|d| d.step == "restore-worktree")
+        .unwrap();
+    assert!(
+        restore.detail.contains("pages/.Other.md.inklkunn-tmp-4242"),
+        "{}",
+        restore.detail
+    );
+    assert_eq!(
+        w.audit()
+            .iter()
+            .filter(|(a, o, d)| a == "recovery-temp-file-removed"
+                && o == "allowed"
+                && d == "pages/.Other.md.inklkunn-tmp-4242")
+            .count(),
+        1
+    );
     let entry = w.store.acceptances_of(&q.id, 1).unwrap().remove(0);
     assert!(matches!(
         entry.result.map(|r| r.outcome),
