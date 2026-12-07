@@ -1313,6 +1313,12 @@
   - CI's test prikk is 0.64.0. The rehearsal is green, and the signer passes on 0.63.0 too.
   - Next: **M0-25** (the closed-branch sentence names the way out each prikk takes) and **M0-26** (recovery removes
     inklkunn's own temporary files), by 2026-12-10.
+- **2026-12-07 — Supply chain: `serde_json` 1.0.154 → 1.0.157** (the architect's lock-only bump).
+  - The advisories are RUSTSEC-2026-0649 (`RawValue` from a `Map` skips validation; inklkunn uses no `RawValue`) and
+    RUSTSEC-2026-0650 (parsing a `Value` from untrusted input can overflow the stack).
+  - **0.6.0 is reachable through bundle import**, which parses an imported history as `serde_json::Value`. It is an
+    operator's act on a file they were given. No patch release: there are no production users, and 0.7.0 carries the fix.
+  - Found by M0-25 and M0-26's rehearsal, whose gates failed only at `cargo deny`; every test had passed.
 
 ## Pending on the owner
 
