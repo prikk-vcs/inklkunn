@@ -1785,3 +1785,58 @@ are the boundary, and the threat model says so.
 **A known limit until prikk 0.65.0:** a branch closed outside inklkunn **while** an acceptance is between its check and its
 `seal` would be opened again by that seal. It needs an outside act on a running server, inside one acceptance. prikk
 0.65.0's refusing seal closes it. Nothing to build; the measurement in (f) says whether that seal also stops the wiki.
+
+## M0-24 Approved; M0-25 and M0-26 (2026-12-07; by 2026-12-10)
+
+**M0-24 is Approved** (`3c83efe9` on `main`, CI green in run 47738357551; review result
+`.git-exclude/reviewed/0.7.0-r0-m24-review-result.md`).
+- CI's test prikk is 0.64.0, checked by the **archive's** hash `60256627…`. The handoff above gave the binary's hash by
+  mistake; the ledger's PK-56 now gives both.
+- The release rehearsal on `3c83efe9` is green (run 47708885956). Its gates ran the floor 0.54.0 and 0.64.0.
+- The architect's signer pass on prikk 0.63.0: 449 passed, 0 failed. It ran the *before 0.64.0* side of the new assertions.
+- Rulings on the request's five points: the sentence changes (M0-25); the temporary file is a product defect (M0-26); the
+  archive's hash is right; no *below 0.64.0* probe, rightly; the rehearsal was the architect's.
+
+### M0-25 — The closed-branch sentence names the way out that works on each prikk (Low; the operator's text)
+
+- **Why.** The way out inklkunn names (move everything except `.prikk` aside, then switch) is refused by 0.64.0, where the
+  plain switch works.
+- **The sentence.** `SignerError::CurrentBranchClosed` (not `heads/main`) says: *run `prikk branch switch heads/main`
+  there. If prikk answers that the switch is in the way of its files (prikk before 0.64.0), move everything except `.prikk`
+  aside first, then run it again.*
+  - Keep *stop the server*, *as the service's user*, and *keep what you moved*.
+  - The guide's matching bullet says the same, in the same order.
+- **Test.** `current_branch.rs` follows the sentence word for word on both answers:
+  - before 0.64.0, the plain switch is refused and the move-aside works;
+  - from 0.64.0, the plain switch works.
+
+  Drop `assert_the_documented_way_out_works_only_before_0_64_0`.
+- No catalogue entry carries the sentence, so the owner's list is unchanged.
+
+### M0-26 — Recovery removes inklkunn's own temporary files and goes on (Medium; a crash needs the operator)
+
+- **Why.**
+  - `Applied::write` writes `.<name>.inklkunn-tmp-<pid>` beside each file and renames it. A kill between the two leaves it.
+  - Recovery then reads it as a path `repo_path` refuses, and stops, flagged.
+  - Every acceptance writes through `Applied::write`, so this is wider than `branch switch`.
+- **The rule.**
+  - Before recovery reads or restores the worktree, it removes every file in the wiki's worktree named exactly
+    `.<name>.inklkunn-tmp-<digits>`, with `<name>` not empty.
+  - It decides on the lease record's word, as it does for locks: no PID is checked (PL-8).
+  - Each removed path goes into the recovery record and the log.
+  - Any other dot path still stops, as now.
+- **Measure first, and say:** what `worktree-status` and `commit` make of such a file, on the floor and on 0.64.0. If a
+  later `commit` could record it, say so before building.
+- **Tests:**
+  - the exact shape is `Recovered`, the file gone and named in the record;
+  - near shapes (`.Home.md.inklkunn-tmp-x`, `.Home.md.tmp-1`, `..inklkunn-tmp-1`) stop as today;
+  - the `branch switch` and `mv` kill rows require `Recovered`;
+  - if the matrix has no step inside `Applied::write` (after the temporary is written, before the rename), add one.
+- **Words:** `RECOVERY.md` says that recovery removes inklkunn's own temporary files, and names the shape.
+
+**Load:** M0-26 is prikk-facing: five passes and the floor under rule 8, with 0.64.0 among them. **Push nothing.**
+
+**Recorded for RFC 013 (from (f)):** a block sealed under an adopted key that no proposal made is not noticed on
+`heads/main`. The wiki is not flagged, signs on top of it and serves its text. inklkunn knows every block it sealed, and
+removal rebuilds history from them. RFC 013 decides whether the rebuild, and the check before it, refuse history that
+inklkunn did not seal.

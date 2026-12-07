@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-06 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured, its re-baseline M0-24 with the dev team; the prikk letter sent and answered; RFC 013 being written** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-07 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 with the dev team; the prikk letter sent and answered; RFC 013 being written** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1309,6 +1309,10 @@
   - Through 0.64.0 a seal onto a closed branch opens it again. 0.65.0 adds `branch reopen` and refuses that seal.
   - **M0-24 (f):** inklkunn's sentences stop claiming *prikk opens no closed one again*, after measuring what that seal does
     to a wiki.
+- **2026-12-07 — M0-24 Approved** (`3c83efe9` on `main`; CI green, run 47738357551).
+  - CI's test prikk is 0.64.0. The rehearsal is green, and the signer passes on 0.63.0 too.
+  - Next: **M0-25** (the closed-branch sentence names the way out each prikk takes) and **M0-26** (recovery removes
+    inklkunn's own temporary files), by 2026-12-10.
 
 ## Pending on the owner
 
