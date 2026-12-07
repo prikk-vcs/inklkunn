@@ -1319,6 +1319,12 @@
   - **0.6.0 is reachable through bundle import**, which parses an imported history as `serde_json::Value`. It is an
     operator's act on a file they were given. No patch release: there are no production users, and 0.7.0 carries the fix.
   - Found by M0-25 and M0-26's rehearsal, whose gates failed only at `cargo deny`; every test had passed.
+- **2026-12-07 — M0-25 and M0-26 Approved** (`946938f4` on `main`; CI green, run 47832313585).
+  - **M0-25:** the closed-branch sentence names the plain switch first, and the move-aside only where prikk before 0.64.0
+    refuses it.
+  - **M0-26:** recovery removes the signer's own temporary files, named exactly, on the lease's word, each in the trail.
+  - Next: **M0-27**, small hardening (a default that fails closed; read everything, then remove), by 2026-12-10.
+- **2026-12-07 — prikk 0.65.0 released** (prikk's letter of the same day). Being measured.
 
 ## Pending on the owner
 

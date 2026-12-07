@@ -1840,3 +1840,38 @@ are the boundary, and the threat model says so.
 `heads/main`. The wiki is not flagged, signs on top of it and serves its text. inklkunn knows every block it sealed, and
 removal rebuilds history from them. RFC 013 decides whether the rebuild, and the check before it, refuse history that
 inklkunn did not seal.
+
+## M0-25 and M0-26 Approved; M0-27 (2026-12-07; by 2026-12-10)
+
+**M0-25 and M0-26 are Approved** (`946938f4` on `main`, CI green in run 47832313585; review result
+`.git-exclude/reviewed/0.7.0-m25-m26-review-result.md`).
+- They were pushed as your three commits cherry-picked onto the architect's `91ef3df9`: **run `git rebase origin/main`.**
+- **Why there:** the first rehearsal on `542c757d` failed only at `cargo deny`, after every test had passed.
+  - Two advisories against `serde_json` 1.0.154 came out today: RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+  - The architect bumped the lock alone to 1.0.157 (`91ef3df9`). The second rehearsal, on `946938f4`, is green (run
+    47823996271).
+- The architect's signer pass on prikk 0.63.0: 453 passed, 0 failed.
+- **Rulings on the request's points:**
+  - **1:** right to say that a later `commit` would record the temporary file, and right to build anyway.
+  - **2:** the trail and the sentence are the record.
+  - **3:** the method is right; its default is not (M0-27 (a)).
+  - **4:** the `test-knobs` hold is accepted.
+
+### M0-27 — Two small hardening steps (Low; no behaviour change on the product path)
+
+- **(a) Fail closed.**
+  - `Recover::remove_own_temp_files`'s default returns `RecoverError::Unavailable("this signer cannot remove its
+    temporary files")`, as every other default on the trait refuses.
+  - Each test `Recover` that runs the `restore-worktree` step delegates, or says `Ok(Vec::new())` explicitly.
+  - Test: a `Recover` that keeps the default stops at `restore-worktree` with that sentence, and removes nothing.
+- **(b) Read everything, then remove.**
+  - `remove_own_temps` walks the whole worktree first, collecting the exact-shape files, and removes them only after the
+    walk has succeeded.
+  - A path that cannot be read then stops the step with **nothing removed**. On a remove failure, the error names the
+    paths already removed.
+  - Test: one exact-shape file and one unreadable directory give `Err`, and the file is still there. Skip the test as root.
+- **(c) Words:** rewrap the closed-branch bullet in `operator-running.md`; its line 155 is 199 characters.
+
+**Load:** this is not prikk-facing, so three passes, the floor among them. **Push nothing.** prikk 0.65.0 (released
+2026-12-07) is being measured by the architect; if it needs a re-baseline, that comes as its own section below, and you
+may take both in one request.
