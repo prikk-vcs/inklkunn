@@ -1875,3 +1875,55 @@ inklkunn did not seal.
 **Load:** this is not prikk-facing, so three passes, the floor among them. **Push nothing.** prikk 0.65.0 (released
 2026-12-07) is being measured by the architect; if it needs a re-baseline, that comes as its own section below, and you
 may take both in one request.
+
+## prikk 0.65.0: M0-28, the re-baseline (2026-12-08; by 2026-12-10, with M0-27)
+
+prikk 0.65.0 was released on 2026-12-07 (prikk's letter of that day; ledger PK-58).
+- **The asset:** `prikk-x86_64-unknown-linux-gnu.tar.gz`, checked against its `.sha256`.
+  - The **archive's** sha256, which CI checks: `a3829c019ffb9ef152bdf319614ab7d6c41f8bfad0c8af06dbd93c75fdf74a4c`.
+  - The binary's: `255a25d2b03ce5218b94b06e2ce891a0732ee8f7372d491d46ad2db64b413113`.
+  - The owner's installed `prikk` is another build (`6e498ad2…`): test with the asset.
+- **The architect's measurement on `946938f4`:** the signer 453 passed, the workspace 4,864 passed, 0 failed.
+- **What changed that touches us:**
+  - `commit --ref`, `seal --ref`, `merge --into` and `branch create` onto a closed branch now refuse before their first write:
+    *precondition not met: <ref> is closed; `prikk branch reopen <ref>` opens it again*.
+  - The acceptance finds a closed branch or view before it commits, by calls whose words did not change, so no test meets the
+    new sentence.
+  - Only a branch closed from outside **between the check and the seal** meets it. That branch now stays closed (0.64.0 opened
+    it again: the known limit in M0-24 (f)). But `refused()` in `writes.rs` reads it as a plain `Refused`, carrying prikk's
+    advice to `branch reopen`, which inklkunn never relays.
+
+### M0-28 — The signer reads 0.65.0's closed-branch refusal for what it is (Low; CI and one matcher)
+
+- **(a) CI's test prikk is 0.65.0.**
+  - In `ci.yml` and `release.yml`: `PRIKK_TEST_VERSION` and `PRIKK_TEST_SHA256_X86_64` (the archive's hash above), and the
+    comments that name the version.
+  - Then `EXPECTED_SKIPS` as the shimmed run counts it.
+  - `RELEASING.md` and the changelog.
+- **(b) Measure first, on 0.65.0, and say:**
+  - what `commit --ref` and `seal --ref` print, onto a closed view and onto a closed `heads/main`, whole;
+  - whether `commit --ref heads/main` is refused while the **current** branch is another, closed one.
+- **(c) One more exact matcher.**
+  - Where the **first line** is that sentence from its start, with the ref one word beginning `heads/`:
+    - for `heads/main`, it is the closed-`heads/main` error the signer already has;
+    - for any other view, it is `ViewClosed`.
+  - Exact like its two siblings: a line that only holds the words, or a later line, is not it.
+  - prikk's *`branch reopen`* advice is never in what inklkunn says.
+- **(d) Tests.**
+  - The matcher's unit test, as for `closed_view`.
+  - A real-prikk row on **0.65.0 and newer** (the first such prikk on PATH; it skips on an older one):
+    - close a view with prikk itself, then run the signer's own `commit` for it, past the acceptance's check;
+    - the answer is `ViewClosed`, the branch is still closed, and the error's text has no *reopen*;
+    - the same for `heads/main`, with its sentence.
+- **Not now:** no inklkunn reopen, and no `branch reopen` in any sentence (the 0.8.0 plan decides, with the floor).
+
+**Load:** prikk-facing: five passes and the floor under rule 8, with 0.65.0 among them. **Push nothing.** One review request may
+carry M0-27 and M0-28. The architect runs the rehearsal (`release.yml` changes).
+
+**For the 0.8.0 plan (the architect's, to the owner):**
+- move the floor: 0.65.0 makes a closed branch's hold real, and removes most of the version branches;
+- whether inklkunn offers a reopen; it needs the wiki's maintainer key, which only inklkunn holds.
+
+**For our next prikk letter (bundled, not now):** JSON forms for `commit` and `seal`, the two writers whose refusals we read
+by their words. **For RFC 013:** writers still build on history whose signer was removed; `verify` after a `trust maintainer
+remove` is the check (PK-58 (f)).

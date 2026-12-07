@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-07 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 with the dev team; the prikk letter sent and answered; RFC 013 being written** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-08 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 done 2026-12-07; prikk 0.65.0 measured 2026-12-08; M0-27 and M0-28 with the dev team; the prikk letter sent and answered; RFC 013 being written** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1324,7 +1324,12 @@
     refuses it.
   - **M0-26:** recovery removes the signer's own temporary files, named exactly, on the lease's word, each in the trail.
   - Next: **M0-27**, small hardening (a default that fails closed; read everything, then remove), by 2026-12-10.
-- **2026-12-07 — prikk 0.65.0 released** (prikk's letter of the same day). Being measured.
+- **2026-12-07 — prikk 0.65.0 released; measured 2026-12-08** (ledger PK-58).
+  - A closed branch stays closed: prikk's writers refuse onto one, and `branch reopen` opens one.
+  - On `946938f4` the signer and the workspace pass (4,864, 0 failed).
+  - One race (a branch closed outside between the check and the seal) reads prikk's new refusal as a plain one: **M0-28**,
+    with CI's test prikk 0.65.0, by 2026-12-10 alongside M0-27.
+  - For the 0.8.0 plan: the floor and an inklkunn reopen. For the next letter: JSON for `commit` and `seal`.
 
 ## Pending on the owner
 
