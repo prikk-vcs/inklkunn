@@ -1,5 +1,5 @@
 # RFC 010 D-10: a release is a bare-version tag plus attested artifacts. On a tag push the gates run on the
-# tagged commit (the same two test runs as CI: prikk at the floor on PATH, with the test-only 0.64.0 beside it, and
+# tagged commit (the same two test runs as CI: prikk at the floor on PATH, with the test-only 0.65.0 beside it, and
 # shimmed off), the Linux binaries are built, the container image is built natively per architecture and joined under one tag by a
 # manifest list, the tarballs and the image are attested, the GitHub release is created from the CHANGELOG
 # section, and the crates are published (`cargo publish --workspace`, which orders them itself). The `rehearsal` dispatch mode exercises every
@@ -38,8 +38,8 @@ env:
   # The SECOND, test-only prikk (maintenance M25; one value with ci.yml, held by floor-check): never a floor, never in
   # the image. The tests of what 0.57.0 added run on the first prikk 0.57.0 or newer on PATH (the floor's *no verb*
   # answer on the first prikk on PATH), and print a guarded skip line when there is none; the gates fail on it.
-  PRIKK_TEST_VERSION: "0.64.0"
-  PRIKK_TEST_SHA256_X86_64: "60256627d246c0b96a17db1026e0ac2d28ba7d53fb0b479e84e0dd3dcbd866bb"
+  PRIKK_TEST_VERSION: "0.65.0"
+  PRIKK_TEST_SHA256_X86_64: "a3829c019ffb9ef152bdf319614ab7d6c41f8bfad0c8af06dbd93c75fdf74a4c"
   # The releases the upgrade tests start from (0.3.0 readiness R-3; 0.4.0 G-T1; 0.6.0 CI5; held by floor-check): the 0.2.0, the
   # 0.3.0, the 0.4.0 and the 0.5.0 release binaries of this project, pinned release assets like the test-only prikk, the version spelled in each
   # variable's name. Each upgrade test has its binary make a data directory (a wiki, accounts, a key store, accepted
@@ -64,7 +64,7 @@ env:
   # the asset and running sha256sum on it, and equal to the digest GitHub records for the asset (`gh api repos/FiloSottile/age/releases/tags/v1.3.2`).
   AGE_VERSION: "1.3.2"
   AGE_SHA256_X86_64: "cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10"
-  EXPECTED_SKIPS: "509"
+  EXPECTED_SKIPS: "510"
   RUST_TOOLCHAIN: "1.99.1"
 
 jobs:
@@ -178,7 +178,7 @@ jobs:
           # host properties and not guarded): the test-only prikk and the floor are installed above, prikk is always on PATH here
           # (so `prikk not on PATH` can only be a silent skip), and bubblewrap works (installed and lifted above, and the
           # sandboxes take the host's own root layout, IS-19), so a confined test runs too.
-          if grep -n -E 'skipping(: (prikk 0\.57\.0 or newer not found|no prikk older than 0\.57\.0|PID namespaces unavailable|prikk not on PATH|bubblewrap cannot confine|bwrap or curl not available|inklkunn 0\.2\.0 not found|inklkunn 0\.3\.0 not found|inklkunn 0\.4\.0 not found|inklkunn 0\.5\.0 not found)| the confined policy)' with-prikk.log; then
+          if grep -n -E 'skipping(: (prikk 0\.57\.0 or newer not found|prikk 0\.65\.0 or newer not found|no prikk older than 0\.57\.0|PID namespaces unavailable|prikk not on PATH|bubblewrap cannot confine|bwrap or curl not available|inklkunn 0\.2\.0 not found|inklkunn 0\.3\.0 not found|inklkunn 0\.4\.0 not found|inklkunn 0\.5\.0 not found)| the confined policy)' with-prikk.log; then
             echo "a test skipped that must run here: the test-only prikk ${PRIKK_TEST_VERSION} (or the floor beside it), the releases the upgrade tests start from (0.2.0, 0.3.0, 0.4.0 and 0.5.0), prikk itself, the PID-namespace test and bubblewrap are all installed or lifted above (a bubblewrap line carries bubblewrap's own reason)" >&2
             exit 1
           fi

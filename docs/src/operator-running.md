@@ -152,8 +152,8 @@ it is started again.
     with `word=history-blocked`; `inklkunn wiki recover <wiki> --plan` says which branch it is. To repair it: stop the
     server; in the wiki's directory (`wikis/<aa>/<wiki id>/`) run `prikk branch switch heads/main` there as the service's
     user. If prikk answers that the switch is in the way of its files (prikk before 0.64.0), move everything except
-    `.prikk` to a place outside the data directory first, then run it again; start the server. The command needs no key, and the closed branch stays closed. **Keep what you moved until the wiki takes
-    changes again.**
+    `.prikk` to a place outside the data directory first, then run it again; start the server. The command needs no
+    key, and the closed branch stays closed. **Keep what you moved until the wiki takes changes again.**
   - **Another view is closed:** it takes no more changes, the wiki no longer lists it, and its pages say *This view is
     closed*. A contributor who asks for a change to it to be signed reads *Not signed: this view was closed outside the
     wiki*; the log says `word=view-closed`. The other views are not affected, the wiki is not flagged, and `--plan` names
@@ -170,7 +170,10 @@ it is started again.
     a key an operator adopted, does open it again, and measured on 0.64.0 inklkunn does not notice: for `heads/main` the wiki
     is not flagged, the next acceptance is signed, and the history now holds a block no proposal made; for a view the next
     acceptance is refused and `wiki recover --plan` stops at *doctor-trouble* until `prikk branch switch heads/main` brings the
-    worktree's record up to date. inklkunn gives no instruction for it: the backup is the way back.
+    worktree's record up to date. inklkunn gives no instruction for it: the backup is the way back. From prikk 0.65.0 a
+    `commit --ref` or `seal --ref` onto a closed branch is refused before it writes anything and the branch stays closed; prikk then
+    offers its own command to open a closed branch, which inklkunn does not use and does not relay (whether it should is a
+    decision for a later release).
 
 - **The data directory must be on a filesystem where `flock` works between the processes that share it**: a local
   filesystem, or a bind mount of one. A network filesystem (NFS, SMB) is unsupported.

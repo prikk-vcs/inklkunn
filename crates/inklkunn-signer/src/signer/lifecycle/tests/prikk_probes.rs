@@ -47,6 +47,22 @@ pub fn prikk_057() -> Option<PathBuf> {
     Some(found)
 }
 
+/// The first prikk 0.65.0 or newer on `PATH`, wherever it stands: the tests of what 0.65.0 refuses before its first write (a
+/// write that names a closed ref; maintenance M0-28). With none it prints the line CI fails on.
+pub fn prikk_065() -> Option<PathBuf> {
+    let found = std::env::var_os("PATH").and_then(|path| {
+        std::env::split_paths(&path)
+            .map(|d| d.join("prikk"))
+            .filter(|c| c.is_file())
+            .find(|c| inklkunn_prikk::probe_version(c.as_os_str()).is_some_and(|v| v >= (0, 65, 0)))
+    });
+    let Some(found) = found else {
+        println!("skipping: prikk 0.65.0 or newer not found");
+        return None;
+    };
+    Some(found)
+}
+
 /// The **first** `prikk` on `PATH`, when it is older than 0.57.0 (CI's is the floor): the tests of what prikk did
 /// before it reported `block_seals`. A first prikk that reports them prints the guarded line (CI fails on it: the
 /// floor must be first), and the subject runs on the 0.57.0 side through [`prikk_057`] (maintenance M34).

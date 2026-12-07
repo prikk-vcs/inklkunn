@@ -88,6 +88,13 @@ fn world_057(tag: &str) -> Option<World> {
     Some(w)
 }
 
+/// As [`world`], over the first `prikk` on `PATH` that is 0.65.0 or newer (M0-28). With none it prints the guarded skip line,
+/// which CI fails on.
+fn world_065(tag: &str) -> Option<World> {
+    let prikk = prikk_probes::prikk_065()?;
+    world_over(tag, prikk)
+}
+
 fn world_over(tag: &str, prikk: PathBuf) -> Option<World> {
     world_made(tag, prikk, |_, _| {})
 }
@@ -3133,4 +3140,98 @@ fn a_rotation_that_retires_the_replaced_key_does_not_trace_a_kept_keys_acts_to_i
     assert_eq!(rotation.old_key, OldKeyOutcome::Retired);
     assert!(w.entry(&k2).retired);
     assert!(!w.entry(&k1).retired, "K1 stays trusted");
+}
+
+/// A write that names a **closed** ref is refused by prikk 0.65.0 before its first write, with advice to reopen it (M0-28). The
+/// signer says it in its own words (`heads/main`: the closed-`heads/main` error it has; any other view: a closed view), carries
+/// none of prikk's advice, and the ref stays closed. The closed ref is reached by the signer's own `commit` directly: the
+/// acceptance's own steps (`worktree-status`, `branch switch`) refuse before they get there, so only a ref closed between them
+/// and the `commit` meets this sentence.
+#[test]
+fn a_commit_onto_a_closed_ref_is_said_in_inklkunns_words_without_prikks_advice_and_the_ref_stays_closed()
+ {
+    let Some(w) = world_065("m28-closed-ref") else {
+        return;
+    };
+    let seeds = w.signer.seeds(&w.wiki);
+    w.signer
+        .writes
+        .branch_create(&w.repo, &seeds, "heads/side", "heads/main")
+        .unwrap();
+    assert!(!seeds.left_over());
+    let loot = dir(&std::env::temp_dir(), "m28-closed-ref-loot");
+    let ids = w.steal_seeds(&loot.0);
+    let by_hand = |args: &[&str]| {
+        let out = Command::new(&w.prikk)
+            .args(args)
+            .current_dir(&w.repo)
+            .env("PRIKK_MAINTAINER_KEY_ID", &ids.1)
+            .env("PRIKK_MAINTAINER_SEED_FILE", loot.0.join("maintainer.seed"))
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "prikk {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let message = Message::system(
+        Summary::from_text("A change").unwrap(),
+        SystemLabel::inklkunn(),
+    )
+    .to_text();
+    let closed = |view: &str| {
+        by_hand(&["branch", "list", "--all"])
+            .lines()
+            .any(|l| l.contains(&format!("{view} ")) && l.ends_with("(closed)"))
+    };
+    let commit_onto = |view: &str| {
+        std::fs::write(w.repo.join("Other.md"), format!("# {view}\n")).unwrap();
+        let seeds = w.signer.seeds(&w.wiki);
+        let r = w.signer.writes.commit(&w.repo, &seeds, view, &message, 0);
+        assert!(!seeds.left_over());
+        r
+    };
+    // `heads/main` closed, the current branch another (open) one.
+    by_hand(&["branch", "switch", "heads/side"]);
+    by_hand(&["branch", "close", "heads/main"]);
+    let said = match commit_onto("heads/main") {
+        Err(e @ SignerError::CurrentBranchClosed { .. }) => e,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        said,
+        SignerError::CurrentBranchClosed {
+            branch: "heads/main".to_owned()
+        }
+    );
+    let shown = said.to_string();
+    assert!(
+        shown.contains("inklkunn does not open `heads/main` again")
+            && !shown.contains("reopen")
+            && !shown.contains("opens it again"),
+        "{shown}"
+    );
+    assert!(closed("heads/main"), "heads/main stays closed");
+    // A view closed, the current branch that very view's.
+    by_hand(&["branch", "close", "heads/side"]);
+    let said = match commit_onto("heads/side") {
+        Err(e @ SignerError::ViewClosed { .. }) => e,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        said,
+        SignerError::ViewClosed {
+            view: "heads/side".to_owned()
+        }
+    );
+    let shown = said.to_string();
+    assert!(
+        shown.contains("was closed outside inklkunn")
+            && !shown.contains("reopen")
+            && !shown.contains("opens it again"),
+        "{shown}"
+    );
+    assert!(closed("heads/side"), "heads/side stays closed");
 }

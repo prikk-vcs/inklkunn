@@ -46,10 +46,11 @@ use inklkunn_floor_check::workspace_root;
 /// The file name of a probe module.
 const PROBE_MODULE: &str = "prikk_probes.rs";
 
-/// The lines a probe module prints before it returns none: the two the with-prikk run in CI fails on (`ci.yml`, "Test
+/// The lines a probe module prints before it returns none: the ones the with-prikk run in CI fails on (`ci.yml`, "Test
 /// with prikk"), and the one for a prikk that is not there at all (counted by `EXPECTED_SKIPS`).
 const PRINTED: &[&str] = &[
     "skipping: prikk 0.57.0 or newer not found",
+    "skipping: prikk 0.65.0 or newer not found",
     "skipping: no prikk older than 0.57.0",
     "skipping: prikk not on PATH",
 ];

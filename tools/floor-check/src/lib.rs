@@ -75,13 +75,14 @@ pub fn test_prikk(yaml: &str) -> Option<(String, String)> {
 }
 
 /// The parts of the skip lines the with-prikk run's `grep` must name, each as written in the workflow's pattern (a
-/// regular expression, so the dots are escaped): the two 0.57.0 lines (M25), the PID-namespace one,
+/// regular expression, so the dots are escaped): the two 0.57.0 lines (M25), the 0.65.0 one (M0-28), the PID-namespace one,
 /// `prikk not on PATH` (prikk is always on `PATH` in that run, so the line can only be a silent skip; M41) and the
 /// confined tests' lines (`bubblewrap cannot confine` carries bubblewrap's own reason; `the confined policy`; `bwrap or
 /// curl not available` is the real vector's; M43), and the upgrade tests' (`inklkunn 0.2.0 not found`, `inklkunn 0.3.0
 /// not found`, `inklkunn 0.4.0 not found`, `inklkunn 0.5.0 not found`: the release the workflow installs for it is not on `PATH`; R-3, G-T1).
-pub const WITH_PRIKK_GUARDED: [&str; 11] = [
+pub const WITH_PRIKK_GUARDED: [&str; 12] = [
     "prikk 0\\.57\\.0 or newer not found",
+    "prikk 0\\.65\\.0 or newer not found",
     "no prikk older than 0\\.57\\.0",
     "PID namespaces unavailable",
     "prikk not on PATH",
@@ -163,7 +164,7 @@ pub fn test_prikk_shape_violations(yaml: &str) -> Vec<String> {
     });
     match guard {
         None => out.push(
-            "no grep of with-prikk.log for every skip line the with-prikk run must not print (both 0.57.0 lines, the PID-namespace one, `prikk not on PATH`, the bubblewrap ones, and the upgrade test's)"
+            "no grep of with-prikk.log for every skip line the with-prikk run must not print (both 0.57.0 lines, the 0.65.0 one, the PID-namespace one, `prikk not on PATH`, the bubblewrap ones, and the upgrade test's)"
                 .to_owned(),
         ),
         Some(i) => {

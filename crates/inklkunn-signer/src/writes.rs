@@ -53,8 +53,10 @@ pub enum SignerError {
         branch: String,
     },
     /// A view that is **not** the current branch was closed outside inklkunn (maintenance M0-8): prikk refuses to switch
-    /// to it, so nothing more is signed into it. inklkunn opens no closed branch again (what prikk's own `seal --ref` does to one is measured in the operator's guide), and its name stays taken. The text
-    /// is inklkunn's; nothing was done by the call that met it.
+    /// to it, so nothing more is signed into it. inklkunn opens no closed branch again (what prikk's own `seal --ref` did to one through 0.64.0 is measured in the operator's guide),
+    /// and its name stays taken. Also the answer where prikk 0.65.0 refuses a write that names the closed ref (M0-28; `heads/main` is
+    /// [`SignerError::CurrentBranchClosed`]'s). The text is inklkunn's and never carries prikk's advice to reopen; nothing was done by
+    /// the call that met it.
     ViewClosed {
         /// The view, as prikk named it.
         view: String,
@@ -426,6 +428,24 @@ pub(crate) fn closed_view(why: &str) -> Option<&str> {
         .filter(|view| view.starts_with("heads/") && !view.contains(char::is_whitespace))
 }
 
+/// The ref, where `why` is prikk's refusal of a write that names a ref **that is closed** (prikk 0.65.0, maintenance M0-28:
+/// `commit --ref`, `seal --ref`, `merge --into` and `branch create` refuse before their first write; before 0.65.0 these
+/// wrote, or refused for another reason). The refusal's **first line** must be that sentence from its start:
+/// `precondition not met: <ref> is closed; `prikk branch reopen <ref>` opens it again`, the ref one word beginning `heads/`
+/// and named twice alike, and nothing after the sentence on that line but a `;` and prikk's further advice (the form the same
+/// sentence has when the call names no ref, which the signer never makes). A line that only holds the words somewhere, or a
+/// later line that is the sentence, is not this. **prikk's advice to reopen is never repeated by inklkunn**: the signer
+/// answers with its own sentence (`inklkunn opens no closed branch again`).
+pub(crate) fn closed_ref(why: &str) -> Option<&str> {
+    let rest = why.lines().next()?.strip_prefix("precondition not met: ")?;
+    let (view, rest) = rest.split_once(" is closed; `prikk branch reopen ")?;
+    let tail = rest.strip_prefix(view)?.strip_prefix("` opens it again")?;
+    (view.starts_with("heads/")
+        && !view.contains(char::is_whitespace)
+        && (tail.is_empty() || tail.starts_with(';')))
+    .then_some(view)
+}
+
 /// A maintainer key id as it may be put in a `trust maintainer` argument vector: ASCII letters, digits, `-` and `_`, at
 /// most 128 characters, **not beginning with `-`** (it would read as an option). inklkunn makes its own ids, which
 /// are of this shape.
@@ -598,7 +618,7 @@ fn outcome(
 }
 
 /// prikk's refusal, in the signer's terms: damage where prikk says the trust chain is damaged, the closed current
-/// branch (M0-5) or closed view (M0-8) where it says that, and a refusal otherwise.
+/// branch (M0-5) or closed view (M0-8, M0-28) where it says that, and a refusal otherwise.
 fn refused(why: String) -> SignerError {
     if damaged_trust_chain(&why) {
         SignerError::TrustChainDamaged(why)
@@ -609,6 +629,18 @@ fn refused(why: String) -> SignerError {
     } else if let Some(view) = closed_view(&why) {
         SignerError::ViewClosed {
             view: view.to_owned(),
+        }
+    } else if let Some(view) = closed_ref(&why) {
+        // A write that named a closed ref (0.65.0; M0-28). `heads/main` is the error the signer already has for it; any
+        // other view is a closed view. Neither carries prikk's advice to reopen.
+        if view == FIRST_VIEW {
+            SignerError::CurrentBranchClosed {
+                branch: view.to_owned(),
+            }
+        } else {
+            SignerError::ViewClosed {
+                view: view.to_owned(),
+            }
         }
     } else {
         SignerError::Refused(why)

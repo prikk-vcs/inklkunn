@@ -2067,3 +2067,60 @@ fn a_report_without_its_field_or_with_no_boolean_there_goes_with_no_exit() {
         }
     }
 }
+
+#[test]
+fn only_prikks_refusal_of_a_write_to_a_closed_ref_is_a_closed_ref_and_it_is_said_without_prikks_advice()
+ {
+    // M0-28. The first is what prikk 0.65.0 prints for `commit --ref`, `seal --ref`, `merge --into` and `branch create`
+    // onto a closed ref, word for word; the second is the same sentence from a call that names no ref.
+    let said = "precondition not met: heads/side is closed; `prikk branch reopen heads/side` opens it again";
+    let bare = "precondition not met: heads/side is closed; `prikk branch reopen heads/side` opens it again; or, to work on another branch, run `prikk branch switch heads/<name>` to a branch that exists and is open";
+    for line in [said, bare] {
+        assert_eq!(closed_ref(line), Some("heads/side"), "{line}");
+        assert_eq!(
+            refused(line.to_owned()),
+            SignerError::ViewClosed {
+                view: "heads/side".to_owned()
+            },
+            "{line}"
+        );
+    }
+    // `heads/main` is the closed-`heads/main` error the signer already has.
+    let main = "precondition not met: heads/main is closed; `prikk branch reopen heads/main` opens it again";
+    assert_eq!(
+        refused(main.to_owned()),
+        SignerError::CurrentBranchClosed {
+            branch: "heads/main".to_owned()
+        }
+    );
+    // And what inklkunn says carries none of prikk's advice to reopen.
+    for error in [refused(said.to_owned()), refused(main.to_owned())] {
+        let shown = error.to_string();
+        assert!(
+            !shown.contains("reopen") && !shown.contains("opens it again"),
+            "{shown}"
+        );
+    }
+    for other in [
+        "",
+        "heads/side is closed; `prikk branch reopen heads/side` opens it again",
+        "precondition not met: heads/side is closed",
+        "precondition not met: heads/side is closed; `prikk branch reopen heads/side`",
+        // The ref named twice must be the same ref.
+        "precondition not met: heads/side is closed; `prikk branch reopen heads/other` opens it again",
+        // Only a `;` may follow the sentence on its line.
+        "precondition not met: heads/side is closed; `prikk branch reopen heads/side` opens it again, then more",
+        "precondition not met: heads/side is closed; `prikk branch reopen heads/side` opens it againx",
+        "precondition not met: tags/one is closed; `prikk branch reopen tags/one` opens it again",
+        "precondition not met: the branch heads/side is closed; `prikk branch reopen the branch heads/side` opens it again",
+        // A later line that is the sentence is not this one.
+        "precondition not met: x\nprecondition not met: heads/side is closed; `prikk branch reopen heads/side` opens it again",
+        // A line that only holds the words.
+        "error: precondition not met: heads/side is closed; `prikk branch reopen heads/side` opens it again",
+        // The two older sentences are not this.
+        "precondition not met: heads/side is closed; switch to an open branch (`prikk branch list` shows them)",
+        "precondition not met: .prikk/current-branch names heads/side, which is closed; run x",
+    ] {
+        assert_eq!(closed_ref(other), None, "{other}");
+    }
+}
