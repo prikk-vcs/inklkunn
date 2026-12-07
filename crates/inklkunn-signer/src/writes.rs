@@ -132,7 +132,7 @@ impl std::fmt::Display for SignerError {
                 } else {
                     write!(
                         f,
-                        "To go on: stop the server; in the wiki's repository directory move everything except `.prikk` to a place outside the data directory, then run `prikk branch switch {FIRST_VIEW}` there as the service's user. Keep what you moved until the wiki takes changes again. `{branch}` stays closed"
+                        "To go on: stop the server; in the wiki's repository directory run `prikk branch switch {FIRST_VIEW}` there as the service's user. If prikk answers that the switch is in the way of its files (prikk before 0.64.0), move everything except `.prikk` to a place outside the data directory first, then run it again. Keep what you moved until the wiki takes changes again. `{branch}` stays closed"
                     )
                 }
             }

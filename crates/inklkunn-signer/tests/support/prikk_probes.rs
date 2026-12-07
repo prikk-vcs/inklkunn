@@ -297,8 +297,7 @@ pub fn assert_a_left_out_edit_is_flagged_only_before_0_64_0(
 
 /// Asserts what prikk answers to a plain `branch switch heads/main` off a closed current branch that is behind it in a file both hold
 /// (maintenance M0-8, M0-24): **before 0.64.0** it refuses (*in the way of its files*); **from 0.64.0** it switches and writes
-/// `heads/main`'s files. `output` is the answer of a switch made in a **copy** of the repository, so that the one under test stays on
-/// its closed branch.
+/// `heads/main`'s files. `output` is the answer of the switch the sentence names first (M0-25); on a refusal the test goes on to the move-aside the sentence then names.
 pub fn assert_a_plain_switch_off_a_closed_branch(
     prikk: &std::path::Path,
     output: &std::process::Output,
@@ -313,28 +312,6 @@ pub fn assert_a_plain_switch_off_a_closed_branch(
         );
     } else {
         assert!(output.status.success(), "{version:?}: {output:?}");
-    }
-}
-
-/// Asserts what prikk answers to the way out the closed-current-branch sentence names (everything but `.prikk` moved away, then
-/// `branch switch heads/main`; maintenance M0-8, M0-24): **before 0.64.0** it works; **from 0.64.0** prikk refuses, because the
-/// worktree is no longer clean against the closed branch (*the worktree is not clean against heads/side, which is closed*), and the
-/// plain switch of a clean worktree is the way out.
-pub fn assert_the_documented_way_out_works_only_before_0_64_0(
-    prikk: &std::path::Path,
-    output: &std::process::Output,
-) {
-    let version =
-        inklkunn_prikk::probe_version(prikk.as_os_str()).expect("prikk's version is read");
-    if version < (0, 64, 0) {
-        assert!(output.status.success(), "{version:?}: {output:?}");
-    } else {
-        assert!(
-            !output.status.success()
-                && String::from_utf8_lossy(&output.stderr)
-                    .contains("the worktree is not clean against heads/side, which is closed"),
-            "{version:?}: {output:?}"
-        );
     }
 }
 

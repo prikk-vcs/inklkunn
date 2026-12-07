@@ -150,9 +150,9 @@ it is started again.
   - **The repository's current branch is closed, and `heads/main` is open:** every change to that wiki is refused. A
     contributor reads *Not signed: this wiki's history cannot take changes now*; the log says `event=acceptance.failed`
     with `word=history-blocked`; `inklkunn wiki recover <wiki> --plan` says which branch it is. To repair it: stop the
-    server; in the wiki's directory (`wikis/<aa>/<wiki id>/`) move everything except `.prikk` to
-    a place outside the data directory; run `prikk branch switch heads/main` there as the service's user; start the
-    server. The command needs no key, and the closed branch stays closed. **Keep what you moved until the wiki takes
+    server; in the wiki's directory (`wikis/<aa>/<wiki id>/`) run `prikk branch switch heads/main` there as the service's
+    user. If prikk answers that the switch is in the way of its files (prikk before 0.64.0), move everything except
+    `.prikk` to a place outside the data directory first, then run it again; start the server. The command needs no key, and the closed branch stays closed. **Keep what you moved until the wiki takes
     changes again.**
   - **Another view is closed:** it takes no more changes, the wiki no longer lists it, and its pages say *This view is
     closed*. A contributor who asks for a change to it to be signed reads *Not signed: this view was closed outside the

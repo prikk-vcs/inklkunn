@@ -425,7 +425,10 @@ fn a_closed_current_branch_is_said_in_inklkunns_words_with_the_way_out_and_never
     assert!(
         view.contains("`heads/side`")
             && view.contains("stop the server")
+            && view.contains("is in the way of its files (prikk before 0.64.0)")
             && view.contains("everything except `.prikk`")
+            && view.find("`prikk branch switch heads/main`")
+                < view.find("everything except `.prikk`")
             && view.contains("`prikk branch switch heads/main`")
             && view.contains("Keep what you moved until the wiki takes changes again"),
         "{view}"
