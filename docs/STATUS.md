@@ -1355,6 +1355,11 @@
   - It says first what it cannot reach: backups, exports and copies made before it.
   - Checked twice before the rulings; the independent review's 15 points are all taken. Two sentences of the plan
     (§2d) are corrected. Q-1 – Q-6 are the owner's (R-2, 2026-12-11).
+  - **The owner: "almost accepted; verify carefully".** Each question was checked again by the architect and a second
+    independent reviewer. **Q-2 changed:** a change left with nothing to write keeps its place (leaving it out would
+    renumber every later change). **Q-5 changed:** a deleted member is a typed actor with a catalog label (the id's
+    first 8 characters were its creation time), and an imported name is taken out, not replaced. Q-1, Q-3, Q-4 and
+    Q-6 refined. Two older defects recorded for maintenance (the read path masks by name; an import's equal texts).
 
 ## Pending on the owner
 
