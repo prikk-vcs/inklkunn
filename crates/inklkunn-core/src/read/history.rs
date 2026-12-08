@@ -40,7 +40,7 @@ use inklkunn_markup::path::{path_to_title, title_to_path};
 use inklkunn_prikk::{
     Change as PrikkChange, HistoryBlock, PatchMessage, Point, StorageError, Unavailable,
 };
-use inklkunn_store::{DerivedPage, IndexEntry, WikiId, WikiRecord};
+use inklkunn_store::{AccountId, DerivedPage, IndexEntry, WikiId, WikiRecord};
 
 use super::linediff::HunkView;
 use super::text::FileAt;
@@ -79,6 +79,8 @@ pub const MAX_DIFF_LINES: usize = 4_000;
 pub enum Who {
     /// A person, by the display name they had at the time. Plain text: a surface escapes it.
     Person {
+        /// The account's stable id: **who** the person is. Two accounts may have one name, and no surface shows the id.
+        id: AccountId,
         /// The name.
         name: String,
     },
@@ -92,6 +94,18 @@ pub enum Who {
     /// Hidden by moderation (RFC 006 D-8): the person is named nowhere. The change's [`ChangeInfo::hidden`] says by which
     /// category, rung and date.
     Hidden,
+}
+
+impl Who {
+    /// Is `other` the same person? **By account id, never by name** (RFC 013, *Recorded for maintenance*; RM-T0 (f)): two
+    /// accounts may share a display name. A pseudonym is its own person, and the service is one.
+    #[must_use]
+    pub fn is_same_person(&self, other: &Who) -> bool {
+        match (self, other) {
+            (Who::Person { id, .. }, Who::Person { id: other, .. }) => id == other,
+            _ => self == other,
+        }
+    }
 }
 
 /// What a message records the change as.
@@ -238,7 +252,7 @@ impl ChangeInfo {
         } = &mut self.provenance
         {
             if hidden.author().is_some() {
-                if accepted_by == proposed_by {
+                if accepted_by.is_same_person(proposed_by) {
                     *accepted_by = Who::Hidden;
                 }
                 *proposed_by = Who::Hidden;
@@ -677,7 +691,8 @@ fn one_line(text: &str) -> String {
 
 fn who(actor: &Actor) -> Who {
     match actor {
-        Actor::Account { name, .. } => Who::Person {
+        Actor::Account { id, name } => Who::Person {
+            id: id.clone(),
             name: name.as_str().to_owned(),
         },
         Actor::Anonymous(p) => Who::Anonymous {

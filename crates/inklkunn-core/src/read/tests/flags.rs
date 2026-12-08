@@ -190,7 +190,7 @@ fn the_flags_of_the_accepted_revision_label_and_filter_the_list() {
         machine.machine_assisted && !machine.minor && machine.automated() && !machine.by_service()
     );
     // The person who accepted it is still named: the flag labels, it does not replace.
-    assert!(matches!(machine.accepted_by, Some(Person::Account(_))));
+    assert!(matches!(machine.accepted_by, Some(Person::Account { .. })));
     let both = by_summary("Both");
     assert!(both.minor && both.machine_assisted && both.kind == ChangeKind::Rollback);
     // The service's own change and a foreign one carry no flags.

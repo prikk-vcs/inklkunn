@@ -1370,7 +1370,7 @@ impl ModerationService {
                 if event.parts.author {
                     revealed.author = Some(match &shown.info.provenance {
                         crate::read::Provenance::Recorded {
-                            proposed_by: crate::read::Who::Person { name },
+                            proposed_by: crate::read::Who::Person { name, .. },
                             ..
                         } => name.clone(),
                         crate::read::Provenance::Recorded {

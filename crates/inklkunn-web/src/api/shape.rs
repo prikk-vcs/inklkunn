@@ -27,7 +27,7 @@ use crate::history::{Flag, people};
 /// service by its label.
 pub(super) fn person(person: &Person) -> Value {
     match person {
-        Person::Account(name) => json!({"kind": "account", "name": name}),
+        Person::Account { name, .. } => json!({"kind": "account", "name": name}),
         Person::Anonymous(token) => json!({"kind": "anonymous", "name": token}),
         Person::Service(label) => json!({"kind": "service", "name": label}),
         Person::Hidden => json!({"kind": "hidden", "name": Value::Null}),
@@ -37,7 +37,7 @@ pub(super) fn person(person: &Person) -> Value {
 /// A person of a page's history, as its message names them.
 pub(super) fn who(who: &Who) -> Value {
     match who {
-        Who::Person { name } => json!({"kind": "account", "name": name}),
+        Who::Person { name, .. } => json!({"kind": "account", "name": name}),
         Who::Anonymous { token } => json!({"kind": "anonymous", "name": token}),
         Who::Service => json!({"kind": "service", "name": Value::Null}),
         Who::Hidden => json!({"kind": "hidden", "name": Value::Null}),

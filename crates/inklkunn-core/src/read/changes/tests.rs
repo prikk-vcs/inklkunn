@@ -34,8 +34,14 @@ fn a_message_the_service_wrote_gives_its_kind_summary_and_people() {
     let d = describe(&block(&[text]));
     assert_eq!(d.kind, ChangeKind::Proposal);
     assert_eq!(d.summary, "Add the glossary");
-    assert_eq!(d.proposed_by, Some(Person::Account("Aiko Tanaka".into())));
-    assert_eq!(d.accepted_by, Some(Person::Account("Ben Okoye".into())));
+    let account = |end: &str, name: &str| {
+        Some(Person::Account {
+            id: AccountId::parse(&format!("019a0000-0000-7000-8000-0000000000{end}")).expect("id"),
+            name: name.to_owned(),
+        })
+    };
+    assert_eq!(d.proposed_by, account("a1", "Aiko Tanaka"));
+    assert_eq!(d.accepted_by, account("a2", "Ben Okoye"));
     assert!(!d.kind.is_automated());
 }
 

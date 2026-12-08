@@ -31,7 +31,7 @@ use std::collections::{HashMap, HashSet};
 use inklkunn_markup::path::{PAGES_DIR, path_to_title};
 use inklkunn_prikk::{HistoryBlock, Point};
 use inklkunn_signer::message::{Actor, Kind, Message};
-use inklkunn_store::{ProposalId, RevisionFlags, WikiId, WikiRecord};
+use inklkunn_store::{AccountId, ProposalId, RevisionFlags, WikiId, WikiRecord};
 
 use super::{Cause, ReadError, ReadService};
 
@@ -97,7 +97,12 @@ impl ChangeFilter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Person {
     /// An account, by the display name it had at the time.
-    Account(String),
+    Account {
+        /// The account's stable id: who it is. Two accounts may have one name, and no surface shows the id.
+        id: AccountId,
+        /// The name.
+        name: String,
+    },
     /// An anonymous proposer, by temporary pseudonym.
     Anonymous(String),
     /// The service itself, by its label.
@@ -109,9 +114,23 @@ pub enum Person {
 impl From<&Actor> for Person {
     fn from(actor: &Actor) -> Self {
         match actor {
-            Actor::Account { name, .. } => Person::Account(name.to_string()),
+            Actor::Account { id, name } => Person::Account {
+                id: id.clone(),
+                name: name.to_string(),
+            },
             Actor::Anonymous(p) => Person::Anonymous(p.as_str().to_owned()),
             Actor::System(l) => Person::Service(l.as_str().to_owned()),
+        }
+    }
+}
+
+impl Person {
+    /// Is `other` the same person? **By account id, never by name** (RM-T0 (f)): two accounts may share a display name.
+    #[must_use]
+    pub fn is_same_person(&self, other: &Person) -> bool {
+        match (self, other) {
+            (Person::Account { id, .. }, Person::Account { id: other, .. }) => id == other,
+            _ => self == other,
         }
     }
 }
@@ -592,7 +611,11 @@ impl ReadService {
                 summary.clear();
             }
             if hidden.author().is_some() {
-                if accepted_by == proposed_by {
+                if accepted_by
+                    .as_ref()
+                    .zip(proposed_by.as_ref())
+                    .is_some_and(|(a, p)| a.is_same_person(p))
+                {
                     accepted_by = Some(Person::Hidden);
                 }
                 proposed_by = Some(Person::Hidden);

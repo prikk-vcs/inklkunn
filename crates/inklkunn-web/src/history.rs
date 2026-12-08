@@ -194,7 +194,7 @@ pub(crate) struct LinkView {
 
 fn who_text(t: T, who: &Who) -> String {
     match who {
-        Who::Person { name } => name.clone(),
+        Who::Person { name, .. } => name.clone(),
         Who::Anonymous { token } => t.msg(Key::PeopleAnonymous).with("token", token).text(),
         Who::Service => t.get(Key::PeopleService),
         Who::Hidden => crate::tombstone::author_word(t),

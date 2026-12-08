@@ -12,6 +12,13 @@ fn query(pairs: &[(&str, &str)]) -> HashMap<String, String> {
         .collect()
 }
 
+fn person(name: &str) -> Option<Person> {
+    Some(Person::Account {
+        id: inklkunn_store::AccountId::new(),
+        name: name.to_owned(),
+    })
+}
+
 fn row(view: &str, pages: Option<&[&str]>) -> ChangeRow {
     ChangeRow {
         block_id: "b".repeat(64),
@@ -20,8 +27,8 @@ fn row(view: &str, pages: Option<&[&str]>) -> ChangeRow {
         update_seq: 1,
         summary: "Edit".to_owned(),
         kind: ChangeKind::Proposal,
-        proposed_by: Some(Person::Account("Aiko".into())),
-        accepted_by: Some(Person::Account("Ben".into())),
+        proposed_by: person("Aiko"),
+        accepted_by: person("Ben"),
         rollback: false,
         minor: false,
         machine_assisted: false,

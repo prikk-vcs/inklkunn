@@ -182,7 +182,7 @@ fn list_changes(
 
 fn person_text(t: T, person: &Person) -> String {
     match person {
-        Person::Account(name) => name.clone(),
+        Person::Account { name, .. } => name.clone(),
         Person::Anonymous(token) => t
             .msg(Key::ChangesPersonAnonymous)
             .with("token", token)

@@ -335,9 +335,11 @@ fn the_people_are_what_the_message_says_and_nothing_is_guessed() {
         Provenance::Recorded {
             kind: ChangeKind::Proposal,
             proposed_by: Who::Person {
+                id: account("a1"),
                 name: "Mika Tanaka".to_owned()
             },
             accepted_by: Who::Person {
+                id: account("a2"),
                 name: "Ren Sato".to_owned()
             },
             imported: None,
@@ -714,4 +716,157 @@ fn a_permalink_is_not_kept_in_the_derived_store_and_a_forgotten_log_is_read_agai
     w.service.forget_wiki(&w.wiki);
     let (_, calls) = w.counted(|| history(&w, "Home", None));
     assert!(calls.history >= 2, "the pin and the log: {calls:?}");
+}
+
+// ------------------------------------------------------------------------------------ a hidden author, by account and not by name
+
+fn account(end: &str) -> inklkunn_store::AccountId {
+    inklkunn_store::AccountId::parse(&format!("019a0000-0000-7000-8000-0000000000{end}"))
+        .expect("id")
+}
+
+/// A proposal message that names these two accounts by these names.
+fn proposed_and_accepted(by: (&str, &str), accepted: (&str, &str)) -> String {
+    let actor = |(end, name): (&str, &str)| Actor::Account {
+        id: account(end),
+        name: inklkunn_store::DisplayName::new(name).expect("name"),
+    };
+    Message::proposal(
+        Summary::new("A change").expect("summary"),
+        inklkunn_store::ProposalId::parse("019a0000-0000-7000-8000-00000000aaaa").expect("id"),
+        actor(by),
+        actor(accepted),
+        crate::message::BlockId::new(&block_id(1)).expect("block"),
+    )
+    .expect("a proposal message")
+    .to_text()
+}
+
+fn hide_the_author_of(w: &World, block: u64) {
+    use inklkunn_store::{
+        Account, AccountStore, Actor as Moderator, DisplayName, GovernanceStore, HiddenItem,
+        HiddenItemKind, HiddenParts, ReasonCategory, Role, TombstoneAct, TombstoneActId,
+        TombstoneEvent, TombstoneEventId,
+    };
+    let moderator = account("ff");
+    let _ = w.store.add_account(&Account {
+        id: moderator.clone(),
+        display_name: DisplayName::new("A moderator").expect("name"),
+        local: None,
+        created_at: 0,
+        disabled: false,
+    });
+    w.store
+        .record_tombstone_event(&TombstoneEvent {
+            id: TombstoneEventId::new(),
+            act_id: TombstoneActId::new(),
+            wiki: w.wiki.id.clone(),
+            at: 1_700_000_000,
+            act: TombstoneAct::Hide,
+            item: HiddenItem {
+                kind: HiddenItemKind::PageRevision,
+                id: block_id(block),
+                reference: None,
+            },
+            parts: HiddenParts {
+                content: false,
+                summary: false,
+                author: true,
+            },
+            category: Some(ReasonCategory::PersonalData),
+            note: None,
+            affected: None,
+            by: Moderator {
+                account: moderator,
+                rung: Role::Admin,
+            },
+            policy_block: None,
+            of_event: None,
+            appeal: None,
+            declined_transition: None,
+        })
+        .expect("a hide");
+}
+
+/// Hiding a change's author hides the accepter too only where **the account** is the same (RFC 013, *Recorded for maintenance*;
+/// RM-T0 (f)). Before, the names were compared: another person with the same display name was hidden with the author.
+#[test]
+fn a_hidden_author_takes_the_accepter_with_them_only_when_it_is_the_same_account() {
+    let w = wiki_with(&[
+        ("placeholder", vec![op("edit-text", &["pages/Home.md"])]),
+        ("placeholder", vec![op("edit-text", &["pages/Home.md"])]),
+        ("placeholder", vec![op("edit-text", &["pages/Home.md"])]),
+    ]);
+    // 2: two accounts of one name. 3: one account. 4: one account under two names (a name changed between the two lookups).
+    w.fake().say(
+        2,
+        &proposed_and_accepted(("a1", "Sam Lee"), ("a2", "Sam Lee")),
+    );
+    w.fake().say(
+        3,
+        &proposed_and_accepted(("a1", "Sam Lee"), ("a1", "Sam Lee")),
+    );
+    w.fake().say(
+        4,
+        &proposed_and_accepted(("a1", "Sam Lee"), ("a1", "S. Lee")),
+    );
+    for block in [2, 3, 4] {
+        hide_the_author_of(&w, block);
+    }
+    let sam = |end: &str| Who::Person {
+        id: account(end),
+        name: "Sam Lee".to_owned(),
+    };
+
+    // A page's history.
+    let h = history(&w, "Home", None);
+    let people = |n: u64| {
+        let row = h.rows.iter().find(|r| r.change.number == n).expect("row");
+        match &row.change.provenance {
+            Provenance::Recorded {
+                proposed_by,
+                accepted_by,
+                ..
+            } => (proposed_by.clone(), accepted_by.clone()),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(
+        people(2),
+        (Who::Hidden, sam("a2")),
+        "another account of the same name"
+    );
+    assert_eq!(people(3), (Who::Hidden, Who::Hidden), "the same account");
+    assert_eq!(
+        people(4),
+        (Who::Hidden, Who::Hidden),
+        "the same account, renamed"
+    );
+
+    // The list of changes.
+    let list = w
+        .service
+        .changes(&w.wiki, &crate::read::ChangeFilter::default(), 50)
+        .expect("a list");
+    let row = |n: u64| {
+        let row = list
+            .rows
+            .iter()
+            .find(|r| r.block_id == block_id(n))
+            .expect("row");
+        (row.proposed_by.clone(), row.accepted_by.clone())
+    };
+    use crate::read::Person;
+    assert_eq!(
+        row(2),
+        (
+            Some(Person::Hidden),
+            Some(Person::Account {
+                id: account("a2"),
+                name: "Sam Lee".to_owned()
+            })
+        )
+    );
+    assert_eq!(row(3), (Some(Person::Hidden), Some(Person::Hidden)));
+    assert_eq!(row(4), (Some(Person::Hidden), Some(Person::Hidden)));
 }
