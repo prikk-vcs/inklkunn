@@ -47,7 +47,8 @@ pub enum SignerError {
     /// The repository's **current branch was closed outside inklkunn** (maintenance M0-5): prikk refuses what names no
     /// ref, `worktree-status` among it, so every change to the wiki stops until the operator acts. inklkunn closes no
     /// branch. **The text is inklkunn's and says the way out; prikk's advice is never repeated.** Nothing was done by the
-    /// call that met it.
+    /// call that met it. Also the answer for a closed **`heads/main` that is not the current branch** (prikk 0.65.0 refuses a
+    /// write that names it, M0-28), where the text does not call it current (M0-29).
     CurrentBranchClosed {
         /// The branch, as prikk named it.
         branch: String,
@@ -120,11 +121,12 @@ impl std::fmt::Display for SignerError {
                 inklkunn_prikk::marker_sentence(*version)
             ),
             SignerError::CurrentBranchClosed { branch } => {
-                write!(
-                    f,
-                    "the repository's current branch, `{branch}`, was closed outside inklkunn, and inklkunn closes no branch. {WHO_CAN_CLOSE}. "
-                )?;
                 if branch == FIRST_VIEW {
+                    // Said without "current": a closed `heads/main` is not always the current branch (0.65.0; M0-29).
+                    write!(
+                        f,
+                        "`{branch}` was closed outside inklkunn, and inklkunn closes no branch. {WHO_CAN_CLOSE}. "
+                    )?;
                     // Nothing to switch to: inklkunn opens no closed branch again, and making another needs a key no
                     // operator holds.
                     write!(
@@ -132,6 +134,10 @@ impl std::fmt::Display for SignerError {
                         "inklkunn does not open `{FIRST_VIEW}` again: restore the server from a backup taken before it was closed"
                     )
                 } else {
+                    write!(
+                        f,
+                        "the repository's current branch, `{branch}`, was closed outside inklkunn, and inklkunn closes no branch. {WHO_CAN_CLOSE}. "
+                    )?;
                     write!(
                         f,
                         "To go on: stop the server; in the wiki's repository directory run `prikk branch switch {FIRST_VIEW}` there as the service's user. If prikk answers that the switch is in the way of its files (prikk before 0.64.0), move everything except `.prikk` to a place outside the data directory first, then run it again. Keep what you moved until the wiki takes changes again. `{branch}` stays closed"

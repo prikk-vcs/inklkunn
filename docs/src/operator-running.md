@@ -172,8 +172,7 @@ it is started again.
     acceptance is refused and `wiki recover --plan` stops at *doctor-trouble* until `prikk branch switch heads/main` brings the
     worktree's record up to date. inklkunn gives no instruction for it: the backup is the way back. From prikk 0.65.0 a
     `commit --ref` or `seal --ref` onto a closed branch is refused before it writes anything and the branch stays closed; prikk then
-    offers its own command to open a closed branch, which inklkunn does not use and does not relay (whether it should is a
-    decision for a later release).
+    offers its own command to open a closed branch, which inklkunn does not use and does not relay.
 
 - **The data directory must be on a filesystem where `flock` works between the processes that share it**: a local
   filesystem, or a bind mount of one. A network filesystem (NFS, SMB) is unsupported.

@@ -3208,7 +3208,9 @@ fn a_commit_onto_a_closed_ref_is_said_in_inklkunns_words_without_prikks_advice_a
     );
     let shown = said.to_string();
     assert!(
-        shown.contains("inklkunn does not open `heads/main` again")
+        shown.starts_with("`heads/main` was closed outside inklkunn")
+            && !shown.contains("current branch")
+            && shown.contains("inklkunn does not open `heads/main` again")
             && !shown.contains("reopen")
             && !shown.contains("opens it again"),
         "{shown}"

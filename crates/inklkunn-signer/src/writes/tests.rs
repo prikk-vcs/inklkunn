@@ -422,6 +422,19 @@ fn a_closed_current_branch_is_said_in_inklkunns_words_with_the_way_out_and_never
             "{text}"
         );
     }
+    // M0-29: only the other branch is called *the repository's current branch*; a closed `heads/main` need not be it (0.65.0).
+    assert!(
+        view.starts_with(
+            "the repository's current branch, `heads/side`, was closed outside inklkunn"
+        ),
+        "{view}"
+    );
+    assert!(
+        first.starts_with(
+            "`heads/main` was closed outside inklkunn, and inklkunn closes no branch."
+        ) && !first.contains("current branch"),
+        "{first}"
+    );
     assert!(
         view.contains("`heads/side`")
             && view.contains("stop the server")
