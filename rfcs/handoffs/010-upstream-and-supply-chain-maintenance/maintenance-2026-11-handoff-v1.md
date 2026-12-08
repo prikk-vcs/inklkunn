@@ -1927,3 +1927,29 @@ carry M0-27 and M0-28. The architect runs the rehearsal (`release.yml` changes).
 **For our next prikk letter (bundled, not now):** JSON forms for `commit` and `seal`, the two writers whose refusals we read
 by their words. **For RFC 013:** writers still build on history whose signer was removed; `verify` after a `trust maintainer
 remove` is the check (PK-58 (f)).
+
+## M0-27 and M0-28 Approved; M0-29 (2026-12-08; by 2026-12-10)
+
+**M0-27 and M0-28 are Approved** (`3f119299` on `main`; review result `.git-exclude/reviewed/0.7.0-m27-m28-review-result.md`).
+- CI's test prikk is 0.65.0, checked by the archive's hash `a3829c01…`.
+- The release rehearsal on `3f119299` is green (run 47942378201).
+- A write that names a closed ref is read exactly (`closed_ref`), and prikk's advice to reopen is never relayed.
+- Recovery's sweep fails closed and reads everything before it removes.
+- **Rulings:** point 1 changes (M0-29 (a)); points 2 – 5 are right as built.
+- **A correction:** the RFC 013 note is not closed by 0.65.0. It refuses a seal onto a **closed** branch, but a block sealed
+  under an adopted key onto an **open** `heads/main` still goes unnoticed (PK-58 (f)).
+
+### M0-29 — Two sentences (Low; words only)
+
+- **(a) `heads/main`, closed, is not called current.**
+  - For `heads/main`, `CurrentBranchClosed`'s opening says *`heads/main` was closed outside inklkunn, and inklkunn closes
+    no branch.*, without *the repository's current branch*. 0.65.0 makes a closed `heads/main` that is not current
+    possible, and the sentence must be true there too.
+  - The other branch's sentence is unchanged.
+  - The tests that assert the old opening follow it. The real-prikk M0-28 row asserts the new one where `heads/main` is
+    not current.
+  - The variant's doc says it is also the answer for a closed `heads/main` that is not current.
+- **(b)** In `operator-running.md`, drop *(whether it should is a decision for a later release)*: the guide states what is,
+  not our plans.
+
+**Load:** three passes, the floor and 0.65.0 among them. **Push nothing.**
