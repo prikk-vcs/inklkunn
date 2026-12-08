@@ -50,7 +50,7 @@ env:
   UPGRADE_FROM_0_5_0_SHA256_X86_64: "81f581bcdd702651fce3008599d2e8c253eee3d564c2219090a010dfc6e2043f"
   # The number of prikk-dependent tests: each prints `skipping: prikk not on PATH` when prikk is shimmed
   # off, and the shimmed run fails unless exactly this many do (a new such test updates this number).
-  EXPECTED_SKIPS: "510"
+  EXPECTED_SKIPS: "511"
 
 jobs:
   build:

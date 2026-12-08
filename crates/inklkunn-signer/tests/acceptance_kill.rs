@@ -28,6 +28,7 @@
 #[path = "support/prikk_probes.rs"]
 mod prikk_probes;
 
+use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -47,10 +48,10 @@ use inklkunn_core::{
 };
 use inklkunn_prikk::{Admission, Point, PrikkCli, Sandbox, Storage};
 use inklkunn_store::{
-    AcceptanceOutcome, AcceptanceStore, Account, AccountId, AccountStore, ActStore, DisplayName,
-    FileChange, IntentEnd, NewWiki, ProposalId, ProposalRecord, ProposalState, RecoveryEnding,
-    RecoveryFlag, RecoveryReason, Role, RoleGrant, RoleStore, RootLayout, Slug, SqliteStore,
-    WikiId, WikiRecord, WikiStore,
+    AcceptanceOutcome, AcceptanceStore, Account, AccountId, AccountStore, ActStore, AuditLog,
+    DisplayName, FileChange, IntentEnd, NewWiki, ProposalId, ProposalRecord, ProposalState,
+    RecoveryEnding, RecoveryFlag, RecoveryReason, Role, RoleGrant, RoleStore, RootLayout, Slug,
+    SqliteStore, WikiId, WikiRecord, WikiStore,
 };
 
 const MAIN: &str = "heads/main";
@@ -1136,6 +1137,120 @@ fn log(s: &Services, repo: &Path) -> Vec<inklkunn_prikk::HistoryBlock> {
 
 /// Keep a copy of a repository a kill left in a state recovery stops at or fails closed on, to study it afterwards:
 /// when `INKLKUNN_AK_KEEP` names a directory, the copy goes to `<that directory>/<label with no spaces>`.
+/// What a kill left, taken before recovery runs, to be compared with what recovery left (maintenance M0-30).
+struct Left {
+    blocks: Vec<String>,
+    files: BTreeMap<PathBuf, Vec<u8>>,
+}
+
+fn what_the_kill_left(s: &Services, repo: &Path) -> Left {
+    Left {
+        blocks: log(s, repo).into_iter().map(|b| b.block_id).collect(),
+        files: tree_of(repo),
+    }
+}
+
+/// Every file of the worktree under `root` (not `.prikk`), with what it holds.
+fn tree_of(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    let mut dirs = vec![root.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.file_name().is_some_and(|n| n == ".prikk") {
+                continue;
+            }
+            if path.is_dir() {
+                dirs.push(path);
+            } else {
+                files.insert(
+                    path.strip_prefix(root).unwrap().to_path_buf(),
+                    std::fs::read(&path).unwrap(),
+                );
+            }
+        }
+    }
+    files
+}
+
+/// **prikk's own witness** that a checkout or branch switch stopped part-way (maintenance M0-30): `status --format json` carries an
+/// `interrupted_materialization` that is not null (`{"routes": [...]}`, the way prikk names to go on: the floor's differ from 0.65.0's,
+/// the field is the same on 0.54.0, 0.64.0 and 0.65.0, measured). It is what recovery's plan reads to stop at `interrupted-state`.
+fn prikk_says_a_materialization_was_interrupted(s: &Services, repo: &Path) -> bool {
+    s.storage
+        .status(repo)
+        .is_ok_and(|status| status.interrupted_materialization.is_some())
+}
+
+/// The stop where **prikk says its own switch was interrupted** is the designed one (maintenance M0-30): recovery changes nothing that prikk
+/// reports as interrupted and leaves the wiki flagged for a person. The plan and the run end at `interrupted-state`, nothing was done,
+/// the history and the worktree are as the kill left them, the wiki stays flagged, and no temporary file was removed.
+fn assert_the_designed_stop_after_an_interrupted_materialization(
+    s: &Services,
+    f: &Fixture,
+    shown: &inklkunn_core::RecoveryReport,
+    report: &inklkunn_core::RecoveryReport,
+    left: &Left,
+    label: &str,
+) {
+    assert_eq!(shown.plan.stop, Some(Stop::InterruptedState), "{label}");
+    assert_eq!(report.plan.stop, Some(Stop::InterruptedState), "{label}");
+    match &report.outcome {
+        RecoveryOutcome::Stopped { at: None, why } => assert!(
+            why.contains("interrupted checkout or materialization"),
+            "{label}: {why}"
+        ),
+        other => panic!("{label}: {other:?}: {:#?}", report.lines()),
+    }
+    assert!(report.done.is_empty(), "{label}: {:#?}", report.lines());
+    assert_eq!(
+        what_the_kill_left(s, &f.repo).blocks,
+        left.blocks,
+        "{label}: the history"
+    );
+    assert_eq!(
+        tree_of(&f.repo),
+        left.files,
+        "{label}: the worktree is as the kill left it"
+    );
+    assert!(
+        s.store.recovery_flag(&f.wiki.id).unwrap().is_some(),
+        "{label}: the wiki stays flagged"
+    );
+    assert!(
+        s.store
+            .read(0, 100_000)
+            .unwrap()
+            .iter()
+            .all(|r| r.event.action != "recovery-temp-file-removed"),
+        "{label}: nothing was removed"
+    );
+    println!("{label}: interrupted inside prikk's materialization: the designed stop");
+}
+
+/// Start `prikk branch switch <view>` in `repo` and kill it (SIGKILL) the moment prikk's own marker of a materialization in progress
+/// (`.prikk/worktree.marker`, empty when none) holds anything. `true` when the kill landed inside; `false` when the switch ended first.
+fn kill_a_switch_inside_its_materialization(prikk: &Path, repo: &Path, view: &str) -> bool {
+    let mut child = Command::new(prikk)
+        .args(["branch", "switch", view])
+        .current_dir(repo)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("prikk runs");
+    let marker = repo.join(".prikk/worktree.marker");
+    loop {
+        if child.try_wait().unwrap().is_some() {
+            return false;
+        }
+        if std::fs::metadata(&marker).is_ok_and(|m| m.len() > 0) {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            return true;
+        }
+    }
+}
+
 /// Is this witness error M51's: prikk's `status` and `doctor` say different things about one state (0.58.0 reads the
 /// cleanup-pending state that 0.57.0's `status` refused)? Two shapes: `status` says the queue is already sealed while
 /// `doctor` names no error at all, and `status` reads an ordinary queue while `doctor` names a pending cleanup.
@@ -1269,12 +1384,24 @@ fn a_sigkill_before_inside_and_after_mv_and_branch_switch_is_recovered_and_the_n
                 !recovery.needs_recovery(&f.wiki.id).unwrap().is_empty(),
                 "{label}: the kill left no witness"
             );
+            // The one other end this row can have (M0-30): the kill landed inside prikk's own materialization of the switch, and prikk says so.
+            // Only this row, and only with prikk's witness; any other stop, or this one without it, fails below.
+            let interrupted = verb == "branch-switch"
+                && kind == "inside"
+                && prikk_says_a_materialization_was_interrupted(&s, &f.repo);
+            let left = what_the_kill_left(&s, &f.repo);
             let shown = recovery
                 .recover(&f.wiki, RecoveryMode::PlanOnly)
                 .unwrap_or_else(|e| panic!("{label}: {e}"));
             let report = recovery
                 .recover(&f.wiki, RecoveryMode::Run)
                 .unwrap_or_else(|e| panic!("{label}: the plan was {:#?}: {e}", shown.lines()));
+            if interrupted {
+                assert_the_designed_stop_after_an_interrupted_materialization(
+                    &s, &f, &shown, &report, &left, &label,
+                );
+                continue;
+            }
             if report.outcome != RecoveryOutcome::Recovered {
                 keep_for_study(&f.repo, &label);
             }
@@ -1334,6 +1461,64 @@ fn a_sigkill_before_inside_and_after_mv_and_branch_switch_is_recovered_and_the_n
             );
         }
     }
+}
+
+/// **The designed stop, driven** (maintenance M0-30). The row above meets it only when a kill happens to land inside prikk's own materialization
+/// of a switch (about one run in forty, under load). Here it is made: the acceptance is killed before its `branch switch`, and then prikk's own
+/// `branch switch heads/side` is killed the moment its marker of a materialization in progress holds anything. prikk says the switch was
+/// interrupted (`status`), and recovery's plan and run stop at `interrupted-state`, the designed stop: nothing is written or removed, the
+/// history and the worktree are as the kill left them, and the wiki stays flagged.
+#[test]
+fn a_kill_inside_prikks_own_materialization_of_a_switch_is_the_designed_stop_where_prikk_says_so() {
+    if std::env::var_os("INKLKUNN_AK_CHILD").is_some() {
+        return;
+    }
+    let Some(f) = fixture("m30") else {
+        return;
+    };
+    let (_, in_view) = the_proposals_of_mv_and_switch(&f);
+    *f.target.borrow_mut() = Some(in_view);
+    f.kill_at(Who::Acceptance, At::Prikk("branch-switch", 0));
+    // The window is short on a small wiki: try again, back and forth, until the kill lands inside.
+    let mut landed = false;
+    for _ in 0..400 {
+        if kill_a_switch_inside_its_materialization(&f.real, &f.repo, "heads/side") {
+            landed = true;
+            break;
+        }
+        let back = Command::new(&f.real)
+            .args(["branch", "switch", "heads/main"])
+            .current_dir(&f.repo)
+            .output()
+            .unwrap();
+        assert!(
+            back.status.success(),
+            "{}",
+            String::from_utf8_lossy(&back.stderr)
+        );
+    }
+    assert!(
+        landed,
+        "no kill landed inside prikk's materialization in 400 tries"
+    );
+
+    let s = open_services(&f.paths, "restarted", false);
+    assert!(
+        prikk_says_a_materialization_was_interrupted(&s, &f.repo),
+        "prikk does not say its switch was interrupted"
+    );
+    let recovery = s.recovery();
+    let left = what_the_kill_left(&s, &f.repo);
+    let shown = recovery.recover(&f.wiki, RecoveryMode::PlanOnly).unwrap();
+    let report = recovery.recover(&f.wiki, RecoveryMode::Run).unwrap();
+    assert_the_designed_stop_after_an_interrupted_materialization(
+        &s,
+        &f,
+        &shown,
+        &report,
+        &left,
+        "branch-switch interrupted",
+    );
 }
 
 /// **A kill inside the signer's own file write** (maintenance M0-26): the temporary file `.<name>.inklkunn-tmp-<pid>` is complete and
