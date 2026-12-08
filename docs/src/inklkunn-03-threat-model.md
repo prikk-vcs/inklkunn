@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | inklkunn Threat Model (security): what inklkunn must defend, against whom, and how, so that the design and the tests can be checked against it. A first-class release deliverable (project rules): updated by any release that touches identity, signing, the prikk boundary, rendering or inbound content; re-verified by the others. |
-| Version | **v0.6, 2026-11-28** (0.6.0: RFC 011, attachments: C-4c amended, C-6d, C-6e, C-15i, INV-13's surfaces, RR-14 closed; RFC 012, operations: T-19 with C-19a – C-19e, RR-18; the tests of §7 are named at 0.6.0's readiness: §7.7, 2026-12-02). Before it: **v0.5, 2026-11-26** (0.5.0: RFC 007, interchange: T-5 rewritten with C-5a – C-5h, C-15g, C-15h, C-17k, INV-13's surfaces, RR-17; the tests of §7 are named at 0.5.0's readiness: §7.6, 2026-11-27). Before it: **v0.4, 2026-11-19** (0.4.0: RFC 006, governance and moderation: C-3d – C-3g, C-14f – C-14h, C-15d – C-15f, INV-13, INV-14, RR-15, RR-16; the tests of §7 are named at 0.4.0's readiness: §7.5, 2026-11-25). Before it: **v0.3, 2026-11-18**, four sentences of C-17d and C-17g made exact at the readiness review (0.3.0: RFC 005 part 2, the knowledge layer: A-KNOWLEDGE, T-17 and C-17a – C-17j, INV-11; the November 2026 maintenance: T-18 and C-18a – C-18e, INV-12, the sandbox's host layout (IS-19) and the container settings; RR-12 – RR-14; §7 items for both). Earlier: v0.2, 2026-10-31 (RFC 004: the write path, the lease, the intent journal and recovery; C-1g – C-1k, additions to C-3, C-7, C-9 and C-12, RR-9 – RR-11). Earlier: v0.1, amended 2026-10-29 (C-1d and RR-8: key rotation on prikk as it is, the owner's DR-10 ruling after prikk confirmed it). **Section 7's tests re-verified** at the end of handoff 003 (M1; the record is §7.1) and **at the end of handoff 004 (M2; §7.2)** |
+| Version | **v0.7, 2026-12-08** (0.7.0: RFC 013, permanent removal and account deletion: T-20 with C-20a – C-20h, C-15b, C-15c and C-15g amended, RR-15 amended, RR-19). Before it: **v0.6, 2026-11-28** (0.6.0: RFC 011, attachments: C-4c amended, C-6d, C-6e, C-15i, INV-13's surfaces, RR-14 closed; RFC 012, operations: T-19 with C-19a – C-19e, RR-18; the tests of §7 are named at 0.6.0's readiness: §7.7, 2026-12-02). Before it: **v0.5, 2026-11-26** (0.5.0: RFC 007, interchange: T-5 rewritten with C-5a – C-5h, C-15g, C-15h, C-17k, INV-13's surfaces, RR-17; the tests of §7 are named at 0.5.0's readiness: §7.6, 2026-11-27). Before it: **v0.4, 2026-11-19** (0.4.0: RFC 006, governance and moderation: C-3d – C-3g, C-14f – C-14h, C-15d – C-15f, INV-13, INV-14, RR-15, RR-16; the tests of §7 are named at 0.4.0's readiness: §7.5, 2026-11-25). Before it: **v0.3, 2026-11-18**, four sentences of C-17d and C-17g made exact at the readiness review (0.3.0: RFC 005 part 2, the knowledge layer: A-KNOWLEDGE, T-17 and C-17a – C-17j, INV-11; the November 2026 maintenance: T-18 and C-18a – C-18e, INV-12, the sandbox's host layout (IS-19) and the container settings; RR-12 – RR-14; §7 items for both). Earlier: v0.2, 2026-10-31 (RFC 004: the write path, the lease, the intent journal and recovery; C-1g – C-1k, additions to C-3, C-7, C-9 and C-12, RR-9 – RR-11). Earlier: v0.1, amended 2026-10-29 (C-1d and RR-8: key rotation on prikk as it is, the owner's DR-10 ruling after prikk confirmed it). **Section 7's tests re-verified** at the end of handoff 003 (M1; the record is §7.1) and **at the end of handoff 004 (M2; §7.2)** |
 | Date | 2026-10-27 |
 | Basis | Requirements v0.1 (SEC/PRV/ID/GV/INT), the external design v0.1 (BD/WEB/API/AUTH/PK/FL/CT/OP), the rulings DR-2 and DR-4, prikk's trust and threat model, planeter's threat model v0.4 (the house precedent and the neighbour whose guarantees inklkunn must not weaken), wiki-commons chapter 14, the requirements register items 7, 8, 14, 17. |
 | ID scheme | `A-` asset · `TB-` trust boundary · `T-` threat · `C-` control · `INV-` security invariant · `RR-` residual risk · `ASSUME-` assumption |
@@ -328,9 +328,12 @@ forgotten (register item 14; A-CONTENT).
   a tombstone with a reason, logged, reversible (GV-5, HIST-12).
 - **C-15b** Permanent removal is a documented operator procedure that states its cost: prikk cannot delete an
   object, so the repository is re-created without the content and the ids of affected history change; the
-  procedure exists and is rehearsed before any public deployment (GV-6).
+  procedure exists and is rehearsed before any public deployment (GV-6). **(v0.7) It exists: `inklkunn wiki remove`,
+  T-20.**
 - **C-15c** Pseudonymous participation, no published addresses, account deletion replaces the name with a
-  stable pseudonym (PRV-2, PRV-3).
+  stable pseudonym (PRV-2, PRV-3). **(v0.7) `inklkunn account delete`, T-20 (C-20h):** the account is a typed
+  `deleted` actor in history, with no name, shown as *former member* and the id's random part in the reader's
+  language.
 - **C-15d** No surface serves hidden content (INV-13). For a revision, that is the history row, the change view and
   any diff from or to it, the page as of the revision with its permalink and raw source, *Why is this here?*, *Compare
   views*, and the API members for each. A tip's content cannot be hidden; its author and summary can (RFC 006 D-8).
@@ -340,7 +343,8 @@ forgotten (register item 14; A-CONTENT).
 - **C-15g** (v0.5) **An imported history's people are permanent.** The names a bundle's history carries enter the
   repository's signed history, which nothing short of the permanent removal procedure (C-15b) changes. The dry run's
   report says how many people the history names, SECURITY.md says it, and a `users.yaml` entry with an e-mail
-  address refuses the import (RFC 007 D-3).
+  address refuses the import (RFC 007 D-3). **(v0.7) The operator can take one out** (`account delete
+  --imported-name -`, T-20): the name is removed from the trailer, never replaced, and stored nowhere.
 - **C-15h** (v0.5) **The export reads every revision's text through the one reader** (`text_at`), so a hidden
   revision is a record with `suppressed: [content]` and no text, and an export never has a gap where the index has not
   settled (RFC 007 D-7).
@@ -500,6 +504,37 @@ A-AVAILABILITY).
   is as it was then), and the restore's summary says so and tells the operator to check it. *(Corrected 2026-12-02: this
   row said a restore gives back no access taken away after the backup, which only sessions and tokens make true.)*
 
+### T-20 — Permanent removal and account deletion (v0.7, RFC 013)
+A removal that misses a copy and claims it did not; a removal that makes a mistaken hide, or one under appeal,
+permanent; a rebuild that re-signs history inklkunn did not seal as the wiki's own; a kill that leaves a store and a
+repository that disagree; a hide not named that stops hiding when ids change; an old link that dies or silently names
+another change; a deleted person's name, or their account's creation time, left in what readers see (A-CONTENT,
+A-PEOPLE, A-KEYS, A-AVAILABILITY).
+
+- **C-20a** The operator alone, from the command line, on a named wiki and named hide acts (never a web route); a plan
+  first, and a run pinned to its keyed digest, checked again when the store commits.
+- **C-20b** A hide act with an open appeal on any of its events, or not in force, is refused.
+- **C-20c** Removed text held whole (more than half its added lines) in any revision of any view, earlier or later, the
+  tip included, or in an open proposal, refuses the run; an untraced revision refuses it; shared lines, near copies
+  (eight words in a row) and removed summaries and names found as strings are listed with the removed revision's line
+  numbers and excluded from the claim by name; the build checks again before the swap.
+- **C-20d** Only history inklkunn sealed is rebuilt, by one recorded rebuild act through the signer's `Rebuild` entry
+  point, verified once before the swap; **every change keeps its place and its number** (one left with nothing to
+  write is a two-patch block over a reserved path); a rebuilt message differs from its original only in what was taken
+  out (by structure, never by words), `Base:`, `Removed:` and `Rebuilt-From:`; a closed view is closed again and named
+  as closed outside inklkunn.
+- **C-20e** Five phases with a per-wiki marker (a sibling of the wiki's directory); a kill leaves the wiki as it was or
+  finishes on a run again; `--abandon` until the store commits; the store names the repository and key record it
+  describes, and nothing reads the wiki between the swap's start and end.
+- **C-20f** The store's block ids are rewritten and its copies of the text redacted in one recorded transaction, with
+  triggers recreated from the migrations' text; `secure_delete`, FTS5 secure-delete with `optimize`, and a truncated
+  write-ahead log (no `VACUUM`); the claim waits for the checkpoint.
+- **C-20g** The id map holds ids only, for ids from outside; an old id answers `308` to the same change's new address,
+  with a notice, never a dead end; the tombstone says *removed*, with its reason and both dates.
+- **C-20h** Account deletion clears private data first, refuses to remove a wiki's last administrator, and names any
+  wiki it could not rebuild; a former member is a typed actor shown through the catalog, as a status no display name can
+  take; an imported name is read from standard input, taken out and stored nowhere.
+
 ## 4. Security invariants (INV-…) — a change that breaks one is a security bug
 
 - **INV-1 — No history without an authorized acceptance.** Every sealed change names a recorded proposal and
@@ -614,6 +649,8 @@ A-AVAILABILITY).
   given the repository itself can read it, including a future read-only host (MD-5). Removal from all of those is the
   permanent removal procedure: 0.7.0's, by itself, and due before any public deployment (0.4.0 plan, P-1; 0.6.0 plan,
   P-1; C-15b). An `inklkunn backup` holds what was hidden too (RR-18). The moderation form and SECURITY.md say so.
+  **(v0.7) The procedure exists (T-20), and removal is not reach:** backups, exports and copies made before a removal
+  still hold the content, and a restore of an older backup brings it back with the old ids.
 - **RR-16 — One kill-matrix failure was never explained.** The kill matrix (`acceptance_kill`: *nothing lost or made
   twice* after a SIGKILL at each step of an acceptance) failed once with `rc 101` in the soak of 2026-11-21, on prikk
   0.58.0, and its log was lost.
@@ -631,6 +668,10 @@ A-AVAILABILITY).
   made. A lost secret file makes a backup unrestorable by inklkunn (its manifest is authenticated under the secret);
   its repositories stay readable with prikk alone. The guide says to keep the secret apart from the backups, as
   carefully.
+- **RR-19 — A removal is as complete as what it can reach** (v0.7, RFC 013). Older backups and copies given away, the
+  places the plan lists (shared lines, near copies, strings), an edited copy that shares neither a whole line nor eight
+  words in a row, an imported change's source, and the disk's freed blocks are beyond it. The outcome names the date
+  before which backups should be destroyed; inklkunn cannot reach them.
 - **ASSUME-1** The operator and the host are trusted; inklkunn defends against network actors and malicious
   users, not a hostile operator.
 - **ASSUME-2** prikk's offline `verify` is correct and is the arbiter of history integrity.
@@ -639,27 +680,28 @@ A-AVAILABILITY).
 
 ## 6. Controls × threats
 
-| Control ↓ / Threat → | T-1 | T-2 | T-3 | T-4 | T-5 | T-6 | T-7 | T-8 | T-9 | T-10 | T-11 | T-12 | T-13 | T-14 | T-15 | T-16 | T-17 | T-18 | T-19 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| C-1 signer boundary, bound seals, keys at rest, witness, labels | ● | | | | | | | | | ○ | | ○ | | | | ○ | ○ | | ○ |
-| C-2 authentication | | ● | ○ | | | | | | | | | | | | | | | | |
-| C-3 default-deny authz, scopes, constitution | | ○ | ● | | | | ○ | | | | | | | ○ | | | ○ | | |
-| C-4 title→path, frontmatter subset, bounds, no execution | | | | ● | ○ | | | | ○ | | | | | | | | ○ | | |
-| C-5 import handling | | | | ○ | ● | | | | ○ | | | | | | | | ○ | | |
-| C-6 CSP, sanitizer, content origin | | ○ | | | | ● | ○ | | | | | | | | | | ○ | | |
-| C-7 confidentiality | | | ○ | | | | ● | | | | | | | | ○ | | ○ | | |
-| C-8 egress guard | | | | | | | | ● | | | | | | | | | | | |
-| C-9 budgets, quotas, metering | | | | ○ | ○ | | | | ● | | | | ○ | ○ | | | ○ | ○ | |
-| C-10 source of truth, reconciliation, rebuild | ○ | | | | | | | | | ● | | ○ | | | | | ○ | | ○ |
-| C-11 supply chain | | | | | | | | | | | ● | | ○ | | | | | ○ | |
-| C-12 attribution, audit | ○ | | | | | | | | | | | ● | | ○ | | | ○ | | |
-| C-13 AI outside authority, content as data | | | | | | | | | | | | | ● | ○ | | | | | |
-| C-14 visibility, friction, tombstones, constitution, metrics | | | ○ | | | | | | | | | | ○ | ● | ○ | | ○ | | |
-| C-15 suppression, procedure, pseudonymity | | | | | | | ○ | | | | | | | | ● | | | | |
-| C-16 verified assertions, no key sharing | ○ | | | | | | | | | | | | | | | ● | | | |
-| C-17 knowledge by proposal, stated checks, validation, text as data, merge, views, threads, bounds | | | | | | | | | | | | | | | | | ● | | |
-| C-18 host layout, bound program, confined or refused, container cost, release proof | | | | ○ | ○ | | | | ○ | | ○ | | | | | | | ● | |
-| C-19 backup without the secret, untrusted restore, the operator's view, logs without content | | | | | | | ○ | | | ○ | | | | | ○ | | | | ● |
+| Control ↓ / Threat → | T-1 | T-2 | T-3 | T-4 | T-5 | T-6 | T-7 | T-8 | T-9 | T-10 | T-11 | T-12 | T-13 | T-14 | T-15 | T-16 | T-17 | T-18 | T-19 | T-20 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| C-1 signer boundary, bound seals, keys at rest, witness, labels | ● | | | | | | | | | ○ | | ○ | | | | ○ | ○ | | ○ | ○ |
+| C-2 authentication | | ● | ○ | | | | | | | | | | | | | | | | | |
+| C-3 default-deny authz, scopes, constitution | | ○ | ● | | | | ○ | | | | | | | ○ | | | ○ | | | |
+| C-4 title→path, frontmatter subset, bounds, no execution | | | | ● | ○ | | | | ○ | | | | | | | | ○ | | | |
+| C-5 import handling | | | | ○ | ● | | | | ○ | | | | | | | | ○ | | | |
+| C-6 CSP, sanitizer, content origin | | ○ | | | | ● | ○ | | | | | | | | | | ○ | | | |
+| C-7 confidentiality | | | ○ | | | | ● | | | | | | | | ○ | | ○ | | | |
+| C-8 egress guard | | | | | | | | ● | | | | | | | | | | | | |
+| C-9 budgets, quotas, metering | | | | ○ | ○ | | | | ● | | | | ○ | ○ | | | ○ | ○ | | |
+| C-10 source of truth, reconciliation, rebuild | ○ | | | | | | | | | ● | | ○ | | | | | ○ | | ○ | ○ |
+| C-11 supply chain | | | | | | | | | | | ● | | ○ | | | | | ○ | | |
+| C-12 attribution, audit | ○ | | | | | | | | | | | ● | | ○ | | | ○ | | | ○ |
+| C-13 AI outside authority, content as data | | | | | | | | | | | | | ● | ○ | | | | | | |
+| C-14 visibility, friction, tombstones, constitution, metrics | | | ○ | | | | | | | | | | ○ | ● | ○ | | ○ | | | |
+| C-15 suppression, procedure, pseudonymity | | | | | | | ○ | | | | | | | | ● | | | | | ○ |
+| C-16 verified assertions, no key sharing | ○ | | | | | | | | | | | | | | | ● | | | | |
+| C-17 knowledge by proposal, stated checks, validation, text as data, merge, views, threads, bounds | | | | | | | | | | | | | | | | | ● | | | |
+| C-18 host layout, bound program, confined or refused, container cost, release proof | | | | ○ | ○ | | | | ○ | | ○ | | | | | | | ● | | |
+| C-19 backup without the secret, untrusted restore, the operator's view, logs without content | | | | | | | ○ | | | ○ | | | | | ○ | | | | ● | ○ |
+| C-20 removal by named act, plan and pin, holders, own history only, places kept, phases, ids rewritten, typed former member | ○ | | | | | | ○ | | | ○ | | ○ | | | ○ | | | | ○ | ● |
 
 (● primary, ○ contributing.)
 

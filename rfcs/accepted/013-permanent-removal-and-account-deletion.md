@@ -1,6 +1,6 @@
 # RFC 013 — Permanent removal and account deletion: a wiki that can forget, and says what it cannot
 
-**Status.** **Proposed 2026-12-08**, for the owner's rulings (R-2). This is 0.7.0's R-1 (`docs/releases/0.7.0-plan.md`,
+**Status.** **Accepted by the owner 2026-12-08** (R-2: Q-1 – Q-6 as recommended, after the re-check at the owner's request). Proposed the same day as 0.7.0's R-1 (`docs/releases/0.7.0-plan.md`,
 authorized 2026-12-04 with P-1 – P-4). Checked against the owner's philosophy three times: by the architect against the
 code; by an independent, code-grounded review (15 points, all taken); and, at the owner's request (*"almost accepted;
 verify carefully"*), each question again, by the architect and a second independent reviewer (the review record is at
@@ -415,7 +415,7 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
 - **Store a deleted name's mapping or hash, or number removed imported names.** **Rejected:** the store would keep the
   name, or the number would tell which changes one removed person made.
 
-## Threat model v0.7 additions (folded on acceptance)
+## Threat model v0.7 additions (folded 2026-12-08)
 
 - **T-20 (new) — Permanent removal and account deletion.** Its controls:
   - **C-20a:** the operator alone, from the command line, on a named wiki and named acts; a plan first, and a run pinned
@@ -476,7 +476,7 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
 
 ## Sequencing and handoff
 
-On acceptance, the architect folds the threat model additions (v0.7), makes the plan's two corrections, and writes
+On acceptance (2026-12-08) the architect folded the threat model additions (v0.7), made the plan's corrections, and wrote
 `rfcs/handoffs/013-permanent-removal-and-account-deletion/removal-handoff-v1.md`. The order:
 1. **measurements first:** whether an unchanged rebuilt block keeps its id; the two-patch block on the floor and the CI
    test prikk; the import case below;
@@ -495,7 +495,7 @@ On acceptance, the architect folds the threat model additions (v0.7), makes the 
   (`import/bundle/replay.rs`, `Step::Text`), and prikk refuses a commit that changes nothing. A measurement and a test
   first.
 
-## Review record (2026-12-08, before the rulings)
+## Review record (2026-12-08)
 
 1. **The architect's draft**, against the code: the hide act as the unit; holders in every view and in the store; only
    history inklkunn sealed is rebuilt; the format kept; a per-wiki marker (the plan's restore comparison corrected); the

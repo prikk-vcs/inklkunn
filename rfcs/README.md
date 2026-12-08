@@ -44,14 +44,14 @@ subjects not yet written: 005 knowledge layer
 | 007 | [Interchange and API: a wiki that comes in with its history, and leaves with it](accepted/007-interchange-and-api.md) | M5 (0.5.0) | **accepted** 2026-11-26 (Q-1 – Q-5 as recommended, with eight refinements from the philosophy check); handoff `handoffs/007-interchange-and-api/interchange-handoff-v1.md` |
 | 011 | [Attachments and the content origin: imported images that show, and can be taken down](accepted/011-attachments-and-the-content-origin.md) | 0.6.0 | **accepted** 2026-11-28 (Q-1 – Q-4 as recommended, after three checks against the owner's philosophy, the last an independent review); handoff `handoffs/011-attachments-and-the-content-origin/attachments-handoff-v1.md` |
 | 012 | [Backup, restore and observability: a server that can be kept, and says how it is](accepted/012-backup-restore-and-observability.md) | 0.6.0 | **accepted** 2026-11-28 (Q-1 – Q-4 as recommended, after the same three checks); handoff `handoffs/012-backup-restore-and-observability/operations-handoff-v1.md` |
-| 013 | [Permanent removal and account deletion: a wiki that can forget, and says what it cannot](proposed/013-permanent-removal-and-account-deletion.md) | 0.7.0 | **proposed** 2026-12-08 (Q-1 – Q-6 for the owner; checked three times, two by independent reviews; Q-2 and Q-5 changed at the owner's "verify carefully") |
+| 013 | [Permanent removal and account deletion: a wiki that can forget, and says what it cannot](accepted/013-permanent-removal-and-account-deletion.md) | 0.7.0 | **accepted** 2026-12-08 (Q-1 – Q-6 as recommended, after three checks against the owner's philosophy, two by independent reviews); handoff `handoffs/013-permanent-removal-and-account-deletion/removal-handoff-v1.md` |
 | 010 | [Upstream tracking and supply-chain maintenance](done/010-upstream-and-supply-chain-maintenance.md) | all | **done** 2026-10-28 (approved after review); its procedures run at every release and re-baseline |
 
 ## Current state
 
 | State | RFCs |
 |---|---|
-| Proposed | [013](proposed/013-permanent-removal-and-account-deletion.md) — proposed 2026-12-08, for the owner's rulings |
-| Accepted | [005 part 1](accepted/005-knowledge-layer-part-1-claim-identity.md), [005 part 2](accepted/005-knowledge-layer-part-2-claims-evidence-views.md) — accepted 2026-10-31; [002](accepted/002-identity-keys-and-signing.md), [003](accepted/003-read-path-and-rendering.md) — accepted 2026-10-27; [004](accepted/004-proposals.md) — accepted 2026-10-28; [011](accepted/011-attachments-and-the-content-origin.md), [012](accepted/012-backup-restore-and-observability.md) — accepted 2026-11-28 |
+| Proposed | *(none)* |
+| Accepted | [005 part 1](accepted/005-knowledge-layer-part-1-claim-identity.md), [005 part 2](accepted/005-knowledge-layer-part-2-claims-evidence-views.md) — accepted 2026-10-31; [002](accepted/002-identity-keys-and-signing.md), [003](accepted/003-read-path-and-rendering.md) — accepted 2026-10-27; [004](accepted/004-proposals.md) — accepted 2026-10-28; [011](accepted/011-attachments-and-the-content-origin.md), [012](accepted/012-backup-restore-and-observability.md) — accepted 2026-11-28; [013](accepted/013-permanent-removal-and-account-deletion.md) — accepted 2026-12-08 |
 | Done | [000 — RFC lifecycle policy](done/000-rfc-lifecycle-policy.md) (adopted 2026-10-24); [001](done/001-foundations.md), [010](done/010-upstream-and-supply-chain-maintenance.md) (M0, approved 2026-10-28) |
 | Archived | *(none yet)* |

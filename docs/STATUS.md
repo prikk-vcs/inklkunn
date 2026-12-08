@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-08 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 done 2026-12-07; prikk 0.65.0 measured 2026-12-08; M0-27 – M0-30 done 2026-12-08, the chain after R-0 closed; the prikk letter sent and answered; RFC 013 proposed 2026-12-08, for the owner's rulings** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-08 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 done 2026-12-07; prikk 0.65.0 measured 2026-12-08; M0-27 – M0-30 done 2026-12-08, the chain after R-0 closed; the prikk letter sent and answered; RFC 013 accepted 2026-12-08 and handed off the same day (R-2, R-3)** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1344,7 +1344,7 @@
   - The kill row accepts recovery's designed stop only on prikk's own witness of an interrupted materialization.
   - A driven test makes that state every run.
   - **The maintenance chain after R-0 (M0-24 – M0-30) is closed.** Next: R-1, RFC 013, to the owner by 2026-12-10.
-- **2026-12-08 — RFC 013 proposed** (`rfcs/proposed/013-permanent-removal-and-account-deletion.md`; 0.7.0's R-1,
+- **2026-12-08 — RFC 013 proposed** (`rfcs/accepted/013-permanent-removal-and-account-deletion.md`, then proposed; 0.7.0's R-1,
   two days ahead). One procedure with two entrances, the operator's, on the command line: `wiki remove` makes named
   hide acts permanent, and `account delete` (with `--imported-name`) replaces a name everywhere history carries it.
   - A plan first, and a run pinned to its digest; a holder of the text in any view or open proposal refuses it.
@@ -1360,6 +1360,14 @@
     renumber every later change). **Q-5 changed:** a deleted member is a typed actor with a catalog label (the id's
     first 8 characters were its creation time), and an imported name is taken out, not replaced. Q-1, Q-3, Q-4 and
     Q-6 refined. Two older defects recorded for maintenance (the read path masks by name; an import's equal texts).
+- **2026-12-08 — RFC 013 accepted by the owner** (R-2: Q-1 – Q-6 as recommended, three days ahead). **R-3 the same day:**
+  - the RFC moves to `rfcs/accepted/`; the threat model is **v0.7** (T-20 with C-20a – C-20h; C-15b, C-15c, C-15g and
+    RR-15 amended; RR-19; the controls matrix);
+  - the plan's §2 corrected where RFC 013 differs (the per-wiki marker; the store's ids rewritten; no `VACUUM`; the
+    message and the name taken out, not replaced; the rehearsal on 0.54.0 and the CI test prikk);
+  - **the handoff** `rfcs/handoffs/013-permanent-removal-and-account-deletion/removal-handoff-v1.md`: RM-T0
+    (measurements, and the two older defects) by 12-10, then RM-T1 – RM-T8 in four requests by 12-21. R-4 reviewed by
+    12-22; the cut target stays 2026-12-28.
 
 ## Pending on the owner
 
