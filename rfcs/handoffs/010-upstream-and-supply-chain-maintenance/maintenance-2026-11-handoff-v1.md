@@ -1989,3 +1989,14 @@ remove` is the check (PK-58 (f)).
 
 **For the 0.8.0 plan (the architect's):** whether recovery finishes an interrupted switch that the signer itself started,
 under its lease. prikk 0.65.0 names its own way: move aside the files it names, then switch again. Weighed with the floor.
+
+## M0-30 Approved: the chain after R-0 is closed (2026-12-08)
+
+**M0-30 is Approved, with no finding** (`10c7762b` on `main`; review result `.git-exclude/reviewed/0.7.0-m30-review-result.md`).
+- The release rehearsal is green (run 48052219442).
+- The `branch switch` *inside* kill row accepts `interrupted-state` only where prikk's own `status --format json` carries
+  `interrupted_materialization`, the word recovery itself reads. Otherwise it requires `Recovered`.
+- A driven test makes that state on every run. Every version reaches it when the kill lands inside the materialization.
+
+**The maintenance chain that followed R-0 (M0-24 – M0-30) is closed.** Nothing is open in this handoff for the dev team.
+The next work is **R-3**, the handoff that follows RFC 013 and the owner's rulings (0.7.0 plan §5 – §6, target 2026-12-11).
