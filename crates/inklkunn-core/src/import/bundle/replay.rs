@@ -24,7 +24,8 @@
 //! a rename moves it, a removal removes it), each with the source's facts as typed trailers ([`SourceRevision`]) and the bundle's
 //! notice ([`ImportNotice`]); last, the change that brings the pages to exactly the bundle's files, if any page differs. **A page the
 //! replay did not have** (its text was hidden at the source, say) **is not moved or removed** (there is nothing to move): the report
-//! counts it. **Last, the claim and source files** ([`BundlePlan::knowledge_changes`]): after the history and the change at the end, so that
+//! counts it. **A revision whose text is the one the page already has** (two equal texts in a row) **makes no change** (there is nothing
+//! to commit, and prikk refuses an empty one): it is left out, with its source facts, and counted apart. **Last, the claim and source files** ([`BundlePlan::knowledge_changes`]): after the history and the change at the end, so that
 //! every page a claim anchors to is there, each file after the files it names, in as many changes as the caps of one acceptance need,
 //! and judged exactly as an acceptance judges a change that is not a curation proposal. **They arrive unsettled** (Z-1,
 //! [`crate::knowledge::unsettle`]): what only an accepted curation proposal sets, a community status, a review day and an availability,
@@ -193,6 +194,8 @@ pub struct ImportedWiki {
     /// How many renames and removals named a page the replay did not have (its text was hidden at the source, or the source never gave
     /// it), and so moved and removed nothing.
     pub not_applied: usize,
+    /// How many revisions had the very text their page already had, and so made no change.
+    pub unchanged: usize,
     /// How many changes at the end brought the pages to the bundle's files.
     pub final_changes: usize,
     /// How many pages the change at the end wrote, and how many it removed.
@@ -601,7 +604,7 @@ pub fn import_bundle(
         last
     };
     let mut cursors: BTreeMap<usize, Cursor> = BTreeMap::new();
-    let (mut revisions, mut not_applied) = (0_usize, 0_usize);
+    let (mut revisions, mut not_applied, mut unchanged) = (0_usize, 0_usize, 0_usize);
     let page_cap = plan.plan.page_cap;
     for &(h, r) in &plan.schedule {
         let Some(history) = plan.histories.get(h) else {
@@ -639,6 +642,8 @@ pub fn import_bundle(
         let Some(place) = revision.path.clone() else {
             abandon!(at, "the plan gave the revision no place");
         };
+        // Set where the step is left out because the page already holds its text.
+        let mut same_text = false;
         let change = match &revision.step {
             Step::Text { sha256: digest, .. } => {
                 let Some(text) = text else {
@@ -648,12 +653,17 @@ pub fn import_bundle(
                 if got != *digest {
                     abandon!(at, "the text is not the one the plan judged");
                 }
-                run.live.insert(place.clone(), got);
-                Some((
-                    format!("Import a revision of {}", title_of(&place)),
-                    vec![write_of(&place, text)],
-                    Vec::new(),
-                ))
+                if run.live.get(&place) == Some(&got) {
+                    same_text = true;
+                    None
+                } else {
+                    run.live.insert(place.clone(), got);
+                    Some((
+                        format!("Import a revision of {}", title_of(&place)),
+                        vec![write_of(&place, text)],
+                        Vec::new(),
+                    ))
+                }
             }
             Step::Rename { from, .. } => {
                 let from_path = inklkunn_markup::path::title_to_path(from).unwrap_or_default();
@@ -699,6 +709,7 @@ pub fn import_bundle(
                 revisions += 1;
                 observe(ImportStep::Revision(revisions));
             }
+            None if same_text => unchanged += 1,
             None => not_applied += 1,
         }
         if last_of.get(&h) == Some(&r) {
@@ -963,6 +974,7 @@ pub fn import_bundle(
         first_change,
         revisions,
         not_applied,
+        unchanged,
         final_changes,
         final_written,
         final_removed,

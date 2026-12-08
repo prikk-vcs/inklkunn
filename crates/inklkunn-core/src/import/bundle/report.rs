@@ -191,7 +191,7 @@ pub struct BundleReport {
     pub pages_without_history: Vec<String>,
     /// The records in all the files read.
     pub records: usize,
-    /// The revisions the replay would make, one block each.
+    /// The revisions the replay would make, one block each (one with the text its page already has makes none: the replay counts it).
     pub revisions: usize,
     /// The cap on revisions the plan was judged under (`INKLKUNN_IMPORT_MAX_REVISIONS`).
     pub max_revisions: u64,
@@ -400,7 +400,7 @@ impl BundleReport {
             );
         } else {
             out.push_str(&format!(
-                "history: {} record(s) read ({} byte(s)); {} revision(s) would be replayed, one block each (the cap is {})\n",
+                "history: {} record(s) read ({} byte(s)); {} revision(s) would be replayed, one block each (the cap is {}); a revision with the text its page already has makes none\n",
                 self.records, self.history_bytes, self.revisions, self.max_revisions
             ));
             list(&mut out, "revisions by page:", &self.histories, |h| {

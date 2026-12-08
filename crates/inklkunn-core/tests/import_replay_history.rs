@@ -654,3 +654,54 @@ fn a_page_moved_to_the_same_title_in_another_case_and_back_is_replayed_move_by_m
         "{summaries:?}"
     );
 }
+
+/// Two revisions in a row with the same text (a source records one for a protection, a flag, an edit undone before it was saved):
+/// the second writes nothing, so there is nothing to commit, and the import must go on (RFC 013, *Recorded for maintenance*; RM-T0 (e)).
+#[test]
+fn a_revision_whose_text_equals_the_one_before_is_left_out_and_counted() {
+    if !prikk_on_path() {
+        println!("skipping: prikk not on PATH");
+        return;
+    }
+    let d = dir_in(&std::env::temp_dir(), "equal-texts");
+    put(
+        &d.0,
+        "wiki-bundle.yaml",
+        "format: portable-wiki-bundle\nversion: '0.4'\nlicense: CC0-1.0\n",
+    );
+    put(&d.0, "pages/Same.md", &text("Same", "same", "two"));
+    let line = |rev: &str, parent: Option<&str>, kind: &str, day: u8, body: &str| {
+        record(
+            rev,
+            parent,
+            kind,
+            &format!("2020-01-0{day}T00:00:00Z"),
+            serde_json::json!({"content": text("Same", "same", body), "summary": rev}),
+        )
+    };
+    let history = [
+        line("s1", None, "create", 1, "one"),
+        line("s2", Some("s1"), "edit", 2, "one"),
+        line("s3", Some("s2"), "edit", 3, "two"),
+        line("s4", Some("s3"), "edit", 4, "two"),
+    ]
+    .join("\n");
+    put(&d.0, "history/same.jsonl", &(history + "\n"));
+    let plan = plan_of(&d.0, None);
+    let w = world("equal-texts-wiki");
+    let done = run(&w, &plan, "equaltexts", "CC0-1.0", &|_| {}).expect("imported");
+    assert_eq!(done.revisions, 2, "{done:?}");
+    assert_eq!(done.unchanged, 2, "{done:?}");
+    assert_eq!(done.not_applied, 0, "{done:?}");
+    assert_eq!(done.final_changes, 0, "{done:?}");
+    assert_eq!(
+        read_text(&done.repo.join("pages/Same.md")),
+        text("Same", "same", "two")
+    );
+    // The blocks are the creation's and one for each revision that wrote something, with that revision's own facts.
+    let said: Vec<String> = messages(&w, &done.record.id)
+        .iter()
+        .filter_map(|m| m.source().map(|s| s.rev().to_owned()))
+        .collect();
+    assert_eq!(said, ["s1", "s3"], "{said:?}");
+}

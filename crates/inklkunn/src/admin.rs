@@ -1276,6 +1276,13 @@ fn import_bundle_command(
                     done.not_applied
                 );
             }
+            if done.unchanged > 0 {
+                let _ = writeln!(
+                    out,
+                    "  unchanged:       {} revision(s) with the text their page already had (nothing to write, so no change was made)",
+                    done.unchanged
+                );
+            }
             let _ = writeln!(out, "  first block:     {}", done.creation_block);
             let _ = writeln!(out, "  last block:      {}", done.tip);
             let _ = writeln!(
