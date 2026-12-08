@@ -1953,3 +1953,39 @@ remove` is the check (PK-58 (f)).
   not our plans.
 
 **Load:** three passes, the floor and 0.65.0 among them. **Push nothing.**
+
+## M0-29 Approved; M0-30 (2026-12-08; by 2026-12-10)
+
+**M0-29 is Approved** (`0eed7c79` on `main`; review result `.git-exclude/reviewed/0.7.0-m29-review-result.md`).
+- A closed `heads/main` is no longer called the current branch.
+- The guide states what is, without our plans.
+
+**Point 1, the flake:** the `branch switch` *inside* kill row failed once in a 0.65.0 pass, reproduced 1 in 40 under load.
+- The kill landed inside prikk's own materialization of the switch, and recovery stopped at `interrupted-state`: the
+  designed, safe stop.
+- **Ruled: option (b), made exact.** The row accepts that stop only where prikk itself witnesses the interrupted
+  materialization, and requires `Recovered` otherwise.
+
+### M0-30 — The `branch switch` *inside* row accepts prikk's interrupted materialization, and only that (Low; tests only)
+
+- **Before recovery,** the row reads prikk's own witness: the `status` sentence, or the `.prikk/worktree.marker` and
+  `worktree.provisional` pair. Choose what holds on the floor and on 0.65.0, and say which.
+- **With the witness:**
+  - the plan and the run end at `STOP interrupted-state`;
+  - the wiki stays flagged;
+  - the history and the worktree are as the kill left them;
+  - no `recovery-temp-file-removed` record is written;
+  - one printed line names the state. It is not a skip line, and is not counted.
+- **Without it:** `Recovered`, as now. A stop without the witness fails.
+- **Only this row.**
+- **Measure, and say:** does the reproduction (five rounds of eight) reach the state on the floor 0.54.0 and on 0.64.0, and
+  in what words? If the floor's witness differs, read each version's own.
+- **Tests:**
+  - the *interrupted* branch, driven by a repository made as you kept it;
+  - a mutation (the witness check always *yes*) seen to fail the row.
+
+**Load:** prikk-facing: five passes and the floor under rule 8, with 0.65.0 among them. The reproduction counts as one run.
+**Push nothing.**
+
+**For the 0.8.0 plan (the architect's):** whether recovery finishes an interrupted switch that the signer itself started,
+under its lease. prikk 0.65.0 names its own way: move aside the files it names, then switch again. Weighed with the floor.

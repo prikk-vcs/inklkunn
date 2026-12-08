@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-08 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 done 2026-12-07; prikk 0.65.0 measured 2026-12-08; M0-27 and M0-28 done 2026-12-08; M0-29 with the dev team; the prikk letter sent and answered; RFC 013 being written** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-08 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 done 2026-12-07; prikk 0.65.0 measured 2026-12-08; M0-27 – M0-29 done 2026-12-08; M0-30 with the dev team; the prikk letter sent and answered; RFC 013 being written** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1335,6 +1335,11 @@
   - A write that names a closed ref is said in inklkunn's words, without prikk's advice to reopen.
   - Recovery's sweep fails closed, and reads the whole worktree before it removes.
   - Next: **M0-29** (a closed `heads/main` is not called current; one guide sentence), by 2026-12-10.
+- **2026-12-08 — M0-29 Approved** (`0eed7c79` on `main`; CI green, run 48021009742).
+  - A closed `heads/main` is no longer called current.
+  - A rare red in the `branch switch` *inside* kill row (a kill inside prikk's own materialization; recovery's designed stop
+    `interrupted-state`) becomes **M0-30**: that stop is accepted only where prikk witnesses it. By 2026-12-10.
+  - For the 0.8.0 plan: whether recovery finishes an interrupted switch the signer started.
 
 ## Pending on the owner
 
