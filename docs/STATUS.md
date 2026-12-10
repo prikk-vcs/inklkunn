@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-08 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 done 2026-12-07; prikk 0.65.0 measured 2026-12-08; M0-27 – M0-30 done 2026-12-08, the chain after R-0 closed; the prikk letter sent and answered; RFC 013 accepted 2026-12-08 and handed off the same day (R-2, R-3)** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-10 — **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 done 2026-12-07; prikk 0.65.0 measured 2026-12-08; M0-27 – M0-30 done 2026-12-08, the chain after R-0 closed; the prikk letter sent and answered; RFC 013 accepted 2026-12-08 and handed off the same day (R-2, R-3); RM-T0 approved 2026-12-10; prikk 0.66.0 measured: retirement needs the owner's ruling** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1368,9 +1368,24 @@
   - **the handoff** `rfcs/handoffs/013-permanent-removal-and-account-deletion/removal-handoff-v1.md`: RM-T0
     (measurements, and the two older defects) by 12-10, then RM-T1 – RM-T8 in four requests by 12-21. R-4 reviewed by
     12-22; the cut target stays 2026-12-28.
+- **2026-12-10 — RM-T0 Approved** (`afa5efa3`, `eb2c098f`, with the architect's lock-only bump `b47ec040`: `serde` 1.0.229
+  was yanked upstream and `cargo deny` refused it; the rehearsal on `b47ec040` is green, run 48470677212).
+  - Measured on 0.54.0 and 0.65.0: **every change gets a new id**; the two-patch block over `.no-effect` seals,
+    verifies and keeps **every change number**; **prikk does not catch a wrong closing order**. RFC 013 D-3, D-4 and the
+    handoff are corrected in place. The new repository's current branch is the old one's.
+  - Two older defects fixed: an import no longer stops on two equal texts in a row; a hidden author's accepter is
+    hidden by account id, not by name (in the history and in the list of changes).
+  - Next: RM-T1 – RM-T2 by 2026-12-13.
+- **2026-12-10 — prikk 0.66.0 measured (PK-59): a wiki that retired a key can no longer be written.** Writers now
+  refuse history a removed key signed, and inklkunn retires with `trust maintainer remove` (prikk's own `retire` exists
+  only from 0.61.0, above the floor). 23 tests fail, all of retirement, all fail-closed; CI's test prikk stays 0.65.0.
+  **The way forward is the owner's** (the architect recommends retiring with prikk's `retire` where the running prikk
+  has it, and repairing wikis already retired, keeping the floor move in 0.8.0).
 
 ## Pending on the owner
 
+- **prikk 0.66.0 and key retirement (2026-12-10):** a ruling on the way forward (options A – C in the architect's
+  report; A recommended). Until then CI's test prikk stays 0.65.0.
 - **After the 0.5.0 release:** publish the nine crates by hand, once, from the tag. Then set up Trusted Publishing on
   crates.io, and tell the architect: the release workflow follows it in 0.6.0's R-0 (M68).
 

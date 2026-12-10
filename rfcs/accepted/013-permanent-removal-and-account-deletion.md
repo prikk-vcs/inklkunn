@@ -115,8 +115,7 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
   - **`--plan` reads everything and writes nothing.** Its report says, never with content, paths or names:
     - what goes, by reason category and kind, with counts;
     - every holder that blocks it, and every shared line, near copy and string found (D-2);
-    - that **every change keeps its place and its number**, and that ids change from the first rebuilt block on (D-4),
-      with how many changes, proposals, claims and permalinks that touches; each change the removal leaves **with no
+    - that **every change keeps its place and its number, and gets a new id** (D-4), with how many changes, proposals, claims and permalinks that touches; each change the removal leaves **with no
       effect** (D-4);
     - **how long the wiki will take no changes**, from the history's length and M0-6's measurement (about 0.3 s a change,
       plus 0.04 s a change per 1,000 blocks, plus one `verify`), and the space the new repository needs;
@@ -147,9 +146,9 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
     **One `verify` runs at the end** (M0-6); a failure stops the run with the live wiki untouched. No per-change acts are
     written; the reconciliation reads a rebuilt block through `Rebuilt-From:` and the rebuild act. **Only `Rebuild` may
     close a branch, and only in the sibling path** (a test holds it).
-  - **Which blocks get new ids** is measured before the build is built on it (the handoff's first item): whether a block
-    rebuilt with the same key, parent, message and tree keeps its id. Until then every block is taken to change, and the
-    plan says so; superseded keys' blocks change in any case (D-7).
+  - **Every block gets a new id** (measured, RM-T0 (a), on 0.54.0 and 0.65.0: prikk gives a created file an identity of
+    its own, and a wiki's first block creates files), so D-6's map covers every block. A block two views share stays
+    shared, with one new id.
   - **The format is the old one.** From prikk 0.62.0, `init --repository-format <the old format>`. Below 0.62.0 prikk
     makes one format only: the rebuild **refuses before building if it differs from the old one**, naming both.
   - **The keys are the wiki's own** author and maintainer keys, adopted as at creation. No key is made.
@@ -159,11 +158,15 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
     `branch create <child> --from <view>` (prikk takes a ref, not a block: PK-30), replays the child (and its children)
     to their tips, and returns.
   - **A closed view is rebuilt and closed again** (Q-6), **only after** its own replay and every `branch create` from
-    it, with `heads/main` last (from prikk 0.65.0, writers and `branch create` refuse a closed branch: PK-58 (a)). The
-    worktree's current branch is left as M0-29 requires. inklkunn never closes a branch otherwise, so every close it
+    it, with `heads/main` last. **prikk does not catch a wrong order** (RM-T0 (d)): `branch create --from` a closed view
+    is accepted on the floor and on 0.65.0, and a write onto a closed view is refused on 0.65.0 but silently reopens it
+    on the floor. So a test holds the schedule itself (every close after the view's last write and last `branch
+    create`), and **before the swap the run checks that every view of the new repository is open or closed as the old
+    one's was**. **The new repository's current branch is the old one's:** where that one was closed, every other view
+    is closed first and it is closed last while current (accepted on both). inklkunn never closes a branch otherwise, so every close it
     finds was made outside it: the plan names each one with the sentence the signer already gives for such a close (who
     can close a branch, M0-8), and the outcome says *closed again by this wiki's key on `<date>`; first closed outside
-    inklkunn*. Tested on the floor 0.54.0 and on 0.65.0, where a wrong order fails.
+    inklkunn*. Tested on the floor 0.54.0 and on the CI test prikk.
   - **Each change, as it was, minus the removed parts, in its place:**
     - its operations are replayed (renames as renames, so prikk keeps each page's identity), and each rebuilt tree equals
       the recorded tree minus the removed parts;
@@ -171,11 +174,16 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
       rebuilt tree does not have (a later rename of a page whose creation was removed, a sidecar rewrite) is dropped, and
       the tree is written as recorded;
     - **a change left with nothing to write keeps its place** (Q-2) as a block of two patches that write and remove one
-      reserved path no page or file can have (writers refuse it; the one reader of a change's operations, the write
-      index, leaves it out, with a test). Its message stays, minus what was removed. So **every change keeps its number
+      reserved path no page or file can have, **`.no-effect` at the repository's root** (the signer's `repo_path`,
+      which every write and rename of a change and recovery's restore pass, refuses a dot component other than `.keep`
+      and any path outside `pages/`, `attachments/`, `knowledge/`, `governance/` and the manifest; RM-T0 (b)).
+      **`read/history.rs`'s `classify`** leaves it out: the write index, the change page and a page's events read a
+      change's operations through it. The rollback plan answers a change with no effect on its own, and the
+      reconciliation reads the block's two patch messages as one change. Its message stays, minus what was removed. So **every change keeps its number
       and every old id has exactly one new id**. That includes an innocent change that only restored what the removed one
       changed (a clean-up, a rollback): its page says *this change has no effect since the history was rebuilt on
-      `<date>`*. The two-patch block is measured again on the floor and on the CI test prikk before it is built on.
+      `<date>`*. Measured on the floor and on 0.65.0 (RM-T0 (b), (c)): the block seals, `diff` shows no difference,
+      `verify` passes, and every view's change numbers are kept.
 
 - **D-5 — The rebuilt message: the original, with the removed parts taken out by structure, never replaced by words**
   (Q-3, Q-5).
@@ -377,8 +385,8 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
    0.7.0 reads both.
 4. **The kill matrix** over the five phases, in five passes, prikk-facing.
 5. **Schema and grammar tests:** every column holding a block id is rewritten; every free-text column is scanned; the
-   triggers come back as the migrations wrote them; the reserved path is refused to writers and left out by the write
-   index; a display name cannot take the former member's form; a rebuilt change's time is its original's.
+   triggers come back as the migrations wrote them; the reserved path is refused to writers and left out by `classify`;
+   a display name cannot take the former member's form; a rebuilt change's time is its original's.
 6. **The words** of D-12 are as stated, in both languages, and a test holds the guide's first lines.
 
 ## How this was checked against the owner's two lenses

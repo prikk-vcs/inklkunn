@@ -91,15 +91,18 @@ prikk's words quoted, (e) and (f) as commits.
   when `Removed:` names that part. The parser stays strict: each new form only with its `Removed:` entry.
 - **The read side** maps each taken-out part to *hidden here*, never to a name or a word; `Who` gains the former member
   (by account id). `Who::Person`'s doc stays true.
-- **The reserved path** (from RM-T0 (b)): refused to every writer (proposal, import-folder, import-bundle), and **left
-  out by the write index**, the one reader of a change's operations, so no surface lists it. A change whose only
-  operations are on it is shown as *no effect since the history was rebuilt on `<date>`*.
+- **The reserved path, `.no-effect` at the repository's root** (RM-T0 (b), ruled): refused to every writer by the
+  signer's `repo_path` (proposal, import-folder, import-bundle, recovery's restore), and **left out by
+  `read/history.rs`'s `classify`**, through which the write index, the change page and a page's events read a change's
+  operations, so no surface lists it. A change whose only operations are on it is shown as *no effect since the history
+  was rebuilt on `<date>`*. The rollback plan answers such a change on its own (not *not only pages*), and
+  `reconcile.rs` reads the block's two patch messages as one change.
 - **Dates:** a rebuilt change's time is its original's (the acceptance or system act whose block id RM-T1 rewrote, or
   `Imported-At`), **never the rebuild act's** (a test).
 - **Tests:** round trips of every new form; each new form refused without its `Removed:` entry; an imported change with
   its author taken out reads *the author's name was removed by this wiki's operator*, never a source's name; a display
   name of the former member's form refused in both languages.
-- **Mutations:** the parser accepting a nameless actor without `Removed:`; the write index listing the reserved path.
+- **Mutations:** the parser accepting a nameless actor without `Removed:`; `classify` listing the reserved path.
 
 ## RM-T3 — `--list`, `--plan` and the refusals (D-1, D-2, D-3)
 
@@ -134,8 +137,11 @@ prikk's words quoted, (e) and (f) as commits.
 - **The format:** `init --repository-format <old>` from 0.62.0; below it, refuse before building if the made format
   differs, naming both.
 - **Views depth first, fork points from the history,** each closed view closed after its own replay and every
-  `branch create` from it, `heads/main` last; the worktree's current branch as M0-29 requires. Each close named in the
-  plan with the signer's sentence for a close made outside inklkunn (M0-8).
+  `branch create` from it, `heads/main` last. Each close named in the plan with the signer's sentence for a close made
+  outside inklkunn (M0-8). **prikk does not catch a wrong order** (RM-T0 (d)), so: a test of the schedule itself (every
+  close after the view's last write and last `branch create`), and, **before the swap, a check that every view of the
+  new repository is open or closed as the old one's was**. **The new repository's current branch is the old one's;**
+  where that one was closed, every other view is closed first and it is closed last while current.
 - **Each change in its place:** operations replayed (renames as renames); removed content writes the parent's text;
   removed files write neither path; operations on paths the tree lacks dropped; a change left with nothing to write
   becomes the two-patch block (RM-T0 (b)); the message per RM-T2.
@@ -217,3 +223,17 @@ prikk's words quoted, (e) and (f) as commits.
 - **Done means RFC 013's acceptance criteria 1 – 6,** each named by its test in the last review request.
 - Threat model §7 gains the v0.7 test lines for C-20a – C-20h, verified at 0.7.0's readiness (R-5).
 - R-5's end-to-end proof is the rehearsal (RM-T8) on the release build, in the container.
+
+## RM-T0 reviewed (2026-12-10; binding)
+
+RM-T0 is **Approved** (`afa5efa3`, `eb2c098f`; `.git-exclude/reviewed/0.7.0-removal-rm-t0-review-result.md`). Its
+measurements corrected RFC 013 D-3 and D-4 and this handoff's RM-T2 and RM-T4, in place:
+- **every change gets a new id** (prikk gives a created file an identity of its own);
+- **the reserved path is `.no-effect`** at the repository's root, refused by the signer's `repo_path`, and left out by
+  `read/history.rs`'s `classify`; the rollback plan and `reconcile.rs` answer the two-patch block on their own;
+- **prikk does not catch a wrong closing order:** a test of the schedule, and a check before the swap that every view
+  is open or closed as the old one's was;
+- **the new repository's current branch is the old one's;** where it was closed, it is closed last while current.
+
+**prikk 0.66.0** (released 2026-12-10) refuses every write after an inklkunn key retirement (ledger PK-59). **Keep
+every pass on 0.65.0** until the owner rules on the way forward. Next: **RM-T1 – RM-T2 by 2026-12-13.**
