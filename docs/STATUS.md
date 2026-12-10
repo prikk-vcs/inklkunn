@@ -1389,8 +1389,10 @@
 
 ## Pending on the owner
 
-- **prikk 0.66.0 and key retirement (2026-12-10):** a ruling on the way forward (options A – C in the architect's
-  report; A recommended). Until then CI's test prikk stays 0.65.0.
+- **prikk 0.66.0 and key retirement (2026-12-10; report rewritten 2026-12-11):** a ruling on the way forward. **D is
+  recommended:** 0.7.0 refuses before anything freezes and names a prikk that works; 0.8.0's floor move converts with
+  `retire --at`. A is withdrawn: prikk's `retire` needs an irreversible format upgrade, and on a wiki retired the old
+  way, re-trusting the retired key first. Until the ruling, CI's test prikk stays 0.65.0.
 - **After the 0.5.0 release:** publish the nine crates by hand, once, from the tag. Then set up Trusted Publishing on
   crates.io, and tell the architect: the release workflow follows it in 0.6.0's R-0 (M68).
 

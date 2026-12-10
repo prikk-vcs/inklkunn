@@ -161,7 +161,8 @@ prikk's words quoted, (e) and (f) as commits.
 - **The kill matrix (criterion 4):** a kill in each phase, and between the store's commit and each rename, then a run
   again; `--abandon` at phases 1 and 2. Five passes, at most 30 runs locally per pass.
 - **Tests:** other wikis take writes during every phase; a closed view comes back closed; nested views keep their fork
-  points; every change keeps its number (RM-T0 (c)); a retired key's wiki rebuilds.
+  points; every change keeps its number (RM-T0 (c)); a retired key's wiki rebuilds, on the floor and on prikk 0.66.0 (where, retired the old way, it cannot
+  otherwise be written: ledger PK-59).
 - **Mutations:** the final `verify` skipped; a close before a child's `branch create`; the generation not raised; the
   marker removed before the checkpoint.
 
