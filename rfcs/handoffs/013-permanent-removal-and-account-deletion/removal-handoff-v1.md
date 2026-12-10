@@ -140,7 +140,8 @@ prikk's words quoted, (e) and (f) as commits.
   `branch create` from it, `heads/main` last. Each close named in the plan with the signer's sentence for a close made
   outside inklkunn (M0-8). **prikk does not catch a wrong order** (RM-T0 (d)), so: a test of the schedule itself (every
   close after the view's last write and last `branch create`), and, **before the swap, a check that every view of the
-  new repository is open or closed as the old one's was**. **The new repository's current branch is the old one's;**
+  new repository is open or closed as the old one's was**, read from `branch list --all` in both and never from a
+  command's refusal (prikk 0.67.0 lets a read without `--ref` read a closed current branch, ledger PK-60). **The new repository's current branch is the old one's;**
   where that one was closed, every other view is closed first and it is closed last while current.
 - **Each change in its place:** operations replayed (renames as renames); removed content writes the parent's text;
   removed files write neither path; operations on paths the tree lacks dropped; a change left with nothing to write

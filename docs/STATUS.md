@@ -1376,6 +1376,11 @@
   - Two older defects fixed: an import no longer stops on two equal texts in a row; a hidden author's accepter is
     hidden by account id, not by name (in the history and in the list of changes).
   - Next: RM-T1 – RM-T2 by 2026-12-13.
+- **2026-12-11 — prikk's notice before 0.67.0 checked (PK-60): nothing in inklkunn depends on it.** prikk 0.67.0 will let
+  `log` and `extract` without `--ref` read a closed current branch, which 0.66.0 refused, and asked whether anything in
+  inklkunn relies on that refusal. Nothing does: every read inklkunn runs names its ref, and a closed current branch is
+  recognised only from a write's refusal, which stays. No answer is sent (prikk asked for one only if something did).
+  RFC 013's pre-swap check is bound to `branch list --all`.
 - **2026-12-10 — prikk 0.66.0 measured (PK-59): a wiki that retired a key can no longer be written.** Writers now
   refuse history a removed key signed, and inklkunn retires with `trust maintainer remove` (prikk's own `retire` exists
   only from 0.61.0, above the floor). 23 tests fail, all of retirement, all fail-closed; CI's test prikk stays 0.65.0.
