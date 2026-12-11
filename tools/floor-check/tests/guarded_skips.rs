@@ -51,6 +51,7 @@ const PROBE_MODULE: &str = "prikk_probes.rs";
 const PRINTED: &[&str] = &[
     "skipping: prikk 0.57.0 or newer not found",
     "skipping: prikk 0.65.0 or newer not found",
+    "skipping: prikk 0.66.0 or newer not found",
     "skipping: no prikk older than 0.57.0",
     "skipping: prikk not on PATH",
 ];

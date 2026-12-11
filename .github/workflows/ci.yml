@@ -26,9 +26,10 @@ env:
   # when that one has the verb. The with-prikk run fails on either line. It goes on PATH after the floor, so the
   # floor stays the prikk every other test uses. The checksum is the architect's measurement of the release asset against its `.sha256` (floor-check
   # holds it equal to release.yml's). `0.57.0` in those lines is the release that added what the tests exercise (a
-  # threshold: they run on any newer prikk, today the test-only one, 0.65.0), not the version installed below.
-  PRIKK_TEST_VERSION: "0.65.0"
-  PRIKK_TEST_SHA256_X86_64: "a3829c019ffb9ef152bdf319614ab7d6c41f8bfad0c8af06dbd93c75fdf74a4c"
+  # threshold: they run on any newer prikk, today the test-only one, 0.66.0), not the version installed below. On 0.66.0
+  # the tests of a key retirement assert its refusal (maintenance P66-4); the whole retirement stays tested at the floor.
+  PRIKK_TEST_VERSION: "0.66.0"
+  PRIKK_TEST_SHA256_X86_64: "4a9a330be4fbc1ef2f85f75d916fa231bab86d10deef395e909d0197a98c693e"
   # The releases the upgrade tests start from (0.3.0 readiness R-3; 0.4.0 G-T1; 0.6.0 CI5; held by floor-check): the 0.2.0, the
   # 0.3.0, the 0.4.0 and the 0.5.0 release binaries of this project, pinned release assets like the test-only prikk, the version spelled in each
   # variable's name. Each upgrade test has its binary make a data directory (a wiki, accounts, a key store, accepted
@@ -148,7 +149,7 @@ jobs:
           cargo test --workspace --locked --no-fail-fast -- --nocapture 2>&1 | tee with-prikk.log
           # Prikk is always on PATH here, so `prikk not on PATH` can only be a silent skip; bubblewrap works here (installed
           # and lifted above, and the sandboxes take the host's own root layout, IS-19), so a confined test must run too.
-          if grep -n -E 'skipping(: (prikk 0\.57\.0 or newer not found|prikk 0\.65\.0 or newer not found|no prikk older than 0\.57\.0|PID namespaces unavailable|prikk not on PATH|bubblewrap cannot confine|bwrap or curl not available|inklkunn 0\.2\.0 not found|inklkunn 0\.3\.0 not found|inklkunn 0\.4\.0 not found|inklkunn 0\.5\.0 not found)| the confined policy)' with-prikk.log; then
+          if grep -n -E 'skipping(: (prikk 0\.57\.0 or newer not found|prikk 0\.65\.0 or newer not found|prikk 0\.66\.0 or newer not found|no prikk older than 0\.57\.0|PID namespaces unavailable|prikk not on PATH|bubblewrap cannot confine|bwrap or curl not available|inklkunn 0\.2\.0 not found|inklkunn 0\.3\.0 not found|inklkunn 0\.4\.0 not found|inklkunn 0\.5\.0 not found)| the confined policy)' with-prikk.log; then
             echo "a test skipped that must run here: the test-only prikk ${PRIKK_TEST_VERSION} (or the floor beside it), the releases the upgrade tests start from (0.2.0, 0.3.0, 0.4.0 and 0.5.0), prikk itself, the PID-namespace test and bubblewrap are all installed or lifted above (a bubblewrap line carries bubblewrap's own reason)" >&2
             exit 1
           fi

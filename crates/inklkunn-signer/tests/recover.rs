@@ -8,6 +8,8 @@
 
 #[path = "support/prikk_probes.rs"]
 mod prikk_probes;
+#[path = "support/retirement_refused.rs"]
+mod retirement_refused;
 
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
@@ -121,6 +123,7 @@ if [ "$verb" = status ] && [ $# -gt 1 ] && [ -e "$CTL/fail-status-json" ]; then 
 if [ "$verb" = status ] && [ $# -gt 1 ] && [ -e "$CTL/say-status-json" ]; then cat "$CTL/say-status-json"; exit 0; fi
 if [ "$verb" = verify ] && [ $# -eq 1 ] && [ -e "$CTL/say-verify-text" ]; then cat "$CTL/say-verify-text"; exit 1; fi
 if [ "$verb" = verify ] && [ $# -gt 1 ] && [ -e "$CTL/say-verify-json" ]; then cat "$CTL/say-verify-json"; exit 1; fi
+if [ "$1" = --version ] && [ -e "$CTL/say---version" ]; then cat "$CTL/say---version"; exit 0; fi
 exec "{real}" "$@"
 "#,
         ctl = ctl.display(),
@@ -1316,6 +1319,17 @@ fn a_rotation_refuses_while_a_publication_is_pending_and_names_recover() {
             &f.repo,
             old_key,
         );
+        // P66-3: on prikk 0.66.0 and later a rotation that is to retire is refused before anything else is looked at.
+        let refused = f.signer.retirement_refused_here(&f.repo).is_some();
+        prikk_probes::assert_retirement_refusal_matches(&f.real, refused);
+        if old_key == inklkunn_signer::OldKey::Retire && refused {
+            let Err(inklkunn_signer::SignerError::Refused(why)) = &r else {
+                panic!("{old_key:?}: {r:?}");
+            };
+            retirement_refused::assert_words(why);
+            assert_eq!(f.signer.key_status(&f.wiki).unwrap(), before, "{old_key:?}");
+            continue;
+        }
         let Err(inklkunn_signer::SignerError::NeedsRecovery(why)) = &r else {
             panic!("{old_key:?}: {r:?}");
         };
@@ -1628,9 +1642,17 @@ fn where_status_reads_the_pending_cleanup_it_names_the_published_block_or_the_st
     assert_eq!(f.blocks(), blocks);
 }
 
+/// A fixture for a test of a key retirement (maintenance P66-3, P66-4): on prikk 0.66.0 and later the retirement is refused
+/// before anything is written, the refusal is asserted ([`retirement_refused::refused_here`]) and the test ends; elsewhere,
+/// CI's floor run among them, the whole retirement runs. **Transitional, deleted by 0.8.0's floor move (P-3).**
+fn for_retirement(f: Option<Fixture>) -> Option<Fixture> {
+    let f = f?;
+    (!retirement_refused::refused_here(&f.signer, &f.wiki, &f.repo, &f.real)).then_some(f)
+}
+
 /// A retirement that is recorded, and a publication a killed seal left: the state W7 is about.
 fn retired_and_killed(tag: &str) -> Option<(Fixture, Prepared, String)> {
-    let f = fixture(tag)?;
+    let f = for_retirement(fixture(tag))?;
     f.signer
         .rotate_keys(
             &inklkunn_signer::KeyAuthority::for_tests(),
@@ -1812,7 +1834,7 @@ fn a_cleanup_beside_a_wiki_with_no_recorded_retirement_is_not_offered() {
 fn a_queued_patch_is_not_sealed_while_a_retirement_is_unfinished_and_is_after_it_is_finished() {
     // W1 for recovery's `seal_queued`: it makes a block, so it is paused like an acceptance; nothing is touched, and the
     // refusal is one sentence naming the command. After the operator finishes the retirement the very same step seals it.
-    let Some(f) = fixture("w1-seal-queued") else {
+    let Some(f) = for_retirement(fixture("w1-seal-queued")) else {
         return;
     };
     let p = f.prepare(vec![file("pages/Home.md", Some(HOME_EDITED))], vec![]);
@@ -2290,6 +2312,17 @@ fn a_rotation_refuses_while_a_views_creation_is_unfinished_and_names_recover() {
             &f.repo,
             old_key,
         );
+        // P66-3: on prikk 0.66.0 and later a rotation that is to retire is refused before anything else is looked at.
+        let refused = f.signer.retirement_refused_here(&f.repo).is_some();
+        prikk_probes::assert_retirement_refusal_matches(&f.real, refused);
+        if old_key == inklkunn_signer::OldKey::Retire && refused {
+            let Err(inklkunn_signer::SignerError::Refused(why)) = &r else {
+                panic!("{old_key:?}: {r:?}");
+            };
+            retirement_refused::assert_words(why);
+            assert_eq!(f.signer.key_status(&f.wiki).unwrap(), before, "{old_key:?}");
+            continue;
+        }
         let Err(inklkunn_signer::SignerError::NeedsRecovery(why)) = &r else {
             panic!("{old_key:?}: {r:?}");
         };
@@ -3229,6 +3262,17 @@ fn a_rotation_refuses_while_a_seals_ref_log_is_unwritten_and_names_recover() {
             &f.repo,
             old_key,
         );
+        // P66-3: on prikk 0.66.0 and later a rotation that is to retire is refused before anything else is looked at.
+        let refused = f.signer.retirement_refused_here(&f.repo).is_some();
+        prikk_probes::assert_retirement_refusal_matches(&f.real, refused);
+        if old_key == inklkunn_signer::OldKey::Retire && refused {
+            let Err(inklkunn_signer::SignerError::Refused(why)) = &r else {
+                panic!("{old_key:?}: {r:?}");
+            };
+            retirement_refused::assert_words(why);
+            assert_eq!(f.signer.key_status(&f.wiki).unwrap(), before, "{old_key:?}");
+            continue;
+        }
         let Err(inklkunn_signer::SignerError::NeedsRecovery(why)) = &r else {
             panic!("{old_key:?}: {r:?}");
         };
@@ -3250,4 +3294,66 @@ fn a_rotation_refuses_while_a_seals_ref_log_is_unwritten_and_names_recover() {
         inklkunn_signer::OldKey::Keep,
     );
     assert!(r.is_ok(), "{r:?}");
+}
+
+#[test]
+fn on_0_66_0_a_queued_patch_on_a_wiki_that_retired_a_key_stays_queued_and_recovery_names_the_prikk_that_seals_it()
+ {
+    // P66-2 for recovery's `seal_queued`: on a wiki that retired a key (here on what the signer takes for prikk 0.65.0),
+    // prikk 0.66.0 refuses the seal after its judgement note. Recovery says so in inklkunn's words, with the prikk that
+    // still writes the wiki and never prikk's advice; what was queued stays queued and nothing is sealed.
+    let Some(real) = prikk_probes::prikk_066() else {
+        return;
+    };
+    let Some(f) = fixture_over("p66-seal-queued", real) else {
+        return;
+    };
+    f.say("say---version", "prikk 0.65.0\n");
+    let rotation = f
+        .signer
+        .rotate_keys(
+            &inklkunn_signer::KeyAuthority::for_tests(),
+            &f.repo,
+            inklkunn_signer::OldKey::Retire,
+        )
+        .expect("the rotation, on what the signer takes for prikk 0.65.0");
+    assert!(
+        matches!(rotation.old_key, inklkunn_signer::OldKeyOutcome::Retired),
+        "{rotation:?}"
+    );
+    f.unsay("say---version");
+    let p = f.prepare(vec![file("pages/Home.md", Some(HOME_EDITED))], vec![]);
+    f.queue(&p);
+    let blocks = f.blocks();
+    let act = f.act(vec![f.seal_op(&p)]);
+    let r = f.leased(|| f.signer.seal_queued(&f.wiki, MAIN, &act, &p.token));
+    let Err(RecoverError::Unavailable(why)) = &r else {
+        panic!("{r:?}");
+    };
+    assert!(
+        why.starts_with("this wiki retired a maintainer key by taking it out of the repository's trust, the way prikk before 0.61.0 needs, and prikk 0.66.0 and later write nothing on history such a key signed (`heads/main`); nothing was lost.")
+            && why.contains("To go on, run prikk 0.63.0 to 0.65.x for this server until inklkunn 0.8.0 converts the wiki (docs/KEYS.md, the retirement section)")
+            && why.ends_with("; what was queued stays queued, and recovery seals it once a prikk that writes this wiki runs"),
+        "{why}"
+    );
+    for never in [
+        "trust maintainer add",
+        "maintainer retire",
+        "format upgrade",
+        "add it back",
+        "note: judging",
+    ] {
+        assert!(!why.contains(never), "{never}: {why}");
+    }
+    assert_eq!(f.queue_count(), 1, "the patch is still queued");
+    assert_eq!(f.blocks(), blocks, "nothing was sealed");
+    // `status` names the same way out.
+    let status = f
+        .signer
+        .removed_key_history_way_out(&f.repo)
+        .expect("said on 0.66.0");
+    assert!(
+        status.contains("To go on, run prikk 0.63.0 to 0.65.x for this server"),
+        "{status}"
+    );
 }

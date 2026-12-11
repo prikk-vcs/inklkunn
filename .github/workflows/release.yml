@@ -1,5 +1,5 @@
 # RFC 010 D-10: a release is a bare-version tag plus attested artifacts. On a tag push the gates run on the
-# tagged commit (the same two test runs as CI: prikk at the floor on PATH, with the test-only 0.65.0 beside it, and
+# tagged commit (the same two test runs as CI: prikk at the floor on PATH, with the test-only 0.66.0 beside it, and
 # shimmed off), the Linux binaries are built, the container image is built natively per architecture and joined under one tag by a
 # manifest list, the tarballs and the image are attested, the GitHub release is created from the CHANGELOG
 # section, and the crates are published (`cargo publish --workspace`, which orders them itself). The `rehearsal` dispatch mode exercises every
@@ -38,8 +38,8 @@ env:
   # The SECOND, test-only prikk (maintenance M25; one value with ci.yml, held by floor-check): never a floor, never in
   # the image. The tests of what 0.57.0 added run on the first prikk 0.57.0 or newer on PATH (the floor's *no verb*
   # answer on the first prikk on PATH), and print a guarded skip line when there is none; the gates fail on it.
-  PRIKK_TEST_VERSION: "0.65.0"
-  PRIKK_TEST_SHA256_X86_64: "a3829c019ffb9ef152bdf319614ab7d6c41f8bfad0c8af06dbd93c75fdf74a4c"
+  PRIKK_TEST_VERSION: "0.66.0"
+  PRIKK_TEST_SHA256_X86_64: "4a9a330be4fbc1ef2f85f75d916fa231bab86d10deef395e909d0197a98c693e"
   # The releases the upgrade tests start from (0.3.0 readiness R-3; 0.4.0 G-T1; 0.6.0 CI5; held by floor-check): the 0.2.0, the
   # 0.3.0, the 0.4.0 and the 0.5.0 release binaries of this project, pinned release assets like the test-only prikk, the version spelled in each
   # variable's name. Each upgrade test has its binary make a data directory (a wiki, accounts, a key store, accepted
@@ -178,7 +178,7 @@ jobs:
           # host properties and not guarded): the test-only prikk and the floor are installed above, prikk is always on PATH here
           # (so `prikk not on PATH` can only be a silent skip), and bubblewrap works (installed and lifted above, and the
           # sandboxes take the host's own root layout, IS-19), so a confined test runs too.
-          if grep -n -E 'skipping(: (prikk 0\.57\.0 or newer not found|prikk 0\.65\.0 or newer not found|no prikk older than 0\.57\.0|PID namespaces unavailable|prikk not on PATH|bubblewrap cannot confine|bwrap or curl not available|inklkunn 0\.2\.0 not found|inklkunn 0\.3\.0 not found|inklkunn 0\.4\.0 not found|inklkunn 0\.5\.0 not found)| the confined policy)' with-prikk.log; then
+          if grep -n -E 'skipping(: (prikk 0\.57\.0 or newer not found|prikk 0\.65\.0 or newer not found|prikk 0\.66\.0 or newer not found|no prikk older than 0\.57\.0|PID namespaces unavailable|prikk not on PATH|bubblewrap cannot confine|bwrap or curl not available|inklkunn 0\.2\.0 not found|inklkunn 0\.3\.0 not found|inklkunn 0\.4\.0 not found|inklkunn 0\.5\.0 not found)| the confined policy)' with-prikk.log; then
             echo "a test skipped that must run here: the test-only prikk ${PRIKK_TEST_VERSION} (or the floor beside it), the releases the upgrade tests start from (0.2.0, 0.3.0, 0.4.0 and 0.5.0), prikk itself, the PID-namespace test and bubblewrap are all installed or lifted above (a bubblewrap line carries bubblewrap's own reason)" >&2
             exit 1
           fi
@@ -246,7 +246,8 @@ jobs:
             echo "commit: ${GITHUB_SHA}"
             echo "ref: ${GITHUB_REF_NAME}"
             echo "toolchain: ${RUST_TOOLCHAIN} ($(rustc --version))"
-            echo "requires: glibc >= 2.35, prikk >= ${PRIKK_VERSION}, bubblewrap, prlimit (util-linux)"
+            echo "requires: glibc >= 2.35, prikk ${PRIKK_VERSION} or later (tested up to ${PRIKK_TEST_VERSION}), bubblewrap, prlimit (util-linux)"
+            echo "note: on prikk 0.66.0 and later a key retirement is refused, and a wiki that already retired a key needs a prikk below 0.66.0 until inklkunn 0.8.0 (docs/KEYS.md)"
           } > "dist/${NAME}.build-info.txt"
       - name: "The self-assessment travels with the release (RFC 007 D-10; one file, so only the first target adds it; the rehearsal's artifact shows it)"
         if: matrix.target == 'x86_64-unknown-linux-gnu'

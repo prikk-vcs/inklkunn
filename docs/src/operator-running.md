@@ -141,6 +141,15 @@ it is started again.
 
 `<aa>` is the first two characters of the wiki's id. A wiki's name appears nowhere on disk.
 
+- **On prikk 0.66.0 and later, a wiki that retired a key takes no change** (transitional, until inklkunn 0.8.0 converts
+  it; `docs/KEYS.md`). prikk 0.66.0 writes nothing on history that a key taken out of the repository's trust signed, and
+  that is how inklkunn 0.7.0 retires a key. A contributor reads *Not signed: this wiki cannot take changes right now*
+  (or *Not created: …* for a view); nothing is committed and the proposal is kept; the log says
+  `event=acceptance.failed` with `word=history-frozen`. `inklkunn wiki keys status <wiki>` and every refused write name
+  the prikk that still writes the wiki: from the first prikk that reads its format to 0.65.x. Run that one for the
+  server. Do not follow prikk's own advice in its refusal (add the key back, then retire it with prikk): the retired key
+  is trusted again in between, and can sign. On 0.66.0 and later a key retirement is refused before anything is
+  written; a rotation that keeps the old key is not affected.
 - **Do not run `prikk branch close` on a wiki's repository.** inklkunn closes no branch, and prikk does not open a closed
   one again.
   - **If you did not do it, and no one you know did:** closing a branch needs a maintainer key the repository trusts, and

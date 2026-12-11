@@ -161,6 +161,10 @@ mod world {
         pub storage: PrikkCli,
         /// The real `prikk` this world runs over (the stand-ins pass to it).
         pub real_prikk: PathBuf,
+        /// The signer the wiki was created with, and its repository: asked whether a key retirement is refused here
+        /// (maintenance P66-3).
+        signer: Signer,
+        repo: PathBuf,
     }
 
     /// A deployment with one wiki, `handbook`, created through the product's own path with the production key
@@ -283,10 +287,20 @@ mod world {
             record,
             storage,
             real_prikk: real,
+            signer,
+            repo: created.repo,
         }
     }
 
     impl World {
+        /// Does the signer refuse a key retirement on this wiki (maintenance P66-3)? The probe module ties the answer to
+        /// the prikk this world runs. **Transitional, deleted by 0.8.0's floor move (P-3).**
+        pub fn retirement_refused(&self) -> bool {
+            let refused = self.signer.retirement_refused_here(&self.repo).is_some();
+            prikk_probes::assert_retirement_refusal_matches(&self.real_prikk, refused);
+            refused
+        }
+
         /// Run `inklkunn --dev-unconfined <args>` in this process; (status, stdout, stderr).
         pub fn cli(&self, args: &str) -> (i32, String, String) {
             self.cli_with_prikk(args, &self.settings.prikk.clone())
@@ -535,9 +549,45 @@ fn a_rotation_is_confirmed_applied_recorded_audited_and_the_repository_verifies(
     );
 }
 
+/// A world for a test of a key retirement (maintenance P66-3, P66-4): on prikk 0.66.0 and later a retirement is refused
+/// before anything is written. There the refusal is asserted at the command line, whole (exit 1, P66-3's words, no word
+/// of prikk's own advice, the recorded keys and `status` as they were), and the test ends; elsewhere, CI's floor run among
+/// them, the world is the test's and the whole retirement runs. **Transitional, deleted by 0.8.0's floor move (P-3).**
+fn for_retirement(w: Option<world::World>) -> Option<world::World> {
+    let w = w?;
+    if !w.retirement_refused() {
+        return Some(w);
+    }
+    let before = w.recorded_ids();
+    let (_, status_before, _) = w.cli("wiki keys status handbook");
+    let (status, out, err) = w.cli(
+        "wiki keys rotate handbook --confirm handbook --retire-old --accept-unverifiable-history",
+    );
+    assert_eq!(status, 1, "{out}{err}");
+    assert!(
+        err.contains("a key retirement needs a prikk below 0.66.0 until inklkunn 0.8.0: prikk 0.66.0 and later write nothing on history a retired key signed")
+            && err.contains(" to 0.65.x for this server (docs/KEYS.md, the retirement section); nothing was changed"),
+        "{err}"
+    );
+    for never in [
+        "trust maintainer add",
+        "maintainer retire",
+        "format upgrade",
+        "add it back",
+    ] {
+        assert!(
+            !err.contains(never) && !out.contains(never),
+            "{never}: {out}{err}"
+        );
+    }
+    assert_eq!(w.recorded_ids(), before, "no key was made or recorded");
+    assert_eq!(w.cli("wiki keys status handbook").1, status_before);
+    None
+}
+
 #[test]
 fn retiring_the_old_key_needs_both_flags_and_makes_prikk_unable_to_verify_what_it_sealed() {
-    let Some(w) = world::world("retire") else {
+    let Some(w) = for_retirement(world::world("retire")) else {
         return;
     };
     let before = w.recorded_ids();
@@ -681,7 +731,7 @@ fn status_lists_the_superseded_keys_and_checks_for_seals_made_after_their_rotati
 #[test]
 fn a_rotation_whose_retirement_fails_is_recorded_as_a_rotation_and_says_the_old_key_is_still_trusted()
  {
-    let Some(w) = world::world("retire-fails") else {
+    let Some(w) = for_retirement(world::world("retire-fails")) else {
         return;
     };
     let before = w.recorded_ids();
@@ -717,7 +767,7 @@ fn a_rotation_whose_retirement_fails_is_recorded_as_a_rotation_and_says_the_old_
 #[test]
 fn a_retirement_that_ends_without_its_record_exits_non_zero_names_the_command_and_finish_retirement_finishes_it()
  {
-    let Some(w) = world::world("retire-unrecorded") else {
+    let Some(w) = for_retirement(world::world("retire-unrecorded")) else {
         return;
     };
     let standin = w.standin_whose_verify_dies_after_a_removal();
@@ -805,7 +855,7 @@ fn a_retirement_that_ends_without_its_record_exits_non_zero_names_the_command_an
 fn finish_retirement_removes_a_key_that_is_still_trusted_itself() {
     // W2 at the command line: the removal failed (the stand-in), the key is still trusted. Nothing tells the operator to
     // run prikk; `finish-retirement`, run with a prikk that can remove, does the removal and records the rest.
-    let Some(w) = world::world("w2-cli") else {
+    let Some(w) = for_retirement(world::world("w2-cli")) else {
         return;
     };
     let standin = w.standin_that_cannot_remove_a_key();
@@ -846,7 +896,7 @@ fn abandon_retirement_puts_the_old_key_back_and_says_so_in_one_sentence() {
     // (the look after it could not be made). Audited before and after; the typed slug is checked first; the state is
     // gone, the wiki verifies, and a second run has nothing to give up.
     for (tag, removed) in [("w3-cli-trusted", false), ("w3-cli-removed", true)] {
-        let Some(w) = world::world(tag) else {
+        let Some(w) = for_retirement(world::world(tag)) else {
             return;
         };
         let standin = if removed {
@@ -922,7 +972,7 @@ fn every_end_of_a_retirement_records_a_fresh_verdict_or_clears_the_stored_explan
     // dies once a key was removed): the explanation is cleared, so the verification page no longer says that the only
     // failures are K1's. Finishing K2, or giving it up, records a fresh verdict again (K2 sealed nothing, so what fails is K1's alone).
     for give_up in [false, true] {
-        let Some(w) = world::world(&format!("w6-{give_up}")) else {
+        let Some(w) = for_retirement(world::world(&format!("w6-{give_up}"))) else {
             return;
         };
         let read = || w.store.get(&w.record.id).unwrap();
@@ -1068,7 +1118,7 @@ fn the_retire_command_parses_and_asks_for_the_key_and_the_slug() {
 fn retire_is_refused_without_the_flag_that_accepts_the_cost_and_nothing_changes_and_works_with_it()
 {
     // Y6: `retire` has the cost of `rotate --retire-old` and the same flag.
-    let Some(w) = world::world("y6-retire-flag") else {
+    let Some(w) = for_retirement(world::world("y6-retire-flag")) else {
         return;
     };
     let k1 = w.recorded_ids().1.unwrap();
@@ -1112,7 +1162,7 @@ fn retire_is_refused_without_the_flag_that_accepts_the_cost_and_nothing_changes_
 #[test]
 fn a_superseded_key_is_retired_at_the_command_line_by_its_id_audited_and_the_refusals_change_nothing()
  {
-    let Some(w) = world::world("x1-cli") else {
+    let Some(w) = for_retirement(world::world("x1-cli")) else {
         return;
     };
     let k1 = w.recorded_ids().1.unwrap();
@@ -1214,7 +1264,7 @@ fn a_superseded_key_is_retired_at_the_command_line_by_its_id_audited_and_the_ref
 fn a_retirement_over_the_known_keys_only_says_so_in_its_outcome_and_in_the_audit_trail() {
     // X-3: where prikk would not list the trust store, `retire`, `finish-retirement` and a rotation that retires do not
     // read like ones that looked at the whole list.
-    let Some(w) = world::world("x3-said") else {
+    let Some(w) = for_retirement(world::world("x3-said")) else {
         return;
     };
     let narrowed = |events: &[(String, String, String)], action: &str| {
@@ -1312,7 +1362,7 @@ fn a_retirement_over_the_known_keys_only_says_so_in_its_outcome_and_in_the_audit
 
 #[test]
 fn a_rotation_that_retires_writes_the_replaced_keys_id_first_in_the_audit_detail() {
-    let Some(w) = world::world("x2-rotate-detail") else {
+    let Some(w) = for_retirement(world::world("x2-rotate-detail")) else {
         return;
     };
     let k1 = w.recorded_ids().1.unwrap();
@@ -1367,7 +1417,7 @@ fn abandon_refuses_when_the_key_record_is_older_than_the_audit_trail_and_changes
     // key directory is copied aside (a backup taken meanwhile); the retirement is finished (the trail says so); the
     // old copy is put back. The key record then carries the unfinished state of a retirement that finished, and
     // abandoning it would trust a key that was retired on purpose.
-    let Some(w) = world::world("x2-cli") else {
+    let Some(w) = for_retirement(world::world("x2-cli")) else {
         return;
     };
     let standin = w.standin_whose_verify_dies_after_a_removal();
@@ -1442,7 +1492,7 @@ fn retire_with_a_late_block_leaves_the_retirement_unfinished_names_it_and_status
 fn on_0_57_0_retire_with_a_late_block_leaves_the_retirement_unfinished_and_status_sees_the_removed_key()
  {
     // 0.57.0 shows the check the key it removed: the forged block is a late seal in its own right.
-    let Some(w) = world::leaky_world_057("z1-cli-057") else {
+    let Some(w) = for_retirement(world::leaky_world_057("z1-cli-057")) else {
         return;
     };
     retire_with_a_late_block(&w, true);
@@ -1555,7 +1605,7 @@ fn status_exits_non_zero_while_a_retirement_is_unfinished_after_a_close_or_a_tag
         ("z7-close", "branch close heads/main"),
         ("z7-tag", "tag create tags/stolen --target heads/main"),
     ] {
-        let Some(w) = world::leaky_world(tag) else {
+        let Some(w) = for_retirement(world::leaky_world(tag)) else {
             return;
         };
         let (author, maintainer) = w.recorded_ids();
@@ -1631,6 +1681,25 @@ fn status_says_not_retired_and_names_the_retire_command_for_a_superseded_key_tha
         shown.contains("not retired") && shown.contains("still trusted"),
         "{shown}"
     );
+    // P66-3: on prikk 0.66.0 and later no retirement is offered; the line says why, in the refusal's own words, and the
+    // retirement itself is the floor run's to test.
+    if w.retirement_refused() {
+        assert!(
+            shown.contains(
+                "it stays trusted: a key retirement needs a prikk below 0.66.0 until inklkunn 0.8.0"
+            ) && shown
+                .contains(" to 0.65.x for this server (docs/KEYS.md, the retirement section)")
+                && !shown.contains("to retire it")
+                && !shown.contains("wiki keys retire"),
+            "{shown}"
+        );
+        assert!(
+            !out.contains("write nothing on history a key out of"),
+            "no key is out of the trust store: {out}"
+        );
+        assert!(for_retirement(Some(w)).is_none());
+        return;
+    }
     // The command, with the final spelling of the flags (Y6), beside the key.
     assert!(
         shown.contains(&format!(
@@ -1659,7 +1728,7 @@ fn status_says_not_retired_and_names_the_retire_command_for_a_superseded_key_tha
 #[test]
 fn status_reads_the_trust_list_so_a_key_an_unfinished_retirement_removed_is_not_said_to_be_trusted()
 {
-    let Some(w) = world::world("y2-unfinished") else {
+    let Some(w) = for_retirement(world::world("y2-unfinished")) else {
         return;
     };
     let k1 = w.recorded_ids().1.unwrap();
@@ -1714,7 +1783,7 @@ fn status_that_cannot_read_the_trust_list_says_it_cannot_tell() {
 #[test]
 fn status_names_no_retire_command_for_the_key_whose_retirement_is_unfinished_and_says_when_it_works_for_another()
  {
-    let Some(w) = world::world("y3-unfinished") else {
+    let Some(w) = for_retirement(world::world("y3-unfinished")) else {
         return;
     };
     let k1 = w.recorded_ids().1.unwrap();
@@ -1762,7 +1831,7 @@ fn status_does_not_say_that_no_block_was_sealed_after_the_rotation_of_a_key_it_c
 
 #[test]
 fn on_0_57_0_status_sees_a_retired_key_and_says_nothing_was_sealed_after_its_rotation() {
-    let Some(w) = world::world_057("z-b-057") else {
+    let Some(w) = for_retirement(world::world_057("z-b-057")) else {
         return;
     };
     status_after_a_retirement_of_a_key_it_cannot_see(&w, true);
@@ -1835,7 +1904,7 @@ fn status_says_when_the_record_calls_a_key_retired_but_the_repository_trusts_it_
     // Z4. The repository is restored on its own from before the retirement: the key record says *retired*, the
     // repository's trust list holds the key. The stand-in records the trust list while the key is trusted and shows
     // that list again once the key has been retired (only the driver, the signer and the fetcher spawn a process).
-    let Some(w) = world::world("z4") else {
+    let Some(w) = for_retirement(world::world("z4")) else {
         return;
     };
     let k1 = w.recorded_ids().1.unwrap();

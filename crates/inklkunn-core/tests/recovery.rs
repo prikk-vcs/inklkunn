@@ -61,6 +61,8 @@ use inklkunn_store::{
 /// Every question this crate asks of the prikk on `PATH`: the only place a test reaches a capability (maintenance M39).
 #[path = "support/prikk_probes.rs"]
 mod prikk_probes;
+#[path = "support/retirement_refused.rs"]
+mod retirement_refused;
 
 const MAIN: &str = "heads/main";
 
@@ -212,10 +214,20 @@ struct World {
     layout: inklkunn_store::RootLayout,
     wiki: inklkunn_store::WikiRecord,
     repo: PathBuf,
+    /// The real prikk under the stand-in (the tests of a retirement ask it whether it refuses one; P66-4).
+    real: PathBuf,
     maintainer: Principal,
     maintainer_id: AccountId,
     contributor: Principal,
     contributor_id: AccountId,
+}
+
+/// A world for a test of a key retirement (maintenance P66-3, P66-4): on prikk 0.66.0 and later the retirement is refused
+/// before anything is written, the refusal is asserted ([`retirement_refused::refused_here`]) and the test ends; elsewhere,
+/// CI's floor run among them, the whole retirement runs. **Transitional, deleted by 0.8.0's floor move (P-3).**
+fn for_retirement(w: Option<World>) -> Option<World> {
+    let w = w?;
+    (!retirement_refused::refused_here(&w.signer, &w.wiki.id, &w.repo, &w.real)).then_some(w)
 }
 
 impl World {
@@ -441,6 +453,7 @@ impl World {
             recovery,
             layout,
             repo: created.repo,
+            real: real.to_path_buf(),
             wiki,
             maintainer_id,
             contributor_id,
@@ -3420,7 +3433,7 @@ fn a_retirement_never_freezes_the_wiki_and_recovery_passes_verify_with_a_note() 
     // P2 (DR-10). After a retirement `prikk verify` fails by publication trust for what the retired key sealed.
     // Writes go on, and recovery's `verify` step passes with a note; prikk itself still says the repository does
     // not verify (the badge's *Verification failed* is the known cost).
-    let Some(w) = World::new("retired", LeaseConfig::default()) else {
+    let Some(w) = for_retirement(World::new("retired", LeaseConfig::default())) else {
         return;
     };
     w.signer
@@ -3536,7 +3549,7 @@ fn a_failure_the_signer_does_not_excuse_keeps_the_flag_even_after_a_retirement()
     // The recovery honours the signer's answer, at the plan (where `doctor`'s errors are damage unless the signer
     // excuses them) and again at the `verify` step: when it does not say a retired key accounts for the failure (a
     // second failure beside it, say), the recovery stops and the flag is kept.
-    let Some(w) = World::new("retired-plus", LeaseConfig::default()) else {
+    let Some(w) = for_retirement(World::new("retired-plus", LeaseConfig::default())) else {
         return;
     };
     w.signer
@@ -3658,7 +3671,7 @@ fn a_failing_verify_that_names_received_history_keeps_the_flag_whatever_the_sign
     // history that is not verified, no retirement accounts for that history: recovery's `verify` step stops and the flag
     // is kept. Without the list the same answer passes, with its note (the control). The report is a canned one (the
     // stand-in's `say-verify`), so the test needs no particular prikk.
-    let Some(w) = World::new("retired-received", LeaseConfig::default()) else {
+    let Some(w) = for_retirement(World::new("retired-received", LeaseConfig::default())) else {
         return;
     };
     w.signer
@@ -3789,7 +3802,7 @@ fn recovery_takes_out_only_the_doctor_findings_the_excuse_names() {
     // P13. `doctor` reports one error for each block, ref state and ref update without a trusted signature. Only
     // those the signer's answer names are a note; a finding of that code that it does not name is damage and the
     // plan stops on it, though the answer is "yes" (before: every finding of the code was taken out at once).
-    let Some(w) = World::new("retired-names", LeaseConfig::default()) else {
+    let Some(w) = for_retirement(World::new("retired-names", LeaseConfig::default())) else {
         return;
     };
     w.signer
@@ -4143,7 +4156,7 @@ fn a_retirement_that_ended_without_its_record_stops_recovery_naming_the_commands
     // of the trust store, the key record holds only the state to finish from, nothing is excused. The wiki is flagged
     // for a queued patch; recovery stops on the findings nothing excuses, names the operator's two commands, and runs
     // nothing (they need the key authority); the flag is kept.
-    let Some(w) = World::new("retiring", LeaseConfig::default()) else {
+    let Some(w) = for_retirement(World::new("retiring", LeaseConfig::default())) else {
         return;
     };
     let p = w.propose(
@@ -4197,7 +4210,7 @@ fn an_acceptance_while_a_retirement_is_unfinished_fails_with_its_own_word_and_th
     // *failed* with the word `retirement-unfinished` (a word of its own, not `refused`), the intent is abandoned, the
     // proposal stays held for review, the wiki is not flagged (nothing is wrong with the repository), and once the
     // operator has finished the retirement the same proposal is accepted.
-    let Some(w) = World::new("retiring-accept", LeaseConfig::default()) else {
+    let Some(w) = for_retirement(World::new("retiring-accept", LeaseConfig::default())) else {
         return;
     };
     // trust calls: adopt the new key (0), read it back (1, N-17), read the list (2), remove the old key (3: refused)
@@ -4367,7 +4380,7 @@ fn a_killed_seal_on_a_wiki_with_a_retired_key_is_finished_when_every_finding_is_
     // publication and publication trust). Beside a recorded retirement, recovery finishes the cleanup when every
     // publication-trust finding is in the recorded set and `doctor` shows nothing but the cleanup once those are taken
     // out; the step's `verify` afterwards is the plain rule, which holds.
-    let Some(w) = World::new("retired-cleanup", LeaseConfig::default()) else {
+    let Some(w) = for_retirement(World::new("retired-cleanup", LeaseConfig::default())) else {
         return;
     };
     w.signer
@@ -4422,7 +4435,7 @@ fn a_killed_seal_beside_findings_the_signer_does_not_name_all_of_is_still_a_stop
     // W7: the stop `cleanup-beside-trust-findings` stays for anything else. Here the signer's answer beside the cleanup
     // names less than `doctor` does (a ref state is not in what it says is recorded): the finding stays in `doctor`,
     // and the plan stops with its own word. Nothing is changed.
-    let Some(w) = World::new("retired-cleanup-less", LeaseConfig::default()) else {
+    let Some(w) = for_retirement(World::new("retired-cleanup-less", LeaseConfig::default())) else {
         return;
     };
     w.signer
@@ -4465,7 +4478,8 @@ fn a_killed_seal_beside_findings_the_signer_does_not_name_all_of_is_still_a_stop
 fn after_the_step_the_plain_rule_must_hold_or_recovery_stops_with_the_flag_kept() {
     // W7: the question beside a cleanup lets the step be taken; it does not excuse the wiki. If, afterwards, the plain
     // rule (publication trust alone, all of it recorded) does not say yes, the `verify` step fails and the flag stays.
-    let Some(w) = World::new("retired-cleanup-after", LeaseConfig::default()) else {
+    let Some(w) = for_retirement(World::new("retired-cleanup-after", LeaseConfig::default()))
+    else {
         return;
     };
     w.signer
@@ -4507,7 +4521,7 @@ fn recovery_does_not_seal_a_queued_patch_while_a_retirement_is_unfinished_and_na
     // W1 at the plan: a patch waits to be sealed and a key retirement was begun and not finished (the key is still
     // trusted, so `doctor` is quiet). Sealing makes a block, which is paused; the plan stops with the retirement's word,
     // names both commands, and runs nothing. The signer would refuse the step with the same words.
-    let Some(w) = World::new("retiring-queued", LeaseConfig::default()) else {
+    let Some(w) = for_retirement(World::new("retiring-queued", LeaseConfig::default())) else {
         return;
     };
     let q = w.propose(

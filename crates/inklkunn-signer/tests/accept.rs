@@ -27,6 +27,8 @@ use inklkunn_store::{AccountId, DisplayName, ProposalId, RootLayout, WikiId};
 /// Every question these tests ask of the prikk on `PATH`: the only place a test reaches a capability (maintenance M39).
 #[path = "support/prikk_probes.rs"]
 mod prikk_probes;
+#[path = "support/retirement_refused.rs"]
+mod retirement_refused;
 
 static NULL: serde_json::Value = serde_json::Value::Null;
 
@@ -208,6 +210,11 @@ fn shm_base() -> Option<PathBuf> {
 /// the unconfined policy) in front of the real one.
 fn fixture(tag: &str, sandbox: Sandbox, use_standin: bool) -> Option<Fixture> {
     let real = prikk_probes::prikk_first()?;
+    fixture_on(tag, sandbox, use_standin, real)
+}
+
+/// As [`fixture`], over the real prikk `real`.
+fn fixture_on(tag: &str, sandbox: Sandbox, use_standin: bool, real: PathBuf) -> Option<Fixture> {
     let shm_base = shm_base()?;
     let tmp = dir_under(&std::env::temp_dir(), tag);
     let shm = dir_under(&shm_base, tag);
@@ -279,6 +286,14 @@ fn fixture(tag: &str, sandbox: Sandbox, use_standin: bool) -> Option<Fixture> {
         proposer: account("Aiko Tanaka"),
         acceptor: account("Ben (maintainer)"),
     })
+}
+
+/// A fixture for a test of a key retirement (maintenance P66-3, P66-4): on prikk 0.66.0 and later the retirement is refused
+/// before anything is written, the refusal is asserted ([`retirement_refused::refused_here`]) and the test ends; elsewhere,
+/// CI's floor run among them, the whole retirement runs. **Transitional, deleted by 0.8.0's floor move (P-3).**
+fn for_retirement(f: Option<Fixture>) -> Option<Fixture> {
+    let f = f?;
+    (!retirement_refused::refused_here(&f.signer, &f.wiki, &f.repo, &f.real)).then_some(f)
 }
 
 fn policies() -> Vec<Sandbox> {
@@ -1990,7 +2005,7 @@ fn after_a_retirement_writes_continue_and_the_repository_still_fails_its_verific
     // trust for blocks the retired key sealed confirms the acceptance. The failure itself stays what it is, and
     // when prikk keeps a retired key's history verifiable the canary below fails and the runbook and the ledger
     // row are due a change.
-    let Some(f) = fixture("retired", Sandbox::Unconfined, false) else {
+    let Some(f) = for_retirement(fixture("retired", Sandbox::Unconfined, false)) else {
         return;
     };
     f.signer
@@ -2212,7 +2227,7 @@ fn a_second_failure_planted_after_a_retirement_still_stops_the_wiki() {
     // P2's other half: the excuse is for the retired key's blocks and nothing else. A block sealed by a key that
     // is not trusted and is no retired key of this wiki fails publication trust too, and is not excused; the
     // acceptance is sealed but not confirmed, as before.
-    let Some(f) = fixture("retired-plus", Sandbox::Unconfined, false) else {
+    let Some(f) = for_retirement(fixture("retired-plus", Sandbox::Unconfined, false)) else {
         return;
     };
     f.signer
@@ -2296,7 +2311,7 @@ fn a_branch_published_from_an_old_block_after_a_retirement_is_not_excused() {
     // P2′: after a retirement (a key that may be in someone else's hands) a branch published from an old block adds
     // a ref state and a ref update. Counting them against the ref states the retirement made excused them; the
     // retirement's own record does not hold them.
-    let Some(f) = fixture("retired-branch", Sandbox::Unconfined, false) else {
+    let Some(f) = for_retirement(fixture("retired-branch", Sandbox::Unconfined, false)) else {
         return;
     };
     retire_the_maintainer_key(&f);
@@ -2319,7 +2334,7 @@ fn a_branch_published_from_an_old_block_after_a_retirement_is_not_excused() {
 fn a_rollback_after_a_retirement_is_not_excused() {
     // P2′: a rollback sealed after the retirement by a key that is not trusted moves heads/main, adding a block, a
     // ref state and a ref update the retirement did not record.
-    let Some(f) = fixture("retired-rollback", Sandbox::Unconfined, false) else {
+    let Some(f) = for_retirement(fixture("retired-rollback", Sandbox::Unconfined, false)) else {
         return;
     };
     retire_the_maintainer_key(&f);
@@ -2340,7 +2355,7 @@ fn a_block_sealed_by_a_third_key_before_the_rotation_is_not_excused() {
     // first key sealed the first change and was kept at the first rotation; the second key is retired at the
     // second. When the first key is later taken out of trust by hand, its blocks lose their signature too, sit
     // before both recorded points, and are not in the second key's record.
-    let Some(f) = fixture("retired-third", Sandbox::Unconfined, false) else {
+    let Some(f) = for_retirement(fixture("retired-third", Sandbox::Unconfined, false)) else {
         return;
     };
     f.signer
@@ -2375,7 +2390,7 @@ fn a_block_sealed_by_a_third_key_before_the_rotation_is_not_excused() {
 fn a_block_sealed_after_a_retirement_by_the_retired_key_itself_is_not_excused() {
     // Not by position and not by key: the record holds the ids that failed when the key was removed, so a later
     // seal under the same key id, however it was made, names a block the record does not hold.
-    let Some(f) = fixture("retired-late", Sandbox::Unconfined, false) else {
+    let Some(f) = for_retirement(fixture("retired-late", Sandbox::Unconfined, false)) else {
         return;
     };
     retire_the_maintainer_key(&f);
@@ -2390,7 +2405,7 @@ fn a_block_sealed_after_a_retirement_by_the_retired_key_itself_is_not_excused() 
 fn a_retirement_is_refused_while_verify_fails_and_nothing_changes() {
     // P2′: `verify` runs before the key leaves the trust store, and a repository that does not verify is not retired
     // from: the old key stays trusted, the key record does not change, and the error says what to do.
-    let Some(f) = fixture("retire-refused", Sandbox::Unconfined, false) else {
+    let Some(f) = for_retirement(fixture("retire-refused", Sandbox::Unconfined, false)) else {
         return;
     };
     plant_a_block_sealed_by_an_untrusted_key(&f);
@@ -2429,7 +2444,7 @@ fn a_retirement_is_refused_while_verify_fails_and_nothing_changes() {
 
 #[test]
 fn a_second_retirement_starts_from_what_the_first_recorded_and_the_two_add_up() {
-    let Some(f) = fixture("retired-twice", Sandbox::Unconfined, false) else {
+    let Some(f) = for_retirement(fixture("retired-twice", Sandbox::Unconfined, false)) else {
         return;
     };
     retire_the_maintainer_key(&f);
@@ -2685,7 +2700,7 @@ fn retire_without_the_record(f: &Fixture) -> inklkunn_signer::Rotation {
 #[test]
 fn a_retirement_that_ended_without_its_record_excuses_nothing_and_finishing_it_lets_writes_continue()
  {
-    let Some(f) = fixture("retire-unrecorded", Sandbox::Unconfined, true) else {
+    let Some(f) = for_retirement(fixture("retire-unrecorded", Sandbox::Unconfined, true)) else {
         return;
     };
     retire_without_the_record(&f);
@@ -2786,7 +2801,8 @@ fn a_kill_at_each_point_of_a_retirement_pauses_every_acceptance_before_anything_
     // stays pending, and `finish-retirement` then succeeds, after which the very same acceptance goes through.
     let command_of = inklkunn_signer::finish_retirement_command;
     for point in ["record", "untrust"] {
-        let Some(f) = fixture(&format!("w1-{point}"), Sandbox::Unconfined, true) else {
+        let Some(f) = for_retirement(fixture(&format!("w1-{point}"), Sandbox::Unconfined, true))
+        else {
             return;
         };
         retirement_stopped_at(&f, point);
@@ -2897,7 +2913,7 @@ fn a_retirement_that_could_not_be_begun_after_the_rotation_pauses_nothing() {
     // X1: the rotation happened (the key record was replaced), the trust list could not be read to begin the
     // retirement. The old key is trusted, nothing is unfinished, the acceptance is not paused, and the outcome names
     // the command that retires the key later.
-    let Some(f) = fixture("x1-not-begun", Sandbox::Unconfined, true) else {
+    let Some(f) = for_retirement(fixture("x1-not-begun", Sandbox::Unconfined, true)) else {
         return;
     };
     // trust calls: adopt the new key (0), read it back (1, N-17), read the list (2: fails)
@@ -2942,7 +2958,7 @@ fn a_retirement_that_could_not_be_begun_after_the_rotation_pauses_nothing() {
 fn the_pause_is_the_key_records_and_giving_the_retirement_up_lets_writes_continue() {
     // W1 and W3: while the state is set nothing is sealed; abandoning clears it, the old key is trusted again, and the
     // held acceptance goes through (the wiki verifies, so it is confirmed).
-    let Some(f) = fixture("w1-abandon", Sandbox::Unconfined, true) else {
+    let Some(f) = for_retirement(fixture("w1-abandon", Sandbox::Unconfined, true)) else {
         return;
     };
     retire_without_the_record(&f);
@@ -3049,7 +3065,7 @@ fn a_retirement_never_excuses_received_history_that_is_not_verified() {
     // *Explained*, the acceptance confirmed, recovery's `verify` step cleared the flag and the check blamed the retired
     // key. Before 0.60.0 the same history is one more publication-trust finding no retirement recorded, so the wiki
     // is stopped there too: the answer is the same on every prikk.
-    let Some(f) = fixture("retired-received", Sandbox::Unconfined, false) else {
+    let Some(f) = for_retirement(fixture("retired-received", Sandbox::Unconfined, false)) else {
         return;
     };
     retire_the_maintainer_key(&f);
@@ -3126,5 +3142,265 @@ fn a_retirement_never_excuses_received_history_that_is_not_verified() {
         f.prikk_text(&["trust", "maintainer", "list"])
             .contains(&to_retire),
         "the key is still trusted"
+    );
+}
+
+/// A wiki that retired its first maintainer key **on an older prikk** and now runs on prikk 0.66.0 or later (maintenance
+/// P66-4): the stand-in says `prikk 0.65.0` to the signer's version probe while the real prikk (0.66.0 or later) does the
+/// retirement, then stops saying it. `point` is where the retirement stops: `None` for a finished one, or the stop of
+/// [`retirement_stopped_at`].
+fn retired_on_an_older_prikk(tag: &str, point: Option<&str>) -> Option<Fixture> {
+    let real = prikk_probes::prikk_066()?;
+    let f = fixture_on(tag, Sandbox::Unconfined, true, real)?;
+    std::fs::write(f.ctl.join("say---version"), "prikk 0.65.0\n").unwrap();
+    match point {
+        None => {
+            let rotation = f
+                .signer
+                .rotate_keys(
+                    &inklkunn_signer::KeyAuthority::for_tests(),
+                    &f.repo,
+                    inklkunn_signer::OldKey::Retire,
+                )
+                .expect("the rotation, on what the signer takes for prikk 0.65.0");
+            assert!(
+                matches!(rotation.old_key, inklkunn_signer::OldKeyOutcome::Retired),
+                "{rotation:?}"
+            );
+        }
+        Some(point) => retirement_stopped_at(&f, point),
+    }
+    f.uncontrol("say---version");
+    Some(f)
+}
+
+/// The prikk that still writes a wiki made on the running prikk (0.66.0 or later: format 10), in P66-2's words.
+const WRITES_FORMAT_10: &str = "To go on, run prikk 0.63.0 to 0.65.x for this server until inklkunn 0.8.0 converts the wiki (docs/KEYS.md, the retirement section)";
+
+#[test]
+fn on_0_66_0_a_wiki_that_retired_a_key_takes_no_change_says_so_in_inklkunns_words_and_nothing_is_written()
+ {
+    // P66-2, measured end to end: prikk 0.66.0 refuses the seal (after its judgement note, which the signer reads past),
+    // the signer takes its own patch back and puts the worktree back, and the answer is inklkunn's sentence with the
+    // prikk that still writes the wiki. Nothing is queued or sealed, and the proposal stays open.
+    let Some(f) = retired_on_an_older_prikk("p66-frozen", None) else {
+        return;
+    };
+    let before = f.history_len(MAIN);
+    let p = f.prepare(
+        MAIN,
+        vec![file("pages/Edit.md", Some("on 0.66.0\n"))],
+        vec![],
+    );
+    let r = f.signer.accept(&f.wiki, MAIN, &p.token, &p.change);
+    let Err(AcceptError::HistoryNotTrusted(why)) = &r else {
+        panic!("{r:?}");
+    };
+    assert!(
+        why.starts_with("this wiki retired a maintainer key by taking it out of the repository's trust, the way prikk before 0.61.0 needs, and prikk 0.66.0 and later write nothing on history such a key signed (`heads/main`); nothing was lost."),
+        "{why}"
+    );
+    assert!(why.contains(WRITES_FORMAT_10), "{why}");
+    for never in [
+        "trust maintainer add",
+        "maintainer retire",
+        "format upgrade",
+        "add it back",
+        "note: judging",
+    ] {
+        assert!(!why.contains(never), "{never}: {why}");
+    }
+    assert_eq!(f.history_len(MAIN), before, "nothing was sealed");
+    assert_eq!(f.queue_count(), 0, "the refused patch was taken back");
+    assert!(f.worktree_clean(), "the worktree is as it was");
+    assert!(f.seed_dirs().is_empty());
+    // The proposal is kept: asking again is the same answer, not "not pending".
+    let again = f.signer.accept(&f.wiki, MAIN, &p.token, &p.change);
+    assert!(
+        matches!(&again, Err(AcceptError::HistoryNotTrusted(_))),
+        "{again:?}"
+    );
+    assert_eq!(f.queue_count(), 0);
+    // A view is refused the same way, and nothing is made.
+    f.ledger.views.lock().unwrap().insert(
+        "act-p66".into(),
+        ViewCreationFacts {
+            wiki: f.wiki.clone(),
+            name: "heads/draft".into(),
+            from: MAIN.into(),
+            from_block: "b".repeat(64),
+        },
+    );
+    let view = f.signer.create_view(
+        &f.wiki,
+        "heads/draft",
+        MAIN,
+        &ViewCreationAct::new("act-p66"),
+    );
+    assert!(
+        matches!(&view, Err(AcceptError::HistoryNotTrusted(why)) if why.contains(WRITES_FORMAT_10)),
+        "{view:?}"
+    );
+    assert!(
+        !f.prikk_text(&["branch", "list"]).contains("heads/draft"),
+        "no view was made"
+    );
+    // `status` names the same way out, and no retirement is offered here.
+    let status = f
+        .signer
+        .removed_key_history_way_out(&f.repo)
+        .expect("said on 0.66.0");
+    assert!(status.contains(WRITES_FORMAT_10), "{status}");
+    assert!(f.signer.retirement_refused_here(&f.repo).is_some());
+}
+
+#[test]
+fn on_0_66_0_abandoning_a_retirement_whose_key_was_removed_lets_the_wiki_take_changes_again() {
+    // P66-3: abandon stays allowed, and it unfreezes: the old key is trusted again, so prikk 0.66.0 writes on its history.
+    let Some(f) = retired_on_an_older_prikk("p66-abandon", Some("untrust")) else {
+        return;
+    };
+    let before = f.history_len(MAIN);
+    let p = f.prepare(
+        MAIN,
+        vec![file("pages/Edit.md", Some("after the abandon\n"))],
+        vec![],
+    );
+    // Paused while unfinished, as on every prikk (W1) ...
+    let r = f.signer.accept(&f.wiki, MAIN, &p.token, &p.change);
+    assert!(
+        matches!(&r, Err(AcceptError::RetirementUnfinished(_))),
+        "{r:?}"
+    );
+    f.signer
+        .abandon_retirement(
+            &inklkunn_signer::KeyAuthority::for_tests(),
+            &f.repo,
+            &inklkunn_store::MemoryAudit::new(),
+        )
+        .expect("abandon is allowed on 0.66.0");
+    // ... and after the abandon the very same acceptance is sealed and confirmed.
+    f.signer
+        .accept(&f.wiki, MAIN, &p.token, &p.change)
+        .unwrap_or_else(|e| panic!("the wiki takes changes again after the abandon: {e}"));
+    assert_eq!(f.history_len(MAIN), before + 1);
+    assert!(
+        f.signer.removed_key_history_way_out(&f.repo).is_some(),
+        "the running prikk is 0.66.0 or later"
+    );
+}
+
+#[test]
+fn on_0_66_0_finishing_is_refused_while_the_key_is_trusted_and_allowed_once_it_was_removed_where_it_writes_nothing()
+ {
+    // P66-3. With the key still trusted, finishing would remove it: refused before anything is written, naming abandon.
+    let Some(f) = retired_on_an_older_prikk("p66-finish-trusted", Some("record")) else {
+        return;
+    };
+    let key = f
+        .signer
+        .unfinished_retirement(&f.wiki)
+        .unwrap()
+        .expect("unfinished");
+    let trusted = f.signer.trusted_maintainer_ids(&f.repo).unwrap();
+    let r = f
+        .signer
+        .finish_retirement(&inklkunn_signer::KeyAuthority::for_tests(), &f.repo);
+    let Err(inklkunn_signer::SignerError::Refused(why)) = &r else {
+        panic!("{r:?}");
+    };
+    assert!(why.starts_with(&format!("the retirement of key {key} cannot be finished here: a key retirement needs a prikk below 0.66.0")), "{why}");
+    assert!(
+        why.contains(&inklkunn_signer::abandon_retirement_command(&f.wiki))
+            && why.ends_with("; nothing was changed"),
+        "{why}"
+    );
+    assert_eq!(
+        f.signer.trusted_maintainer_ids(&f.repo).unwrap(),
+        trusted,
+        "the key is still trusted"
+    );
+    assert_eq!(f.signer.unfinished_retirement(&f.wiki).unwrap(), Some(key));
+    // Measured: with the key already out of the trust store, the finish only reads the repository (its tips, its trust
+    // list, `verify`) and writes the key record; prikk is written nothing, so it is allowed. The wiki was frozen by the
+    // removal, not by the finish, and stays so.
+    let Some(g) = retired_on_an_older_prikk("p66-finish-removed", Some("untrust")) else {
+        return;
+    };
+    let trusted = g.signer.trusted_maintainer_ids(&g.repo).unwrap();
+    let history = g.history_len(MAIN);
+    let views = g.prikk_text(&["branch", "list"]);
+    let done = g
+        .signer
+        .finish_retirement(&inklkunn_signer::KeyAuthority::for_tests(), &g.repo)
+        .expect("allowed with the key already removed");
+    assert!(!done.removed_now);
+    assert_eq!(
+        g.signer.unfinished_retirement(&g.wiki).unwrap(),
+        None,
+        "finished"
+    );
+    assert_eq!(
+        g.signer.trusted_maintainer_ids(&g.repo).unwrap(),
+        trusted,
+        "no trust was changed"
+    );
+    assert_eq!(g.history_len(MAIN), history, "nothing was sealed");
+    assert_eq!(
+        g.prikk_text(&["branch", "list"]),
+        views,
+        "no view was made or moved"
+    );
+    let p = g.prepare(
+        MAIN,
+        vec![file("pages/Edit.md", Some("after the finish\n"))],
+        vec![],
+    );
+    let r = g.signer.accept(&g.wiki, MAIN, &p.token, &p.change);
+    assert!(
+        matches!(&r, Err(AcceptError::HistoryNotTrusted(why)) if why.contains(WRITES_FORMAT_10)),
+        "{r:?}"
+    );
+    assert_eq!(g.queue_count(), 0);
+}
+
+#[test]
+fn on_0_66_0_the_first_write_after_a_rotation_that_keeps_the_old_key_reads_past_prikks_note_and_is_confirmed()
+ {
+    // P66-1: inklkunn's own rotation changes the trusted keys, so prikk 0.66.0 prints its judgement note before the
+    // next write. A rotation that keeps the old key is not affected by P66-3, and the write is sealed and confirmed.
+    let Some(real) = prikk_probes::prikk_066() else {
+        return;
+    };
+    let Some(f) = fixture_on("p66-note", Sandbox::Unconfined, true, real) else {
+        return;
+    };
+    f.signer
+        .rotate_keys(
+            &inklkunn_signer::KeyAuthority::for_tests(),
+            &f.repo,
+            inklkunn_signer::OldKey::Keep,
+        )
+        .expect("a rotation that keeps the old key is allowed on 0.66.0");
+    // prikk's own seal after the same kind of change prints the note (measured), which the signer reads past.
+    let before = f.history_len(MAIN);
+    let p = f.prepare(
+        MAIN,
+        vec![file("pages/Edit.md", Some("after the rotation\n"))],
+        vec![],
+    );
+    f.signer
+        .accept(&f.wiki, MAIN, &p.token, &p.change)
+        .unwrap_or_else(|e| panic!("the first write after a rotation on 0.66.0: {e}"));
+    assert_eq!(f.history_len(MAIN), before + 1);
+    assert!(f.verify_ok());
+    // A retirement is refused here, and the wiki says nothing of a frozen history: no key is out of its trust.
+    assert!(f.signer.retirement_refused_here(&f.repo).is_some());
+    assert!(
+        f.signer
+            .superseded_keys(&f.wiki)
+            .unwrap()
+            .iter()
+            .all(|k| !k.retired)
     );
 }

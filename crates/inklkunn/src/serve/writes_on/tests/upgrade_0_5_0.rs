@@ -737,6 +737,21 @@ fn the_0_5_0_binary_refuses_a_key_record_of_a_narrowed_unfinished_retirement_and
     let (status, out, err) = world.cli(&retire);
     assert_ne!(status, 0, "the removal failed: {out}{err}");
     world.settings.prikk = real.clone();
+    // P66-3: on prikk 0.66.0 and later the retirement is refused before anything is written, so there is no record of one
+    // for 0.5.0 to read; the floor run tests the rest. **Transitional, deleted by 0.8.0's floor move (P-3).**
+    let refused = err.contains("a key retirement needs a prikk below 0.66.0 until inklkunn 0.8.0");
+    crate::keys::tests::prikk_probes::assert_retirement_refusal_matches(&prikk, refused);
+    if refused {
+        assert!(err.contains("; nothing was changed"), "{err}");
+        assert!(
+            key_record(&world)
+                .pointer("/retiring")
+                .is_none_or(serde_json::Value::is_null)
+        );
+        let (status, out, err) = old_status(&world);
+        assert_eq!(status, 0, "0.5.0 reads the record: {out}{err}");
+        return;
+    }
     assert_eq!(
         key_record(&world).pointer("/retiring/known_keys_only"),
         Some(&serde_json::Value::Bool(true))

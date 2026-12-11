@@ -39,8 +39,10 @@ To build and test (running a server also needs a key store and the operator's se
 [`SECURITY.md`](SECURITY.md) and [`docs/KEYS.md`](docs/KEYS.md)):
 
 ```sh
-# prerequisites: Rust 1.89+, prikk ≥ 0.54.0 on PATH, bubblewrap (bwrap), prlimit (util-linux)
+# prerequisites: Rust 1.89+, prikk 0.54.0 or later on PATH (tested up to 0.66.0), bubblewrap (bwrap), prlimit (util-linux)
 # (a wiki created under prikk 0.57.0 is format 8 and prikk 0.55.0/0.56.0 refuse it: SECURITY.md)
+# (on prikk 0.66.0 and later a key retirement is refused, and a wiki that already retired a key needs a prikk below
+#  0.66.0 until inklkunn 0.8.0: docs/KEYS.md)
 cargo build --workspace --locked
 cargo test --workspace --locked          # prikk-dependent tests self-skip with a visible line without prikk
 ```

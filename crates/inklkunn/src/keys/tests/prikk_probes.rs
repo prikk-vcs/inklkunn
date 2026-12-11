@@ -70,3 +70,18 @@ pub fn prikk_057() -> Option<PathBuf> {
 pub fn assert_reports_block_seals(version_text: &str, expected: bool) {
     assert_eq!(reports_block_seals(version_text), expected);
 }
+
+/// Does `prikk` refuse a key retirement the way inklkunn 0.7.0 makes one (maintenance P66-3: prikk 0.66.0 and later, or
+/// a prikk whose version cannot be read)? The tests of a retirement ask it first, and assert the refusal where it does.
+/// Asserts that inklkunn's answer `refused` (does the signer refuse a key retirement here?) is the one `prikk`'s version
+/// calls for (maintenance P66-3: prikk 0.66.0 and later, or a prikk whose version cannot be read). The tests of a
+/// retirement branch on the product's answer, and this ties that answer to the prikk they run. **Transitional, deleted by
+/// 0.8.0's floor move (P-3).**
+pub fn assert_retirement_refusal_matches(prikk: &std::path::Path, refused: bool) {
+    let running = inklkunn_prikk::probe_version(prikk.as_os_str());
+    assert_eq!(
+        refused,
+        inklkunn_prikk::history_trust::refuses_removed_key_history(running),
+        "the signer's answer on a key retirement does not match prikk {running:?}"
+    );
+}
