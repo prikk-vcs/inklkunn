@@ -994,6 +994,8 @@ impl Signer {
         key: &str,
     ) -> Result<RetireReport, SignerError> {
         let wiki = self.wiki_of(repo)?;
+        // P66-3: before the lock's work begins, and before anything is read or written.
+        self.retirement_allowed_here(repo)?;
         let _held = self.write_lock(&wiki)?;
         let meta = self.store.status(&wiki).map_err(ks)?;
         if let Some(open) = &meta.retiring {
@@ -1037,6 +1039,49 @@ impl Signer {
                 )
             })?;
         self.retire_superseded(repo, &wiki, key, before)
+    }
+
+    /// Refuse a key retirement on a prikk that would stop every change to the wiki after it (P66-3,
+    /// [`retirement_refusal`]): nothing is read but `prikk --version` and the repository's format marker.
+    pub(crate) fn retirement_allowed_here(
+        &self,
+        repo: &std::path::Path,
+    ) -> Result<(), SignerError> {
+        match retirement_refusal(
+            self.writes.prikk_version(),
+            inklkunn_prikk::history_trust::format_of(repo),
+        ) {
+            Some(why) => Err(SignerError::Refused(format!("{why}; nothing was changed"))),
+            None => Ok(()),
+        }
+    }
+
+    /// What `status` says of a wiki whose superseded key is out of the repository's trust, on the running prikk (P66-2):
+    /// the way out where that prikk writes nothing on such history, `None` where it still writes it. **Transitional,
+    /// deleted by 0.8.0's floor move (P-3).**
+    pub fn removed_key_history_way_out(&self, repo: &std::path::Path) -> Option<String> {
+        let running = self.writes.prikk_version();
+        inklkunn_prikk::history_trust::refuses_removed_key_history(running).then(|| {
+            let (major, minor, patch) = inklkunn_prikk::history_trust::REFUSES_REMOVED_KEY_HISTORY;
+            let runs = match running {
+                Some((a, b, c)) => format!("this server runs prikk {a}.{b}.{c}"),
+                None => "this server's prikk did not say its version".to_owned(),
+            };
+            format!(
+                "a key out of the repository's trust signed this wiki's history, and prikk {major}.{minor}.{patch} and later write nothing on such history ({runs}), so this wiki takes no change now; nothing was lost. {}",
+                crate::writes::history_way_out(inklkunn_prikk::history_trust::format_of(repo))
+            )
+        })
+    }
+
+    /// Why a key retirement would be refused here (P66-3), for `status` to say beside a key it could retire; `None` where
+    /// it may go on. The sentence says what is refused and the prikk that retires; the refusals add that nothing was
+    /// changed.
+    pub fn retirement_refused_here(&self, repo: &std::path::Path) -> Option<String> {
+        retirement_refusal(
+            self.writes.prikk_version(),
+            inklkunn_prikk::history_trust::format_of(repo),
+        )
     }
 
     /// The ids of the maintainer keys the repository trusts now (Y2): one read of its trust list, nothing changed.
@@ -1152,6 +1197,17 @@ impl Signer {
         // not list them or because the retirement began so (Y-1), and which of the two is said (Z-1).
         let mut narrowed = Narrowing::of(among.is_some(), retiring.known_keys_only);
         if listing.iter().any(|k| k.key_id == key) {
+            // P66-3: this step does the removal, which prikk 0.66.0 and later would then refuse to write past. Refused
+            // before anything is written; giving the retirement up stays open, and leaves the key trusted.
+            if let Some(why) = retirement_refusal(
+                self.writes.prikk_version(),
+                inklkunn_prikk::history_trust::format_of(repo),
+            ) {
+                return Err(SignerError::Refused(format!(
+                    "the retirement of key {key} cannot be finished here: {why}; or {}; nothing was changed",
+                    abandon_text(&wiki, &key)
+                )));
+            }
             // W2: the removal never happened. Begin again from a repository that verifies, here and now.
             let before = self
                 .verify_before_retirement(repo, &wiki, &key)
@@ -1509,6 +1565,33 @@ fn abandon_text(wiki: &WikiId, key: &str) -> String {
         abandon_retirement_command(wiki),
         retire_command(wiki, key)
     )
+}
+
+/// Why a key retirement is refused on the running prikk (maintenance P66-3), or `None` where it may go on: prikk 0.66.0
+/// and later write nothing on history a key taken out of the repository's trust signed, so a retirement the way inklkunn
+/// 0.7.0 retires one would stop every change to the wiki. `running` is the running prikk's version; **one that could not
+/// be read is refused**, never assumed old. The sentence names the prikk that retires and still writes this wiki, read
+/// from its `format`. **Transitional, deleted by 0.8.0's floor move (P-3).**
+pub fn retirement_refusal(
+    running: Option<inklkunn_prikk::format::Version>,
+    format: Option<u64>,
+) -> Option<String> {
+    use inklkunn_prikk::history_trust::{
+        REFUSES_REMOVED_KEY_HISTORY, refuses_removed_key_history, writing_prikk,
+    };
+    if !refuses_removed_key_history(running) {
+        return None;
+    }
+    let (major, minor, patch) = REFUSES_REMOVED_KEY_HISTORY;
+    let runs = match running {
+        Some((a, b, c)) => format!("this server runs prikk {a}.{b}.{c}"),
+        None => "this server's prikk did not say its version, and a version that cannot be read is not taken to be older"
+            .to_owned(),
+    };
+    Some(format!(
+        "a key retirement needs a prikk below {major}.{minor}.{patch} until inklkunn 0.8.0: prikk {major}.{minor}.{patch} and later write nothing on history a retired key signed, so retiring one now would stop every change to this wiki, and {runs}. To retire a key, run {} for this server (docs/KEYS.md, the retirement section)",
+        writing_prikk(format)
+    ))
 }
 
 /// What the operator can do about the retirement of `key` that is not finished.

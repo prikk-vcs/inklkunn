@@ -121,6 +121,11 @@ impl Signer {
         old_key: OldKey,
     ) -> Result<Rotation, SignerError> {
         let wiki = self.wiki_of(repo)?;
+        // P66-3: a rotation that is to retire the old key is refused on a prikk that would then write nothing on the
+        // wiki, before the lock's work begins and before anything is made. One that keeps the old key is not affected.
+        if matches!(old_key, OldKey::Retire) {
+            self.retirement_allowed_here(repo)?;
+        }
         // Excludes an acceptance on this wiki in this process and in every other (the per-wiki write lock).
         let _held = self.write_lock(&wiki)?;
         let before = self.store.status(&wiki).map_err(ks)?;

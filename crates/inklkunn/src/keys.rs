@@ -1047,6 +1047,9 @@ fn report_superseded(
     // The keys the late-seal check cannot see: before 0.57.0 prikk lists who sealed a block only for the keys it still
     // trusts (Z-b).
     let mut blind: Vec<&str> = Vec::new();
+    // P66-3: where the running prikk refuses a retirement, that is said in place of the command that retires a key.
+    let retirement_refused = signer.retirement_refused_here(repo);
+    let mut out_of_trust = false;
     for k in &keys {
         let is_trusted = trusted
             .as_ref()
@@ -1055,6 +1058,7 @@ fn report_superseded(
         if is_trusted != Some(true) && !sees_every_key {
             blind.push(k.maintainer_key_id.as_str());
         }
+        out_of_trust |= is_trusted == Some(false);
         let _ = writeln!(
             out,
             "superseded maintainer key {} (generation {}, replaced {}, {}{}); the newest block of {} view(s) was recorded then",
@@ -1090,17 +1094,29 @@ fn report_superseded(
         }
         let being_retired = unfinished.as_deref() == Some(k.maintainer_key_id.as_str());
         if is_trusted == Some(true) && !k.retired && !being_retired {
-            let _ = writeln!(
-                out,
-                "  to retire it: `{}`{}",
-                retire_command(&record.id, &k.maintainer_key_id),
-                if unfinished.is_some() {
-                    " (once the unfinished retirement above is finished or given up)"
-                } else {
-                    ""
+            match &retirement_refused {
+                Some(why) => {
+                    let _ = writeln!(out, "  it stays trusted: {why}");
                 }
-            );
+                None => {
+                    let _ = writeln!(
+                        out,
+                        "  to retire it: `{}`{}",
+                        retire_command(&record.id, &k.maintainer_key_id),
+                        if unfinished.is_some() {
+                            " (once the unfinished retirement above is finished or given up)"
+                        } else {
+                            ""
+                        }
+                    );
+                }
+            }
         }
+    }
+    // P66-2: a key out of the repository's trust signed this wiki's history, and the running prikk writes nothing on such
+    // history. The way out is said here once, the same as every refused write says it; never the restore above.
+    if out_of_trust && let Some(way_out) = signer.removed_key_history_way_out(repo) {
+        let _ = writeln!(out, "{way_out}");
     }
     let blindness = if blind.is_empty() {
         String::new()

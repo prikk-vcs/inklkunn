@@ -1247,6 +1247,12 @@ impl Writes {
         )
     }
 
+    /// The running prikk's version (`prikk --version`, bounded and unconfined, as the driver asks it); `None` when it
+    /// could not be read.
+    pub(crate) fn prikk_version(&self) -> Option<inklkunn_prikk::format::Version> {
+        inklkunn_prikk::probe_version(&self.binary)
+    }
+
     /// A read the sequence needs: the repository read-only, no keys in sight.
     fn read(&self, repo: &Path, args: &[&str]) -> Result<Vec<u8>, SignerError> {
         self.run(&Mounts::read(repo, None), Sizing::repo(repo), args)
