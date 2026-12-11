@@ -10,7 +10,7 @@ use std::time::Duration;
 use inklkunn_prikk::sandbox::{CallLimits, Mounts, Run, Sandbox};
 use inklkunn_prikk::storage::{Change, History, HistoryBlock, RepoStatus, Verification};
 use inklkunn_prikk::{
-    FormatError, classify_format_error, parse_report, parse_status, schema, without_lock_wait_lines,
+    FormatError, classify_format_error, parse_report, parse_status, schema, without_leading_notices,
 };
 use serde::Deserialize;
 
@@ -601,7 +601,7 @@ fn outcome(
     if !run.status.success() {
         // Without the lines prikk 0.59.0 prints while it waits for a lock: they come first and are not the refusal.
         let stderr =
-            scrub(without_lock_wait_lines(String::from_utf8_lossy(&run.stderr).trim()).trim());
+            scrub(without_leading_notices(String::from_utf8_lossy(&run.stderr).trim()).trim());
         if let Some(first) = stderr.lines().next()
             && (first.starts_with("bwrap:") || first.starts_with("prlimit:"))
         {
@@ -1058,7 +1058,7 @@ fn report_outcome(
             // prikk 0.60.0 prints this document for a refusal of the format marker too, with the same prose on stderr:
             // what the sentences say is classified before the document's words are taken for the whole of it.
             let stderr =
-                scrub(without_lock_wait_lines(String::from_utf8_lossy(&run.stderr).trim()).trim());
+                scrub(without_leading_notices(String::from_utf8_lossy(&run.stderr).trim()).trim());
             if let Some(e) = format_error(binary, &run, &stderr) {
                 return Err(e);
             }

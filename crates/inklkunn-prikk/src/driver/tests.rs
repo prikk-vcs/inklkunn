@@ -885,6 +885,49 @@ fn prikk_0_59_0s_waiting_line_is_not_part_of_a_refusal_and_its_suffixes_are_the_
     assert!(matches!(e, StorageError::Refused { .. }), "{e:?}");
 }
 
+/// prikk 0.66.0's judgement note before a write (maintenance P66-0, measured on the published binary).
+const NOTE: &str = "note: judging the whole history this write builds on (prikk was upgraded since the last judgement); this takes about 2 seconds for each 10,000 blocks\n";
+
+#[test]
+fn prikk_0_66_0s_judgement_note_is_not_part_of_a_refusal_the_driver_reads() {
+    // P66-1: behind a leading note a refusal is read as if it stood alone, as behind the waiting line: the format
+    // marker, the mismatch, the damaged trust chain, and an ordinary refusal with its own words and nothing of the note.
+    let lost = "error: precondition not met: the format marker .prikk/FORMAT is absent: an `init` did not finish here: `prikk init` finishes it\n";
+    for stderr in [format!("{NOTE}{lost}"), format!("{NOTE}{WAITING}{lost}")] {
+        let e = format_failure(&stderr, Some((0, 66, 0)));
+        assert!(
+            matches!(
+                e,
+                StorageError::FormatMarker {
+                    verb: "tree",
+                    version: None
+                }
+            ),
+            "{e:?}"
+        );
+    }
+    let e = format_failure(
+        &format!("{NOTE}error: unsupported format version: 8\n"),
+        V055,
+    );
+    assert!(
+        matches!(e, StorageError::UnsupportedFormat { version: 8, .. }),
+        "{e:?}"
+    );
+    let e = format_failure(
+        &format!("{NOTE}error: integrity error: the trust chain is damaged (the anchor is lost)\n"),
+        Some((0, 66, 0)),
+    );
+    assert!(e.is_damaged_trust_chain(), "{e:?}");
+    match format_failure(
+        &format!("{NOTE}error: precondition not met: x\n"),
+        Some((0, 66, 0)),
+    ) {
+        StorageError::Refused { message, .. } => assert_eq!(message, "precondition not met: x"),
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn prikks_unsupported_format_sentence_is_a_mismatch_only_where_the_running_prikk_is_known_not_to_read_it()
  {

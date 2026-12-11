@@ -719,9 +719,12 @@ pub const PLAN_LINE_CHARS: usize = 200;
 /// The most lines of an [`UncommitPlan`] kept.
 pub const PLAN_LINES: usize = 40;
 
-/// `error: unknown command: uncommit` on exit 2: a prikk before 0.57.0, which has no such verb.
+/// `error: unknown command: uncommit` on exit 2: a prikk before 0.57.0, which has no such verb. Leading notices prikk
+/// prints before what it has to say ([`inklkunn_prikk::without_leading_notices`]) are not part of it.
 pub fn uncommit_is_unknown(exit_code: Option<i32>, stderr: &str) -> bool {
-    exit_code == Some(2) && stderr.trim() == "error: unknown command: uncommit"
+    exit_code == Some(2)
+        && inklkunn_prikk::without_leading_notices(stderr.trim()).trim()
+            == "error: unknown command: uncommit"
 }
 
 /// Read the stdout of ``prikk uncommit <patch_id> --plan-only``.

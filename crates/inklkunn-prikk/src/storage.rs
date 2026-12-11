@@ -860,34 +860,61 @@ pub fn unsupported_format_version(message: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
-/// `stderr` without the **waiting lines** prikk 0.59.0 prints when a writer waits for a lock, or a ref publication in
-/// flight, whose holder appears to be running (after one second, one line for each it waits for; maintenance M69 (c)):
-/// `waiting for the <what> held by pid <N> (it appears to be running); giving up after <B> s (PRIKK_LOCK_WAIT_SECONDS
-/// sets this)`. They come before the refusal, say nothing about it, and are not part of it: the sentences read from
-/// stderr (the format marker's, `unknown command`, `integrity error`) are matched whole or at their start, so a line
-/// in front would hide them. Only the leading lines of exactly that shape go; the same words later, or inside a longer
-/// line, are the refusal's own and stay. (The signer sets the wait to zero on every call and the read driver's verbs
-/// never wait, so this is for the day a line comes all the same.)
+/// `stderr` without the **leading notices** prikk prints before what a call has to say, which are never part of a
+/// refusal: the sentences read from stderr (the format marker's, `unknown command`, `integrity error`, the closed branch's,
+/// the closed ref's, the untrusted history's) are matched whole or at the start of the first line, so a line in front
+/// would hide them. **Only leading lines of exactly a measured shape go**; the same words later, or inside a longer line,
+/// are the refusal's own and stay. Two shapes, in any order and any number:
 ///
-/// The two suffixes a refusal may carry after the wait, `(waited 5 s: pid <N> still appears to be running)` and `(not
-/// waited: PRIKK_LOCK_WAIT_SECONDS must be a whole number of seconds from 0 to 300, got "<value>")`, are part of a
-/// lock refusal's own sentence: nothing here parses that sentence, and none of the sentences that are parsed ends with
+/// * the **waiting line** prikk 0.59.0 prints when a writer waits for a lock, or a ref publication in flight, whose
+///   holder appears to be running (after one second, one line for each it waits for; maintenance M69 (c)): `waiting for
+///   the <what> held by pid <N> (it appears to be running); giving up after <B> s (PRIKK_LOCK_WAIT_SECONDS sets this)`.
+///   The signer sets the wait to zero on every call and the read driver's verbs never wait, so this is for the day a line
+///   comes all the same;
+/// * the **judgement note** prikk 0.66.0 prints before a write that judges the whole history it builds on (ledger PK-59
+///   (b); maintenance P66-0): `note: judging the whole history this write builds on (<why>); this takes about 2 seconds
+///   for each 10,000 blocks`, `<why>` one of prikk's four reasons ([`JUDGEMENT_REASONS`]). Measured on the published
+///   0.66.0: one line, before the write's refusal **or its success**, the first time after a change of the trusted keys
+///   or an upgrade, and again before every write that was refused (a refused write keeps no judgement).
+///
+/// The two suffixes a lock refusal may carry after the wait, `(waited 5 s: pid <N> still appears to be running)` and `(not
+/// waited: PRIKK_LOCK_WAIT_SECONDS must be a whole number of seconds from 0 to 300, got "<value>")`, are part of the
+/// refusal's own sentence: nothing here parses that sentence, and none of the sentences that are parsed ends with
 /// either, so they are kept for the operator as they are.
-pub fn without_lock_wait_lines(stderr: &str) -> &str {
+pub fn without_leading_notices(stderr: &str) -> &str {
     let mut rest = stderr;
     loop {
         let (line, tail) = match rest.split_once('\n') {
             Some((line, tail)) => (line, tail),
             None => (rest, ""),
         };
-        if !is_lock_wait_line(line) {
+        if !is_lock_wait_line(line) && !is_judgement_note(line) {
             return rest;
         }
         rest = tail;
     }
 }
 
-/// One waiting line, whole (see [`without_lock_wait_lines`]).
+/// The reasons prikk 0.66.0 gives in its judgement note, word for word (see [`without_leading_notices`]). Two were
+/// printed in the measurements (`no earlier judgement is kept here`, on the first write by 0.66.0 in a repository an
+/// older prikk wrote; `the trusted keys changed since the last judgement`, after `trust maintainer add` or `remove`);
+/// the other two are the rest of the set the published binary holds, beside them, in the same sentence.
+pub const JUDGEMENT_REASONS: [&str; 4] = [
+    "no earlier judgement is kept here",
+    "the kept judgement is damaged: a miss, rebuilt on the next write",
+    "the trusted keys changed since the last judgement",
+    "prikk was upgraded since the last judgement",
+];
+
+/// One judgement note, whole (see [`without_leading_notices`]).
+fn is_judgement_note(line: &str) -> bool {
+    line.trim_end()
+        .strip_prefix("note: judging the whole history this write builds on (")
+        .and_then(|rest| rest.strip_suffix("); this takes about 2 seconds for each 10,000 blocks"))
+        .is_some_and(|why| JUDGEMENT_REASONS.contains(&why))
+}
+
+/// One waiting line, whole (see [`without_leading_notices`]).
 fn is_lock_wait_line(line: &str) -> bool {
     let Some(rest) = line.trim_end().strip_prefix("waiting for the ") else {
         return false;

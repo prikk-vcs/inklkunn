@@ -19,7 +19,7 @@ use crate::sandbox::{
 };
 use crate::storage::{
     Change, Diff, ExtractBounds, FileMeta, History, Materialized, Point, RepoStatus, Result,
-    Storage, StorageError, Tree, Unavailable, Verification, Views, without_lock_wait_lines,
+    Storage, StorageError, Tree, Unavailable, Verification, Views, without_leading_notices,
 };
 
 /// The pinned report schemas (RFC 001 D-3): one name per verb. A report naming anything else is refused.
@@ -350,8 +350,9 @@ impl PrikkCli {
                 },
             };
         }
-        // Without the lines prikk 0.59.0 prints while it waits for a lock: they come first and are not the refusal.
-        let stderr = without_lock_wait_lines(String::from_utf8_lossy(&run.stderr).trim())
+        // Without the lines prikk prints before what it has to say (0.59.0 while it waits for a lock, 0.66.0 before it
+        // judges the history a write builds on): they come first and are not the refusal.
+        let stderr = without_leading_notices(String::from_utf8_lossy(&run.stderr).trim())
             .trim()
             .to_owned();
         // A death by signal: on the direct child as a signal, through bwrap (pid 1 of its namespace) as exit

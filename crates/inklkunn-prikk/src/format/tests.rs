@@ -260,7 +260,7 @@ fn the_sentence_for_a_marker_that_is_not_a_number_names_the_file_and_claims_noth
 
 #[test]
 fn only_the_leading_lines_of_exactly_the_waiting_shape_are_taken_out_of_stderr() {
-    use crate::without_lock_wait_lines as strip;
+    use crate::without_leading_notices as strip;
     let waiting = "waiting for the active lock held by pid 4242 (it appears to be running); giving up after 5 s (PRIKK_LOCK_WAIT_SECONDS sets this)";
     let refusal = "error: precondition not met: x";
     // One, several, the other locks prikk names, a bound of a different size, and a last line with no newline.
@@ -1174,5 +1174,51 @@ fn a_mix_of_the_two_advices_or_a_changed_one_is_not_a_marker_error() {
                 "{what} on {running:?}: {said}"
             );
         }
+    }
+}
+
+/// prikk 0.66.0's judgement note, as the published binary printed it before a write (maintenance P66-0).
+const NOTE: &str = "note: judging the whole history this write builds on (the trusted keys changed since the last judgement); this takes about 2 seconds for each 10,000 blocks";
+
+#[test]
+fn prikk_0_66_0s_judgement_note_is_taken_out_only_where_it_leads_and_only_in_its_measured_shape() {
+    use crate::without_leading_notices as strip;
+    let refusal = "error: precondition not met: x";
+    let waiting = "waiting for the active lock held by pid 4242 (it appears to be running); giving up after 5 s (PRIKK_LOCK_WAIT_SECONDS sets this)";
+    // Each of prikk's four reasons; one note, several, and the note beside the waiting line in either order.
+    for why in crate::storage::JUDGEMENT_REASONS {
+        let note = NOTE.replace("the trusted keys changed since the last judgement", why);
+        assert_eq!(strip(&format!("{note}\n{refusal}")), refusal, "{why}");
+        assert_eq!(strip(&format!("{note}\r\n{refusal}")), refusal, "{why}");
+    }
+    assert_eq!(strip(&format!("{NOTE}\n{NOTE}\n{refusal}")), refusal);
+    assert_eq!(strip(&format!("{waiting}\n{NOTE}\n{refusal}")), refusal);
+    assert_eq!(strip(&format!("{NOTE}\n{waiting}\n{refusal}")), refusal);
+    // Before a success there is nothing behind it.
+    assert_eq!(strip(NOTE), "");
+    // Only where it leads: the same words after the refusal stay.
+    let later = format!("{refusal}\n{NOTE}");
+    assert_eq!(strip(&later), later);
+    // Only the measured shape.
+    for (what, line) in [
+        ("a longer line", format!("x {NOTE}")),
+        ("a trailing word", format!("{NOTE} and more")),
+        (
+            "a reason prikk does not give",
+            NOTE.replace(
+                "the trusted keys changed since the last judgement",
+                "a page said so",
+            ),
+        ),
+        (
+            "no reason",
+            NOTE.replace("the trusted keys changed since the last judgement", ""),
+        ),
+        ("another cost", NOTE.replace("2 seconds", "3 seconds")),
+        ("an upper-case word", NOTE.replace("note:", "Note:")),
+        ("an error line", NOTE.replace("note:", "error:")),
+    ] {
+        let said = format!("{line}\n{refusal}");
+        assert_eq!(strip(&said), said, "{what}");
     }
 }
