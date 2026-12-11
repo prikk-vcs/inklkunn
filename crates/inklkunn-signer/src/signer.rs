@@ -201,6 +201,7 @@ fn accept_error(e: SignerError) -> AcceptError {
             AcceptError::CurrentBranchClosed(e.to_string())
         }
         e @ SignerError::ViewClosed { .. } => AcceptError::ViewClosed(e.to_string()),
+        e @ SignerError::HistoryNotTrusted { .. } => AcceptError::HistoryNotTrusted(e.to_string()),
         SignerError::Unavailable(m) => AcceptError::Unavailable(m),
         e @ (SignerError::Damaged(_) | SignerError::TrustChainDamaged(_)) => {
             AcceptError::Unavailable(e.to_string())
@@ -433,6 +434,7 @@ impl Signer {
             SignerError::Refused(_) => AcceptError::Refused(cause_text),
             SignerError::CurrentBranchClosed { .. } => AcceptError::CurrentBranchClosed(cause_text),
             SignerError::ViewClosed { .. } => AcceptError::ViewClosed(cause_text),
+            SignerError::HistoryNotTrusted { .. } => AcceptError::HistoryNotTrusted(cause_text),
             SignerError::CeilingExceeded { verb, bytes } => {
                 AcceptError::CeilingExceeded { verb, bytes }
             }
@@ -480,6 +482,25 @@ impl Signer {
         }
     }
 
+    /// Take back the one patch this acceptance queued, after prikk refused to seal it on history it does not trust
+    /// (P66-2): `true` when exactly one patch was queued, `uncommit` took it back, and nothing is queued after. The queue
+    /// was empty when the sequence began, under the write lock, so the one patch is this acceptance's. prikk keeps what
+    /// it takes back in its recovery log. Anything else is `false`, and the patch is left for recovery.
+    fn take_back_the_one_queued(&self, repo: &Path) -> bool {
+        let Ok(status) = self.writes.status_full(repo) else {
+            return false;
+        };
+        let [only] = status.queue.patches.as_slice() else {
+            return false;
+        };
+        if status.queue.count != 1 || self.writes.uncommit(repo, &only.patch_id).is_err() {
+            return false;
+        }
+        self.writes
+            .status_full(repo)
+            .is_ok_and(|after| after.queue.count == 0 && after.queue.patches.is_empty())
+    }
+
     /// The whole write sequence of an acceptance, with the seeds on disk.
     fn write_sequence(
         &self,
@@ -522,15 +543,25 @@ impl Signer {
         }
         // From here a patch is queued: until the seal succeeds a failure is `Queued`, which recovery completes;
         // after it, a failure is `SealedUnconfirmed`, which must never be retried as a new acceptance.
-        w.seal(repo, seeds, view, plan.change_bytes())
-            .map_err(|e| AcceptError::Queued {
+        if let Err(e) = w.seal(repo, seeds, view, plan.change_bytes()) {
+            // prikk 0.66.0 and later seal nothing on history a removed key signed, now or on any later try (P66-2):
+            // recovery could not seal the patch either, so it is taken back and the worktree put back, and the answer is
+            // the refusal with nothing committed. Where that cannot be done whole, the patch stays queued, as for any
+            // other failed seal.
+            if matches!(e, SignerError::HistoryNotTrusted { .. })
+                && self.take_back_the_one_queued(repo)
+            {
+                return Err(self.restore(repo, applied, &moved, e));
+            }
+            return Err(AcceptError::Queued {
                 step: "seal",
                 ceiling: match &e {
                     SignerError::CeilingExceeded { bytes, .. } => Some(*bytes),
                     _ => None,
                 },
                 detail: e.to_string(),
-            })?;
+            });
+        }
         let unconfirmed = |sealed: Option<SealedChange>, why: Unconfirmed, detail: String| {
             AcceptError::SealedUnconfirmed {
                 sealed,
@@ -719,6 +750,7 @@ fn note_leftover(e: AcceptError) -> AcceptError {
             AcceptError::CurrentBranchClosed(format!("{m}{NOTE}"))
         }
         AcceptError::ViewClosed(m) => AcceptError::ViewClosed(format!("{m}{NOTE}")),
+        AcceptError::HistoryNotTrusted(m) => AcceptError::HistoryNotTrusted(format!("{m}{NOTE}")),
         AcceptError::Unavailable(m) => AcceptError::Unavailable(format!("{m}{NOTE}")),
         AcceptError::WorktreeDirty(m) => AcceptError::WorktreeDirty(format!("{m}{NOTE}")),
         AcceptError::Unclean { queued, detail } => AcceptError::Unclean {

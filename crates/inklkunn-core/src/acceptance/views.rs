@@ -352,6 +352,7 @@ fn failed_word(answer: &Result<(), AcceptError>) -> &'static str {
         Err(AcceptError::CeilingExceeded { .. }) => words::MEMORY_LIMIT,
         Err(AcceptError::CurrentBranchClosed(_)) => words::HISTORY_BLOCKED,
         Err(AcceptError::ViewClosed(_)) => words::VIEW_CLOSED,
+        Err(AcceptError::HistoryNotTrusted(_)) => words::HISTORY_FROZEN,
         Err(AcceptError::Refused(_) | AcceptError::NotPending) => words::REFUSED,
         _ => words::UNAVAILABLE,
     }

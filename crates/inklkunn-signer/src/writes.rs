@@ -62,6 +62,18 @@ pub enum SignerError {
         /// The view, as prikk named it.
         view: String,
     },
+    /// prikk refused to write on a view whose **history holds records signed by a maintainer key the repository no
+    /// longer trusts** (prikk 0.66.0 and later, ledger PK-59; maintenance P66-2): every write to a wiki that retired a key
+    /// the way inklkunn 0.7.0 retires one. Nothing was written by the call that met it. **The text is inklkunn's and names
+    /// the prikk that still writes such a wiki; prikk's advice (to trust the removed key again) is never repeated**: on a
+    /// wiki retired so, it would let the retired key sign again. **Transitional, deleted by 0.8.0's floor move (P-3).**
+    HistoryNotTrusted {
+        /// The view whose history prikk judged, as prikk named it.
+        branch: String,
+        /// The repository's format, as its marker says ([`inklkunn_prikk::history_trust::format_of`]); `None` when it
+        /// could not be read, and then no range is named.
+        format: Option<u64>,
+    },
     /// The call could not run (spawn, a missing tool), or was stopped at its bound. **After a stopped
     /// `commit` the repository's state is not known**: read `log` and `status` before retrying.
     Unavailable(String),
@@ -148,6 +160,9 @@ impl std::fmt::Display for SignerError {
                 f,
                 "the view `{view}` was closed outside inklkunn and takes no more changes; inklkunn closes no branch and opens none again. {WHO_CAN_CLOSE}. Only a server restored from a backup taken before it was closed has the view open"
             ),
+            SignerError::HistoryNotTrusted { branch, format } => {
+                write!(f, "{}", history_not_trusted_sentence(branch, *format))
+            }
             SignerError::Unavailable(m) => write!(f, "the write could not run to completion: {m}"),
             SignerError::Damaged(m) => write!(f, "prikk's output could not be read: {m}"),
             SignerError::TrustChainDamaged(m) => {
@@ -197,6 +212,49 @@ impl std::error::Error for SignerError {}
 /// maintainer key the repository trusts, not the wiki's own**: `prikk trust maintainer add` asks for no existing key
 /// (measured on 0.63.0), so whoever can write the repository's files can adopt theirs.
 const WHO_CAN_CLOSE: &str = "Closing a branch needs a maintainer key this repository trusts, and whoever can write the repository's files can add one of their own: if no one you know closed it, treat this wiki's maintainer key as exposed and the data directory as written by someone else (`docs/KEYS.md`, the compromise runbook; `prikk trust maintainer list` in the repository shows every key it trusts)";
+
+/// What an operator is told when prikk 0.66.0 or later refuses to write on `branch` because a removed key signed its
+/// history (P66-2), with the prikk that still writes this wiki read from its `format`. **Never prikk's advice**: no text
+/// here names `trust maintainer add`, `retire`, `rotate` or `format upgrade` as a way out. **Transitional, deleted by
+/// 0.8.0's floor move (P-3).**
+pub fn history_not_trusted_sentence(branch: &str, format: Option<u64>) -> String {
+    let (major, minor, patch) = inklkunn_prikk::history_trust::REFUSES_REMOVED_KEY_HISTORY;
+    format!(
+        "this wiki retired a maintainer key by taking it out of the repository's trust, the way prikk before 0.61.0 needs, and prikk {major}.{minor}.{patch} and later write nothing on history such a key signed (`{branch}`); nothing was lost. {}",
+        history_way_out(format)
+    )
+}
+
+/// The way out for a wiki that prikk 0.66.0 and later no longer write (P66-2), said the same wherever it is said: the
+/// prikk to run, until inklkunn 0.8.0 converts the wiki. **Transitional, deleted by 0.8.0's floor move (P-3).**
+pub fn history_way_out(format: Option<u64>) -> String {
+    format!(
+        "To go on, run {} for this server until inklkunn 0.8.0 converts the wiki (docs/KEYS.md, the retirement section)",
+        inklkunn_prikk::history_trust::writing_prikk(format)
+    )
+}
+
+/// The view, where `why` is prikk's refusal of a write because the history it builds on holds records the repository
+/// does not trust (prikk 0.66.0, ledger PK-59: `seal`, `branch create --from` and its other writers that build on history;
+/// measured on the published binary, P66-0). prikk types the refusal (`history-not-trusted`) but prints the id nowhere, so
+/// the sentence is read. The refusal's **first line** must be that sentence from its start: `precondition not met: cannot
+/// <what>: the history of <ref> holds records this repository does not trust (`, `<what>` a few lower-case words and a
+/// ref (`seal`, `create heads/<name>`), the ref one word beginning `heads/`. A line that only holds the words somewhere,
+/// or a later line that is the sentence, is not this.
+pub(crate) fn history_not_trusted(why: &str) -> Option<&str> {
+    let rest = why
+        .lines()
+        .next()?
+        .strip_prefix("precondition not met: cannot ")?;
+    let (what, rest) = rest.split_once(": the history of ")?;
+    let (view, _) = rest.split_once(" holds records this repository does not trust (")?;
+    let what_ok = !what.is_empty()
+        && what.len() <= 128
+        && what.split(' ').all(|w| {
+            !w.is_empty() && (w.bytes().all(|b| b.is_ascii_lowercase()) || w.starts_with("heads/"))
+        });
+    (what_ok && view.starts_with("heads/") && !view.contains(char::is_whitespace)).then_some(view)
+}
 
 /// The ids a sealed change leaves behind.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -573,6 +631,18 @@ fn format_error(binary: &std::ffi::OsStr, run: &Run, stderr: &str) -> Option<Sig
     }
 }
 
+/// An untrusted history's refusal with the repository's format read from its marker (P66-2), so the way out names the
+/// prikk that reads it; every other error as it is.
+fn with_format(e: SignerError, repo: Option<&Path>) -> SignerError {
+    match e {
+        SignerError::HistoryNotTrusted { branch, .. } => SignerError::HistoryNotTrusted {
+            branch,
+            format: repo.and_then(inklkunn_prikk::history_trust::format_of),
+        },
+        other => other,
+    }
+}
+
 /// The outcome of a confined call, read in the signer's terms.
 fn outcome(
     binary: &std::ffi::OsStr,
@@ -599,7 +669,8 @@ fn outcome(
         });
     }
     if !run.status.success() {
-        // Without the lines prikk 0.59.0 prints while it waits for a lock: they come first and are not the refusal.
+        // Without the lines prikk prints before what it has to say (0.59.0 while it waits for a lock, 0.66.0 before it
+        // judges the history a write builds on): they come first and are not the refusal.
         let stderr =
             scrub(without_leading_notices(String::from_utf8_lossy(&run.stderr).trim()).trim());
         if let Some(first) = stderr.lines().next()
@@ -624,13 +695,20 @@ fn outcome(
 }
 
 /// prikk's refusal, in the signer's terms: damage where prikk says the trust chain is damaged, the closed current
-/// branch (M0-5) or closed view (M0-8, M0-28) where it says that, and a refusal otherwise.
+/// branch (M0-5) or closed view (M0-8, M0-28) where it says that, the untrusted history (P66-2) where it says that, and a
+/// refusal otherwise.
 fn refused(why: String) -> SignerError {
     if damaged_trust_chain(&why) {
         SignerError::TrustChainDamaged(why)
     } else if let Some(branch) = closed_current_branch(&why) {
         SignerError::CurrentBranchClosed {
             branch: branch.to_owned(),
+        }
+    } else if let Some(view) = history_not_trusted(&why) {
+        // The format is the runner's to read: it knows the repository (see `Writes::run`).
+        SignerError::HistoryNotTrusted {
+            branch: view.to_owned(),
+            format: None,
         }
     } else if let Some(view) = closed_view(&why) {
         SignerError::ViewClosed {
@@ -1101,8 +1179,9 @@ impl Writes {
         args: &[&str],
     ) -> Result<Vec<u8>, SignerError> {
         let name = args.first().copied().unwrap_or("");
+        let repo = size.repo;
         let run = self.run_raw(mounts, size, args)?;
-        outcome(&self.binary, name, run.0, run.1)
+        outcome(&self.binary, name, run.0, run.1).map_err(|e| with_format(e, repo))
     }
 
     /// The run itself, and the ceiling it had.
@@ -1321,7 +1400,7 @@ impl Writes {
     fn read_report(&self, repo: &Path, args: &[&str]) -> Result<Vec<u8>, SignerError> {
         let verb = args.first().copied().unwrap_or("");
         let (run, ceiling) = self.run_raw(&Mounts::read(repo, None), Sizing::repo(repo), args)?;
-        report_outcome(&self.binary, verb, run, ceiling)
+        report_outcome(&self.binary, verb, run, ceiling).map_err(|e| with_format(e, Some(repo)))
     }
 
     /// `prikk status`: the current branch and the unsealed queue.

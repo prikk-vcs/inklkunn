@@ -1403,6 +1403,14 @@ pub const CATALOG: &[Entry] = &[
         "outcome_note.view_closed",
         "This view was closed outside the wiki, so no more changes can be signed into it. Nothing was changed, and the proposal is kept. Tell the person who runs this wiki.",
     ),
+    msg(
+        "outcome.history_frozen",
+        "Not signed: this wiki cannot take changes right now",
+    ),
+    msg(
+        "outcome_note.history_frozen",
+        "Nothing was changed, and the proposal is kept. The person who runs this wiki has been told; once they have put it right, accept the proposal again.",
+    ),
     msg("outcome.unavailable", "Could not be done now"),
     msg(
         "outcome_note.unavailable",
@@ -2411,6 +2419,14 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "views_new.retirement",
         "A change to this wiki's keys is not finished, so nothing new can be made in its history until the person who runs this wiki finishes or gives up that change. Nothing was changed. Tell that person; once it is finished or given up, create the view again.",
+    ),
+    msg(
+        "views_new.frozen_heading",
+        "Not created: this wiki cannot take changes right now",
+    ),
+    msg(
+        "views_new.frozen",
+        "Nothing was changed. The person who runs this wiki has been told; once they have put it right, create the view again.",
     ),
     msg("views_new.failed_heading", "The view was not created"),
     msg(

@@ -135,6 +135,11 @@ pub mod words {
     /// The view was closed outside inklkunn and takes no more changes (maintenance M0-8). Nothing was committed; the
     /// proposal stays as it was.
     pub const VIEW_CLOSED: &str = "view-closed";
+    /// prikk 0.66.0 or later writes nothing on this wiki's history, because a maintainer key that signed it was taken out
+    /// of the repository's trust (inklkunn 0.7.0's retirement; maintenance P66-2): nothing new can be signed until the
+    /// person who runs the wiki runs a prikk that still writes it. Nothing was committed; the proposal stays open.
+    /// **Transitional, deleted by 0.8.0's floor move (P-3).**
+    pub const HISTORY_FROZEN: &str = "history-frozen";
     /// A change to `governance/` is not sound (RFC 006 D-4): refused before the signer is asked; the files and rules are in
     /// the refusal. Nothing was committed and the proposal stays open.
     pub const GOVERNANCE_INVALID: &str = "governance-invalid";
@@ -162,11 +167,11 @@ pub mod words {
 
     /// **Every word an acceptance that ended without its change in the history carries as a failure**: the words of
     /// [`AcceptFailure::Failed`](super::AcceptFailure) (what the signer's answer settles to: [`REFUSED`], [`UNAVAILABLE`],
-    /// [`MEMORY_LIMIT`], [`BUSY`], [`RETIREMENT_UNFINISHED`], [`HISTORY_BLOCKED`] and [`VIEW_CLOSED`]) and [`KNOWLEDGE_INVALID`] (refused before the signer is asked,
+    /// [`MEMORY_LIMIT`], [`BUSY`], [`RETIREMENT_UNFINISHED`], [`HISTORY_BLOCKED`], [`VIEW_CLOSED`] and [`HISTORY_FROZEN`]) and [`KNOWLEDGE_INVALID`] (refused before the signer is asked,
     /// as [`AcceptFailure::KnowledgeInvalid`](super::AcceptFailure)). The API names them in the description of its problem
     /// (`word`), and a test ties this list to the words the signer's answers settle to, so a word added to `settle` is added here
     /// before the tests are green.
-    pub const FAILED: [&str; 8] = [
+    pub const FAILED: [&str; 9] = [
         KNOWLEDGE_INVALID,
         REFUSED,
         UNAVAILABLE,
@@ -175,6 +180,7 @@ pub mod words {
         RETIREMENT_UNFINISHED,
         HISTORY_BLOCKED,
         VIEW_CLOSED,
+        HISTORY_FROZEN,
     ];
 }
 
@@ -703,6 +709,10 @@ pub(crate) fn settle(result: Result<SealedChange, AcceptError>) -> Settled {
         },
         Err(e @ AcceptError::ViewClosed(_)) => Settled::Failed {
             word: words::VIEW_CLOSED,
+            detail: e.to_string(),
+        },
+        Err(e @ AcceptError::HistoryNotTrusted(_)) => Settled::Failed {
+            word: words::HISTORY_FROZEN,
             detail: e.to_string(),
         },
         Err(e @ AcceptError::CeilingExceeded { .. }) => Settled::Failed {

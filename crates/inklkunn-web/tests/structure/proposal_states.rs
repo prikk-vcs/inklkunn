@@ -719,6 +719,7 @@ const OUTCOMES: &[(&str, &str)] = &[
     ("accept-too-large", "too-large"),
     ("accept-knowledge-invalid", "knowledge-invalid"),
     ("accept-retirement-unfinished", "retirement-unfinished"),
+    ("accept-history-frozen", "history-frozen"),
     ("accept-unavailable", "unavailable"),
     ("accept-in-progress", "in-progress"),
     ("accept-nothing-to-change", "nothing-to-change"),
@@ -760,6 +761,7 @@ fn outcome(name: &str) -> AcceptOutcome {
             ]))
         }
         "retirement-unfinished" => AcceptOutcome::Unchanged(Unchanged::RetirementUnfinished),
+        "history-frozen" => AcceptOutcome::Unchanged(Unchanged::HistoryFrozen),
         "unavailable" => AcceptOutcome::Unavailable,
         "in-progress" => AcceptOutcome::InProgress,
         "nothing-to-change" => AcceptOutcome::NothingToChange,

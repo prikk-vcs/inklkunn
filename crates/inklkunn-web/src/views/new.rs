@@ -67,6 +67,9 @@ pub enum ViewOutcome {
     KeysMissing,
     /// A change to the wiki's keys is not finished.
     RetirementUnfinished,
+    /// The wiki cannot take changes now, and the person who runs it has been told (prikk 0.66.0 and later write nothing
+    /// on its history; maintenance P66-2). **Transitional, deleted by 0.8.0's floor move (P-3).**
+    HistoryFrozen,
     /// The history did not accept the view; nothing was changed.
     Failed,
     /// The repository or the records could not be had before anything was changed.
@@ -129,6 +132,11 @@ pub fn render_view_outcome(page: &Page, wiki: &WikiRecord, outcome: &ViewOutcome
             StatusCode::SERVICE_UNAVAILABLE,
             Key::ViewsNewRetirementHeading,
             vec![t.get(Key::ViewsNewRetirement)],
+        ),
+        ViewOutcome::HistoryFrozen => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Key::ViewsNewFrozenHeading,
+            vec![t.get(Key::ViewsNewFrozen)],
         ),
         ViewOutcome::Failed => (
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -578,6 +586,8 @@ fn ended(
             ctx.log(Line::warn(event::VIEWS_CREATION_FAILED).word(field::WORD, word));
             outcome(if *word == inklkunn_core::acceptance::words::UNAVAILABLE {
                 ViewOutcome::Unavailable
+            } else if *word == inklkunn_core::acceptance::words::HISTORY_FROZEN {
+                ViewOutcome::HistoryFrozen
             } else {
                 ViewOutcome::Failed
             })

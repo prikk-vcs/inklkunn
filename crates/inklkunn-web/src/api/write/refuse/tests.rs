@@ -430,6 +430,14 @@ fn a_closed_branch_is_a_failed_acceptance_with_a_word_of_its_own() {
             },
             "view-closed",
         ),
+        (
+            AcceptFailure::Failed {
+                acceptance: AcceptanceId::new(),
+                word: "history-frozen",
+                detail: "`heads/side`".to_owned(),
+            },
+            "history-frozen",
+        ),
     ] {
         let (problem, logged) = failure_problem(failure);
         assert_eq!(problem.code, Code::AcceptanceFailed);

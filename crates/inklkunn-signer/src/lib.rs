@@ -76,7 +76,9 @@ pub use signer::retirement::{
 };
 pub use signer::superseded::{LateSeal, LateSealCheck, SupersededKey};
 pub use signer::{KeyStatus, Signer, SignerConfig};
-pub use writes::{SealedIds, SignerError, WRITE_DEADLINE};
+pub use writes::{
+    SealedIds, SignerError, WRITE_DEADLINE, history_not_trusted_sentence, history_way_out,
+};
 
 /// The rule every path of a change must obey before the signer writes a byte (ASCII, prikk's path rules and caps,
 /// under `pages/`, `attachments/`, `knowledge/` or `governance/` or the manifest), as a pure check: the answer

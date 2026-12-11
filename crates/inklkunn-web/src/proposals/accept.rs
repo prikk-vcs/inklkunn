@@ -89,6 +89,10 @@ pub enum Unchanged {
     /// The proposal's view was closed outside the wiki and takes no more changes (maintenance M0-8). The proposal is
     /// kept.
     ViewClosed,
+    /// The wiki cannot take changes now, and the person who runs it has been told (prikk 0.66.0 and later write
+    /// nothing on its history; maintenance P66-2). The proposal is kept. **Transitional, deleted by 0.8.0's floor move
+    /// (P-3).**
+    HistoryFrozen,
 }
 
 /// What an acceptance can come to (RFC 004 D-12), in the glossary's words.
@@ -287,6 +291,7 @@ pub(crate) fn outcome_of(
                     AcceptOutcome::Unchanged(Unchanged::HistoryBlocked)
                 }
                 accept_words::VIEW_CLOSED => AcceptOutcome::Unchanged(Unchanged::ViewClosed),
+                accept_words::HISTORY_FROZEN => AcceptOutcome::Unchanged(Unchanged::HistoryFrozen),
                 _ => AcceptOutcome::Unavailable,
             }
         }
@@ -446,6 +451,12 @@ pub fn render_accept_outcome(
             StatusCode::CONFLICT,
             Key::OutcomeViewClosed,
             vec![t.get(Key::OutcomeNoteViewClosed)],
+        ),
+        // Asking again helps once the person who runs the wiki has put it right, as for a blocked history.
+        AcceptOutcome::Unchanged(Unchanged::HistoryFrozen) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Key::OutcomeHistoryFrozen,
+            vec![t.get(Key::OutcomeNoteHistoryFrozen)],
         ),
         AcceptOutcome::InProgress => (
             StatusCode::SERVICE_UNAVAILABLE,

@@ -82,6 +82,12 @@ fn a_branch_closed_outside_the_wiki_has_words_of_its_own_on_the_page_and_in_the_
             Unchanged::HistoryBlocked,
             "word=history-blocked",
         ),
+        // P66-2: no prikk version and no word about keys reaches the page or the line.
+        (
+            failed(accept_words::HISTORY_FROZEN),
+            Unchanged::HistoryFrozen,
+            "word=history-frozen",
+        ),
     ] {
         let logged = Mutex::new(Vec::new());
         let log = |line: Line| logged.lock().unwrap().push(line.render_for(None));

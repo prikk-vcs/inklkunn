@@ -16,6 +16,7 @@ pub mod cost;
 pub mod counters;
 pub mod driver;
 pub mod format;
+pub mod history_trust;
 mod log_kind;
 pub mod sandbox;
 pub mod storage;

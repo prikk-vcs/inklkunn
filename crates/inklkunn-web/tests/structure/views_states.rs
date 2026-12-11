@@ -559,6 +559,7 @@ const OUTCOMES: &[(&str, &str, &str)] = &[
         "retirement",
         "views-outcome-retirement",
     ),
+    ("views-outcome-frozen", "frozen", "views-outcome-frozen"),
     ("views-outcome-failed", "failed", "views-outcome-failed"),
     (
         "views-outcome-unavailable",
@@ -583,6 +584,7 @@ fn outcome(name: &str) -> ViewOutcome {
         "recovery" => ViewOutcome::NeedsRecovery,
         "too-many" => ViewOutcome::TooMany { bound: 100 },
         "retirement" => ViewOutcome::RetirementUnfinished,
+        "frozen" => ViewOutcome::HistoryFrozen,
         "failed" => ViewOutcome::Failed,
         "unavailable" => ViewOutcome::Unavailable,
         "uncertain" => ViewOutcome::Uncertain,

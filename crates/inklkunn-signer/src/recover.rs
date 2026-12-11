@@ -216,6 +216,10 @@ impl From<SignerError> for RecoverError {
             e @ (SignerError::CurrentBranchClosed { .. } | SignerError::ViewClosed { .. }) => {
                 RecoverError::Unavailable(e.to_string())
             }
+            // inklkunn's own sentence with the way out (P66-2): what recovery was to seal stays queued.
+            e @ SignerError::HistoryNotTrusted { .. } => RecoverError::Unavailable(format!(
+                "{e}; what was queued stays queued, and recovery seals it once a prikk that writes this wiki runs"
+            )),
             SignerError::CeilingExceeded { verb, bytes } => {
                 RecoverError::CeilingExceeded { verb, bytes }
             }

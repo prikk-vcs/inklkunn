@@ -2137,3 +2137,194 @@ fn only_prikks_refusal_of_a_write_to_a_closed_ref_is_a_closed_ref_and_it_is_said
         assert_eq!(closed_ref(other), None, "{other}");
     }
 }
+
+/// prikk 0.66.0's judgement note before a write, as the published binary printed it (maintenance P66-0).
+const NOTE: &str = "note: judging the whole history this write builds on (the trusted keys changed since the last judgement); this takes about 2 seconds for each 10,000 blocks\n";
+
+/// prikk 0.66.0's refusal of `seal` on history a removed key signed, its first line as measured (P66-0).
+const SEAL_REFUSED: &str = "error: precondition not met: cannot seal: the history of heads/main holds records this repository does not trust (9 finding(s); the first, PRIKK-TRUST-PUBLICATION-UNTRUSTED: ref-state 3efeb4459506b75a0da36e480232b07b70099efcccc8917e4a6463ec7807db0e has no trusted MAINTAINER signature). Ways out: if the key was removed by mistake, or its holder simply left, add it back (`prikk trust maintainer add`) and `prikk trust maintainer retire` it, which keeps what it signed and refuses what it signs next, then run the command again; if the key was compromised, leave heads/main as it is: no block of heads/main is free of that work.\n";
+
+#[test]
+fn only_prikks_refusal_over_untrusted_history_is_read_as_it_and_from_the_start_of_its_first_line() {
+    // P66-2: the sentence, measured on 0.66.0 for `seal` and `branch create --from`; prikk types it but prints no id.
+    let refusal = SEAL_REFUSED.trim().trim_start_matches("error: ");
+    assert_eq!(history_not_trusted(refusal), Some("heads/main"));
+    let create = refusal.replace("cannot seal: ", "cannot create heads/v2: ");
+    assert_eq!(history_not_trusted(&create), Some("heads/main"));
+    let view = refusal.replace(
+        "cannot seal: the history of heads/main",
+        "cannot seal: the history of heads/v1",
+    );
+    assert_eq!(history_not_trusted(&view), Some("heads/v1"));
+    for (what, other) in [
+        ("a later line", format!("precondition not met: x\n{refusal}")),
+        ("inside a line", format!("x {refusal}")),
+        ("no `cannot`", refusal.replace("cannot seal: ", "")),
+        ("a ref that is not a branch", refusal.replace("history of heads/main", "history of tags/v1")),
+        ("a ref of two words", refusal.replace("history of heads/main", "history of heads/a b")),
+        ("an upper-case action", refusal.replace("cannot seal: ", "cannot Seal: ")),
+        ("an action naming a path", refusal.replace("cannot seal: ", "cannot write /etc/x: ")),
+        ("other words after the ref", refusal.replace("holds records this repository does not trust (", "holds records (")),
+        ("the closed-ref sentence", "precondition not met: heads/side is closed; `prikk branch reopen heads/side` opens it again".to_owned()),
+    ] {
+        assert_eq!(history_not_trusted(&other), None, "{what}: {other}");
+    }
+}
+
+#[test]
+fn untrusted_history_is_said_in_inklkunns_words_with_the_prikk_that_still_writes_the_wiki_and_never_prikks_advice()
+ {
+    // P66-2: what it is, that nothing was lost, and the way out from the wiki's format; never prikk's advice.
+    let said = |format: Option<u64>| {
+        SignerError::HistoryNotTrusted {
+            branch: "heads/main".to_owned(),
+            format,
+        }
+        .to_string()
+    };
+    for (format, range) in [
+        (Some(7), "run prikk 0.54.0 to 0.65.x for this server"),
+        (Some(10), "run prikk 0.63.0 to 0.65.x for this server"),
+    ] {
+        let text = said(format);
+        assert!(
+            text.starts_with("this wiki retired a maintainer key by taking it out of the repository's trust, the way prikk before 0.61.0 needs, and prikk 0.66.0 and later write nothing on history such a key signed (`heads/main`); nothing was lost."),
+            "{text}"
+        );
+        assert!(text.contains(range), "{text}");
+        assert!(
+            text.contains("until inklkunn 0.8.0 converts the wiki"),
+            "{text}"
+        );
+        assert!(text.contains("docs/KEYS.md"), "{text}");
+    }
+    let unknown = said(None);
+    assert!(unknown.contains("no range is named"), "{unknown}");
+    for text in [said(Some(7)), said(Some(10)), unknown] {
+        for never in [
+            "trust maintainer add",
+            "maintainer retire",
+            "`retire`",
+            "rotate",
+            "format upgrade",
+            "add it back",
+            "prikk refused",
+        ] {
+            assert!(!text.contains(never), "{never}: {text}");
+        }
+    }
+}
+
+#[test]
+fn every_first_line_classifier_reads_its_sentence_behind_prikk_0_66_0s_leading_note() {
+    // P66-1: the note leads a write's refusal on 0.66.0; behind it every sentence the signer reads by its first line is
+    // read as if it stood alone (and behind the waiting line too, in either order).
+    let waiting = "waiting for the active lock held by pid 4242 (it appears to be running); giving up after 5 s (PRIKK_LOCK_WAIT_SECONDS sets this)\n";
+    let read =
+        |stderr: &str| outcome(no_binary(), "seal", run_of(1 << 8, stderr), 1 << 30).unwrap_err();
+    for lead in [
+        NOTE.to_owned(),
+        format!("{NOTE}{NOTE}"),
+        format!("{waiting}{NOTE}"),
+        format!("{NOTE}{waiting}"),
+    ] {
+        assert_eq!(
+            read(&format!("{lead}{SEAL_REFUSED}")),
+            SignerError::HistoryNotTrusted {
+                branch: "heads/main".to_owned(),
+                format: None
+            },
+            "{lead}"
+        );
+        assert_eq!(
+            read(&format!(
+                "{lead}error: precondition not met: .prikk/current-branch names heads/side, which is closed; x\n"
+            )),
+            SignerError::CurrentBranchClosed {
+                branch: "heads/side".to_owned()
+            },
+            "{lead}"
+        );
+        assert_eq!(
+            read(&format!(
+                "{lead}error: precondition not met: heads/side is closed; switch to an open branch\n"
+            )),
+            SignerError::ViewClosed {
+                view: "heads/side".to_owned()
+            },
+            "{lead}"
+        );
+        assert_eq!(
+            read(&format!(
+                "{lead}error: precondition not met: heads/side is closed; `prikk branch reopen heads/side` opens it again\n"
+            )),
+            SignerError::ViewClosed {
+                view: "heads/side".to_owned()
+            },
+            "{lead}"
+        );
+        assert!(
+            matches!(
+                read(&format!("{lead}error: integrity error: the trust chain is damaged (the anchor is lost)\n")),
+                SignerError::TrustChainDamaged(m) if m.starts_with("integrity error: the trust chain is damaged (")
+            ),
+            "{lead}"
+        );
+        // An ordinary refusal carries its own words and nothing of the lines before it.
+        assert_eq!(
+            read(&format!(
+                "{lead}error: precondition not met: the active lock is held by pid 4242\n"
+            )),
+            SignerError::Refused(
+                "precondition not met: the active lock is held by pid 4242".to_owned()
+            ),
+            "{lead}"
+        );
+        // prikk's `unknown command` (the floor's answer to `uncommit`).
+        assert!(
+            crate::recover::text::uncommit_is_unknown(
+                Some(2),
+                &format!("{lead}error: unknown command: uncommit\n")
+            ),
+            "{lead}"
+        );
+    }
+    // The format marker's sentences, which need the running prikk's version: a lost marker names no number on any.
+    let new = VersionOnly::new("note", "0.66.0");
+    let lost = "error: precondition not met: the format marker .prikk/FORMAT is absent: an `init` did not finish here: `prikk init` finishes it\n";
+    let e = outcome(
+        &new.binary(),
+        "commit",
+        run_of(1 << 8, &format!("{NOTE}{lost}")),
+        1 << 30,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(e, SignerError::FormatMarker { version: None }),
+        "{e:?}"
+    );
+    let old = VersionOnly::new("note-old", "0.55.0");
+    let e = outcome(
+        &old.binary(),
+        "commit",
+        run_of(
+            1 << 8,
+            &format!("{NOTE}error: unsupported format version: 8\n"),
+        ),
+        1 << 30,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(e, SignerError::UnsupportedFormat { version: 8 }),
+        "{e:?}"
+    );
+    // The note's words after the refusal are the refusal's, and a note of another shape is not taken out.
+    let e = read(&format!("{SEAL_REFUSED}{NOTE}"));
+    assert!(matches!(e, SignerError::HistoryNotTrusted { .. }), "{e:?}");
+    let near = NOTE.replace("2 seconds", "3 seconds");
+    let e = read(&format!("{near}{SEAL_REFUSED}"));
+    assert!(
+        matches!(&e, SignerError::Refused(m) if m.starts_with("note: judging")),
+        "{e:?}"
+    );
+}

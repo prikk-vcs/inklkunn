@@ -1485,6 +1485,14 @@ pub const CATALOG: &[Entry] = &[
         "outcome_note.view_closed",
         "このビューは Wiki を通さずに閉じられたため、これ以上の変更に署名することはできません。何も変更しておらず、提案はそのまま保たれています。この Wiki を運営している人にお知らせください。",
     ),
+    msg(
+        "outcome.history_frozen",
+        "署名されませんでした: この Wiki は現在、変更を受け付けられません",
+    ),
+    msg(
+        "outcome_note.history_frozen",
+        "何も変更しておらず、提案はそのまま保たれています。この Wiki を運営している人には知らされています。対応が済んだら、もう一度この提案を受け入れてください。",
+    ),
     msg("outcome.unavailable", "今は実行できません"),
     msg(
         "outcome_note.unavailable",
@@ -2491,6 +2499,14 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "views_new.retirement",
         "この Wiki の鍵の更新作業が完了していないため、この Wiki を運営している人がその作業を完了するか取りやめるまで、履歴に新しいものを作れません。何も変更していません。その人にお知らせください。完了または取りやめの後に、もう一度ビューを作成してください。",
+    ),
+    msg(
+        "views_new.frozen_heading",
+        "作成されませんでした: この Wiki は現在、変更を受け付けられません",
+    ),
+    msg(
+        "views_new.frozen",
+        "何も変更していません。この Wiki を運営している人には知らされています。対応が済んだら、もう一度ビューを作成してください。",
     ),
     msg("views_new.failed_heading", "ビューは作成されませんでした"),
     msg(

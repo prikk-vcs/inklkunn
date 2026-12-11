@@ -275,6 +275,11 @@ pub enum AcceptError {
     /// **The view was closed outside inklkunn** (maintenance M0-8): it takes no more changes. Nothing was committed.
     /// The text is inklkunn's, for operators.
     ViewClosed(String),
+    /// **prikk 0.66.0 or later writes nothing on this wiki's history**, because a maintainer key that signed it was taken
+    /// out of the repository's trust (inklkunn 0.7.0's retirement; ledger PK-59, maintenance P66-2). Nothing was
+    /// committed, and the proposal stays open. The text is inklkunn's, for operators, and names the prikk that still
+    /// writes the wiki. **Transitional, deleted by 0.8.0's floor move (P-3).**
+    HistoryNotTrusted(String),
 }
 
 impl std::fmt::Display for AcceptError {
@@ -354,7 +359,8 @@ impl std::fmt::Display for AcceptError {
             ),
             AcceptError::RetirementUnfinished(m)
             | AcceptError::CurrentBranchClosed(m)
-            | AcceptError::ViewClosed(m) => write!(f, "refused, nothing committed: {m}"),
+            | AcceptError::ViewClosed(m)
+            | AcceptError::HistoryNotTrusted(m) => write!(f, "refused, nothing committed: {m}"),
         }
     }
 }

@@ -360,6 +360,11 @@ fn each_failure_before_the_commit_has_its_own_word() {
             AcceptError::ViewClosed("closed".to_owned()),
             words::VIEW_CLOSED,
         ),
+        // P66-2: a wiki whose history prikk 0.66.0 will not write on is said for what it is, never *refused*.
+        (
+            AcceptError::HistoryNotTrusted("run prikk 0.54.0 to 0.65.x".to_owned()),
+            words::HISTORY_FROZEN,
+        ),
     ];
     for (answer, word) in cases {
         let (rig, maintainer, _m, _a, _aid, p) = rig_with_proposal();
@@ -395,6 +400,7 @@ fn the_list_of_failure_words_is_every_word_a_failed_acceptance_answers() {
         AcceptError::RetirementUnfinished(String::new()),
         AcceptError::CurrentBranchClosed(String::new()),
         AcceptError::ViewClosed(String::new()),
+        AcceptError::HistoryNotTrusted(String::new()),
     ];
     let mut said: Vec<&str> = signer
         .into_iter()
