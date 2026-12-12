@@ -443,8 +443,12 @@ impl World {
         .unwrap();
     }
 
-    /// A rebuild act of the seeded wiki, recorded.
-    fn record(&self, id: &str, blocks: usize) -> RebuildAct {
+    /// A rebuild act of the seeded wiki, recorded: it will seal the 18 blocks the seed names.
+    fn record(&self, id: &str) -> RebuildAct {
+        self.record_of(id, (1..=18).map(old).collect())
+    }
+
+    fn record_of(&self, id: &str, blocks: Vec<String>) -> RebuildAct {
         let act = RebuildAct {
             id: id.to_owned(),
             wiki: self.wiki.clone(),
@@ -452,9 +456,10 @@ impl World {
             repo_name: "wiki.rebuild".to_owned(),
             keys_name: "wiki.key.rebuild".to_owned(),
             created_at: 5,
-            blocks: (0..blocks)
-                .map(|n| RebuildBlock {
-                    old_block: old(u64::try_from(n).unwrap() + 1),
+            blocks: blocks
+                .into_iter()
+                .map(|old_block| RebuildBlock {
+                    old_block,
                     message: "a message".to_owned(),
                     change_digest: DIGEST.to_owned(),
                 })
@@ -509,29 +514,39 @@ fn columns(conn: &Connection, table: &str) -> Vec<String> {
         .unwrap()
 }
 
-/// Every cell of every table, as `table.column=value`, sorted.
-fn dump(conn: &Connection) -> Vec<String> {
+/// Every row of every table, as `table|column=value|…`.
+fn rows(conn: &Connection) -> Vec<String> {
     let mut out = Vec::new();
     for table in tables(conn) {
         if table == "search_fts" {
             continue;
         }
-        for column in columns(conn, &table) {
-            let mut statement = conn
-                .prepare(&format!(
-                    "SELECT CAST({column} AS TEXT) FROM {table} WHERE {column} IS NOT NULL"
-                ))
-                .unwrap();
-            let values = statement
-                .query_map([], |r| r.get::<_, String>(0))
-                .unwrap()
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .unwrap();
-            out.extend(values.into_iter().map(|v| format!("{table}.{column}={v}")));
-        }
+        let names = columns(conn, &table);
+        let select: Vec<String> = names
+            .iter()
+            .map(|c| format!("'|{c}=' || COALESCE(CAST({c} AS TEXT), '')"))
+            .collect();
+        let mut statement = conn
+            .prepare(&format!("SELECT {} FROM {table}", select.join(" || ")))
+            .unwrap();
+        let found = statement
+            .query_map([], |r| r.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        out.extend(found.into_iter().map(|r| format!("{table}{r}")));
     }
     out.sort();
     out
+}
+
+/// The rows of a seeded wiki: those that name it, or an id the seed suffixed for it.
+fn rows_of(conn: &Connection, wiki: &WikiId, k: &str) -> Vec<String> {
+    let (id, suffix) = (wiki.to_string(), format!("-{k}|"));
+    rows(conn)
+        .into_iter()
+        .filter(|r| r.contains(&id) || format!("{r}|").contains(&suffix))
+        .collect()
 }
 
 fn schema(conn: &Connection) -> Vec<(String, String, String)> {
@@ -575,7 +590,7 @@ fn a_store_stays_at_19_until_a_run_writes_and_reads_of_version_20_answer_as_for_
     // Opening again, as every path but a run does, leaves it at 19.
     drop(SqliteStore::open(&world.db()).unwrap());
     assert_eq!(world.version(), "19");
-    world.record("act-1", 2);
+    world.record("act-1");
     assert_eq!(world.version(), "20");
     // A store at 20 opens, and an older build would refuse it by its number.
     let again = SqliteStore::open(&world.db()).unwrap();
@@ -604,7 +619,7 @@ fn a_backup_of_a_version_20_store_is_checked_against_a_fresh_version_20_store() 
     let (nineteen, version) = copy("19.sqlite");
     assert_eq!(version, 19);
     inklkunn_store::backup::check_untrusted(&nineteen).unwrap();
-    world.record("act-1", 1);
+    world.record("act-1");
     let (twenty, version) = copy("20.sqlite");
     assert_eq!(version, 20);
     inklkunn_store::backup::check_untrusted(&twenty).unwrap();
@@ -620,7 +635,7 @@ fn a_backup_of_a_version_20_store_is_checked_against_a_fresh_version_20_store() 
 fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_text() {
     // A column added later fails here until it joins one of the lists (RFC 013 criterion 5).
     let world = World::new("rm-columns");
-    world.record("act-1", 1);
+    world.record("act-1");
     let conn = world.raw();
     // Columns that hold neither a block id nor text a person wrote: ids, numbers, times, fixed words, names of views,
     // paths and accounts' own data (which an account deletion clears, RFC 013 D-9).
@@ -726,37 +741,31 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
 fn a_rewrite_moves_every_block_id_keeps_the_triggers_and_leaves_an_unnamed_hide_hiding() {
     let world = World::new("rm-rewrite");
     world.seed(&world.other, "b", "another wiki's words");
-    world.record("act-1", 3);
+    world.record("act-1");
     let conn = world.raw();
-    let other_before: Vec<String> = dump(&conn)
-        .into_iter()
-        .filter(|c| c.contains("another wiki"))
-        .collect();
+    let other_before = rows_of(&conn, &world.other, "b");
+    assert!(other_before.len() >= 17, "{other_before:?}");
     let schema_before = schema(&conn);
-    let rows = world
+    let changed = world
         .store
         .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
         .unwrap();
-    assert!(rows >= 17, "{rows}");
+    assert!(changed >= 17, "{changed}");
     assert_eq!(
         schema(&conn),
         schema_before,
         "tables and triggers as they were"
     );
-
-    // No old id stays for this wiki, but where the record of the act and of the move keep it.
-    let other_seeded = dump(&conn);
-    for n in 1..=18 {
-        let leftover: Vec<&String> = other_seeded
-            .iter()
-            .filter(|c| c.contains(&old(n)))
-            .filter(|c| {
-                !c.starts_with("block_moves.old_block=")
-                    && !c.starts_with("rebuild_blocks.old_block=")
-            })
-            .collect();
-        // The other wiki holds the same ids and keeps them: one place each at most.
-        assert!(leftover.len() <= 2, "{n}: {leftover:?}");
+    // The other wiki's rows, which held the very same ids, are untouched in every column.
+    assert_eq!(rows_of(&conn, &world.other, "b"), other_before);
+    // No old id stays for this wiki, but where the map keeps it.
+    for row in rows_of(&conn, &world.wiki, "a") {
+        for n in 1..=18 {
+            assert!(
+                !row.contains(&old(n)) || row.starts_with("block_moves|"),
+                "{n}: {row}"
+            );
+        }
     }
     let mine = |sql: &str| -> String {
         conn.query_row(sql, rusqlite::params![world.wiki.as_str()], |r| r.get(0))
@@ -846,12 +855,6 @@ fn a_rewrite_moves_every_block_id_keeps_the_triggers_and_leaves_an_unnamed_hide_
             .unwrap()
             .is_empty()
     );
-    // The other wiki's rows are as they were.
-    let other_after: Vec<String> = dump(&conn)
-        .into_iter()
-        .filter(|c| c.contains("another wiki"))
-        .collect();
-    assert_eq!(other_after, other_before);
     // The map, the generation, the phase and the record of rows.
     assert_eq!(
         world.store.moved_block(&world.wiki, &old(1)).unwrap(),
@@ -898,16 +901,21 @@ fn a_rewrite_moves_every_block_id_keeps_the_triggers_and_leaves_an_unnamed_hide_
 #[test]
 fn a_second_removal_moves_the_map_so_a_lookup_is_one_step() {
     let world = World::new("rm-twice");
-    world.record("act-1", 1);
+    world.record("act-1");
     world
         .store
         .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
         .unwrap();
+    // After the rewrite there is no going back.
+    assert_eq!(
+        world.store.end_rebuild("act-1", RebuildEnd::Abandoned, 7),
+        Err(StoreError::StateChanged)
+    );
     world
         .store
         .end_rebuild("act-1", RebuildEnd::Finished, 7)
         .unwrap();
-    world.record("act-2", 1);
+    world.record_of("act-2", (1..=18).map(new).collect());
     let mut second = world.rewrite_of("act-2");
     let newer = |n: u64| format!("{:064x}", 0x2000 + n);
     second.blocks = (1..=18).map(|n| (new(n), newer(n))).collect();
@@ -926,11 +934,12 @@ fn a_second_removal_moves_the_map_so_a_lookup_is_one_step() {
 #[test]
 fn a_rewrite_that_does_not_commit_leaves_the_store_as_it_was_and_its_triggers_standing() {
     let world = World::new("rm-kill");
-    world.record("act-1", 1);
+    world.seed(&world.other, "b", "another wiki's words");
+    world.record("act-1");
     let conn = world.raw();
-    let (cells, objects) = (dump(&conn), schema(&conn));
+    let (cells, objects) = (rows(&conn), schema(&conn));
     let same = |why: &str| {
-        assert_eq!(dump(&conn), cells, "{why}");
+        assert_eq!(rows(&conn), cells, "{why}");
         assert_eq!(schema(&conn), objects, "{why}");
     };
     // The plan no longer holds: asked inside the transaction, with the write lock held.
@@ -969,6 +978,19 @@ fn a_rewrite_that_does_not_commit_leaves_the_store_as_it_was_and_its_triggers_st
             key: vec![world.wiki.to_string()],
             value: REMOVED_TEXT.to_owned(),
         },
+        // Another wiki's rows, by their real keys.
+        Redaction {
+            table: "proposals",
+            column: "summary",
+            key: vec!["proposal-b".to_owned()],
+            value: REMOVED_TEXT.to_owned(),
+        },
+        Redaction {
+            table: "proposal_comments",
+            column: "body",
+            key: vec!["comment-b".to_owned()],
+            value: REMOVED_TEXT.to_owned(),
+        },
     ] {
         let mut rewrite = world.rewrite_of("act-1");
         rewrite.redactions = vec![
@@ -983,6 +1005,36 @@ fn a_rewrite_that_does_not_commit_leaves_the_store_as_it_was_and_its_triggers_st
         assert!(world.store.rewrite_for_removal(&rewrite, &|| true).is_err());
         same("a redaction that names nothing");
     }
+    // Another wiki's draft.
+    let mut rewrite = world.rewrite_of("act-1");
+    rewrite.contents = vec![ContentRedaction {
+        proposal: "proposal-b".to_owned(),
+        revision: None,
+        content: revision(&old(17), REMOVED_TEXT),
+    }];
+    assert!(world.store.rewrite_for_removal(&rewrite, &|| true).is_err());
+    same("another wiki's draft");
+    // A map that leaves out a block the act records, or names one it does not.
+    for blocks in [
+        (1..=17).map(|n| (old(n), new(n))).collect(),
+        (1..=19).map(|n| (old(n), new(n))).collect(),
+        Vec::new(),
+    ] {
+        let mut rewrite = world.rewrite_of("act-1");
+        rewrite.blocks = blocks;
+        assert!(world.store.rewrite_for_removal(&rewrite, &|| true).is_err());
+        same("not the act's blocks");
+    }
+    // The rewrite's phase is its own, and a run is not finished before it.
+    assert_eq!(
+        world.store.record_rebuild_phase("act-1", 3, 7),
+        Err(StoreError::StateChanged)
+    );
+    assert_eq!(
+        world.store.end_rebuild("act-1", RebuildEnd::Finished, 7),
+        Err(StoreError::StateChanged)
+    );
+    same("phase 3 and an end by hand");
     // Block ids that are not one new id for each old one.
     for blocks in [
         vec![(old(1), new(1)), (old(2), new(1))],
@@ -1010,7 +1062,7 @@ fn a_rewrite_that_does_not_commit_leaves_the_store_as_it_was_and_its_triggers_st
 #[test]
 fn redactions_change_the_named_cells_and_are_listed_without_the_old_text() {
     let world = World::new("rm-redact");
-    world.record("act-1", 1);
+    world.record("act-1");
     let mut rewrite = world.rewrite_of("act-1");
     let cell = |table, column, key: &[&str], value: &str| Redaction {
         table,
@@ -1087,8 +1139,11 @@ fn holds(path: &Path, needle: &str) -> bool {
         .is_ok_and(|bytes| bytes.windows(needle.len()).any(|w| w == needle.as_bytes()))
 }
 
+/// **What the run itself frees, and no more.** SQLite keeps what was freed earlier, by connections without
+/// `secure_delete`, and copies it leaves when it balances its pages: only `VACUUM` clears those, and D-6 rules it out. The
+/// seeding connection here sets `secure_delete`, so this test says nothing of such residue (raised for a ruling).
 #[test]
-fn planted_text_is_gone_from_the_file_and_the_write_ahead_log_after_the_checkpoint() {
+fn what_the_run_frees_is_gone_from_the_file_and_the_write_ahead_log_after_the_checkpoint() {
     const PLANTED: &str = "PLANTEDMARKERZQX";
     // As long as a reason may be; and a draft and a derived page long enough to spill into pages of their own, which the
     // rewrite frees.
@@ -1122,7 +1177,7 @@ fn planted_text_is_gone_from_the_file_and_the_write_ahead_log_after_the_checkpoi
         holds(&world.db(), PLANTED) || holds(&world.db().with_extension("sqlite-wal"), PLANTED),
         "the text is there to begin with"
     );
-    world.record("act-1", 1);
+    world.record("act-1");
     let mut rewrite = world.rewrite_of("act-1");
     let cells = |table: &'static str, column: &'static str, key: &str| Redaction {
         table,
@@ -1183,7 +1238,7 @@ fn planted_text_is_gone_from_the_file_and_the_write_ahead_log_after_the_checkpoi
 #[test]
 fn the_checkpoint_says_it_did_not_finish_while_a_reader_holds_the_log() {
     let world = World::new("rm-busy");
-    world.record("act-1", 1);
+    world.record("act-1");
     let reader = world.raw();
     reader.execute_batch("BEGIN").unwrap();
     let _: i64 = reader
@@ -1193,12 +1248,30 @@ fn the_checkpoint_says_it_did_not_finish_while_a_reader_holds_the_log() {
         .store
         .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
         .unwrap();
-    assert!(
-        !world
-            .store
-            .checkpoint_truncate(Duration::from_millis(100))
-            .unwrap()
-    );
+    // While the checkpoint keeps trying, another writer (another wiki's request) is not held up for long.
+    let writer = world.raw();
+    let slowest = std::thread::scope(|scope| {
+        let writing = scope.spawn(move || {
+            let mut slowest = Duration::ZERO;
+            for n in 0..8 {
+                let start = std::time::Instant::now();
+                writer
+                    .execute("UPDATE proposals SET updated_at = ?1", [n])
+                    .unwrap();
+                slowest = slowest.max(start.elapsed());
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            slowest
+        });
+        assert!(
+            !world
+                .store
+                .checkpoint_truncate(Duration::from_millis(2500))
+                .unwrap()
+        );
+        writing.join().unwrap()
+    });
+    assert!(slowest < Duration::from_secs(2), "{slowest:?}");
     reader.execute_batch("COMMIT").unwrap();
     assert!(
         world

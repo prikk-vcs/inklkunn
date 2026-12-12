@@ -19,6 +19,9 @@ use crate::removal::{
 };
 use crate::{AccountId, Anchor, OverlapText, Result, RevisionContent, StoreError, WikiId};
 
+/// How long one try of the closing checkpoint may hold the write lock while it waits for readers.
+const CHECKPOINT_TRY: Duration = Duration::from_millis(100);
+
 /// A rebuild act as the store has it: the record, the furthest phase it reached and how it ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RebuildEntry {
@@ -422,8 +425,11 @@ impl SqliteStore {
         })
     }
 
-    /// Record that the run of `act` reached `phase` (1 to 5; 3 is written by the rewrite itself).
+    /// Record that the run of `act` reached `phase` (1, 2, 4 or 5; 3 is the rewrite's own, and is written by it alone).
     pub fn record_rebuild_phase(&self, act: &str, phase: u8, at: i64) -> Result<()> {
+        if phase == 3 {
+            return Err(StoreError::StateChanged);
+        }
         self.with(|conn| {
             conn.execute(
                 "INSERT INTO rebuild_phases (act_id, phase, at) VALUES (?1, ?2, ?3)",
@@ -434,15 +440,23 @@ impl SqliteStore {
         })
     }
 
-    /// End a rebuild act, once.
+    /// End a rebuild act, once. [`StoreError::StateChanged`] for an end its phases do not allow: a run is finished only
+    /// after the store's rewrite, and abandoned only before it (RFC 013 D-11).
     pub fn end_rebuild(&self, act: &str, how: RebuildEnd, at: i64) -> Result<()> {
         self.with(|conn| {
-            conn.execute(
-                "INSERT INTO rebuild_ends (act_id, outcome, at) VALUES (?1, ?2, ?3)",
-                params![act, how.as_str(), at],
-            )
-            .map_err(super::proposal::write_refusal)?;
-            Ok(())
+            let written = conn
+                .execute(
+                    "INSERT INTO rebuild_ends (act_id, outcome, at) SELECT ?1, ?2, ?3 \
+                     WHERE (?2 = 'finished') = \
+                       EXISTS (SELECT 1 FROM rebuild_phases WHERE act_id = ?1 AND phase = 3)",
+                    params![act, how.as_str(), at],
+                )
+                .map_err(super::proposal::write_refusal)?;
+            if written == 1 {
+                Ok(())
+            } else {
+                Err(StoreError::StateChanged)
+            }
         })
     }
 
@@ -629,6 +643,20 @@ impl SqliteStore {
             if digest != rewrite.plan_digest || !unchanged() {
                 return Err(StoreError::PlanChanged);
             }
+            // Every block the rebuild sealed gets its new id, and no other: a map that leaves one out would leave a hide
+            // on an id that is gone.
+            let sealed: BTreeSet<String> = {
+                let mut statement = tx
+                    .prepare("SELECT old_block FROM rebuild_blocks WHERE act_id = ?1")
+                    .map_err(backend)?;
+                let rows = statement
+                    .query_map(params![rewrite.act], |r| r.get(0))
+                    .map_err(backend)?;
+                rows.collect::<rusqlite::Result<_>>().map_err(backend)?
+            };
+            if !sealed.iter().map(String::as_str).eq(moves.keys().copied()) {
+                return Err(refused("the block ids are not those the act records"));
+            }
 
             // The triggers of the tables about to be rewritten go, and come back as the migrations write them.
             let tables: BTreeSet<&str> = BLOCK_COLUMNS
@@ -726,8 +754,14 @@ impl SqliteStore {
         let start = Instant::now();
         loop {
             let busy: i64 = self.with(|conn| {
-                conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
-                    .map_err(backend)
+                // The checkpoint holds the write lock while it waits for readers, and every other wiki's writes wait on
+                // that: so each try waits only briefly, and lets them through before the next.
+                conn.busy_timeout(CHECKPOINT_TRY).map_err(backend)?;
+                let busy = conn
+                    .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
+                    .map_err(backend);
+                conn.busy_timeout(super::BUSY_TIMEOUT).map_err(backend)?;
+                busy
             })?;
             if busy == 0 {
                 return Ok(true);

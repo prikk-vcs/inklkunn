@@ -1471,6 +1471,9 @@ WHEN EXISTS (SELECT 1 FROM account_deletion_wikis WHERE account_id = NEW.account
 BEGIN SELECT RAISE(ABORT, 'account deletions are append-only'); END;
 ";
 
+/// How long a statement waits for another process's write lock before it fails.
+pub(crate) const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// The two indexes the proposal windows read through (W-9: `proposals_sent`, `proposal_events`), made **when the store is
 /// opened** and not by a migration: [`SCHEMA_VERSION`] is unchanged, so the build before this one still opens a store that
 /// has them (it checks the version, never the indexes), and an index is never data (dropping one changes no answer, only
@@ -1663,10 +1666,9 @@ impl SqliteStore {
     }
 
     fn init(mut conn: Connection, file_backed: bool) -> Result<Self> {
-        conn.execute_batch(
-            "PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;",
-        )
-        .map_err(backend)?;
+        conn.busy_timeout(BUSY_TIMEOUT).map_err(backend)?;
+        conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;")
+            .map_err(backend)?;
         if file_backed {
             let mode: String = conn
                 .query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))
