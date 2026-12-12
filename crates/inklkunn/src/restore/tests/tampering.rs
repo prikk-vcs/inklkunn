@@ -401,7 +401,7 @@ fn a_newer_store_is_refused_naming_both_and_an_older_one_is_restored_as_it_is_an
     assert!(
         err.contains(&format!(
             "schema {}",
-            inklkunn_store::sqlite::SCHEMA_VERSION
+            inklkunn_store::sqlite::REMOVAL_VERSION
         )),
         "both versions: {err}"
     );
