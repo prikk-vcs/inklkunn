@@ -135,7 +135,10 @@ pub(super) async fn revision(
             );
             body.insert("omitted".to_owned(), json!(detail.omitted));
             body.insert("too_large".to_owned(), json!(detail.too_large));
-            body.insert("no_effect_since".to_owned(), json!(detail.no_effect_since));
+            // Absent unless a removal left this change with nothing to do.
+            if let Some(since) = detail.no_effect_since {
+                body.insert("no_effect_since".to_owned(), json!(since));
+            }
             body.insert("page".to_owned(), page);
             Reply::json(&Value::Object(body))
         },

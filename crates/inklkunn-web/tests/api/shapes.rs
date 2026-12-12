@@ -592,6 +592,8 @@ async fn every_answer_is_of_the_shape_the_document_promises_and_every_declared_m
         ("ListedPage", "problem"),
         ("Page", "lang"),
         ("Page", "redirected_from"),
+        // Only a rebuilt history has it, and nothing rebuilds one yet; the core's read tests hold the value.
+        ("Revision", "no_effect_since"),
     ]);
     let schemas = document
         .pointer("/components/schemas")

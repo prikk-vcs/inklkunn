@@ -67,7 +67,8 @@ fn with(base: &Value, description: &str, extra: Value) -> Value {
     if let Value::Object(more) = extra {
         properties.extend(more);
     }
-    object(description, Value::Object(properties), &[])
+    // The one member a description of a change has only where it applies.
+    object(description, Value::Object(properties), &["no_effect_since"])
 }
 
 /// The three members an answer carries when moderation hides something of what it describes (RFC 006 D-8; RFC 007 D-9): which
@@ -222,7 +223,7 @@ pub(super) fn schemas() -> Map<String, Value> {
                 "did": {"type": "array", "maxItems": 200, "items": schema_ref("Did")},
                 "omitted": {"type": "integer", "minimum": 0, "description": "How many more things it did than are listed."},
                 "too_large": {"type": "boolean", "description": "The change is too large to list what it did."},
-                "no_effect_since": {"type": ["integer", "null"], "description": "Where the change does nothing since a permanent removal rebuilt the history: when that was, in Unix seconds. `null` otherwise."},
+                "no_effect_since": {"type": "integer", "description": "Present where the change does nothing since a permanent removal rebuilt the history: when that was, in Unix seconds."},
                 "page": {"oneOf": [schema_ref("Page"), {"type": "null"}], "description": "The page titled by the `title` parameter as it stood after this change; `null` when no `title` was given."},
             }),
         ),

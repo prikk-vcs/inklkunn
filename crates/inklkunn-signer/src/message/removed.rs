@@ -2,7 +2,7 @@
 //! word takes their place**, so that no rebuilt message says anything the old one did not, except that something was
 //! taken out and where it came from.
 //!
-//! [`Message::rebuilt`] is the only way to make such a message, and [`check`] holds each form to its entry in `Removed:`.
+//! [`Message::rebuilt`] is the only way to make such a message, and the parser holds each form to its entry in `Removed:`.
 
 use std::fmt;
 
