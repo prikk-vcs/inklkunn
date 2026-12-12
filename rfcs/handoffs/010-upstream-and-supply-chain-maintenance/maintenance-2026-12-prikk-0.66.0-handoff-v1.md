@@ -90,3 +90,9 @@
   lease) and deleting inklkunn's retirement machinery: **0.8.0, P-3.** Its floor target is decided again then (PK-59;
   0.67.0 or later).
 - **A rebuild of a wiki retired by `remove`, on 0.66.0:** RM-T4's test (removal handoff v1), not this one.
+
+## Reviewed (2026-12-12)
+
+P66-0 – P66-4 changes requested (P66-5 – P66-7), then **Approved** (`.git-exclude/reviewed/0.7.0-prikk-0.66.0-maintenance-review-result.md`).
+The four Japanese messages were approved by the owner on 2026-12-12. Rehearsal 48987190790 green; on `main` as
+`9d4dc0d5` (fast-forward). **Done.**

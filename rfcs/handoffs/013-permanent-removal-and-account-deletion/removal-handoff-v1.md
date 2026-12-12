@@ -239,3 +239,27 @@ measurements corrected RFC 013 D-3 and D-4 and this handoff's RM-T2 and RM-T4, i
 
 **prikk 0.66.0** (released 2026-12-10) refuses every write after an inklkunn key retirement (ledger PK-59). **Keep
 every pass on 0.65.0** until the owner rules on the way forward. Next: **RM-T1 – RM-T2 by 2026-12-13.**
+
+## RM-T1 – RM-T2 reviewed (2026-12-12; binding)
+
+**Changes requested: RM-F1 – RM-F9** (`.git-exclude/reviewed/0.7.0-removal-rm-t1-t2-review-result.md`), due 12-15;
+RM-T3 may start meanwhile. Where this handoff differs, the review result rules. In short:
+- **RM-F1:** the former member's form is compared after NFKC and with every default-ignorable and format character
+  dropped (live now).
+- **RM-F2:** the imported removed-name sentence keeps its date frame (owner's message).
+- **RM-F3:** *no effect* is a per-block flag, dated by the earliest act, and the list of changes says it.
+- **RM-F4:** `Base.state_id` moves with a state map.
+- **RM-F5:** each moved act's stored message is **replaced** by its rebuilt one, with its digest recomputed, and the
+  rewrite is refused if any is missing.
+- **RM-F6:** the store holds the whole phase order (the rewrite needs phase 2).
+- **RM-F7:** `classify` leaves out an operation only if all its paths are reserved.
+- **RM-F8:** ids left behind refuse the rewrite.
+- **RM-F9:** the write lock's hold, measured; `optimize` after the commit if it holds beyond one second.
+- **The store file's free pages** (text freed before the run): **the owner rules**
+  (`.git-exclude/review-requests/0.7.0-removal-store-compaction-architect-review-request.md`). Claim no more than
+  measured until then.
+- **A rebuilt wiki's bundle elsewhere:** the importer never shows an id as a name, and the format is unchanged.
+
+**prikk:** the owner ruled D (maintenance P66, on `main` as `9d4dc0d5`); CI's test prikk is 0.66.0, moving to 0.67.0 as
+the last commit of this round (maintenance `maintenance-2026-12-prikk-0.67.0-handoff-v1.md`). Run every pass on the
+floor and on the test prikk.
