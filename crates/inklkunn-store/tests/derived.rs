@@ -466,7 +466,7 @@ fn a_version_4_database_gains_the_derived_cache_and_the_checkpoint_fields_and_ke
 
 #[test]
 fn a_database_one_version_ahead_is_refused_at_open_and_left_as_it_was() {
-    use inklkunn_store::sqlite::SCHEMA_VERSION;
+    use inklkunn_store::sqlite::{REMOVAL_VERSION, SCHEMA_VERSION};
     let tmp = temp("ahead");
     let db = tmp.0.join("store.sqlite");
     {
@@ -483,12 +483,12 @@ fn a_database_one_version_ahead_is_refused_at_open_and_left_as_it_was() {
             .expect("doctor");
     };
     // What a build with a schema 6 would leave behind.
-    doctor(&(SCHEMA_VERSION + 1).to_string());
+    doctor(&(REMOVAL_VERSION + 1).to_string());
     assert_eq!(
         SqliteStore::open(&db).err(),
         Some(StoreError::SchemaVersion {
-            found: (SCHEMA_VERSION + 1).to_string(),
-            known: SCHEMA_VERSION,
+            found: (REMOVAL_VERSION + 1).to_string(),
+            known: REMOVAL_VERSION,
         })
     );
     // The refusal changed nothing: with the version back, the wiki is there.

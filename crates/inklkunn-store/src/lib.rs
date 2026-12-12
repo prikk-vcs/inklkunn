@@ -17,6 +17,7 @@
 //! - [`governance`]: grant decisions, restrictions, temporary protections, tombstones and appeals, and the derived
 //!   governance snapshot (RFC 006 D-5 - D-9; store schema 19).
 //! - [`claim_thread`]: a claim's own discussion, append-only, with the proposal comments' rules (RFC 005 part 2 D-11).
+//! - [`removal`]: what a permanent removal keeps and rewrites (RFC 013 D-6; store version 20, added on demand).
 //! - [`review`]: what reviewers did with the default that a reworded claim keeps its claim (RFC 005 part 1 D-1 d).
 //! - [`acceptance`]: acceptances, intents and the lease holder (RFC 004 D-4, D-7), written once and never
 //!   updated.
@@ -43,6 +44,7 @@ mod log_kind;
 pub mod memory;
 pub mod proposal;
 pub mod record;
+pub mod removal;
 pub mod review;
 pub mod root;
 pub mod sqlite;
@@ -100,9 +102,13 @@ pub use record::{
     SlugError, SystemActId, TokenId, TombstoneActId, TombstoneEventId, Verification,
     VerificationState, ViewActId, Visibility, WikiId, WikiRecord,
 };
+pub use removal::{
+    AccountDeletion, ContentRedaction, REMOVED_TEXT, RebuildAct, RebuildBlock, RebuildEnd,
+    Redaction, Rewrite,
+};
 pub use review::{ClaimHow, ClaimOutcome, ClaimReview};
 pub use root::RootLayout;
-pub use sqlite::SqliteStore;
+pub use sqlite::{RebuildEntry, SqliteStore};
 pub use views::{ViewActEnd, ViewActEntry, ViewActOutcome, ViewActRecord, ViewKind};
 
 /// Why a store call failed. Every variant is one plain fact; a backend's own text appears only in
@@ -155,6 +161,8 @@ pub enum StoreError {
     /// An invitation is unknown, already used or over: one answer for all three, so a link says nothing about
     /// which. Nothing was changed.
     InvitationUnusable,
+    /// A permanent removal's plan no longer matches what the store holds (RFC 013 D-3, D-11); nothing was changed.
+    PlanChanged,
     /// The backing store failed; the text is the backend's, without content.
     Backend(String),
 }
@@ -198,6 +206,10 @@ impl std::fmt::Display for StoreError {
             StoreError::InvitationUnusable => {
                 write!(f, "that invitation is unknown, used or over")
             }
+            StoreError::PlanChanged => write!(
+                f,
+                "what the plan covered has changed since it was made; nothing was changed, plan again"
+            ),
             StoreError::Backend(e) => write!(f, "store backend: {e}"),
         }
     }

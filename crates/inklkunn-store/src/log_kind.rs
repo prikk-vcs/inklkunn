@@ -23,6 +23,7 @@ impl StoreError {
             StoreError::StateChanged => "store.state-changed",
             StoreError::AlreadyRecorded => "store.already-recorded",
             StoreError::InvitationUnusable => "store.invitation-unusable",
+            StoreError::PlanChanged => "store.plan-changed",
             StoreError::Backend(_) => "store.backend",
         }
     }

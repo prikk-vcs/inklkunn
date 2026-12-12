@@ -1,0 +1,741 @@
+//! Permanent removal in the SQLite store (RFC 013 D-6, D-9; handoff 013 RM-T1): version 20 on demand, the rebuild act,
+//! the **one rewrite**, and the clean file.
+//!
+//! **The store stays append-only to every path but [`SqliteStore::rewrite_for_removal`].** That path drops the triggers
+//! of the tables it rewrites, inside its one immediate transaction, and remakes them from the migrations' own text before
+//! it commits; a kill anywhere before the commit leaves the store as it was, triggers and all.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
+
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+
+use super::{
+    MIGRATIONS, REMOVAL_VERSION, SCHEMA_VERSION, SqliteStore, V20, backend, derived, read_version,
+};
+use crate::removal::{
+    AccountDeletion, BLOCK_COLUMNS, CONTENT_COLUMNS, DIGEST_COLUMNS, RebuildAct, RebuildBlock,
+    RebuildEnd, Rewrite, TEXT_COLUMNS,
+};
+use crate::{AccountId, Anchor, OverlapText, Result, RevisionContent, StoreError, WikiId};
+
+/// A rebuild act as the store has it: the record, the furthest phase it reached and how it ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RebuildEntry {
+    /// The record.
+    pub act: RebuildAct,
+    /// The last phase recorded, if any (RFC 013 D-11).
+    pub phase: Option<u8>,
+    /// How it ended, and when.
+    pub end: Option<(RebuildEnd, i64)>,
+}
+
+/// The table's primary key, in order: how a rewritten row is named in the record, and how a redaction names it.
+fn key_columns(table: &str) -> &'static [&'static str] {
+    match table {
+        "acceptance_results" => &["acceptance_id"],
+        "block_seen" => &["wiki_id", "block_id"],
+        "proposal_drafts" | "proposal_rollbacks" => &["proposal_id"],
+        "proposal_revisions" => &["proposal_id", "seq"],
+        "proposal_transitions" | "proposal_overlaps" => &["seq"],
+        "rebuild_blocks" => &["act_id", "number"],
+        "system_act_ends" => &["act_id"],
+        _ => &["id"],
+    }
+}
+
+/// The condition that keeps a statement on the rows of the wiki `?1`.
+fn scope(table: &str) -> &'static str {
+    match table {
+        "acceptance_results" => "acceptance_id IN (SELECT id FROM acceptances WHERE wiki_id = ?1)",
+        "system_act_ends" => "act_id IN (SELECT id FROM system_acts WHERE wiki_id = ?1)",
+        "rebuild_blocks" => "act_id IN (SELECT id FROM rebuild_acts WHERE wiki_id = ?1)",
+        "proposal_comments"
+        | "proposal_decisions"
+        | "proposal_drafts"
+        | "proposal_overlaps"
+        | "proposal_revisions"
+        | "proposal_rollbacks"
+        | "proposal_transitions" => "proposal_id IN (SELECT id FROM proposals WHERE wiki_id = ?1)",
+        _ => "wiki_id = ?1",
+    }
+}
+
+fn is_block_id(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn refused(what: &str) -> StoreError {
+    StoreError::Backend(format!("the removal's rewrite was refused: {what}"))
+}
+
+/// Add version 20 inside the caller's transaction, if the store does not have it. Never by `open`, and never by a plan.
+fn ensure_version(tx: &Transaction<'_>) -> Result<()> {
+    match read_version(tx)? {
+        Some(v) if v == REMOVAL_VERSION => Ok(()),
+        Some(v) if v == SCHEMA_VERSION => {
+            tx.execute_batch(V20).map_err(backend)?;
+            tx.execute(
+                "UPDATE schema_meta SET value = ?1 WHERE key = 'schema_version'",
+                params![REMOVAL_VERSION.to_string()],
+            )
+            .map_err(backend)?;
+            Ok(())
+        }
+        other => Err(StoreError::SchemaVersion {
+            found: other.map_or_else(|| "(none)".to_owned(), |v| v.to_string()),
+            known: REMOVAL_VERSION,
+        }),
+    }
+}
+
+/// Is there a table of version 20 by this name? A store that has none answers every read as for an empty one.
+fn has(conn: &Connection, table: &str) -> Result<bool> {
+    conn.query_row(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        params![table],
+        |_| Ok(()),
+    )
+    .optional()
+    .map(|found| found.is_some())
+    .map_err(backend)
+}
+
+/// What a write of the run is made with: deleted and rewritten content is overwritten with zeros, and nothing the
+/// statements sort or journal goes to a temporary file.
+fn run_pragmas(conn: &Connection) -> Result<()> {
+    conn.execute_batch("PRAGMA secure_delete = ON; PRAGMA temp_store = MEMORY;")
+        .map_err(backend)
+}
+
+/// The triggers of a connection's database, by name: the table and the statement.
+fn triggers(conn: &Connection) -> Result<BTreeMap<String, (String, String)>> {
+    let mut statement = conn
+        .prepare("SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'trigger'")
+        .map_err(backend)?;
+    let rows = statement
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                (r.get::<_, String>(1)?, r.get::<_, String>(2)?),
+            ))
+        })
+        .map_err(backend)?;
+    rows.collect::<rusqlite::Result<_>>().map_err(backend)
+}
+
+/// The triggers **as the migrations write them**: a fresh database made from their text, read back.
+fn migration_triggers() -> Result<BTreeMap<String, (String, String)>> {
+    let mut conn = Connection::open_in_memory().map_err(backend)?;
+    let tx = conn.transaction().map_err(backend)?;
+    for (_, sql) in MIGRATIONS {
+        tx.execute_batch(sql).map_err(backend)?;
+    }
+    tx.execute_batch(V20).map_err(backend)?;
+    tx.commit().map_err(backend)?;
+    triggers(&conn)
+}
+
+/// The new value of a column that holds JSON must still be what its reader reads.
+fn check_value(table: &str, column: &str, value: &str) -> Result<()> {
+    let readable = match (table, column) {
+        ("proposals", "sources") => serde_json::from_str::<Vec<String>>(value).is_ok(),
+        ("proposal_comments", "anchor") => serde_json::from_str::<Anchor>(value).is_ok(),
+        ("proposal_overlaps", "texts") => serde_json::from_str::<Vec<OverlapText>>(value).is_ok(),
+        _ => true,
+    };
+    if readable {
+        Ok(())
+    } else {
+        Err(refused("a redacted value is not what its column holds"))
+    }
+}
+
+/// The key of a row as the record keeps it.
+fn row_key(parts: &[String]) -> String {
+    parts.join("/")
+}
+
+/// Redact the named cells, each in exactly one row of the wiki.
+fn redact(
+    tx: &Transaction<'_>,
+    rewrite: &Rewrite,
+    touched: &mut BTreeSet<(String, String)>,
+) -> Result<()> {
+    for r in &rewrite.redactions {
+        let listed = TEXT_COLUMNS
+            .iter()
+            .chain(DIGEST_COLUMNS)
+            .any(|(t, c)| *t == r.table && *c == r.column);
+        let keys = key_columns(r.table);
+        if !listed || r.key.len() != keys.len() {
+            return Err(refused("a redaction names no cell that may be redacted"));
+        }
+        check_value(r.table, r.column, &r.value)?;
+        let condition: Vec<String> = keys
+            .iter()
+            .enumerate()
+            .map(|(i, k)| format!("{k} = ?{}", i + 3))
+            .collect();
+        let sql = format!(
+            "UPDATE {} SET {} = ?2 WHERE {} AND {}",
+            r.table,
+            r.column,
+            scope(r.table),
+            condition.join(" AND ")
+        );
+        let mut args: Vec<&str> = vec![rewrite.wiki.as_str(), &r.value];
+        args.extend(r.key.iter().map(String::as_str));
+        let changed = tx
+            .execute(&sql, rusqlite::params_from_iter(args))
+            .map_err(backend)?;
+        if changed != 1 {
+            return Err(refused("a redaction names a row the wiki does not have"));
+        }
+        touched.insert((r.table.to_owned(), row_key(&r.key)));
+    }
+    Ok(())
+}
+
+/// Redact the drafts and revisions that hold removed text, and move every base to its block's new id.
+fn contents(
+    tx: &Transaction<'_>,
+    rewrite: &Rewrite,
+    moves: &BTreeMap<&str, &str>,
+    touched: &mut BTreeSet<(String, String)>,
+) -> Result<()> {
+    let mut redacted: BTreeMap<(String, Option<u32>), &RevisionContent> = BTreeMap::new();
+    for c in &rewrite.contents {
+        redacted.insert((c.proposal.clone(), c.revision), &c.content);
+    }
+    for (table, column) in CONTENT_COLUMNS {
+        let numbered = *table == "proposal_revisions";
+        let seq = if numbered { "seq" } else { "NULL" };
+        let rows: Vec<(String, Option<u32>, String)> = {
+            let mut statement = tx
+                .prepare(&format!(
+                    "SELECT proposal_id, {seq}, {column} FROM {table} WHERE {}",
+                    scope(table)
+                ))
+                .map_err(backend)?;
+            let found = statement
+                .query_map(params![rewrite.wiki.as_str()], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })
+                .map_err(backend)?;
+            found.collect::<rusqlite::Result<_>>().map_err(backend)?
+        };
+        for (proposal, number, stored) in rows {
+            let mut content: RevisionContent = match redacted.remove(&(proposal.clone(), number)) {
+                Some(replacement) => replacement.clone(),
+                None => serde_json::from_str(&stored)
+                    .map_err(|_| refused("a proposal's content cannot be read"))?,
+            };
+            if let Some(new) = moves.get(content.base.block_id.as_str()) {
+                content.base.block_id = (*new).to_owned();
+            }
+            let text = serde_json::to_string(&content).map_err(|e| refused(&e.to_string()))?;
+            if text == stored {
+                continue;
+            }
+            let which = if numbered { " AND seq = ?3" } else { "" };
+            let sql = format!("UPDATE {table} SET {column} = ?1 WHERE proposal_id = ?2{which}");
+            match number {
+                Some(n) => tx.execute(&sql, params![text, proposal, n]),
+                None => tx.execute(&sql, params![text, proposal]),
+            }
+            .map_err(backend)?;
+            let mut key = vec![proposal];
+            key.extend(number.map(|n| n.to_string()));
+            touched.insert(((*table).to_owned(), row_key(&key)));
+        }
+    }
+    if redacted.is_empty() {
+        Ok(())
+    } else {
+        Err(refused(
+            "a redaction names a draft or revision the wiki does not have",
+        ))
+    }
+}
+
+/// Move every column that holds a block id from the old id to the new one, the old ids held in the temporary table.
+fn block_columns(
+    tx: &Transaction<'_>,
+    wiki: &WikiId,
+    moves: &BTreeMap<&str, &str>,
+    touched: &mut BTreeSet<(String, String)>,
+) -> Result<()> {
+    for (table, column) in BLOCK_COLUMNS {
+        let mut condition = format!("{} AND {column} IN (SELECT old FROM moving)", scope(table));
+        // Of the items a tombstone names, only a page's revision is a block.
+        if (*table, *column) == ("tombstones", "item_id") {
+            condition.push_str(" AND item_kind = 'page-revision'");
+        }
+        let keys = key_columns(table);
+        let select: Vec<String> = keys.iter().map(|k| format!("CAST({k} AS TEXT)")).collect();
+        let found: Vec<Vec<String>> = {
+            let mut statement = tx
+                .prepare(&format!(
+                    "SELECT {} FROM {table} WHERE {condition}",
+                    select.join(", ")
+                ))
+                .map_err(backend)?;
+            let rows = statement
+                .query_map(params![wiki.as_str()], |r| {
+                    (0..keys.len()).map(|i| r.get(i)).collect()
+                })
+                .map_err(backend)?;
+            rows.collect::<rusqlite::Result<_>>().map_err(backend)?
+        };
+        if found.is_empty() {
+            continue;
+        }
+        tx.execute(
+            &format!(
+                "UPDATE {table} SET {column} = (SELECT new FROM moving WHERE old = {table}.{column}) \
+                 WHERE {condition}"
+            ),
+            params![wiki.as_str()],
+        )
+        .map_err(backend)?;
+        for mut key in found {
+            // A key that holds the column moved is named as it is now.
+            for (part, name) in key.iter_mut().zip(keys) {
+                if name == column
+                    && let Some(new) = moves.get(part.as_str())
+                {
+                    *part = (*new).to_owned();
+                }
+            }
+            touched.insert(((*table).to_owned(), row_key(&key)));
+        }
+    }
+    Ok(())
+}
+
+impl SqliteStore {
+    /// Record the rebuild act of a removal, **the run's first write**: version 20 is added with it, in one transaction.
+    pub fn record_rebuild(&self, act: &RebuildAct) -> Result<()> {
+        self.with(|conn| {
+            run_pragmas(conn)?;
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(backend)?;
+            ensure_version(&tx)?;
+            tx.execute(
+                "INSERT INTO rebuild_acts (id, seq, wiki_id, plan_digest, repo_name, keys_name, created_at) \
+                 VALUES (?1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM rebuild_acts), ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    act.id,
+                    act.wiki.as_str(),
+                    act.plan_digest,
+                    act.repo_name,
+                    act.keys_name,
+                    act.created_at
+                ],
+            )
+            .map_err(super::proposal::write_refusal)?;
+            for (number, block) in act.blocks.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO rebuild_blocks (act_id, number, old_block, message, change_digest) \
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        act.id,
+                        i64::try_from(number).map_err(|_| refused("too many blocks"))?,
+                        block.old_block,
+                        block.message,
+                        block.change_digest
+                    ],
+                )
+                .map_err(super::proposal::write_refusal)?;
+            }
+            tx.commit().map_err(backend)
+        })
+    }
+
+    /// The rebuild acts of a wiki, oldest first.
+    pub fn rebuild_acts(&self, wiki: &WikiId) -> Result<Vec<RebuildEntry>> {
+        self.with(|conn| {
+            if !has(conn, "rebuild_acts")? {
+                return Ok(Vec::new());
+            }
+            let mut statement = conn
+                .prepare(
+                    "SELECT a.id, a.plan_digest, a.repo_name, a.keys_name, a.created_at, \
+                     (SELECT MAX(phase) FROM rebuild_phases p WHERE p.act_id = a.id), e.outcome, e.at \
+                     FROM rebuild_acts a LEFT JOIN rebuild_ends e ON e.act_id = a.id \
+                     WHERE a.wiki_id = ?1 ORDER BY a.seq",
+                )
+                .map_err(backend)?;
+            let mut entries = statement
+                .query_map(params![wiki.as_str()], |r| {
+                    let outcome: Option<String> = r.get(6)?;
+                    let at: Option<i64> = r.get(7)?;
+                    let end = outcome.zip(at).map(|(o, at)| {
+                        let how = if o == "finished" {
+                            RebuildEnd::Finished
+                        } else {
+                            RebuildEnd::Abandoned
+                        };
+                        (how, at)
+                    });
+                    Ok(RebuildEntry {
+                        act: RebuildAct {
+                            id: r.get(0)?,
+                            wiki: wiki.clone(),
+                            plan_digest: r.get(1)?,
+                            repo_name: r.get(2)?,
+                            keys_name: r.get(3)?,
+                            created_at: r.get(4)?,
+                            blocks: Vec::new(),
+                        },
+                        phase: r.get(5)?,
+                        end,
+                    })
+                })
+                .map_err(backend)?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(backend)?;
+            let mut blocks = conn
+                .prepare(
+                    "SELECT old_block, message, change_digest FROM rebuild_blocks \
+                     WHERE act_id = ?1 ORDER BY number",
+                )
+                .map_err(backend)?;
+            for entry in &mut entries {
+                entry.act.blocks = blocks
+                    .query_map(params![entry.act.id], |r| {
+                        Ok(RebuildBlock {
+                            old_block: r.get(0)?,
+                            message: r.get(1)?,
+                            change_digest: r.get(2)?,
+                        })
+                    })
+                    .map_err(backend)?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .map_err(backend)?;
+            }
+            Ok(entries)
+        })
+    }
+
+    /// Record that the run of `act` reached `phase` (1 to 5; 3 is written by the rewrite itself).
+    pub fn record_rebuild_phase(&self, act: &str, phase: u8, at: i64) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO rebuild_phases (act_id, phase, at) VALUES (?1, ?2, ?3)",
+                params![act, phase, at],
+            )
+            .map_err(super::proposal::write_refusal)?;
+            Ok(())
+        })
+    }
+
+    /// End a rebuild act, once.
+    pub fn end_rebuild(&self, act: &str, how: RebuildEnd, at: i64) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO rebuild_ends (act_id, outcome, at) VALUES (?1, ?2, ?3)",
+                params![act, how.as_str(), at],
+            )
+            .map_err(super::proposal::write_refusal)?;
+            Ok(())
+        })
+    }
+
+    /// The id a block of this wiki has now, if a removal gave it a new one: always one step, whatever the number of
+    /// removals since.
+    pub fn moved_block(&self, wiki: &WikiId, old: &str) -> Result<Option<String>> {
+        self.with(|conn| {
+            if !has(conn, "block_moves")? {
+                return Ok(None);
+            }
+            conn.query_row(
+                "SELECT new_block FROM block_moves WHERE wiki_id = ?1 AND old_block = ?2",
+                params![wiki.as_str(), old],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(backend)
+        })
+    }
+
+    /// How many times the wiki's store rows were rewritten: what a running server compares to know that what it holds of
+    /// the wiki in memory is of a repository that is gone (RFC 013 D-11, phase 5).
+    pub fn removal_generation(&self, wiki: &WikiId) -> Result<u64> {
+        self.with(|conn| {
+            if !has(conn, "rebuild_phases")? {
+                return Ok(0);
+            }
+            let n: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM rebuild_phases p JOIN rebuild_acts a ON a.id = p.act_id \
+                     WHERE a.wiki_id = ?1 AND p.phase = 3",
+                    params![wiki.as_str()],
+                    |r| r.get(0),
+                )
+                .map_err(backend)?;
+            u64::try_from(n).map_err(|_| refused("a negative count"))
+        })
+    }
+
+    /// The rows the rewrite of `act` changed, as `(table, key)`.
+    pub fn redacted_rows(&self, act: &str) -> Result<Vec<(String, String)>> {
+        self.with(|conn| {
+            if !has(conn, "redactions")? {
+                return Ok(Vec::new());
+            }
+            let mut statement = conn
+                .prepare(
+                    "SELECT table_name, row_key FROM redactions WHERE act_id = ?1 ORDER BY seq",
+                )
+                .map_err(backend)?;
+            let rows = statement
+                .query_map(params![act], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(backend)?;
+            rows.collect::<rusqlite::Result<_>>().map_err(backend)
+        })
+    }
+
+    /// Mark `account` deleted, **the first write of an account deletion**: version 20 is added with it.
+    pub fn mark_account_deleted(&self, account: &AccountId, at: i64) -> Result<()> {
+        self.with(|conn| {
+            run_pragmas(conn)?;
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(backend)?;
+            ensure_version(&tx)?;
+            tx.execute(
+                "INSERT INTO account_deletions (account_id, at) VALUES (?1, ?2)",
+                params![account.as_str(), at],
+            )
+            .map_err(super::proposal::write_refusal)?;
+            tx.commit().map_err(backend)
+        })
+    }
+
+    /// Record that `wiki`'s history was rebuilt without the deleted `account`.
+    pub fn record_deletion_wiki(&self, account: &AccountId, wiki: &WikiId, at: i64) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO account_deletion_wikis (account_id, wiki_id, at) VALUES (?1, ?2, ?3)",
+                params![account.as_str(), wiki.as_str(), at],
+            )
+            .map_err(super::proposal::write_refusal)?;
+            Ok(())
+        })
+    }
+
+    /// The deletion mark of `account`, with the wikis done.
+    pub fn account_deletion(&self, account: &AccountId) -> Result<Option<AccountDeletion>> {
+        self.with(|conn| {
+            if !has(conn, "account_deletions")? {
+                return Ok(None);
+            }
+            let at: Option<i64> = conn
+                .query_row(
+                    "SELECT at FROM account_deletions WHERE account_id = ?1",
+                    params![account.as_str()],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(backend)?;
+            let Some(at) = at else {
+                return Ok(None);
+            };
+            let mut statement = conn
+                .prepare(
+                    "SELECT wiki_id FROM account_deletion_wikis WHERE account_id = ?1 ORDER BY wiki_id",
+                )
+                .map_err(backend)?;
+            let wikis = statement
+                .query_map(params![account.as_str()], |r| r.get::<_, String>(0))
+                .map_err(backend)?
+                .map(|id| {
+                    let id = id.map_err(backend)?;
+                    WikiId::parse(&id).ok_or_else(|| refused("a wiki's id is not a wiki id"))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            Ok(Some(AccountDeletion {
+                account: account.clone(),
+                at,
+                wikis,
+            }))
+        })
+    }
+
+    /// **The one rewrite of a removal** (RFC 013 D-6, D-11 phase 3), in one immediate transaction: every block id the
+    /// store holds for the wiki moved to the new one, the named cells redacted, the id map composed, the wiki's derived
+    /// rows dropped, and each rewritten row listed. Nothing else in the service can change an append-only row.
+    ///
+    /// `unchanged` answers whether what the plan covered is still so. It is asked **with the store's write lock held**,
+    /// so what it reads cannot change before the commit; it must read through another connection than this store's.
+    /// [`StoreError::PlanChanged`] when it says no, or when the digest is not the act's. Returns how many rows changed.
+    pub fn rewrite_for_removal(
+        &self,
+        rewrite: &Rewrite,
+        unchanged: &dyn Fn() -> bool,
+    ) -> Result<u64> {
+        let mut moves: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut news: BTreeSet<&str> = BTreeSet::new();
+        for (old, new) in &rewrite.blocks {
+            if !is_block_id(old)
+                || !is_block_id(new)
+                || moves.insert(old, new).is_some()
+                || !news.insert(new)
+            {
+                return Err(refused("the block ids are not one new id for each old one"));
+            }
+        }
+        if news.iter().any(|new| moves.contains_key(new)) {
+            return Err(refused("a new block id is also an old one"));
+        }
+        self.with(|conn| {
+            run_pragmas(conn)?;
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(backend)?;
+            let act: Option<(String, String)> = if has(&tx, "rebuild_acts")? {
+                tx.query_row(
+                    "SELECT wiki_id, plan_digest FROM rebuild_acts WHERE id = ?1",
+                    params![rewrite.act],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .map_err(backend)?
+            } else {
+                None
+            };
+            let Some((wiki, digest)) = act else {
+                return Err(StoreError::NotFound);
+            };
+            if wiki != rewrite.wiki.as_str() {
+                return Err(StoreError::NotFound);
+            }
+            let ended: i64 = tx
+                .query_row(
+                    "SELECT (SELECT COUNT(*) FROM rebuild_ends WHERE act_id = ?1) \
+                          + (SELECT COUNT(*) FROM rebuild_phases WHERE act_id = ?1 AND phase = 3)",
+                    params![rewrite.act],
+                    |r| r.get(0),
+                )
+                .map_err(backend)?;
+            if ended != 0 {
+                return Err(StoreError::AlreadyRecorded);
+            }
+            if digest != rewrite.plan_digest || !unchanged() {
+                return Err(StoreError::PlanChanged);
+            }
+
+            // The triggers of the tables about to be rewritten go, and come back as the migrations write them.
+            let tables: BTreeSet<&str> = BLOCK_COLUMNS
+                .iter()
+                .chain(CONTENT_COLUMNS)
+                .map(|(t, _)| *t)
+                .chain(rewrite.redactions.iter().map(|r| r.table))
+                .chain(["block_moves"])
+                .collect();
+            let written = migration_triggers()?;
+            let live = triggers(&tx)?;
+            let of_tables = |all: &BTreeMap<String, (String, String)>| {
+                all.iter()
+                    .filter(|(_, (table, _))| tables.contains(table.as_str()))
+                    .map(|(name, _)| name.clone())
+                    .collect::<BTreeSet<_>>()
+            };
+            let names = of_tables(&written);
+            if of_tables(&live) != names {
+                return Err(refused(
+                    "the store's triggers are not the ones this build's migrations make",
+                ));
+            }
+            for name in &names {
+                tx.execute_batch(&format!("DROP TRIGGER {name}"))
+                    .map_err(backend)?;
+            }
+
+            tx.execute_batch("CREATE TEMP TABLE moving (old TEXT PRIMARY KEY, new TEXT NOT NULL)")
+                .map_err(backend)?;
+            for (old, new) in &moves {
+                tx.execute(
+                    "INSERT INTO moving (old, new) VALUES (?1, ?2)",
+                    params![old, new],
+                )
+                .map_err(backend)?;
+            }
+            let mut touched = BTreeSet::new();
+            redact(&tx, rewrite, &mut touched)?;
+            contents(&tx, rewrite, &moves, &mut touched)?;
+            block_columns(&tx, &rewrite.wiki, &moves, &mut touched)?;
+            // The map stays one step: what pointed at a block that moves now points at its newest id.
+            tx.execute(
+                "UPDATE block_moves SET new_block = (SELECT new FROM moving WHERE old = block_moves.new_block) \
+                 WHERE wiki_id = ?1 AND new_block IN (SELECT old FROM moving)",
+                params![rewrite.wiki.as_str()],
+            )
+            .map_err(backend)?;
+            tx.execute(
+                "INSERT INTO block_moves (wiki_id, old_block, new_block, act_id) \
+                 SELECT ?1, old, new, ?2 FROM moving",
+                params![rewrite.wiki.as_str(), rewrite.act],
+            )
+            .map_err(backend)?;
+            tx.execute_batch("DROP TABLE moving").map_err(backend)?;
+            for (table, key) in &touched {
+                tx.execute(
+                    "INSERT INTO redactions (act_id, table_name, row_key) VALUES (?1, ?2, ?3)",
+                    params![rewrite.act, table, key],
+                )
+                .map_err(backend)?;
+            }
+
+            // The derived rows go, the search index by FTS5's own secure delete, and its segments are merged so that no
+            // deleted word stays in one.
+            tx.execute(
+                "INSERT INTO search_fts (search_fts, rank) VALUES ('secure-delete', 1)",
+                [],
+            )
+            .map_err(backend)?;
+            derived::drop_wiki(&tx, &rewrite.wiki)?;
+            tx.execute("INSERT INTO search_fts (search_fts) VALUES ('optimize')", [])
+                .map_err(backend)?;
+
+            tx.execute(
+                "INSERT INTO rebuild_phases (act_id, phase, at) VALUES (?1, 3, ?2)",
+                params![rewrite.act, rewrite.at],
+            )
+            .map_err(backend)?;
+            for name in &names {
+                let (_, sql) = written
+                    .get(name)
+                    .ok_or_else(|| refused("a trigger has no written form"))?;
+                tx.execute_batch(sql).map_err(backend)?;
+            }
+            let rows = u64::try_from(touched.len()).map_err(|_| refused("too many rows"))?;
+            tx.commit().map_err(backend)?;
+            Ok(rows)
+        })
+    }
+
+    /// Fold the write-ahead log into the file and empty it, waiting up to `wait` for readers to let go: `false` when they
+    /// did not, and the run says so and is finished later (RFC 013 D-6). No `VACUUM`: it would lock every wiki's writes.
+    pub fn checkpoint_truncate(&self, wait: Duration) -> Result<bool> {
+        let start = Instant::now();
+        loop {
+            let busy: i64 = self.with(|conn| {
+                conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
+                    .map_err(backend)
+            })?;
+            if busy == 0 {
+                return Ok(true);
+            }
+            if start.elapsed() >= wait {
+                return Ok(false);
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+}

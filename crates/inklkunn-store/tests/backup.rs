@@ -219,7 +219,7 @@ fn a_newer_store_is_refused_by_every_door_naming_both_versions_and_nothing_is_ch
         match refused {
             StoreError::SchemaVersion { found, known } => {
                 assert_eq!(found, "99");
-                assert_eq!(known, inklkunn_store::sqlite::SCHEMA_VERSION);
+                assert_eq!(known, inklkunn_store::sqlite::REMOVAL_VERSION);
             }
             other => panic!("{other:?}"),
         }

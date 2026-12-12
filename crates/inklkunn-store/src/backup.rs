@@ -17,7 +17,7 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
 use crate::record::WikiId;
-use crate::sqlite::{MIGRATIONS, SCHEMA_VERSION, WINDOW_INDEX_SQL, backend, read_version};
+use crate::sqlite::{MIGRATIONS, REMOVAL_VERSION, V20, WINDOW_INDEX_SQL, backend, read_version};
 use crate::{Result, StoreError};
 
 /// One wiki as a store records it, for a backup's manifest and a restore's checks.
@@ -125,14 +125,14 @@ fn immutable_uri(path: &Path) -> Result<String> {
 /// The schema version of `conn`'s database, refused when it is newer than this build knows (naming both) or not a version at all.
 fn checked_version(conn: &Connection) -> Result<i64> {
     match read_version(conn)? {
-        Some(v) if (1..=SCHEMA_VERSION).contains(&v) => Ok(v),
+        Some(v) if (1..=REMOVAL_VERSION).contains(&v) => Ok(v),
         Some(v) => Err(StoreError::SchemaVersion {
             found: v.to_string(),
-            known: SCHEMA_VERSION,
+            known: REMOVAL_VERSION,
         }),
         None => Err(StoreError::SchemaVersion {
             found: "(none)".to_owned(),
-            known: SCHEMA_VERSION,
+            known: REMOVAL_VERSION,
         }),
     }
 }
@@ -253,6 +253,10 @@ fn fresh_objects(version: i64) -> Result<std::collections::BTreeSet<(String, Str
         if *v <= version {
             tx.execute_batch(sql).map_err(backend)?;
         }
+    }
+    // Version 20 is no migration: it is added on demand (RFC 013 D-6), and a store that has it is compared with it.
+    if version >= REMOVAL_VERSION {
+        tx.execute_batch(V20).map_err(backend)?;
     }
     // The two indexes the windows read through are made when a store is opened, not by a migration.
     if has_table(&tx, "proposals")? {

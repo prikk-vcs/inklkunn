@@ -342,7 +342,7 @@ fn sqlite_store_refuses_a_newer_or_unreadable_schema_before_touching_it() {
         SqliteStore::open(&db).err(),
         Some(StoreError::SchemaVersion {
             found: "99".into(),
-            known: inklkunn_store::sqlite::SCHEMA_VERSION,
+            known: inklkunn_store::sqlite::REMOVAL_VERSION,
         })
     );
     doctor("garbage");

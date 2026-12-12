@@ -265,63 +265,9 @@ impl DerivedStore for SqliteStore {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(backend)?;
-            let pages = tx
-                .execute(
-                    "DELETE FROM derived_pages WHERE wiki_id = ?1",
-                    params![wiki.as_str()],
-                )
-                .map_err(backend)?;
-            tx.execute(
-                "DELETE FROM title_index_entries WHERE wiki_id = ?1",
-                params![wiki.as_str()],
-            )
-            .map_err(backend)?;
-            let indexes = tx
-                .execute(
-                    "DELETE FROM title_index_tips WHERE wiki_id = ?1",
-                    params![wiki.as_str()],
-                )
-                .map_err(backend)?;
-            let searches = delete_search(&tx, wiki, None)?;
-            let knowledge = delete_knowledge(&tx, wiki, None)?;
-            let governance = tx
-                .execute(
-                    "DELETE FROM governance_derived WHERE wiki_id = ?1",
-                    params![wiki.as_str()],
-                )
-                .map_err(backend)?;
-            // The writes index: one item for each view that had one.
-            for table in ["path_writes", "write_blocks"] {
-                tx.execute(
-                    &format!("DELETE FROM {table} WHERE wiki_id = ?1"),
-                    params![wiki.as_str()],
-                )
-                .map_err(backend)?;
-            }
-            // Each view that had an index moves to its next generation, in the step that drops it.
-            tx.execute(
-                "INSERT INTO write_generation (wiki_id, view, generation) \
-                 SELECT wiki_id, view, 1 FROM write_state WHERE wiki_id = ?1 \
-                 ON CONFLICT (wiki_id, view) DO UPDATE SET generation = generation + 1",
-                params![wiki.as_str()],
-            )
-            .map_err(backend)?;
-            tx.execute(
-                "DELETE FROM write_absent WHERE wiki_id = ?1",
-                params![wiki.as_str()],
-            )
-            .map_err(backend)?;
-            let writes = tx
-                .execute(
-                    "DELETE FROM write_state WHERE wiki_id = ?1",
-                    params![wiki.as_str()],
-                )
-                .map_err(backend)?;
+            let dropped = drop_wiki(&tx, wiki)?;
             tx.commit().map_err(backend)?;
-            Ok(
-                u64::try_from(pages + indexes + searches + knowledge + governance + writes)
-                    .unwrap_or(u64::MAX),
-            )
+            Ok(dropped)
         })
     }
 
@@ -1103,6 +1049,67 @@ fn run_search(
         }
     }
     Ok(hits)
+}
+
+/// Drop every derived row of a wiki, in the caller's transaction: what `clear` does, and what a removal's rewrite does
+/// inside its one (RFC 013 D-6). `block_seen` is not derived and stays.
+pub(super) fn drop_wiki(tx: &rusqlite::Transaction<'_>, wiki: &WikiId) -> Result<u64> {
+    let pages = tx
+        .execute(
+            "DELETE FROM derived_pages WHERE wiki_id = ?1",
+            params![wiki.as_str()],
+        )
+        .map_err(backend)?;
+    tx.execute(
+        "DELETE FROM title_index_entries WHERE wiki_id = ?1",
+        params![wiki.as_str()],
+    )
+    .map_err(backend)?;
+    let indexes = tx
+        .execute(
+            "DELETE FROM title_index_tips WHERE wiki_id = ?1",
+            params![wiki.as_str()],
+        )
+        .map_err(backend)?;
+    let searches = delete_search(tx, wiki, None)?;
+    let knowledge = delete_knowledge(tx, wiki, None)?;
+    let governance = tx
+        .execute(
+            "DELETE FROM governance_derived WHERE wiki_id = ?1",
+            params![wiki.as_str()],
+        )
+        .map_err(backend)?;
+    // The writes index: one item for each view that had one.
+    for table in ["path_writes", "write_blocks"] {
+        tx.execute(
+            &format!("DELETE FROM {table} WHERE wiki_id = ?1"),
+            params![wiki.as_str()],
+        )
+        .map_err(backend)?;
+    }
+    // Each view that had an index moves to its next generation, in the step that drops it.
+    tx.execute(
+        "INSERT INTO write_generation (wiki_id, view, generation) \
+         SELECT wiki_id, view, 1 FROM write_state WHERE wiki_id = ?1 \
+         ON CONFLICT (wiki_id, view) DO UPDATE SET generation = generation + 1",
+        params![wiki.as_str()],
+    )
+    .map_err(backend)?;
+    tx.execute(
+        "DELETE FROM write_absent WHERE wiki_id = ?1",
+        params![wiki.as_str()],
+    )
+    .map_err(backend)?;
+    let writes = tx
+        .execute(
+            "DELETE FROM write_state WHERE wiki_id = ?1",
+            params![wiki.as_str()],
+        )
+        .map_err(backend)?;
+    Ok(
+        u64::try_from(pages + indexes + searches + knowledge + governance + writes)
+            .unwrap_or(u64::MAX),
+    )
 }
 
 /// Drop the search index of one tip (`Some`) or of every tip (`None`) of a wiki; how many indexes went.

@@ -7,7 +7,7 @@ mod support;
 
 use std::path::Path;
 
-use inklkunn_store::sqlite::{MIGRATIONS, SCHEMA_VERSION};
+use inklkunn_store::sqlite::{MIGRATIONS, REMOVAL_VERSION, SCHEMA_VERSION};
 use inklkunn_store::{
     AccountId, Actor, AppealId, AppealRecord, AppealState, AppealedAction, AppealedKind,
     DerivedStore, GovernanceSnapshot, GovernanceSnapshotStore, GovernanceStore, GrantDecisionId,
@@ -1037,7 +1037,7 @@ fn a_version_18_database_is_migrated_with_its_rows_intact_and_the_new_tables_emp
         .unwrap()
         .execute(
             "UPDATE schema_meta SET value = ?1 WHERE key = 'schema_version'",
-            [(SCHEMA_VERSION + 1).to_string()],
+            [(REMOVAL_VERSION + 1).to_string()],
         )
         .unwrap();
     assert!(matches!(

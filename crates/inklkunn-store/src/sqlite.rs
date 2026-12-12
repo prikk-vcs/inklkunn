@@ -22,8 +22,11 @@ mod identity;
 mod inbox;
 mod invitation;
 mod proposal;
+mod removal;
 mod review;
 mod view_acts;
+
+pub use removal::RebuildEntry;
 
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
@@ -1343,6 +1346,131 @@ pub const MIGRATIONS: &[(i64, &str)] = &[
     (19, V19),
 ];
 
+/// **Version 20, applied on demand** (RFC 013 D-6, Q-4; handoff 013 RM-T1): not by [`SqliteStore::open`] and not by a
+/// migration, but by the first write of a permanent removal or an account deletion, so that a store that never had one
+/// stays at [`SCHEMA_VERSION`] and the release before this one still opens it.
+///
+/// **Transitional, and this is its end:** the next release that changes the schema appends version 20 to [`MIGRATIONS`]
+/// (applied on open like every other), deletes this constant's on-demand path, and takes the next number for its own
+/// change. A test fails if [`SCHEMA_VERSION`] reaches this number while the path is here.
+pub const REMOVAL_VERSION: i64 = 20;
+
+/// What version 20 adds (RFC 013 D-6, D-9): the rebuild act with its blocks, phases and end; the map from old block ids
+/// to new; the record of rewritten rows; the deletion mark of an account. **Only adds.** All of it is append-only in the
+/// database itself (version 3's device); the one rewrite of a removal drops and remakes the map's triggers to compose it.
+pub(crate) const V20: &str = "
+CREATE TABLE rebuild_acts (
+    id          TEXT PRIMARY KEY,
+    seq         INTEGER NOT NULL,
+    wiki_id     TEXT NOT NULL REFERENCES wikis(id),
+    plan_digest TEXT NOT NULL CHECK (length(plan_digest) = 64 AND plan_digest NOT GLOB '*[^0-9a-f]*'),
+    repo_name   TEXT NOT NULL CHECK (length(repo_name) BETWEEN 1 AND 128 AND repo_name NOT GLOB '*/*'),
+    keys_name   TEXT NOT NULL CHECK (length(keys_name) BETWEEN 1 AND 128 AND keys_name NOT GLOB '*/*'),
+    created_at  INTEGER NOT NULL
+);
+CREATE INDEX rebuild_acts_wiki ON rebuild_acts(wiki_id, seq);
+CREATE TRIGGER rebuild_acts_no_update BEFORE UPDATE ON rebuild_acts
+BEGIN SELECT RAISE(ABORT, 'rebuild acts are append-only'); END;
+CREATE TRIGGER rebuild_acts_no_delete BEFORE DELETE ON rebuild_acts
+BEGIN SELECT RAISE(ABORT, 'rebuild acts are append-only'); END;
+CREATE TRIGGER rebuild_acts_no_replace BEFORE INSERT ON rebuild_acts
+WHEN EXISTS (SELECT 1 FROM rebuild_acts WHERE id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'rebuild acts are append-only'); END;
+CREATE TABLE rebuild_blocks (
+    act_id        TEXT NOT NULL REFERENCES rebuild_acts(id),
+    number        INTEGER NOT NULL CHECK (number >= 0),
+    old_block     TEXT NOT NULL CHECK (length(old_block) = 64 AND old_block NOT GLOB '*[^0-9a-f]*'),
+    message       TEXT NOT NULL,
+    change_digest TEXT NOT NULL,
+    PRIMARY KEY (act_id, number)
+);
+CREATE TRIGGER rebuild_blocks_no_update BEFORE UPDATE ON rebuild_blocks
+BEGIN SELECT RAISE(ABORT, 'rebuild blocks are append-only'); END;
+CREATE TRIGGER rebuild_blocks_no_delete BEFORE DELETE ON rebuild_blocks
+BEGIN SELECT RAISE(ABORT, 'rebuild blocks are append-only'); END;
+CREATE TRIGGER rebuild_blocks_no_replace BEFORE INSERT ON rebuild_blocks
+WHEN EXISTS (SELECT 1 FROM rebuild_blocks WHERE act_id = NEW.act_id AND number = NEW.number)
+BEGIN SELECT RAISE(ABORT, 'rebuild blocks are append-only'); END;
+CREATE TABLE rebuild_phases (
+    act_id TEXT NOT NULL REFERENCES rebuild_acts(id),
+    phase  INTEGER NOT NULL CHECK (phase BETWEEN 1 AND 5),
+    at     INTEGER NOT NULL,
+    PRIMARY KEY (act_id, phase)
+);
+CREATE TRIGGER rebuild_phases_no_update BEFORE UPDATE ON rebuild_phases
+BEGIN SELECT RAISE(ABORT, 'rebuild phases are append-only'); END;
+CREATE TRIGGER rebuild_phases_no_delete BEFORE DELETE ON rebuild_phases
+BEGIN SELECT RAISE(ABORT, 'rebuild phases are append-only'); END;
+CREATE TRIGGER rebuild_phases_no_replace BEFORE INSERT ON rebuild_phases
+WHEN EXISTS (SELECT 1 FROM rebuild_phases WHERE act_id = NEW.act_id AND phase = NEW.phase)
+BEGIN SELECT RAISE(ABORT, 'rebuild phases are append-only'); END;
+CREATE TABLE rebuild_ends (
+    act_id  TEXT PRIMARY KEY REFERENCES rebuild_acts(id),
+    outcome TEXT NOT NULL CHECK (outcome IN ('finished', 'abandoned')),
+    at      INTEGER NOT NULL
+);
+CREATE TRIGGER rebuild_ends_no_update BEFORE UPDATE ON rebuild_ends
+BEGIN SELECT RAISE(ABORT, 'rebuild ends are append-only'); END;
+CREATE TRIGGER rebuild_ends_no_delete BEFORE DELETE ON rebuild_ends
+BEGIN SELECT RAISE(ABORT, 'rebuild ends are append-only'); END;
+CREATE TRIGGER rebuild_ends_no_replace BEFORE INSERT ON rebuild_ends
+WHEN EXISTS (SELECT 1 FROM rebuild_ends WHERE act_id = NEW.act_id)
+BEGIN SELECT RAISE(ABORT, 'rebuild ends are append-only'); END;
+CREATE TABLE block_moves (
+    wiki_id   TEXT NOT NULL REFERENCES wikis(id),
+    old_block TEXT NOT NULL CHECK (length(old_block) = 64 AND old_block NOT GLOB '*[^0-9a-f]*'),
+    new_block TEXT NOT NULL CHECK (length(new_block) = 64 AND new_block NOT GLOB '*[^0-9a-f]*'),
+    act_id    TEXT NOT NULL REFERENCES rebuild_acts(id),
+    PRIMARY KEY (wiki_id, old_block)
+);
+CREATE INDEX block_moves_new ON block_moves(wiki_id, new_block);
+CREATE TRIGGER block_moves_no_update BEFORE UPDATE ON block_moves
+BEGIN SELECT RAISE(ABORT, 'block moves are append-only'); END;
+CREATE TRIGGER block_moves_no_delete BEFORE DELETE ON block_moves
+BEGIN SELECT RAISE(ABORT, 'block moves are append-only'); END;
+CREATE TRIGGER block_moves_no_replace BEFORE INSERT ON block_moves
+WHEN EXISTS (SELECT 1 FROM block_moves WHERE wiki_id = NEW.wiki_id AND old_block = NEW.old_block)
+BEGIN SELECT RAISE(ABORT, 'block moves are append-only'); END;
+CREATE TABLE redactions (
+    seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+    act_id     TEXT NOT NULL REFERENCES rebuild_acts(id),
+    table_name TEXT NOT NULL,
+    row_key    TEXT NOT NULL
+);
+CREATE INDEX redactions_row ON redactions(table_name, row_key);
+CREATE TRIGGER redactions_no_update BEFORE UPDATE ON redactions
+BEGIN SELECT RAISE(ABORT, 'the record of rewritten rows is append-only'); END;
+CREATE TRIGGER redactions_no_delete BEFORE DELETE ON redactions
+BEGIN SELECT RAISE(ABORT, 'the record of rewritten rows is append-only'); END;
+CREATE TRIGGER redactions_no_replace BEFORE INSERT ON redactions
+WHEN NEW.seq IS NOT NULL AND EXISTS (SELECT 1 FROM redactions WHERE seq = NEW.seq)
+BEGIN SELECT RAISE(ABORT, 'the record of rewritten rows is append-only'); END;
+CREATE TABLE account_deletions (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id),
+    at         INTEGER NOT NULL
+);
+CREATE TRIGGER account_deletions_no_update BEFORE UPDATE ON account_deletions
+BEGIN SELECT RAISE(ABORT, 'account deletions are append-only'); END;
+CREATE TRIGGER account_deletions_no_delete BEFORE DELETE ON account_deletions
+BEGIN SELECT RAISE(ABORT, 'account deletions are append-only'); END;
+CREATE TRIGGER account_deletions_no_replace BEFORE INSERT ON account_deletions
+WHEN EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account deletions are append-only'); END;
+CREATE TABLE account_deletion_wikis (
+    account_id TEXT NOT NULL REFERENCES account_deletions(account_id),
+    wiki_id    TEXT NOT NULL REFERENCES wikis(id),
+    at         INTEGER NOT NULL,
+    PRIMARY KEY (account_id, wiki_id)
+);
+CREATE TRIGGER account_deletion_wikis_no_update BEFORE UPDATE ON account_deletion_wikis
+BEGIN SELECT RAISE(ABORT, 'account deletions are append-only'); END;
+CREATE TRIGGER account_deletion_wikis_no_delete BEFORE DELETE ON account_deletion_wikis
+BEGIN SELECT RAISE(ABORT, 'account deletions are append-only'); END;
+CREATE TRIGGER account_deletion_wikis_no_replace BEFORE INSERT ON account_deletion_wikis
+WHEN EXISTS (SELECT 1 FROM account_deletion_wikis WHERE account_id = NEW.account_id AND wiki_id = NEW.wiki_id)
+BEGIN SELECT RAISE(ABORT, 'account deletions are append-only'); END;
+";
+
 /// The two indexes the proposal windows read through (W-9: `proposals_sent`, `proposal_events`), made **when the store is
 /// opened** and not by a migration: [`SCHEMA_VERSION`] is unchanged, so the build before this one still opens a store that
 /// has them (it checks the version, never the indexes), and an index is never data (dropping one changes no answer, only
@@ -1391,11 +1519,11 @@ pub(crate) fn read_version(conn: &Connection) -> Result<Option<i64>> {
         Some(Ok(v)) => Ok(Some(v)),
         Some(Err(_)) => Err(StoreError::SchemaVersion {
             found: found.unwrap_or_default(),
-            known: SCHEMA_VERSION,
+            known: REMOVAL_VERSION,
         }),
         None => Err(StoreError::SchemaVersion {
             found: "(none)".to_owned(),
-            known: SCHEMA_VERSION,
+            known: REMOVAL_VERSION,
         }),
     }
 }
@@ -1450,13 +1578,17 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         .map_err(backend)?;
     let current = read_version(&tx)?.ok_or_else(|| StoreError::SchemaVersion {
         found: "(none)".to_owned(),
-        known: SCHEMA_VERSION,
+        known: REMOVAL_VERSION,
     })?;
-    if !(1..=SCHEMA_VERSION).contains(&current) {
+    if !(1..=REMOVAL_VERSION).contains(&current) {
         return Err(StoreError::SchemaVersion {
             found: current.to_string(),
-            known: SCHEMA_VERSION,
+            known: REMOVAL_VERSION,
         });
+    }
+    // Another process brought it forward between the read and the lock: nothing is written, least of all a lower number.
+    if current >= SCHEMA_VERSION {
+        return Ok(());
     }
     for (version, sql) in MIGRATIONS {
         if *version > current {
@@ -1562,14 +1694,15 @@ impl SqliteStore {
                 .map_err(backend)?;
                 tx.commit().map_err(backend)?;
             }
-            Some(v) if v == SCHEMA_VERSION => {}
+            // At this build's version, or with the removal's records added on demand (version 20).
+            Some(v) if v == SCHEMA_VERSION || v == REMOVAL_VERSION => {}
             // 2b. An older database: forward, in order, in one transaction.
             Some(v) if (1..SCHEMA_VERSION).contains(&v) => migrate(&mut conn)?,
             // 2c. Newer than this build, or not a version at all: refused, nothing written.
             Some(v) => {
                 return Err(StoreError::SchemaVersion {
                     found: v.to_string(),
-                    known: SCHEMA_VERSION,
+                    known: REMOVAL_VERSION,
                 });
             }
         }

@@ -6,7 +6,7 @@
 
 mod support;
 
-use inklkunn_store::sqlite::{MIGRATIONS, SCHEMA_VERSION};
+use inklkunn_store::sqlite::{MIGRATIONS, REMOVAL_VERSION, SCHEMA_VERSION};
 use inklkunn_store::{
     AccountStore, Anchor, CommentId, CommentRecord, DecisionId, DecisionKind, DecisionRecord,
     MemoryStore, ProposalChange, ProposalFilter, ProposalId, ProposalOp, ProposalState,
@@ -875,7 +875,7 @@ fn a_version_8_database_is_migrated_to_the_current_schema_keeping_its_records_an
     let conn = rusqlite::Connection::open(&db).unwrap();
     conn.execute(
         "UPDATE schema_meta SET value = ?1 WHERE key = 'schema_version'",
-        [(SCHEMA_VERSION + 1).to_string()],
+        [(REMOVAL_VERSION + 1).to_string()],
     )
     .unwrap();
     assert!(matches!(

@@ -354,7 +354,7 @@ fn a_store_that_is_not_there_a_newer_store_an_unfinished_restore_and_an_unusable
     assert!(out.is_empty());
     assert!(err.contains("99"), "{err}");
     assert!(
-        err.contains(&inklkunn_store::sqlite::SCHEMA_VERSION.to_string()),
+        err.contains(&inklkunn_store::sqlite::REMOVAL_VERSION.to_string()),
         "{err}"
     );
     assert!(staging_directories(&world).is_empty());
