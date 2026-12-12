@@ -703,10 +703,12 @@ pub(crate) fn settle(result: Result<SealedChange, AcceptError>) -> Settled {
             word: words::RETIREMENT_UNFINISHED,
             detail: e.to_string(),
         },
-        Err(e @ AcceptError::CurrentBranchClosed(_)) => Settled::Failed {
-            word: words::HISTORY_BLOCKED,
-            detail: e.to_string(),
-        },
+        Err(e @ (AcceptError::CurrentBranchClosed(_) | AcceptError::HistoryUnexplained(_))) => {
+            Settled::Failed {
+                word: words::HISTORY_BLOCKED,
+                detail: e.to_string(),
+            }
+        }
         Err(e @ AcceptError::ViewClosed(_)) => Settled::Failed {
             word: words::VIEW_CLOSED,
             detail: e.to_string(),

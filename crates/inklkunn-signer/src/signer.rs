@@ -202,6 +202,9 @@ fn accept_error(e: SignerError) -> AcceptError {
         }
         e @ SignerError::ViewClosed { .. } => AcceptError::ViewClosed(e.to_string()),
         e @ SignerError::HistoryNotTrusted { .. } => AcceptError::HistoryNotTrusted(e.to_string()),
+        e @ SignerError::HistoryUnexplained { .. } => {
+            AcceptError::HistoryUnexplained(e.to_string())
+        }
         SignerError::Unavailable(m) => AcceptError::Unavailable(m),
         e @ (SignerError::Damaged(_) | SignerError::TrustChainDamaged(_)) => {
             AcceptError::Unavailable(e.to_string())
@@ -435,6 +438,7 @@ impl Signer {
             SignerError::CurrentBranchClosed { .. } => AcceptError::CurrentBranchClosed(cause_text),
             SignerError::ViewClosed { .. } => AcceptError::ViewClosed(cause_text),
             SignerError::HistoryNotTrusted { .. } => AcceptError::HistoryNotTrusted(cause_text),
+            SignerError::HistoryUnexplained { .. } => AcceptError::HistoryUnexplained(cause_text),
             SignerError::CeilingExceeded { verb, bytes } => {
                 AcceptError::CeilingExceeded { verb, bytes }
             }
@@ -547,10 +551,12 @@ impl Signer {
             // prikk 0.66.0 and later seal nothing on history a removed key signed, now or on any later try (P66-2):
             // recovery could not seal the patch either, so it is taken back and the worktree put back, and the answer is
             // the refusal with nothing committed. Where that cannot be done whole, the patch stays queued, as for any
-            // other failed seal.
-            if matches!(e, SignerError::HistoryNotTrusted { .. })
-                && self.take_back_the_one_queued(repo)
-            {
+            // other failed seal. What the refusal is, a retirement of this wiki or something else, is asked after the
+            // patch is taken back (P66-5).
+            let taken = matches!(e, SignerError::HistoryNotTrusted { .. })
+                && self.take_back_the_one_queued(repo);
+            let e = self.judge_history(repo, seeds.wiki, e);
+            if taken {
                 return Err(self.restore(repo, applied, &moved, e));
             }
             return Err(AcceptError::Queued {
@@ -731,7 +737,10 @@ impl Accept for Signer {
         }
         let repo = self.root.repo_dir(wiki);
         let seeds = self.seeds(wiki);
-        let result = self.writes.branch_create(&repo, &seeds, name, from);
+        let result = self
+            .writes
+            .branch_create(&repo, &seeds, name, from)
+            .map_err(|e| self.judge_history(&repo, wiki, e));
         match (result, seeds.left_over()) {
             (Ok(()), false) => Ok(()),
             (Ok(()), true) => Err(AcceptError::SeedsNotRemoved { sealed: None }),
@@ -751,6 +760,7 @@ fn note_leftover(e: AcceptError) -> AcceptError {
         }
         AcceptError::ViewClosed(m) => AcceptError::ViewClosed(format!("{m}{NOTE}")),
         AcceptError::HistoryNotTrusted(m) => AcceptError::HistoryNotTrusted(format!("{m}{NOTE}")),
+        AcceptError::HistoryUnexplained(m) => AcceptError::HistoryUnexplained(format!("{m}{NOTE}")),
         AcceptError::Unavailable(m) => AcceptError::Unavailable(format!("{m}{NOTE}")),
         AcceptError::WorktreeDirty(m) => AcceptError::WorktreeDirty(format!("{m}{NOTE}")),
         AcceptError::Unclean { queued, detail } => AcceptError::Unclean {

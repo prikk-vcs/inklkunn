@@ -2154,6 +2154,28 @@ impl<'a> Stranger<'a> {
         );
         let id = std::fs::read_to_string(dir.join("m.seed.key-id")).unwrap();
         let id = id.trim().to_owned();
+        Stranger::trusted(f, author, maintainer, id)
+    }
+
+    /// The thief's copy of a key the service held: its maintainer `seed` under its own `id`, adopted again by hand. Only
+    /// the author key is the thief's own.
+    fn with_stolen_key(f: &'a Fixture, seed: &str, id: &str) -> Stranger<'a> {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = f.ctl.join("thief");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (author, maintainer) = (dir.join("a.seed"), dir.join("m.seed"));
+        let _ = std::fs::remove_file(&author);
+        prikk_in(
+            f,
+            &["key", "generate", "--out", author.to_str().unwrap()],
+            &[],
+        );
+        std::fs::write(&maintainer, format!("{seed}\n")).unwrap();
+        std::fs::set_permissions(&maintainer, std::fs::Permissions::from_mode(0o600)).unwrap();
+        Stranger::trusted(f, author, maintainer, id.to_owned())
+    }
+
+    fn trusted(f: &'a Fixture, author: PathBuf, maintainer: PathBuf, id: String) -> Stranger<'a> {
         let public = prikk_in(
             f,
             &["key", "public", "--seed-file", maintainer.to_str().unwrap()],
@@ -2188,9 +2210,11 @@ impl<'a> Stranger<'a> {
 
     /// A prikk verb run with this key's seeds.
     fn run(&self, args: &[&str]) -> String {
-        let envs: [(&str, &Path); 2] = [
+        // The id is named: a seed the service held signs under the service's own id, not one derived from it.
+        let envs: [(&str, &Path); 3] = [
             ("PRIKK_AUTHOR_SEED_FILE", self.author.as_path()),
             ("PRIKK_MAINTAINER_SEED_FILE", self.maintainer.as_path()),
+            ("PRIKK_MAINTAINER_KEY_ID", Path::new(&self.id)),
         ];
         prikk_in(self.f, args, &envs)
     }
@@ -3174,8 +3198,159 @@ fn retired_on_an_older_prikk(tag: &str, point: Option<&str>) -> Option<Fixture> 
     Some(f)
 }
 
-/// The prikk that still writes a wiki made on the running prikk (0.66.0 or later: format 10), in P66-2's words.
-const WRITES_FORMAT_10: &str = "To go on, run prikk 0.63.0 to 0.65.x for this server until inklkunn 0.8.0 converts the wiki (docs/KEYS.md, the retirement section)";
+/// As [`retired_on_an_older_prikk`] (finished), with what a thief would hold: the retired maintainer key's seed and id,
+/// read by the stand-in while the signer used it for an ordinary change before the retirement.
+fn retired_and_the_old_key_stolen(tag: &str) -> Option<(Fixture, String, String)> {
+    let real = prikk_probes::prikk_066()?;
+    let f = fixture_on(tag, Sandbox::Unconfined, true, real)?;
+    f.control("probe-seal");
+    an_ordinary_write_is_confirmed(&f, "before the retirement\n");
+    f.uncontrol("probe-seal");
+    let probe = std::fs::read_to_string(f.ctl.join("probe.log")).unwrap();
+    let seed = probe
+        .split("== ")
+        .find(|block| block.starts_with("seal"))
+        .expect("the stand-in saw a seal")
+        .lines()
+        .find(|l| l.len() == 64 && l.bytes().all(|b| b.is_ascii_hexdigit()))
+        .expect("the maintainer seed, as the seal saw it")
+        .to_owned();
+    let id = format!("inklkunn-{}-maintainer", f.wiki);
+    std::fs::write(f.ctl.join("say---version"), "prikk 0.65.0\n").unwrap();
+    retire_the_maintainer_key(&f);
+    f.uncontrol("say---version");
+    Some((f, seed, id))
+}
+
+/// A stranger's change, sealed while the retired key is trusted again by the same hand (prikk 0.66.0 seals nothing on
+/// history whose signer it does not trust), both taken out of trust after.
+fn a_stranger_writes_on_a_retired_wiki(f: &Fixture, seed: &str, id: &str) {
+    let retired = Stranger::with_stolen_key(f, seed, id);
+    plant_a_block_sealed_by_an_untrusted_key(f);
+    retired.removed();
+}
+
+/// What P66-5 says of records no retirement explains, and never says.
+fn assert_unexplained(why: &str) {
+    assert!(
+        why.contains("no retirement of this wiki explains them")
+            && why.contains("Treat it as a possible compromise")
+            && why.contains("the compromise runbook"),
+        "{why}"
+    );
+    for never in [
+        "this wiki retired",
+        "nothing was lost",
+        "0.63.0",
+        "To go on, run",
+        "trust maintainer add",
+        "note: judging",
+    ] {
+        assert!(!why.contains(never), "{never}: {why}");
+    }
+}
+
+/// An acceptance and a view on a wiki whose records nothing explains: both refused as such, nothing written.
+fn both_writes_are_refused_as_unexplained(f: &Fixture) {
+    let before = f.history_len(MAIN);
+    let p = f.prepare(MAIN, vec![file("pages/Edit.md", Some("on top\n"))], vec![]);
+    let r = f.signer.accept(&f.wiki, MAIN, &p.token, &p.change);
+    let Err(AcceptError::HistoryUnexplained(why)) = &r else {
+        panic!("{r:?}");
+    };
+    assert_unexplained(why);
+    assert_eq!(f.history_len(MAIN), before, "nothing was sealed");
+    assert_eq!(f.queue_count(), 0, "the refused patch was taken back");
+    assert!(f.worktree_clean(), "the worktree is as it was");
+    assert!(f.seed_dirs().is_empty());
+    let view = view_of_main(f);
+    let Err(AcceptError::HistoryUnexplained(why)) = &view else {
+        panic!("{view:?}");
+    };
+    assert_unexplained(why);
+    assert!(!f.prikk_text(&["branch", "list"]).contains("heads/draft"));
+}
+
+/// The signer asked to make `heads/draft` from the main view, under a recorded act.
+fn view_of_main(f: &Fixture) -> Result<(), AcceptError> {
+    f.ledger.views.lock().unwrap().insert(
+        "act-p66".into(),
+        ViewCreationFacts {
+            wiki: f.wiki.clone(),
+            name: "heads/draft".into(),
+            from: MAIN.into(),
+            from_block: "b".repeat(64),
+        },
+    );
+    f.signer.create_view(
+        &f.wiki,
+        "heads/draft",
+        MAIN,
+        &ViewCreationAct::new("act-p66"),
+    )
+}
+
+#[test]
+fn on_0_66_0_a_strangers_block_with_no_retirement_is_said_to_be_a_possible_compromise() {
+    // P66-5. prikk's sentence is the same as for a retired key; the wiki's own record is what tells them apart.
+    let Some(real) = prikk_probes::prikk_066() else {
+        return;
+    };
+    let Some(f) = fixture_on("p66-stranger", Sandbox::Unconfined, true, real) else {
+        return;
+    };
+    plant_a_block_sealed_by_an_untrusted_key(&f);
+    both_writes_are_refused_as_unexplained(&f);
+    assert_eq!(f.signer.removed_key_history_way_out(&f.repo), None);
+}
+
+#[test]
+fn on_0_66_0_a_strangers_block_after_a_retirement_is_not_taken_for_the_retirement() {
+    // P66-5: the retirement explains its own blocks and no other.
+    let Some((f, seed, id)) = retired_and_the_old_key_stolen("p66-after") else {
+        return;
+    };
+    a_stranger_writes_on_a_retired_wiki(&f, &seed, &id);
+    both_writes_are_refused_as_unexplained(&f);
+}
+
+#[test]
+fn on_0_66_0_a_late_block_by_the_retired_key_itself_is_not_taken_for_the_retirement() {
+    // P66-5: not by key: the record holds the ids that failed when the key was removed.
+    let Some((f, seed, id)) = retired_and_the_old_key_stolen("p66-late") else {
+        return;
+    };
+    let thief = Stranger::with_stolen_key(&f, &seed, &id);
+    thief.seals_a_change();
+    thief.removed();
+    both_writes_are_refused_as_unexplained(&f);
+}
+
+#[test]
+fn on_0_66_0_a_check_that_cannot_answer_says_so_and_never_names_a_retirement() {
+    // P66-5: `verify` itself fails, so whether the retirement explains the records is not known.
+    let Some(f) = retired_on_an_older_prikk("p66-unchecked", None) else {
+        return;
+    };
+    f.control("fail-verify");
+    let p = f.prepare(MAIN, vec![file("pages/Edit.md", Some("on top\n"))], vec![]);
+    let r = f.signer.accept(&f.wiki, MAIN, &p.token, &p.change);
+    let view = view_of_main(&f);
+    for r in [r.map(|_| ()), view] {
+        let Err(AcceptError::Unavailable(why)) = &r else {
+            panic!("{r:?}");
+        };
+        assert!(
+            why.contains("could not check whether a retirement of this wiki explains them"),
+            "{why}"
+        );
+        for never in ["this wiki retired", "nothing was lost", "To go on, run"] {
+            assert!(!why.contains(never), "{never}: {why}");
+        }
+    }
+    assert_eq!(f.queue_count(), 0);
+    assert!(f.worktree_clean());
+}
 
 #[test]
 fn on_0_66_0_a_retirement_of_a_key_that_signed_nothing_leaves_status_silent_and_the_wiki_writable()
@@ -3209,6 +3384,40 @@ fn on_0_66_0_a_retirement_of_a_key_that_signed_nothing_leaves_status_silent_and_
     assert_eq!(f.signer.removed_key_history_way_out(&f.repo), None);
     an_ordinary_write_is_confirmed(&f, "sealed on 0.66.0\n");
 }
+
+#[test]
+fn on_0_66_0_a_key_removed_by_hand_is_no_retirement() {
+    // P66-5, P66-6: the first key signed history and was taken out of trust outside inklkunn.
+    let Some(real) = prikk_probes::prikk_066() else {
+        return;
+    };
+    let Some(f) = fixture_on("p66-by-hand", Sandbox::Unconfined, true, real) else {
+        return;
+    };
+    f.signer
+        .rotate_keys(
+            &inklkunn_signer::KeyAuthority::for_tests(),
+            &f.repo,
+            inklkunn_signer::OldKey::Keep,
+        )
+        .expect("a rotation that keeps the old key");
+    prikk_in(
+        &f,
+        &[
+            "trust",
+            "maintainer",
+            "remove",
+            "--key-id",
+            &format!("inklkunn-{}-maintainer", f.wiki),
+        ],
+        &[],
+    );
+    assert_eq!(f.signer.removed_key_history_way_out(&f.repo), None);
+    both_writes_are_refused_as_unexplained(&f);
+}
+
+/// The prikk that still writes a wiki made on the running prikk (0.66.0 or later: format 10), in P66-2's words.
+const WRITES_FORMAT_10: &str = "To go on, run prikk 0.63.0 to 0.65.x for this server until inklkunn 0.8.0 converts the wiki (docs/KEYS.md, the retirement section)";
 
 #[test]
 fn on_0_66_0_a_wiki_that_retired_a_key_takes_no_change_says_so_in_inklkunns_words_and_nothing_is_written()

@@ -74,6 +74,21 @@ pub enum SignerError {
         /// could not be read, and then no range is named.
         format: Option<u64>,
     },
+    /// As [`SignerError::HistoryNotTrusted`] in what prikk said, where **no retirement of this wiki explains** the records
+    /// (P66-5): prikk's sentence covers every untrusted record, not only a retired key's. It is taken for a possible
+    /// compromise, and no prikk is named as a way out. **Transitional, deleted by 0.8.0's floor move (P-3).**
+    HistoryUnexplained {
+        /// The view whose history prikk judged, as prikk named it.
+        branch: String,
+    },
+    /// As [`SignerError::HistoryNotTrusted`] in what prikk said, where whether a retirement explains the records **could
+    /// not be checked** (P66-5). Never read as a retirement. **Transitional, deleted by 0.8.0's floor move (P-3).**
+    HistoryUnchecked {
+        /// The view whose history prikk judged, as prikk named it.
+        branch: String,
+        /// Why the check could not answer, for operators.
+        why: String,
+    },
     /// The call could not run (spawn, a missing tool), or was stopped at its bound. **After a stopped
     /// `commit` the repository's state is not known**: read `log` and `status` before retrying.
     Unavailable(String),
@@ -163,6 +178,12 @@ impl std::fmt::Display for SignerError {
             SignerError::HistoryNotTrusted { branch, format } => {
                 write!(f, "{}", history_not_trusted_sentence(branch, *format))
             }
+            SignerError::HistoryUnexplained { branch } => {
+                write!(f, "{}", history_unexplained_sentence(branch))
+            }
+            SignerError::HistoryUnchecked { branch, why } => {
+                write!(f, "{}", history_unchecked_sentence(branch, why))
+            }
             SignerError::Unavailable(m) => write!(f, "the write could not run to completion: {m}"),
             SignerError::Damaged(m) => write!(f, "prikk's output could not be read: {m}"),
             SignerError::TrustChainDamaged(m) => {
@@ -213,8 +234,30 @@ impl std::error::Error for SignerError {}
 /// (measured on 0.63.0), so whoever can write the repository's files can adopt theirs.
 const WHO_CAN_CLOSE: &str = "Closing a branch needs a maintainer key this repository trusts, and whoever can write the repository's files can add one of their own: if no one you know closed it, treat this wiki's maintainer key as exposed and the data directory as written by someone else (`docs/KEYS.md`, the compromise runbook; `prikk trust maintainer list` in the repository shows every key it trusts)";
 
+/// What an operator is told when prikk 0.66.0 or later refuses to write on `branch` over untrusted records that **no
+/// retirement of this wiki explains** (P66-5). No prikk is named: an older one would write on, over history that may be
+/// someone else's. **Transitional, deleted by 0.8.0's floor move (P-3).**
+pub fn history_unexplained_sentence(branch: &str) -> String {
+    format!(
+        "this wiki's history holds records signed by a maintainer key this repository does not trust, and no retirement of this wiki explains them (`{branch}`); nothing was written. Treat it as a possible compromise: {UNEXPLAINED_RUNBOOK}"
+    )
+}
+
+/// What an operator is told of the same refusal where the retirement check could not answer (P66-5). **Transitional,
+/// deleted by 0.8.0's floor move (P-3).**
+pub fn history_unchecked_sentence(branch: &str, why: &str) -> String {
+    format!(
+        "this wiki's history holds records signed by a maintainer key this repository does not trust (`{branch}`), and inklkunn could not check whether a retirement of this wiki explains them ({why}); nothing was written. Until that is known, do not take them for a retirement's: {UNEXPLAINED_RUNBOOK}"
+    )
+}
+
+/// Who could have left records that nothing explains, and where the operator goes (as [`WHO_CAN_CLOSE`] says for a
+/// closed branch).
+const UNEXPLAINED_RUNBOOK: &str = "whoever can write the repository's files can add a maintainer key of their own, sign with it and remove it, so if no one you know did this, treat this wiki's maintainer key as exposed and the data directory as written by someone else (`docs/KEYS.md`, the compromise runbook; `prikk trust maintainer list` in the repository shows every key it trusts)";
+
 /// What an operator is told when prikk 0.66.0 or later refuses to write on `branch` because a removed key signed its
-/// history (P66-2), with the prikk that still writes this wiki read from its `format`. **Never prikk's advice**: no text
+/// history (P66-2) and this wiki's retirements explain every such record (P66-5), with the prikk that still writes this
+/// wiki read from its `format`. **Never prikk's advice**: no text
 /// here names `trust maintainer add`, `retire`, `rotate` or `format upgrade` as a way out. **Transitional, deleted by
 /// 0.8.0's floor move (P-3).**
 pub fn history_not_trusted_sentence(branch: &str, format: Option<u64>) -> String {

@@ -220,6 +220,10 @@ impl From<SignerError> for RecoverError {
             e @ SignerError::HistoryNotTrusted { .. } => RecoverError::Unavailable(format!(
                 "{e}; what was queued stays queued, and recovery seals it once a prikk that writes this wiki runs"
             )),
+            // P66-5: no prikk is named as a way out.
+            e @ (SignerError::HistoryUnexplained { .. } | SignerError::HistoryUnchecked { .. }) => {
+                RecoverError::Unavailable(format!("{e}; what was queued stays queued"))
+            }
             SignerError::CeilingExceeded { verb, bytes } => {
                 RecoverError::CeilingExceeded { verb, bytes }
             }

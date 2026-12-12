@@ -309,7 +309,7 @@ impl Recover for Signer {
         match (sealed, seeds.left_over()) {
             (Ok(()), false) => Ok(()),
             (Ok(()), true) => Err(RecoverError::SeedsNotRemoved),
-            (Err(e), _) => Err(e.into()),
+            (Err(e), _) => Err(self.judge_history(&repo, wiki, e).into()),
         }
     }
 
@@ -437,7 +437,7 @@ impl Recover for Signer {
         match (sealed, seeds.left_over()) {
             (Ok(()), false) => {}
             (Ok(()), true) => return Err(RecoverError::SeedsNotRemoved),
-            (Err(e), _) => return Err(e.into()),
+            (Err(e), _) => return Err(self.judge_history(&repo, wiki, e).into()),
         }
         // 4. It did what was meant and nothing more: the same tip, and no pending cleanup.
         if w.tip(&repo, view)?.map(|b| b.block_id) != Some(tip.block_id.clone()) {
@@ -503,8 +503,10 @@ impl Recover for Signer {
         let plan = match (w.ref_complete_plan(&repo, &seeds, view), seeds.left_over()) {
             (Ok(plan), false) => plan,
             (Ok(_), true) => return Err(RecoverError::SeedsNotRemoved),
-            (Err(e), false) => return Err(e.into()),
-            (Err(e), true) => return Err(note_leftover(e.into())),
+            (Err(e), false) => return Err(self.judge_history(&repo, wiki, e).into()),
+            (Err(e), true) => {
+                return Err(note_leftover(self.judge_history(&repo, wiki, e).into()));
+            }
         };
         if plan.ref_name != view
             || plan.kind != "Branch"
@@ -572,8 +574,10 @@ impl Recover for Signer {
         match (done, seeds.left_over()) {
             (Ok(()), false) => {}
             (Ok(()), true) => return Err(RecoverError::SeedsNotRemoved),
-            (Err(e), false) => return Err(e.into()),
-            (Err(e), true) => return Err(note_leftover(e.into())),
+            (Err(e), false) => return Err(self.judge_history(&repo, wiki, e).into()),
+            (Err(e), true) => {
+                return Err(note_leftover(self.judge_history(&repo, wiki, e).into()));
+            }
         }
         // 7. It did what was meant and nothing more: the same tip, and `doctor` no longer names the lead (it names the
         //    cleanup of the queue now, which is the step that follows).
@@ -636,8 +640,10 @@ impl Recover for Signer {
         let plan = match (w.ref_complete_plan(&repo, &seeds, view), seeds.left_over()) {
             (Ok(plan), false) => plan,
             (Ok(_), true) => return Err(RecoverError::SeedsNotRemoved),
-            (Err(e), false) => return Err(e.into()),
-            (Err(e), true) => return Err(note_leftover(e.into())),
+            (Err(e), false) => return Err(self.judge_history(&repo, wiki, e).into()),
+            (Err(e), true) => {
+                return Err(note_leftover(self.judge_history(&repo, wiki, e).into()));
+            }
         };
         if plan.ref_name != view
             || plan.kind != "Branch"
@@ -656,8 +662,10 @@ impl Recover for Signer {
         match (done, seeds.left_over()) {
             (Ok(()), false) => {}
             (Ok(()), true) => return Err(RecoverError::SeedsNotRemoved),
-            (Err(e), false) => return Err(e.into()),
-            (Err(e), true) => return Err(note_leftover(e.into())),
+            (Err(e), false) => return Err(self.judge_history(&repo, wiki, e).into()),
+            (Err(e), true) => {
+                return Err(note_leftover(self.judge_history(&repo, wiki, e).into()));
+            }
         }
         // 4. It did what was meant: `doctor` no longer names the lead (the block was checked before, and `ref complete`
         //    appends the record of the same state).

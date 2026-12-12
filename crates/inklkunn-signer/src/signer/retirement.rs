@@ -1056,6 +1056,30 @@ impl Signer {
         }
     }
 
+    /// prikk's refusal over untrusted records, told apart by **this wiki's own record** (P66-5), with the one question a
+    /// failed `verify` is asked everywhere ([`Signer::retirement_explains`]): explained, it stays
+    /// [`SignerError::HistoryNotTrusted`]; not explained, it is [`SignerError::HistoryUnexplained`]; where the question
+    /// cannot be answered, [`SignerError::HistoryUnchecked`]. Every other error is as it is. Read-only, no keys.
+    /// **Transitional, deleted by 0.8.0's floor move (P-3).**
+    pub(crate) fn judge_history(
+        &self,
+        repo: &std::path::Path,
+        wiki: &WikiId,
+        e: SignerError,
+    ) -> SignerError {
+        let SignerError::HistoryNotTrusted { branch, format } = e else {
+            return e;
+        };
+        match self.retirement_explains(repo, wiki) {
+            Ok(Some(_)) => SignerError::HistoryNotTrusted { branch, format },
+            Ok(None) => SignerError::HistoryUnexplained { branch },
+            Err(why) => SignerError::HistoryUnchecked {
+                branch,
+                why: why.to_string(),
+            },
+        }
+    }
+
     /// What `status` says of a wiki that **a retirement of inklkunn's** stops on the running prikk (P66-2, P66-6): the way
     /// out, where that prikk writes nothing on such history and a superseded key is out of the repository's trust that
     /// either has recorded findings (it signed history) or is the key of an unfinished retirement. `None` otherwise: a

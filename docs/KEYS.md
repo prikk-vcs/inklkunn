@@ -93,8 +93,17 @@ made, and recovery leaves what was queued queued; each says so and names the pri
 first prikk that reads its repository's format to 0.65.x (prikk 0.54.0 to 0.65.x for a wiki made on the floor, format 7;
 0.63.0 to 0.65.x for format 10). `status` says the same where a retired key signed history of the wiki (or its
 retirement is unfinished with the key already removed); a retired key that signed nothing stops nothing. Run that prikk
-for the server until inklkunn 0.8.0 converts the wiki with prikk's own retirement. **Do not follow prikk's own advice in its refusal** (add the key back and retire it
-with prikk): on a wiki retired this way the key is trusted again in between, and can sign.
+for the server until inklkunn 0.8.0 converts the wiki with prikk's own retirement. **Do not follow prikk's own advice in
+its refusal** (add the key back and retire it with prikk): on a wiki retired this way the key is trusted again in between,
+and can sign.
+
+**prikk says the same of any record it does not trust, not only of a retired key's.** inklkunn says that this wiki
+retired a key only where the retirement's own record explains everything `verify` finds. Where it does not (a key taken
+out of trust by hand, a block someone else sealed, a late block by the retired key), the refused write says that the
+history holds records no retirement of this wiki explains, and names no prikk to run: **treat it as a possible
+compromise** ([the runbook below](#if-a-wikis-keys-may-have-leaked-the-compromise-runbook)), and do not run an older
+prikk to carry on over it. The page a person sees says that the history was changed outside the wiki. Where the check
+itself cannot run, the refusal says that, and it is not taken for a retirement.
 
 ### What a default rotation still tells you: seals made after the rotation
 

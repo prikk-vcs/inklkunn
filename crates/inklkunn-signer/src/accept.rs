@@ -280,6 +280,11 @@ pub enum AcceptError {
     /// committed, and the proposal stays open. The text is inklkunn's, for operators, and names the prikk that still
     /// writes the wiki. **Transitional, deleted by 0.8.0's floor move (P-3).**
     HistoryNotTrusted(String),
+    /// prikk 0.66.0 or later writes nothing on this wiki's history, over records signed by a key the repository does not
+    /// trust that **no retirement of this wiki explains** (P66-5): the history was changed outside inklkunn, possibly by
+    /// someone who should not have. Nothing was committed, and the proposal stays open. The text is inklkunn's, for
+    /// operators. **Transitional, deleted by 0.8.0's floor move (P-3).**
+    HistoryUnexplained(String),
 }
 
 impl std::fmt::Display for AcceptError {
@@ -360,7 +365,8 @@ impl std::fmt::Display for AcceptError {
             AcceptError::RetirementUnfinished(m)
             | AcceptError::CurrentBranchClosed(m)
             | AcceptError::ViewClosed(m)
-            | AcceptError::HistoryNotTrusted(m) => write!(f, "refused, nothing committed: {m}"),
+            | AcceptError::HistoryNotTrusted(m)
+            | AcceptError::HistoryUnexplained(m) => write!(f, "refused, nothing committed: {m}"),
         }
     }
 }

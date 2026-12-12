@@ -3357,3 +3357,49 @@ fn on_0_66_0_a_queued_patch_on_a_wiki_that_retired_a_key_stays_queued_and_recove
         "{status}"
     );
 }
+
+#[test]
+fn on_0_66_0_recoverys_seal_over_records_no_retirement_explains_is_said_to_be_a_possible_compromise()
+ {
+    // P66-5 for recovery's `seal_queued`: the first key signed history and was then taken out of trust by hand, which is
+    // no retirement of this wiki. No prikk is named as a way out; what was queued stays queued.
+    let Some(real) = prikk_probes::prikk_066() else {
+        return;
+    };
+    let Some(f) = fixture_over("p66-seal-unexplained", real) else {
+        return;
+    };
+    f.signer
+        .rotate_keys(
+            &inklkunn_signer::KeyAuthority::for_tests(),
+            &f.repo,
+            inklkunn_signer::OldKey::Keep,
+        )
+        .expect("a rotation that keeps the old key");
+    let p = f.prepare(vec![file("pages/Home.md", Some(HOME_EDITED))], vec![]);
+    f.queue(&p);
+    let removed = Command::new(&f.real)
+        .args(["trust", "maintainer", "remove", "--key-id"])
+        .arg(format!("inklkunn-{}-maintainer", f.wiki))
+        .current_dir(&f.repo)
+        .output()
+        .expect("prikk runs");
+    assert!(removed.status.success(), "{removed:?}");
+    let blocks = f.blocks();
+    let act = f.act(vec![f.seal_op(&p)]);
+    let r = f.leased(|| f.signer.seal_queued(&f.wiki, MAIN, &act, &p.token));
+    let Err(RecoverError::Unavailable(why)) = &r else {
+        panic!("{r:?}");
+    };
+    assert!(
+        why.contains("no retirement of this wiki explains them")
+            && why.contains("Treat it as a possible compromise")
+            && why.ends_with("; what was queued stays queued"),
+        "{why}"
+    );
+    for never in ["this wiki retired", "nothing was lost", "To go on, run"] {
+        assert!(!why.contains(never), "{never}: {why}");
+    }
+    assert_eq!(f.queue_count(), 1, "the patch is still queued");
+    assert_eq!(f.blocks(), blocks, "nothing was sealed");
+}

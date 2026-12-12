@@ -365,6 +365,11 @@ fn each_failure_before_the_commit_has_its_own_word() {
             AcceptError::HistoryNotTrusted("run prikk 0.54.0 to 0.65.x".to_owned()),
             words::HISTORY_FROZEN,
         ),
+        // P66-5: the same refusal over records no retirement explains is a history changed outside the wiki.
+        (
+            AcceptError::HistoryUnexplained("treat it as a compromise".to_owned()),
+            words::HISTORY_BLOCKED,
+        ),
     ];
     for (answer, word) in cases {
         let (rig, maintainer, _m, _a, _aid, p) = rig_with_proposal();
@@ -401,6 +406,7 @@ fn the_list_of_failure_words_is_every_word_a_failed_acceptance_answers() {
         AcceptError::CurrentBranchClosed(String::new()),
         AcceptError::ViewClosed(String::new()),
         AcceptError::HistoryNotTrusted(String::new()),
+        AcceptError::HistoryUnexplained(String::new()),
     ];
     let mut said: Vec<&str> = signer
         .into_iter()
