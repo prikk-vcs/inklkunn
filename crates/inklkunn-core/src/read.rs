@@ -98,9 +98,10 @@ use inklkunn_markup::{AuthorHtml, Page, ParseError, RenderOptions, render_page_w
 use inklkunn_prikk::{ExtractBounds, Point, SizeHints, Storage, StorageError};
 use inklkunn_store::{
     DerivedHeading, DerivedMeta, DerivedPage, DerivedStore, IndexEntry, KnowledgeRows, PageKey,
-    ProposalStore, RootLayout, StoreError, WikiId, WikiRecord, WikiStore,
+    ProposalStore, RemovalStore, RootLayout, StoreError, WikiId, WikiRecord, WikiStore,
 };
 
+pub(crate) use history::same_person;
 use links::PageLinks;
 pub(crate) use rollback::quoted_summary;
 use scratch::Extract;
@@ -463,6 +464,9 @@ pub struct ReadService {
     /// What two views' tips differ in, held by the two blocks (handoff 005 K12).
     comparisons: compare::Comparisons,
     store_failures: AtomicU64,
+    /// What a permanent removal recorded, asked for when the history was rebuilt (RFC 013); `None` until
+    /// [`ReadService::with_removals`] gives it.
+    removals: Option<Arc<dyn RemovalStore>>,
     /// The proposal records, asked for the flags of the accepted revisions that recent changes filter on
     /// (RFC 004 D-10); `None` until [`ReadService::with_revision_flags`] gives them.
     flags: Option<Arc<dyn ProposalStore>>,
@@ -546,6 +550,7 @@ impl ReadService {
             #[cfg(test)]
             titles_filter_runs: AtomicU64::new(0),
             governance: None,
+            removals: None,
             tombstones: None,
             limits: crate::governance::PlatformLimits::default(),
             rules: rules::RulesState::default(),
@@ -653,6 +658,13 @@ impl ReadService {
     #[must_use]
     pub fn with_tombstones(mut self, tombstones: Arc<crate::tombstone::Tombstones>) -> Self {
         self.tombstones = Some(tombstones);
+        self
+    }
+
+    /// Read what permanent removals recorded (RFC 013): without it a change that does nothing since a rebuild is not dated.
+    #[must_use]
+    pub fn with_removals(mut self, removals: Arc<dyn RemovalStore>) -> Self {
+        self.removals = Some(removals);
         self
     }
 

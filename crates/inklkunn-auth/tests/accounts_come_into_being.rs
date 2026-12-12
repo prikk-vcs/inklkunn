@@ -648,3 +648,25 @@ fn a_session_made_by_an_invitation_checks_its_csrf_token_like_any_other() {
         SessionCheck::Valid(_)
     ));
 }
+
+/// No one takes the form a deleted account is shown in as their name (RFC 013 D-9): not at registration, not on the
+/// account page, in either language.
+#[test]
+fn a_display_name_of_the_former_members_form_is_refused_wherever_a_name_is_chosen() {
+    let w = world();
+    let reserved = Some(AccountError::DisplayName(
+        inklkunn_store::DisplayNameError::Reserved,
+    ));
+    let mine = w
+        .auth
+        .register_local("mika", "Mika", LONG, NOW)
+        .expect("an account");
+    for name in ["former member 1a2b3c4d", "元メンバー 1a2b3c4d"] {
+        assert_eq!(
+            w.auth.register_local("other", name, LONG, NOW).err(),
+            reserved
+        );
+        assert_eq!(w.auth.set_display_name(&mine.id, name).err(), reserved);
+        assert_eq!(w.auth.register_external(name, NOW).err(), reserved);
+    }
+}

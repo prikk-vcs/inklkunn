@@ -33,6 +33,7 @@ use inklkunn_store::{
     Account, AccountId, AccountStore, AuditEvent, AuditOutcome, AuditSink, CredentialStore,
     DisplayName, DisplayNameError, ExternalIdentity, InvitationStore, LocalCredential, LoginName,
     LoginNameError, Role, SessionStore, StoreError, TokenId, TokenStore, WikiId,
+    is_former_member_form,
 };
 
 use crate::error::AuthError;
@@ -203,6 +204,15 @@ pub enum AccountError {
     /// Hashing, a store or the random source failed, the credential did not authenticate, or the service is
     /// busy.
     Auth(AuthError),
+}
+
+/// A name a person asks to be known by: a display name, and not the form a deleted account is shown in (RFC 013 D-9).
+fn account_name(name: &str) -> Result<DisplayName, AccountError> {
+    let name = DisplayName::new(name).map_err(AccountError::DisplayName)?;
+    if is_former_member_form(name.as_str()) {
+        return Err(AccountError::DisplayName(DisplayNameError::Reserved));
+    }
+    Ok(name)
 }
 
 impl std::fmt::Display for AccountError {
@@ -937,7 +947,7 @@ impl Authenticator {
         now: i64,
     ) -> Result<Account, AccountError> {
         let login = LoginName::parse(login_name).map_err(AccountError::Login)?;
-        let display_name = DisplayName::new(display_name).map_err(AccountError::DisplayName)?;
+        let display_name = account_name(display_name)?;
         check_new_password(password).map_err(AccountError::Password)?;
         if self.accounts.account_by_login(&login)?.is_some() {
             return Err(AccountError::LoginTaken);
@@ -1056,7 +1066,7 @@ impl Authenticator {
         account: &AccountId,
         display_name: &str,
     ) -> Result<(), AccountError> {
-        let name = DisplayName::new(display_name).map_err(AccountError::DisplayName)?;
+        let name = account_name(display_name)?;
         Ok(self.accounts.set_display_name(account, &name)?)
     }
 
@@ -1086,7 +1096,7 @@ impl Authenticator {
     pub fn register_external(&self, display_name: &str, now: i64) -> Result<Account, AccountError> {
         let account = Account {
             id: AccountId::new(),
-            display_name: DisplayName::new(display_name).map_err(AccountError::DisplayName)?,
+            display_name: account_name(display_name)?,
             local: None,
             created_at: now,
             disabled: false,

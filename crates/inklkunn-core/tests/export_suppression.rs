@@ -1602,3 +1602,57 @@ fn security_md_says_what_an_import_keeps_for_good_and_what_its_checksums_do_not_
         assert!(security.contains(sentence), "SECURITY.md: {sentence}");
     }
 }
+
+/// What a removal took out of a message is not in a bundle (RFC 013): a removed author and summary are not written at all,
+/// a deleted account is its id without a name, and whoever accepted is still named where they are another account.
+#[test]
+fn a_bundle_of_a_rebuilt_history_says_nothing_of_what_was_taken_out() {
+    use inklkunn_core::message::Removal;
+    let r = rig("rebuilt");
+    let mut blocks = history();
+    let gone = AccountId::parse(CYD).unwrap();
+    for (position, removal) in [
+        (
+            1,
+            Removal {
+                deleted: Some(&gone),
+                ..Removal::default()
+            },
+        ),
+        (
+            3,
+            Removal {
+                author: true,
+                summary: true,
+                ..Removal::default()
+            },
+        ),
+    ] {
+        let patch = blocks
+            .get_mut(position)
+            .and_then(|(block, _)| block.patch_messages.first_mut())
+            .expect("a patch");
+        let original = Message::parse(&patch.message).expect("an original");
+        patch.message = original
+            .rebuilt(&removal, base(B4), Some(base(B0)))
+            .expect("rebuilt")
+            .to_text();
+    }
+    let stand = Stand::new(files(), blocks).identified("pages/Gone.md", "gone-1");
+    let files = export_as(&r, &stand, "bundle");
+    let cyd = line_of(&files, "p2", B1);
+    assert_eq!(*at(&cyd, "/author/id"), CYD);
+    assert!(at(&cyd, "/author/name").is_null(), "{cyd}");
+    assert_eq!(*at(&cyd, "/summary"), SUMMARY_B1);
+    let ann = line_of(&files, "p1", B3);
+    assert!(!has_member(&ann, "author"), "{ann}");
+    assert!(!has_member(&ann, "summary"), "{ann}");
+    assert_eq!(*at(&ann, "/inklkunn/accepted_by/id"), BEN);
+    let all = everything(&files);
+    assert!(!all.contains(SUMMARY_B3), "the removed summary");
+    let listed = user_ids(&files);
+    assert!(
+        listed.iter().any(|id| id == BEN) && !listed.iter().any(|id| id == ANN || id == CYD),
+        "{listed:?}"
+    );
+}

@@ -570,6 +570,10 @@ fn person(role: &str, actor: &Actor) -> serde_json::Value {
         Actor::System(label) => serde_json::json!({
             "role": role, "type": "system", "name": label.as_str(),
         }),
+        Actor::Removed => serde_json::Value::Null,
+        Actor::Deleted(id) => serde_json::json!({
+            "role": role, "type": "account", "id": id.as_str(), "deleted": true,
+        }),
     }
 }
 

@@ -9,6 +9,7 @@
 //! Imported-Rev: <the source's id of the revision, one line, 1 to 256 characters>
 //! Imported-At: <RFC 3339 in UTC to the second: 2009-02-13T23:31:30Z>
 //! Imported-Author: <person | bot | group | anonymous | unspecified> (<the name the source gives>)
+//!                  or the kind alone, where a permanent removal took the name out (`Removed: name`, RFC 013 D-9)
 //! Imported-Summary: <the source's summary, one line>
 //! Imported-Hidden: <author | summary | author, summary>        (what the source hid)
 //! Imported-Minor: true
@@ -84,7 +85,7 @@ impl SourceAuthorKind {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SourceAuthor {
     kind: SourceAuthorKind,
-    name: String,
+    name: Option<String>,
 }
 
 impl SourceAuthor {
@@ -93,9 +94,9 @@ impl SourceAuthor {
         self.kind
     }
 
-    /// The name, as the source gave it (made one line and bounded).
-    pub fn name(&self) -> &str {
-        &self.name
+    /// The name, as the source gave it (made one line and bounded); `None` where a permanent removal took it out.
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 }
 
@@ -168,7 +169,10 @@ impl SourceRevision {
     #[must_use]
     pub fn with_author(mut self, kind: SourceAuthorKind, name: &str) -> Self {
         self.hidden_author = false;
-        self.author = one_line(name, SOURCE_NAME_MAX_CHARS).map(|name| SourceAuthor { kind, name });
+        self.author = one_line(name, SOURCE_NAME_MAX_CHARS).map(|name| SourceAuthor {
+            kind,
+            name: Some(name),
+        });
         self
     }
 
@@ -208,6 +212,32 @@ impl SourceRevision {
     pub fn automated(mut self, automated: bool) -> Self {
         self.automated = automated;
         self
+    }
+
+    /// Take the summary out: nothing of it is said, and nothing about the source having hidden it.
+    pub(super) fn take_out_summary(&mut self) -> bool {
+        self.summary.take().is_some()
+    }
+
+    /// Take the whole author out.
+    pub(super) fn take_out_author(&mut self) -> bool {
+        self.author.take().is_some()
+    }
+
+    /// Take the author's name out where it is exactly `name`, leaving the kind.
+    pub(super) fn take_out_name(&mut self, name: &str) -> bool {
+        match &mut self.author {
+            Some(a) if a.name.as_deref() == Some(name) => {
+                a.name = None;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Is there an author with no name?
+    pub(super) fn author_is_nameless(&self) -> bool {
+        self.author.as_ref().is_some_and(|a| a.name.is_none())
     }
 
     /// The source's id of the revision.
@@ -259,7 +289,10 @@ impl SourceRevision {
         if let Some(a) = &self.author {
             out.push((
                 super::ORDER[super::IMPORTED_AUTHOR],
-                format!("{} ({})", a.kind.as_str(), a.name),
+                match &a.name {
+                    Some(name) => format!("{} ({name})", a.kind.as_str()),
+                    None => a.kind.as_str().to_owned(),
+                },
             ));
         }
         if let Some(s) = &self.summary {
@@ -299,23 +332,23 @@ impl SourceRevision {
                 field: "Imported-Author",
                 rule,
             };
-            let (head, rest) = value
-                .split_once(" (")
-                .ok_or_else(|| bad("`<kind> (<name>)`"))?;
-            let name = rest
-                .strip_suffix(')')
-                .ok_or_else(|| bad("the parenthesis around the name is closed"))?;
+            let (head, name) = match value.split_once(" (") {
+                Some((head, rest)) => {
+                    let name = rest
+                        .strip_suffix(')')
+                        .ok_or_else(|| bad("the parenthesis around the name is closed"))?;
+                    // Only a name that is already one line and bounded is canonical: what was written is what is read back.
+                    if one_line(name, SOURCE_NAME_MAX_CHARS).as_deref() != Some(name) {
+                        return Err(bad("a name of one line, within its bound"));
+                    }
+                    (head, Some(name.to_owned()))
+                }
+                // The kind alone: a name that was taken out, which `Removed:` has to say.
+                None => (value, None),
+            };
             let kind = SourceAuthorKind::parse(head)
                 .ok_or_else(|| bad("person, bot, group, anonymous or unspecified"))?;
-            // Only a name that is already one line and bounded is canonical: what was written is what is read back.
-            let clean = one_line(name, SOURCE_NAME_MAX_CHARS).filter(|c| c == name);
-            if clean.is_none() {
-                return Err(bad("a name of one line, within its bound"));
-            }
-            out.author = Some(SourceAuthor {
-                kind,
-                name: name.to_owned(),
-            });
+            out.author = Some(SourceAuthor { kind, name });
         }
         if let Some(value) = get(super::IMPORTED_SUMMARY) {
             if one_line(value, SOURCE_SUMMARY_MAX_CHARS).as_deref() != Some(value) {

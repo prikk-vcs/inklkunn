@@ -446,6 +446,15 @@ pub const CATALOG: &[Entry] = &[
         "an author the imported wiki did not name",
     ),
     msg("people.imported_date", "{date} (originally)"),
+    msg("people.former_member", "former member {id}"),
+    msg(
+        "people.imported_name_removed",
+        "Imported; the author's name was removed by this wiki's operator, {date}: {summary}",
+    ),
+    msg(
+        "people.imported_name_removed_no_summary",
+        "Imported; the author's name was removed by this wiki's operator, {date}",
+    ),
     msg("import.notice", "Imported from {origin} on {date}."),
     msg("import.notice_origin", "{name} ({address})"),
     msg(
@@ -522,6 +531,10 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "change.too_large",
         "This change is too large to list what it did.",
+    ),
+    msg(
+        "change.no_effect",
+        "This change has no effect since the history was rebuilt on {date}.",
     ),
     msg("change.link_diff", "What this change did to {title}"),
     msg("change_none.heading", "There is no such change"),
@@ -2077,6 +2090,10 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "account_form.name_space",
         "A name cannot start or end with a space.",
+    ),
+    msg(
+        "account_form.name_reserved",
+        "A former member is shown in this form, so it cannot be a name. Choose another.",
     ),
     msg(
         "account_form.password_short",

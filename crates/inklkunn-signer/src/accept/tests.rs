@@ -134,3 +134,37 @@ fn a_digest_prints_as_64_hex_characters_and_keeps_its_bytes() {
     assert_eq!(ChangeDigest::from_bytes(*d.as_bytes()), d);
     assert_eq!(format!("{d}"), d.to_hex());
 }
+
+/// An act writes an original: a message that says everything the act says, rebuilt by a removal, is not the act's.
+#[test]
+fn a_rebuilt_message_is_not_the_message_of_an_act() {
+    let original = Message::system(
+        crate::message::Summary::new("A system change").expect("summary"),
+        crate::message::SystemLabel::inklkunn(),
+    );
+    let expected = ExpectedMessage {
+        wiki: inklkunn_store::WikiId::parse("019a0000-0000-7000-8000-000000000001").expect("id"),
+        view: "heads/main".to_owned(),
+        kind: Kind::System,
+        proposal: None,
+        proposed_by: original.proposed_by().clone(),
+        accepted_by: original.accepted_by().clone(),
+        base: None,
+        imported_from: None,
+        source: None,
+        notice: None,
+        pinned_tip: BlockId::new(&"0".repeat(64)).expect("block"),
+        change_digest: change(Vec::new(), Vec::new()).digest(),
+    };
+    assert!(expected.matches(&original));
+    let rebuilt = original
+        .rebuilt(
+            &crate::message::Removal::default(),
+            BlockId::new(&"1".repeat(64)).expect("block"),
+            None,
+        )
+        .expect("rebuilt");
+    // The reconciliation still reads what it says; no write takes it.
+    assert!(expected.binds(&original) && expected.matches(&rebuilt));
+    assert!(!expected.binds(&rebuilt));
+}

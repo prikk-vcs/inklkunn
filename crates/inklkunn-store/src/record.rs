@@ -382,12 +382,18 @@ pub enum DisplayNameError {
     Control,
     /// Leading or trailing whitespace.
     Whitespace,
+    /// The form a deleted account is shown in ([`is_former_member_form`]): no one may take it.
+    Reserved,
 }
 
 impl fmt::Display for DisplayNameError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             DisplayNameError::Length => write!(f, "a display name has 1 to 120 characters"),
+            DisplayNameError::Reserved => write!(
+                f,
+                "a display name does not take the form a former member is shown in"
+            ),
             DisplayNameError::Control => {
                 write!(f, "a display name has no control characters or line breaks")
             }
@@ -459,6 +465,41 @@ impl From<DisplayName> for String {
     fn from(d: DisplayName) -> String {
         d.0
     }
+}
+
+/// The words a deleted account is shown with, before its tag, in each language the service speaks (RFC 013 Q-5): *former
+/// member 1a2b3c4d*. The catalog's messages say the same; a test there holds the two together.
+const FORMER_MEMBER_WORDS: &[&str] = &["former member", "元メンバー"];
+
+/// What tells a deleted account apart: the last 8 characters of its id (the id's random part; its first characters are
+/// the time the account was made).
+pub fn former_member_tag(id: &AccountId) -> &str {
+    let id = id.as_str();
+    id.get(id.len().saturating_sub(8)..).unwrap_or(id)
+}
+
+/// Does `name` have the form a deleted account is shown in, in either language? **A name is not a status**: an account
+/// may not be called so (RFC 013 D-9). Read without regard to case, spacing, full-width letters or invisible characters.
+pub fn is_former_member_form(name: &str) -> bool {
+    fn plain(text: &str) -> String {
+        text.chars()
+            .filter(|c| {
+                !c.is_whitespace()
+                    && !matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{2064}' | '\u{feff}')
+            })
+            .map(|c| match u32::from(c) {
+                wide @ 0xff01..=0xff5e => char::from_u32(wide - 0xfee0).unwrap_or(c),
+                _ => c,
+            })
+            .flat_map(char::to_lowercase)
+            .collect()
+    }
+    let name = plain(name);
+    FORMER_MEMBER_WORDS.iter().any(|words| {
+        name.strip_prefix(&plain(words)).is_some_and(|tag| {
+            tag.len() >= 8 && tag.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+        })
+    })
 }
 
 /// Who may read (requirements ID-4 … ID-7; META-13 is the page-level advisory signal, this is the wiki's rule).

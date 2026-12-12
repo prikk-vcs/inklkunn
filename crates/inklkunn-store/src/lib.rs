@@ -100,11 +100,12 @@ pub use record::{
     DisplayNameError, GrantDecisionId, InboxEventId, IntentId, InvitationId, NewWiki, NewWikiError,
     NotRun, PrikkVersion, ProposalId, ProtectionEventId, RecoveryActId, RestrictionEventId, Slug,
     SlugError, SystemActId, TokenId, TombstoneActId, TombstoneEventId, Verification,
-    VerificationState, ViewActId, Visibility, WikiId, WikiRecord,
+    VerificationState, ViewActId, Visibility, WikiId, WikiRecord, former_member_tag,
+    is_former_member_form,
 };
 pub use removal::{
     AccountDeletion, ContentRedaction, REMOVED_TEXT, RebuildAct, RebuildBlock, RebuildEnd,
-    Redaction, Rewrite,
+    Redaction, RemovalStore, Rewrite,
 };
 pub use review::{ClaimHow, ClaimOutcome, ClaimReview};
 pub use root::RootLayout;

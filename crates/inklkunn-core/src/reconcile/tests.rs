@@ -626,3 +626,42 @@ fn a_standing_disagreement_is_reported_once_and_a_new_one_when_it_appears() {
         1 + (third.findings.len() - first.findings.len())
     );
 }
+
+/// A rebuilt change with nothing left to write is one change in two patches that say the same (RFC 013 D-4): one act
+/// explains it, also where the act has no block of its own.
+#[test]
+fn the_two_patches_of_a_change_with_no_effect_are_one_change() {
+    let (mut fake, mut records, _) = clean();
+    let original = Message::import(
+        Summary::from_text("Import 3 pages").unwrap(),
+        SystemLabel::new("import").unwrap(),
+        ImportSource::new("sha256:abc").unwrap(),
+    );
+    let rebuilt = original
+        .rebuilt(
+            &inklkunn_signer::message::Removal::default(),
+            BlockId::new(&id(901)).unwrap(),
+            None,
+        )
+        .unwrap();
+    let mut twice = block(6, &rebuilt.to_text(), false);
+    twice.patch_count = 2;
+    let second = PatchMessage {
+        patch_id: id(30_006),
+        message: rebuilt.to_text(),
+    };
+    twice.patch_messages.push(second);
+    fake.first_chain().insert(0, twice);
+    records.acts.push(SystemActRecord {
+        id: "imp".into(),
+        block_id: None,
+        facts: facts(&rebuilt, MAIN),
+    });
+    records.acts.push(SystemActRecord {
+        id: "sys".into(),
+        block_id: Some(id(1)),
+        facts: facts(&system_message("Create the wiki"), MAIN),
+    });
+    let r = run(&fake, &records);
+    assert_eq!(r.findings, Vec::new());
+}

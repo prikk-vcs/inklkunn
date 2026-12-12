@@ -80,6 +80,11 @@ pub use writes::{
     SealedIds, SignerError, WRITE_DEADLINE, history_not_trusted_sentence, history_way_out,
 };
 
+/// **The reserved path** (RFC 013 D-4; RM-T0 (b)), at the repository's root: a rebuilt change with nothing left to write
+/// creates and removes it, to keep its place in the history. No writer of a change may name it ([`check_change_path`]
+/// refuses it, as it does every name that starts with a dot), and no surface lists it.
+pub const NO_EFFECT_PATH: &str = ".no-effect";
+
 /// The rule every path of a change must obey before the signer writes a byte (ASCII, prikk's path rules and caps,
 /// under `pages/`, `attachments/`, `knowledge/` or `governance/` or the manifest), as a pure check: the answer
 /// is the rule that was broken, never the path. What a dry run of an import reports is exactly what the signer

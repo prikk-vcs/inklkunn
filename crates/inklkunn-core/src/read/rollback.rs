@@ -74,6 +74,8 @@ pub enum NoRollback {
     NothingToUndo,
     /// The block's parent is not within the part of the log this service reads.
     ParentNotKnown,
+    /// **The change does nothing since a permanent removal rebuilt the history** (RFC 013 D-4): there is nothing to undo.
+    NoEffect,
     /// **The text the rollback would write again is hidden by moderation** (RFC 006 D-8; INV-13; decision 22): the pages whose text
     /// as it was before the change is hidden, by title (never any of the text). A rollback of a change that wrote several pages is
     /// refused whole when any one is hidden. The text of the change being undone being hidden is no obstacle: it is taken away,
@@ -229,6 +231,9 @@ impl ReadService {
             }) => return no(NoRollback::TooLarge),
             Err(e) => return Err(self.storage_error(wiki, e)),
         };
+        if super::history::only_no_effect(&change) {
+            return no(NoRollback::NoEffect);
+        }
         let paths = match touched(&change) {
             Ok(paths) if paths.len() > MAX_ROLLBACK_PAGES => return no(NoRollback::TooLarge),
             Ok(paths) => paths,

@@ -59,7 +59,7 @@ fn a_replayed_revision_has_exactly_the_documented_text_and_reads_back() {
     assert_eq!(source.rev(), "1234");
     assert_eq!(source.at(), 1_234_567_890);
     assert_eq!(
-        source.author().map(SourceAuthor::name),
+        source.author().and_then(SourceAuthor::name),
         Some("Ada (the first)")
     );
     assert_eq!(
@@ -140,10 +140,19 @@ fn a_name_and_a_summary_are_made_one_line_and_bounded_and_the_text_of_a_person_c
         .with_author(SourceAuthorKind::Person, &long)
         .with_summary(&long);
     assert_eq!(
-        r.author().expect("author").name().chars().count(),
+        r.author()
+            .and_then(SourceAuthor::name)
+            .expect("a name")
+            .chars()
+            .count(),
         SOURCE_NAME_MAX_CHARS
     );
-    assert!(r.author().expect("author").name().ends_with('…'));
+    assert!(
+        r.author()
+            .and_then(SourceAuthor::name)
+            .expect("a name")
+            .ends_with('…')
+    );
     assert_eq!(
         r.summary().expect("summary").chars().count(),
         SOURCE_SUMMARY_MAX_CHARS
@@ -172,7 +181,7 @@ fn a_name_and_a_summary_are_made_one_line_and_bounded_and_the_text_of_a_person_c
         assert_eq!(
             back.source()
                 .and_then(SourceRevision::author)
-                .map(SourceAuthor::name),
+                .and_then(SourceAuthor::name),
             Some(name)
         );
     }

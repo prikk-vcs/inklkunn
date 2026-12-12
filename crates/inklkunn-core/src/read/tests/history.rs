@@ -6,8 +6,9 @@ use inklkunn_prikk::{Change, Diff, DiffEntry, Operation, Patch};
 
 use super::super::testing::{Env, World, block_id, page, state_id};
 use super::*;
-use crate::message::{Actor, Message, Summary, SystemLabel};
+use crate::message::{Actor, Message, Removal, Summary, SystemLabel};
 use crate::read::history::ChangeKind;
+use crate::read::{NoRollback, RollbackOutcome};
 
 /// The `i`th of a slice, or a failed test.
 fn nth<T>(items: &[T], i: usize) -> &T {
@@ -869,4 +870,148 @@ fn a_hidden_author_takes_the_accepter_with_them_only_when_it_is_the_same_account
     );
     assert_eq!(row(3), (Some(Person::Hidden), Some(Person::Hidden)));
     assert_eq!(row(4), (Some(Person::Hidden), Some(Person::Hidden)));
+}
+
+// ------------------------------------------------------------------------------------ a rebuilt history (RFC 013)
+
+/// `original` as a removal's rebuild seals it again.
+fn rebuilt(original: &str, removal: &Removal<'_>) -> String {
+    let message = Message::parse(original).expect("an original");
+    let base = message
+        .base()
+        .map(|_| crate::message::BlockId::new(&block_id(1)).expect("block"));
+    message
+        .rebuilt(
+            removal,
+            crate::message::BlockId::new(&block_id(900)).expect("block"),
+            base,
+        )
+        .expect("a rebuilt message")
+        .to_text()
+}
+
+fn provenance_of(w: &World, number: u64) -> (String, Who, Who) {
+    let row = history(w, "Home", None)
+        .rows
+        .into_iter()
+        .find(|r| r.change.number == number)
+        .expect("a row");
+    let Provenance::Recorded {
+        proposed_by,
+        accepted_by,
+        ..
+    } = row.change.provenance
+    else {
+        panic!("a recorded change");
+    };
+    (row.change.summary, proposed_by, accepted_by)
+}
+
+/// Each part a removal took out reads as *hidden here*, or as the former member, never as a name or a word of the history's.
+#[test]
+fn what_a_removal_took_out_of_a_message_is_hidden_and_a_deleted_account_is_a_former_member() {
+    let w = wiki_with(&[
+        ("placeholder", vec![op("edit-text", &["pages/Home.md"])]),
+        ("placeholder", vec![op("edit-text", &["pages/Home.md"])]),
+    ]);
+    let original = proposed_and_accepted(("a1", "Mika"), ("a2", "Ren"));
+    w.fake().say(
+        2,
+        &rebuilt(
+            &original,
+            &Removal {
+                summary: true,
+                author: true,
+                ..Removal::default()
+            },
+        ),
+    );
+    let gone = account("a1");
+    w.fake().say(
+        3,
+        &rebuilt(
+            &original,
+            &Removal {
+                deleted: Some(&gone),
+                ..Removal::default()
+            },
+        ),
+    );
+    let (summary, proposed, accepted) = provenance_of(&w, 2);
+    assert_eq!((summary.as_str(), proposed), ("", Who::Hidden));
+    assert_eq!(
+        accepted,
+        Who::Person {
+            id: account("a2"),
+            name: "Ren".to_owned()
+        }
+    );
+    let (summary, proposed, _) = provenance_of(&w, 3);
+    assert_eq!(summary, "A change");
+    assert_eq!(proposed, Who::Former { id: gone });
+}
+
+/// When the history was rebuilt, as a store would say it.
+struct RebuiltAt(i64);
+
+impl inklkunn_store::RemovalStore for RebuiltAt {
+    fn rebuilt_at(
+        &self,
+        _: &inklkunn_store::WikiId,
+        _: &str,
+    ) -> inklkunn_store::Result<Option<i64>> {
+        Ok(Some(self.0))
+    }
+}
+
+/// A change with nothing left to write creates and removes the reserved path: it keeps its number, no page's history has
+/// it, its own page says when the history was rebuilt, and there is nothing to undo.
+#[test]
+fn a_change_only_on_the_reserved_path_keeps_its_place_and_is_listed_nowhere() {
+    let empty = || {
+        vec![
+            op("create-file", &[".no-effect"]),
+            op("delete-node", &[".no-effect"]),
+        ]
+    };
+    let w = wiki_with(&[
+        ("placeholder", empty()),
+        (
+            "Edit the home page",
+            vec![op("edit-text", &["pages/Home.md"])],
+        ),
+    ]);
+    w.fake().show(2, change(empty()));
+    assert_eq!(numbers(&history(&w, "Home", None)), vec![3, 1]);
+    let service = World::service_over(&w.counting, &w.store, &w.layout, ttl_zero())
+        .with_removals(std::sync::Arc::new(RebuiltAt(1_700_000_000)));
+    let of = |block: u64| match service.change(&w.wiki, None, &block_id(block)) {
+        Ok(ChangeOutcome::Found(detail)) => *detail,
+        other => panic!("{other:?}"),
+    };
+    let nothing = of(2);
+    assert_eq!(nothing.info.number, 2);
+    assert!(nothing.did.is_empty(), "{:?}", nothing.did);
+    assert_eq!(nothing.no_effect_since, Some(1_700_000_000));
+    let something = of(3);
+    assert_eq!(something.no_effect_since, None);
+    assert_eq!(something.did.len(), 1);
+    assert_eq!(
+        service
+            .rollback_plan(&w.wiki, None, &block_id(2))
+            .expect("an answer"),
+        RollbackOutcome::No(NoRollback::NoEffect)
+    );
+    // One operation beside the reserved path, and the change does something: only that is listed.
+    let mut mixed = empty();
+    mixed.push(op("edit-text", &["pages/Guide.md"]));
+    w.fake().show(3, change(mixed));
+    let mixed = of(3);
+    assert_eq!(mixed.no_effect_since, None);
+    assert_eq!(
+        mixed.did,
+        vec![Did::Edited(Subject::Page {
+            title: "Guide".to_owned()
+        })]
+    );
 }

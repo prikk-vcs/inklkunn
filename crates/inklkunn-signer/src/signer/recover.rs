@@ -81,7 +81,7 @@ impl Signer {
                 "the published patch's message is not a patch message".to_owned(),
             )
         })?;
-        if !expected.matches(&message) {
+        if !expected.binds(&message) {
             return mismatch("the published patch's message is not the one the record describes");
         }
         let pinned = &expected.pinned_tip;
@@ -287,7 +287,7 @@ impl Recover for Signer {
                 "the queued patch's message is not a patch message".to_owned(),
             )
         })?;
-        if !expected.matches(&message) {
+        if !expected.binds(&message) {
             return mismatch("the queued patch's message is not the one the record describes");
         }
         // The base is enforced for every acceptance (Q7, W8).

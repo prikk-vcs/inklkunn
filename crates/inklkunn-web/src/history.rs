@@ -198,7 +198,15 @@ fn who_text(t: T, who: &Who) -> String {
         Who::Anonymous { token } => t.msg(Key::PeopleAnonymous).with("token", token).text(),
         Who::Service => t.get(Key::PeopleService),
         Who::Hidden => crate::tombstone::author_word(t),
+        Who::Former { id } => former_member(t, id),
     }
+}
+
+/// A deleted account, as a status in the reader's language (RFC 013 Q-5): never a name, never a link.
+pub(crate) fn former_member(t: T, id: &inklkunn_store::AccountId) -> String {
+    t.msg(Key::PeopleFormerMember)
+        .with("id", inklkunn_store::former_member_tag(id))
+        .text()
 }
 
 /// The sentences about the people of a change, from what its message says and no more. (The read API gives
@@ -251,6 +259,8 @@ pub(crate) fn imported_sentence(t: T, revision: &ImportedRevision) -> String {
         Said::NotGiven => t.get(Key::PeopleImportedUnnamed),
         Said::HiddenAtSource => t.get(Key::PeopleImportedHidden),
         Said::HiddenHere => crate::tombstone::author_word(t),
+        // Said in a sentence of its own, below.
+        Said::NameRemoved => String::new(),
     };
     let date = t
         .msg(Key::PeopleImportedDate)
@@ -259,8 +269,22 @@ pub(crate) fn imported_sentence(t: T, revision: &ImportedRevision) -> String {
     let (key, summary) = match &revision.summary {
         Said::Given(text) => (Key::PeopleImported, text.clone()),
         Said::HiddenAtSource => (Key::PeopleImported, t.get(Key::PeopleImportedHidden)),
-        Said::NotGiven | Said::HiddenHere => (Key::PeopleImportedNoSummary, String::new()),
+        Said::NotGiven | Said::HiddenHere | Said::NameRemoved => {
+            (Key::PeopleImportedNoSummary, String::new())
+        }
     };
+    if revision.author == Said::NameRemoved {
+        let key = if key == Key::PeopleImported {
+            Key::PeopleImportedNameRemoved
+        } else {
+            Key::PeopleImportedNameRemovedNoSummary
+        };
+        return t
+            .msg(key)
+            .with("date", date)
+            .with("summary", summary)
+            .text();
+    }
     t.msg(key)
         .with("name", name)
         .with("date", date)
@@ -883,6 +907,13 @@ fn render_change(
             .iter()
             .map(|f| crate::catalog::plain(f)),
     );
+    facts.extend(detail.no_effect_since.map(|at| {
+        crate::catalog::plain(
+            &t.msg(Key::ChangeNoEffect)
+                .with("date", crate::time::utc_minutes(at))
+                .text(),
+        )
+    }));
     let rendered = ChangeTpl {
         page,
         shell: &shell,
@@ -1319,3 +1350,6 @@ fn render_at(
         },
     )
 }
+
+#[cfg(test)]
+mod tests;

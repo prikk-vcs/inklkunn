@@ -499,6 +499,15 @@ pub const CATALOG: &[Entry] = &[
     msg("people.imported_hidden", "インポート元で非表示"),
     msg("people.imported_unnamed", "インポート元で名前のない作成者"),
     msg("people.imported_date", "{date}（元の日時）"),
+    msg("people.former_member", "元メンバー {id}"),
+    msg(
+        "people.imported_name_removed",
+        "インポートされた変更。作成者の名前は、この Wiki の運営者が削除しました。{date}: {summary}",
+    ),
+    msg(
+        "people.imported_name_removed_no_summary",
+        "インポートされた変更。作成者の名前は、この Wiki の運営者が削除しました。{date}",
+    ),
     msg(
         "import.notice",
         "{origin} から {date} にインポートしました。",
@@ -577,6 +586,10 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "change.too_large",
         "この変更は大きすぎて、内容を一覧できません。",
+    ),
+    msg(
+        "change.no_effect",
+        "{date} に履歴が再構築されてから、この変更には何の効果もありません。",
     ),
     msg("change.link_diff", "この変更で {title} がどう変わったか"),
     msg("change_none.heading", "そのような変更はありません"),
@@ -2145,6 +2158,10 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "account_form.name_space",
         "名前の先頭と末尾に空白は使えません。",
+    ),
+    msg(
+        "account_form.name_reserved",
+        "これは元メンバーを示すときの形なので、名前にはできません。別の名前にしてください。",
     ),
     msg(
         "account_form.password_short",

@@ -31,7 +31,13 @@ pub(super) fn person(person: &Person) -> Value {
         Person::Anonymous(token) => json!({"kind": "anonymous", "name": token}),
         Person::Service(label) => json!({"kind": "service", "name": label}),
         Person::Hidden => json!({"kind": "hidden", "name": Value::Null}),
+        Person::Former { id } => former_member(id),
     }
+}
+
+/// A deleted account: no name, and the tag that tells it apart from other deleted accounts.
+fn former_member(id: &inklkunn_store::AccountId) -> Value {
+    json!({"kind": "former-member", "name": Value::Null, "tag": inklkunn_store::former_member_tag(id)})
 }
 
 /// A person of a page's history, as its message names them.
@@ -41,6 +47,7 @@ pub(super) fn who(who: &Who) -> Value {
         Who::Anonymous { token } => json!({"kind": "anonymous", "name": token}),
         Who::Service => json!({"kind": "service", "name": Value::Null}),
         Who::Hidden => json!({"kind": "hidden", "name": Value::Null}),
+        Who::Former { id } => former_member(id),
     }
 }
 

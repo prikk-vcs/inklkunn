@@ -416,11 +416,16 @@ fn examine(
             continue;
         }
         let mut unreadable = false;
+        // A rebuilt change with nothing left to write is one change in two patches that say the same (RFC 013 D-4).
+        let mut rebuilt: BTreeSet<&str> = BTreeSet::new();
         for pm in &block.patch_messages {
             let Ok(message) = Message::parse(&pm.message) else {
                 unreadable = true;
                 continue;
             };
+            if message.rebuilt_from().is_some() && !rebuilt.insert(pm.message.as_str()) {
+                continue;
+            }
             if message.kind().names_a_proposal() {
                 let named = message.proposal_id();
                 let record = by_block

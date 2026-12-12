@@ -138,6 +138,7 @@ T6, RFC 004) take the word from here and do not choose their own.
 | What holds a person to reading until a date, with a reason they are told | restriction | 制限 | yes | Said of a person (制限されている), never of a wiki (a wiki that only people who were granted a role can read is not *restricted* to a reader); an upper bound is 上限, so the two never meet | Drafted · ja: reviewed by the owner with the messages of the release |
 | What a person writes to ask that a decision about them be looked at again, and the act of writing it | appeal | 申し立て | yes | RFC 006 D-9 (decision request 29). The person's own words against one decision, decided once by someone who did not take it; never *complaint* or *objection*, and never 異議 or 不服, which say more than the person asked | Drafted · ja: reviewed by the owner with the messages of the release |
 | The link beside a decision that affects a person, which opens the form that appeals it | contest this | これに申し立てをする | yes | One link for every kind of decision the person may appeal; it is the act of the appeal, said as the person's own action (decision request 33) | Drafted · ja: reviewed by the owner with the messages of the release |
+| An account that has been deleted, where a change or a comment of its own still names it | former member | 元メンバー | yes | A status and never a name: it is followed by the last characters of the account's id, and no display name may take that form (RFC 013 Q-5) | Drafted |
 
 ## 2. Messages
 
@@ -319,6 +320,9 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `people.imported_hidden` | in place of an author or a summary that the wiki an import came from hid before it was exported | "hidden in the wiki it was imported from" | "インポート元で非表示" |
 | `people.imported_unnamed` | in place of an author's name when the wiki an import came from gave none | "an author the imported wiki did not name" | "インポート元で名前のない作成者" |
 | `people.imported_date` | the date the imported wiki gives a revision of an import, labelled as that wiki's, never as the day of the import; `{date}` is a date and time in UTC | "{date} (originally)" | "{date}（元の日時）" |
+| `people.former_member` | in place of the name of a deleted account, wherever a person of a change is named; `{id}` is the last 8 characters of the account's id. A status, never a name or a link | "former member {id}" | "元メンバー {id}" |
+| `people.imported_name_removed` | the sentence of an imported change whose original author's name the operator took out; `{date}` is `people.imported_date`, `{summary}` the source's | "Imported; the author's name was removed by this wiki's operator, {date}: {summary}" | "インポートされた変更。作成者の名前は、この Wiki の運営者が削除しました。{date}: {summary}" |
+| `people.imported_name_removed_no_summary` | the same, where no summary is shown | "Imported; the author's name was removed by this wiki's operator, {date}" | "インポートされた変更。作成者の名前は、この Wiki の運営者が削除しました。{date}" |
 | `import.notice` | on a wiki's history and on a page's history, when changes of the wiki were imported from a bundle; `{origin}` is `import.notice_origin`, `import.notice_origin_unnamed` or one of the origin's own words, as text; `{date}` is the day of the import, in UTC | "Imported from {origin} on {date}." | "{origin} から {date} にインポートしました。" |
 | `import.notice_origin` | the wiki an import came from, when the bundle names both its name and its address: as text and never as a link | "{name} ({address})" | "{name}（{address}）" |
 | `import.notice_origin_unnamed` | the wiki an import came from, when the bundle names neither a name nor an address | "a bundle that names no origin" | "インポート元を示していないバンドル" |
@@ -359,6 +363,7 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `change.did_hidden_moved` | as above, moved; `{from}` and `{to}` are each one of the three file words above | "Moved {from} to {to}" | "{from} を {to} へ移動しました" |
 | `change.did_more` | under the list when the change did more than is listed; `{count}` is how many more | "{count} more item is not listed." / "{count} more items are not listed." | "ほかに {count} 件は一覧に含まれていません。" |
 | `change.too_large` | in place of the list when the change is too large to describe | "This change is too large to list what it did." | "この変更は大きすぎて、内容を一覧できません。" |
+| `change.no_effect` | on a change's page, where nothing of the change is left since a permanent removal rebuilt the history; `{date}` is a date and time in UTC | "This change has no effect since the history was rebuilt on {date}." | "{date} に履歴が再構築されてから、この変更には何の効果もありません。" |
 | `change.link_diff` | beside an edited page in a change: a link to what the change did to that page; `{title}` is its title | "What this change did to {title}" | "この変更で {title} がどう変わったか" |
 | `change_none.heading` | the heading of the page for a change, a difference or a permalink that this wiki does not have | "There is no such change" | "そのような変更はありません" |
 | `change_none.body` | its sentence | "This wiki has no change at this address. Check the address, or open the history of a page and follow a link from there." | "このアドレスに対応する変更は、この Wiki にはありません。アドレスを確認するか、ページの履歴を開いてリンクをたどってください。" |
@@ -990,6 +995,7 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `account_form.name_length` | a problem: the name is empty or too long | "A name has 1 to 120 characters." | "名前は 1 から 120 文字です。" |
 | `account_form.name_control` | a problem: the name has a line break or a control character | "A name cannot contain line breaks or control characters." | "名前に改行や制御文字は使えません。" |
 | `account_form.name_space` | a problem: the name starts or ends with a space | "A name cannot start or end with a space." | "名前の先頭と末尾に空白は使えません。" |
+| `account_form.name_reserved` | a problem: the name has the form a deleted account is shown in | "A former member is shown in this form, so it cannot be a name. Choose another." | "これは元メンバーを示すときの形なので、名前にはできません。別の名前にしてください。" |
 | `account_form.password_short` | a problem: the password is too short; `{min}` is the fewest characters | "A password needs at least {min} characters." | "パスワードは {min} 文字以上にしてください。" |
 | `account_form.password_long` | a problem: the password is too long | "That password is too long." | "そのパスワードは長すぎます。" |
 | `title.account` | the title of the account page | "Your account · {product}" | "あなたのアカウント · {product}" |

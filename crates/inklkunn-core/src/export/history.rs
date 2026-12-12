@@ -726,7 +726,18 @@ fn author_json(actor: &Actor) -> serde_json::Value {
         }
         Actor::Anonymous(p) => serde_json::json!({"anonymous": true, "label": p.as_str()}),
         Actor::System(label) => serde_json::json!({"name": label.as_str(), "kind": "bot"}),
+        // Neither carries a name: one that was taken out is not written at all, a deleted account is its id.
+        Actor::Removed => serde_json::Value::Null,
+        Actor::Deleted(id) => serde_json::json!({"id": id.as_str(), "kind": "person"}),
     }
+}
+
+/// Is the accepter named beside this record? Not where the history no longer names them, and not where they are the hidden
+/// author.
+fn accepter_shown(message: &Message, author_hidden: bool) -> bool {
+    !matches!(message.accepted_by(), Actor::Removed)
+        && !(author_hidden
+            && crate::read::same_person(message.proposed_by(), message.accepted_by()))
 }
 
 /// The author a replayed revision names, **as the source's** (RFC 007 D-3): a name and a kind, as data. It carries no `id` (nothing of
@@ -734,11 +745,18 @@ fn author_json(actor: &Actor) -> serde_json::Value {
 fn source_author_json(author: &inklkunn_signer::message::SourceAuthor) -> serde_json::Value {
     use inklkunn_signer::message::SourceAuthorKind;
     match author.kind() {
-        SourceAuthorKind::Anonymous => {
-            serde_json::json!({"anonymous": true, "label": author.name()})
-        }
-        SourceAuthorKind::Unspecified => serde_json::json!({"name": author.name()}),
-        kind => serde_json::json!({"name": author.name(), "kind": kind.as_str()}),
+        SourceAuthorKind::Anonymous => match author.name() {
+            Some(name) => serde_json::json!({"anonymous": true, "label": name}),
+            None => serde_json::json!({"anonymous": true}),
+        },
+        SourceAuthorKind::Unspecified => match author.name() {
+            Some(name) => serde_json::json!({"name": name}),
+            None => serde_json::json!({}),
+        },
+        kind => match author.name() {
+            Some(name) => serde_json::json!({"name": name, "kind": kind.as_str()}),
+            None => serde_json::json!({"kind": kind.as_str()}),
+        },
     }
 }
 
@@ -847,7 +865,9 @@ impl Parts {
             // **A replayed revision's author and summary are the source's** (RFC 007 D-3): the wiki signed the change, the source said
             // who wrote it, and the record carries what the source said, as data (a name and a kind, never an id of this service).
             let source = message.source();
-            if self.hidden.author.is_none() {
+            let author_hidden =
+                self.hidden.author.is_some() || matches!(message.proposed_by(), Actor::Removed);
+            if !author_hidden {
                 match source {
                     Some(s) => {
                         if let Some(a) = s.author() {
@@ -861,9 +881,13 @@ impl Parts {
                     }
                 }
                 inklkunn.insert("proposed_by".to_owned(), person_of(message.proposed_by()));
+            }
+            // The accepter goes with a hidden author only where it is the same account, as on the pages (RM-T0 (f)).
+            if accepter_shown(message, author_hidden) {
                 inklkunn.insert("accepted_by".to_owned(), person_of(message.accepted_by()));
             }
-            if self.hidden.summary.is_none() {
+            // A summary that was taken out is not an empty summary: there is none to carry.
+            if self.hidden.summary.is_none() && !message.summary().as_str().is_empty() {
                 match source {
                     Some(s) => {
                         if let Some(summary) = s.summary() {
@@ -1351,10 +1375,12 @@ pub(super) fn histories(
                 hidden_lines += 1;
             }
             // A person hidden here is not a person of the bundle for it.
-            if record.hidden.author.is_none()
-                && let Some(message) = &record.message
-            {
-                for actor in [message.proposed_by(), message.accepted_by()] {
+            if let Some(message) = &record.message {
+                let author_hidden = record.hidden.author.is_some();
+                let proposer = (!author_hidden).then(|| message.proposed_by());
+                let accepter =
+                    accepter_shown(message, author_hidden).then(|| message.accepted_by());
+                for actor in proposer.into_iter().chain(accepter) {
                     if let Actor::Account { id, name } = actor {
                         let names = out.accounts.entry(id.as_str().to_owned()).or_default();
                         if !names.iter().any(|n| n == name.as_str()) {

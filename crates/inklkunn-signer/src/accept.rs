@@ -436,6 +436,12 @@ pub struct ExpectedMessage {
 }
 
 impl ExpectedMessage {
+    /// What the signer asks before it writes or completes an act's change: the message says what the record says, **and is
+    /// an original**. A message a removal rebuilt is written by the rebuild alone.
+    pub(crate) fn binds(&self, message: &Message) -> bool {
+        message.rebuilt_from().is_none() && self.matches(message)
+    }
+
     /// Does `message` say exactly what the record says (the summary is the proposer's words and is not
     /// part of the binding)?
     pub fn matches(&self, message: &Message) -> bool {

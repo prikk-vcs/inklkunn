@@ -45,7 +45,8 @@ use inklkunn_store::{AccountId, DerivedPage, IndexEntry, WikiId, WikiRecord};
 use super::linediff::HunkView;
 use super::text::FileAt;
 use super::{
-    BlockPoint, Lookup, PageView, Presentation, ReadAt, ReadError, ReadService, Tip, TitleIndex,
+    BlockPoint, Cause, Lookup, PageView, Presentation, ReadAt, ReadError, ReadService, Tip,
+    TitleIndex,
 };
 use crate::message::{Actor, Kind as MessageKind, Message, SUMMARY_MAX_CHARS};
 use crate::tombstone::{Hidden, Mark};
@@ -94,6 +95,12 @@ pub enum Who {
     /// Hidden by moderation (RFC 006 D-8): the person is named nowhere. The change's [`ChangeInfo::hidden`] says by which
     /// category, rung and date.
     Hidden,
+    /// **A deleted account** (RFC 013 D-5, D-9): its id stays in the history and its name is nowhere. A surface says *former
+    /// member* with the end of the id: a status, never a name, and no link to a profile.
+    Former {
+        /// The account's stable id.
+        id: AccountId,
+    },
 }
 
 impl Who {
@@ -102,7 +109,10 @@ impl Who {
     #[must_use]
     pub fn is_same_person(&self, other: &Who) -> bool {
         match (self, other) {
-            (Who::Person { id, .. }, Who::Person { id: other, .. }) => id == other,
+            (
+                Who::Person { id, .. } | Who::Former { id },
+                Who::Person { id: other, .. } | Who::Former { id: other },
+            ) => id == other,
             _ => self == other,
         }
     }
@@ -130,8 +140,12 @@ pub enum Said<T> {
     NotGiven,
     /// The source hid it before the bundle was made: **said as the source's**, never as moderation's.
     HiddenAtSource,
-    /// Moderation of this wiki hides it now (RFC 006 D-8): nothing of it is shown.
+    /// Moderation of this wiki hides it now (RFC 006 D-8), or a permanent removal took it out (RFC 013 D-5): nothing of it
+    /// is shown.
     HiddenHere,
+    /// **The operator of this wiki removed the author's name for good** (RFC 013 D-9): of an imported author only, and no
+    /// number or word stands in for the name.
+    NameRemoved,
 }
 
 /// The author the source names: a name as text, and a kind. **Never an account of this service**: nothing links it to one.
@@ -377,6 +391,9 @@ pub struct ChangeDetail {
     pub omitted: usize,
     /// The change is too large for prikk to describe within the bound the service keeps.
     pub too_large: bool,
+    /// **The change does nothing since a permanent removal rebuilt the history** (RFC 013 D-4), and when that was. `None`
+    /// for every other change.
+    pub no_effect_since: Option<i64>,
 }
 
 /// What a change request came to.
@@ -699,7 +716,33 @@ fn who(actor: &Actor) -> Who {
             token: p.as_str().to_owned(),
         },
         Actor::System(_) => Who::Service,
+        Actor::Removed => Who::Hidden,
+        Actor::Deleted(id) => Who::Former { id: id.clone() },
     }
+}
+
+/// Are the two actors of a message the same person? The one answer for pages, lists and exports of *is the acceptance
+/// hidden with the author* (RM-T0 (f)): by account id, never by name.
+pub(crate) fn same_person(a: &Actor, b: &Actor) -> bool {
+    who(a).is_same_person(&who(b))
+}
+
+/// The reserved path of a rebuilt change that has nothing left to write (RFC 013 D-4).
+fn is_reserved(path: &str) -> bool {
+    path == inklkunn_signer::NO_EFFECT_PATH
+}
+
+/// Is every operation of the change on the reserved path? Such a change keeps its place in the history and does nothing.
+pub(super) fn only_no_effect(change: &PrikkChange) -> bool {
+    let mut operations = change.patches.iter().flat_map(|p| &p.operations).peekable();
+    operations.peek().is_some()
+        && operations.all(|op| {
+            !op.paths.is_empty()
+                && op
+                    .paths
+                    .iter()
+                    .all(|p| p.path.as_deref().is_some_and(is_reserved))
+        })
 }
 
 fn provenance(message: &Message) -> Provenance {
@@ -724,16 +767,20 @@ pub(super) fn imported_of(message: &Message) -> Option<Imported> {
             rev: s.rev().to_owned(),
             at: s.at(),
             author: match s.author() {
-                Some(a) => Said::Given(SourceName {
-                    name: a.name().to_owned(),
-                    kind: a.kind(),
+                Some(a) => a.name().map_or(Said::NameRemoved, |name| {
+                    Said::Given(SourceName {
+                        name: name.to_owned(),
+                        kind: a.kind(),
+                    })
                 }),
                 None if s.author_hidden() => Said::HiddenAtSource,
+                None if message.removed().author => Said::HiddenHere,
                 None => Said::NotGiven,
             },
             summary: match s.summary() {
                 Some(text) => Said::Given(text.to_owned()),
                 None if s.summary_hidden() => Said::HiddenAtSource,
+                None if message.removed().summary => Said::HiddenHere,
                 None => Said::NotGiven,
             },
             minor: s.is_minor(),
@@ -793,6 +840,14 @@ fn classify(change: &PrikkChange) -> Vec<Touch> {
     let mut out = Vec::new();
     for (patch, one) in change.patches.iter().enumerate() {
         for op in &one.operations {
+            // The reserved path is no page and no file: no surface lists it (RFC 013 D-4).
+            if op
+                .paths
+                .iter()
+                .any(|p| p.path.as_deref().is_some_and(is_reserved))
+            {
+                continue;
+            }
             let path = |i: usize| op.paths.get(i).and_then(|p| p.path.clone());
             // An operation whose path (or paths) could not be resolved, or of a kind not known, is **kept** as one that may
             // have written anything, never dropped (handoff G-T4, correction J-1: what cannot be settled is not settled in the
@@ -1378,8 +1433,10 @@ impl ReadService {
         let shown = self
             .storage
             .change(&self.layout.repo_dir(&wiki.id), block_id);
+        let mut no_effect = false;
         let (mut did, too_large) = match shown {
             Ok(change) => {
+                no_effect = only_no_effect(&change);
                 let touches = classify(&change);
                 // What moderation hides of a file this change wrote is asked once, of this change's records, and only when the change wrote a
                 // file under `attachments/` at all.
@@ -1399,11 +1456,20 @@ impl ReadService {
         };
         let omitted = did.len().saturating_sub(MAX_DID);
         did.truncate(MAX_DID);
+        let no_effect_since = match (&self.removals, no_effect) {
+            (Some(removals), true) => removals.rebuilt_at(&wiki.id, block_id).map_err(|e| {
+                self.store_failures
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                ReadError::CouldNotBeReadNow(Cause::Store(e))
+            })?,
+            _ => None,
+        };
         Ok(ChangeOutcome::Found(Box::new(ChangeDetail {
             info,
             did,
             omitted,
             too_large,
+            no_effect_since,
         })))
     }
 

@@ -7,7 +7,7 @@
 //! a derived table ([`DERIVED_TABLES`], dropped whole and built again) or is named by the schema test as holding
 //! neither a block id nor free text; a column added without joining one fails that test.
 
-use crate::{AccountId, RevisionContent, WikiId};
+use crate::{AccountId, Result, RevisionContent, WikiId};
 
 /// What a redacted text is replaced by. The invisible separators keep a person's own `removed` apart from it, and a
 /// surface that shows it as it is still reads *removed*.
@@ -93,6 +93,12 @@ pub const DERIVED_TABLES: &[&str] = &[
     "write_blocks",
     "write_state",
 ];
+
+/// What a reader of a wiki asks of its removals.
+pub trait RemovalStore: Send + Sync {
+    /// When the history was last rebuilt, for a block of `wiki` by its id now; `None` for a block no removal rebuilt.
+    fn rebuilt_at(&self, wiki: &WikiId, block: &str) -> Result<Option<i64>>;
+}
 
 /// The rebuild act of one removal of one wiki (RFC 013 D-4): written once, before anything else of the run, and what the
 /// signer's rebuild is bound to.

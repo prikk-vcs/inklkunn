@@ -107,8 +107,13 @@ pub enum Person {
     Anonymous(String),
     /// The service itself, by its label.
     Service(String),
-    /// Hidden by moderation (RFC 006 D-8): the person is named nowhere.
+    /// Hidden by moderation (RFC 006 D-8), or removed for good (RFC 013): the person is named nowhere.
     Hidden,
+    /// A deleted account (RFC 013 D-9), by the id the history keeps.
+    Former {
+        /// The account's stable id.
+        id: AccountId,
+    },
 }
 
 impl From<&Actor> for Person {
@@ -120,6 +125,8 @@ impl From<&Actor> for Person {
             },
             Actor::Anonymous(p) => Person::Anonymous(p.as_str().to_owned()),
             Actor::System(l) => Person::Service(l.as_str().to_owned()),
+            Actor::Removed => Person::Hidden,
+            Actor::Deleted(id) => Person::Former { id: id.clone() },
         }
     }
 }
@@ -129,7 +136,10 @@ impl Person {
     #[must_use]
     pub fn is_same_person(&self, other: &Person) -> bool {
         match (self, other) {
-            (Person::Account { id, .. }, Person::Account { id: other, .. }) => id == other,
+            (
+                Person::Account { id, .. } | Person::Former { id },
+                Person::Account { id: other, .. } | Person::Former { id: other },
+            ) => id == other,
             _ => self == other,
         }
     }

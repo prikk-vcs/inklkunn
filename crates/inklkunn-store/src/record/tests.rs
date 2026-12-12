@@ -217,3 +217,35 @@ fn rfc3339_writes_utc_to_the_second_across_epochs_and_leap_days() {
         assert_eq!(rfc3339(secs), text, "{secs}");
     }
 }
+
+#[test]
+fn the_former_members_form_is_read_through_case_spacing_width_and_invisible_characters() {
+    for taken in [
+        "former member 1a2b3c4d",
+        "Former Member 1A2B3C4D",
+        "FormerMember1a2b3c4d",
+        "former  member\u{3000}1a2b3c4d",
+        "for\u{200b}mer member 1a2b\u{feff}3c4d",
+        "ｆｏｒｍｅｒ　ｍｅｍｂｅｒ　１ａ２ｂ３ｃ４ｄ",
+        "元メンバー 1a2b3c4d",
+        "元メンバー1a2b3c4d",
+        "元メンバー １Ａ２Ｂ-３Ｃ４Ｄ",
+    ] {
+        assert!(is_former_member_form(taken), "{taken:?}");
+    }
+    for free in [
+        "former member",
+        "former member of the board",
+        "former member 1a2b",
+        "元メンバー",
+        "元メンバーの佐藤",
+        "a former member 1a2b3c4d",
+        "member-1a2b3c",
+        "Mika Tanaka",
+    ] {
+        assert!(!is_former_member_form(free), "{free:?}");
+    }
+    let id =
+        AccountId::parse("019a0000-0000-7000-8000-00001a2b3c4d").unwrap_or_else(|| panic!("an id"));
+    assert_eq!(former_member_tag(&id), "1a2b3c4d");
+}

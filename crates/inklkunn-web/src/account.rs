@@ -516,6 +516,7 @@ fn account_problem(page: &Page, error: &AccountError) -> Option<String> {
     let key = match error {
         AccountError::DisplayName(DisplayNameError::Length) => Key::AccountFormNameLength,
         AccountError::DisplayName(DisplayNameError::Control) => Key::AccountFormNameControl,
+        AccountError::DisplayName(DisplayNameError::Reserved) => Key::AccountFormNameReserved,
         AccountError::DisplayName(_) => Key::AccountFormNameSpace,
         _ => return None,
     };

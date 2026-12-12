@@ -20,7 +20,14 @@
 //! Imported-Rev, Imported-At, Imported-Author,
 //! Imported-Summary, Imported-Hidden,
 //! Imported-Minor, Imported-Automated            (an imported revision only: what the source said, see [`source`])
+//! Removed: content, summary, author, name       (a rebuilt change a removal took something out of, see [`removed`])
+//! Rebuilt-From: <block id, 64 lower-case hex>   (every change a permanent removal rebuilt)
 //! ```
+//!
+//! **A rebuilt message** (RFC 013 D-5) is the original with the removed parts taken out by structure, never replaced by
+//! words: a removed summary leaves the first line empty; a removed author is the actor `removed`; a deleted account is
+//! `<account id> deleted`; an imported name that was taken out leaves `Imported-Author: <kind>`. **Each of these forms is
+//! read only with its entry in `Removed:`**, and `Removed:` only with `Rebuilt-From:`.
 //!
 //! The trailers appear **once each, in this order, and no others**; every line ends with a line feed (no
 //! carriage return) and the message ends with exactly one. The parser is **strict and total**: it accepts
@@ -41,9 +48,11 @@ use inklkunn_store::record::is_line_or_control;
 use inklkunn_store::{AccountId, DisplayName, ProposalId};
 
 pub mod notice;
+pub mod removed;
 pub mod source;
 
 pub use notice::{ChecksState, ImportNotice, LicenseWord};
+pub use removed::{Removal, RemovedParts};
 pub use source::{SourceAuthor, SourceAuthorKind, SourceRevision};
 
 /// The longest summary line CT-03 allows (RFC 002 D-5), in characters.
@@ -58,7 +67,7 @@ const LABEL_MAX: usize = 32;
 const ELLIPSIS: char = '…';
 
 /// The trailers, in the order they appear.
-const ORDER: [&str; 18] = [
+const ORDER: [&str; 20] = [
     "Proposal",
     "Proposed-By",
     "Accepted-By",
@@ -77,6 +86,8 @@ const ORDER: [&str; 18] = [
     "Imported-Hidden",
     "Imported-Minor",
     "Imported-Automated",
+    "Removed",
+    "Rebuilt-From",
 ];
 const PROPOSAL: usize = 0;
 const PROPOSED_BY: usize = 1;
@@ -96,6 +107,8 @@ const IMPORTED_SUMMARY: usize = 14;
 const IMPORTED_HIDDEN: usize = 15;
 const IMPORTED_MINOR: usize = 16;
 const IMPORTED_AUTOMATED: usize = 17;
+const REMOVED: usize = 18;
+const REBUILT_FROM: usize = 19;
 
 /// Why a message could not be composed or read. No variant carries the offending text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -241,9 +254,14 @@ impl Summary {
         Summary("System change".to_owned())
     }
 
-    /// The text.
+    /// The text; empty only in a rebuilt message whose `Removed:` names the summary.
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// The first line of a rebuilt message whose summary was taken out. Only [`removed`] and the parser make one.
+    fn taken_out() -> Self {
+        Summary(String::new())
     }
 }
 
@@ -324,6 +342,11 @@ pub struct BlockId(String);
 impl BlockId {
     /// Validate a block id.
     pub fn new(s: &str) -> Result<Self, MessageError> {
+        Self::named("Base", s)
+    }
+
+    /// [`BlockId::new`] for the trailer `field`.
+    fn named(field: &'static str, s: &str) -> Result<Self, MessageError> {
         let ok = s.len() == 64
             && s.bytes()
                 .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase());
@@ -331,7 +354,7 @@ impl BlockId {
             Ok(BlockId(s.to_owned()))
         } else {
             Err(MessageError::Invalid {
-                field: "Base",
+                field,
                 rule: "a block id is 64 lower-case hex characters",
             })
         }
@@ -383,15 +406,21 @@ pub enum Actor {
     Anonymous(Pseudonym),
     /// The service itself.
     System(SystemLabel),
+    /// **Taken out by a permanent removal** (RFC 013 D-5): who it was is nowhere in the message.
+    Removed,
+    /// **A deleted account** (RFC 013 D-5, D-9): its id stays and its name is gone.
+    Deleted(AccountId),
 }
 
 impl Actor {
-    /// The trailer value: `<id> (<name>)`, `anonymous (<pseudonym>)` or `system (<label>)`.
+    /// The trailer value: `<id> (<name>)`, `anonymous (<pseudonym>)`, `system (<label>)`, `removed` or `<id> deleted`.
     fn render(&self) -> String {
         match self {
             Actor::Account { id, name } => format!("{id} ({name})"),
             Actor::Anonymous(p) => format!("anonymous ({})", p.as_str()),
             Actor::System(l) => format!("system ({})", l.as_str()),
+            Actor::Removed => "removed".to_owned(),
+            Actor::Deleted(id) => format!("{id} deleted"),
         }
     }
 
@@ -399,9 +428,20 @@ impl Actor {
     /// display name is everything between there and the final `)`, parentheses and all.
     fn parse(field: &'static str, value: &str) -> Result<Self, MessageError> {
         let bad = |rule: &'static str| MessageError::Invalid { field, rule };
-        let (head, rest) = value.split_once(" (").ok_or_else(|| {
-            bad("`<id> (<name>)`, `anonymous (<pseudonym>)` or `system (<label>)`")
-        })?;
+        let Some((head, rest)) = value.split_once(" (") else {
+            if value == "removed" {
+                return Ok(Actor::Removed);
+            }
+            return value
+                .strip_suffix(" deleted")
+                .and_then(AccountId::parse)
+                .map(Actor::Deleted)
+                .ok_or_else(|| {
+                    bad(
+                        "`<id> (<name>)`, `anonymous (<pseudonym>)`, `system (<label>)`, `removed` or `<id> deleted`",
+                    )
+                });
+        };
         let inner = rest
             .strip_suffix(')')
             .ok_or_else(|| bad("the parenthesis around the name is closed"))?;
@@ -421,8 +461,12 @@ impl Actor {
         matches!(self, Actor::System(_))
     }
 
-    fn is_account(&self) -> bool {
-        matches!(self, Actor::Account { .. })
+    /// An account, a removed one or a deleted one: what may have accepted a proposal.
+    fn was_account(&self) -> bool {
+        matches!(
+            self,
+            Actor::Account { .. } | Actor::Removed | Actor::Deleted(_)
+        )
     }
 }
 
@@ -439,6 +483,8 @@ pub struct Message {
     imported_from: Option<ImportSource>,
     notice: Option<ImportNotice>,
     source: Option<SourceRevision>,
+    removed: RemovedParts,
+    rebuilt_from: Option<BlockId>,
 }
 
 impl Message {
@@ -461,6 +507,8 @@ impl Message {
             imported_from: None,
             notice: None,
             source: None,
+            removed: RemovedParts::default(),
+            rebuilt_from: None,
         })
     }
 
@@ -482,6 +530,8 @@ impl Message {
             imported_from: None,
             notice: None,
             source: None,
+            removed: RemovedParts::default(),
+            rebuilt_from: None,
         })
     }
 
@@ -497,6 +547,8 @@ impl Message {
             imported_from: Some(source),
             notice: None,
             source: None,
+            removed: RemovedParts::default(),
+            rebuilt_from: None,
         }
     }
 
@@ -528,6 +580,8 @@ impl Message {
             imported_from: None,
             notice: None,
             source: None,
+            removed: RemovedParts::default(),
+            rebuilt_from: None,
         }
     }
 
@@ -577,6 +631,16 @@ impl Message {
         self.source.as_ref()
     }
 
+    /// What a permanent removal took out of this change, over every removal; nothing for a change never rebuilt.
+    pub fn removed(&self) -> RemovedParts {
+        self.removed
+    }
+
+    /// The block this change was rebuilt from, when a permanent removal rebuilt it.
+    pub fn rebuilt_from(&self) -> Option<&BlockId> {
+        self.rebuilt_from.as_ref()
+    }
+
     /// The invariants every `Message` holds, whichever way it was made.
     fn checked(m: Message) -> Result<Message, MessageError> {
         let not_allowed = |trailer: &'static str| MessageError::NotAllowed {
@@ -596,7 +660,7 @@ impl Message {
             if m.proposed_by.is_service() {
                 return Err(not_allowed("a system proposer"));
             }
-            if !m.accepted_by.is_account() {
+            if !m.accepted_by.was_account() {
                 return Err(not_allowed("an acceptor that is not an account"));
             }
         } else {
@@ -624,6 +688,7 @@ impl Message {
                 return Err(MessageError::Missing("Imported-On"));
             }
         }
+        removed::check(&m)?;
         Ok(m)
     }
 
@@ -662,6 +727,12 @@ impl Message {
                 out.push_str(&format!("{name}: {value}\n"));
             }
         }
+        if !self.removed.is_empty() {
+            out.push_str(&format!("{}: {}\n", ORDER[REMOVED], self.removed));
+        }
+        if let Some(b) = &self.rebuilt_from {
+            out.push_str(&format!("{}: {}\n", ORDER[REBUILT_FROM], b.as_str()));
+        }
         out
     }
 
@@ -679,6 +750,8 @@ impl Message {
         };
         let mut lines = body.split('\n').enumerate().map(|(i, l)| (i + 1, l));
         let summary = match lines.next() {
+            // An empty first line is a summary that was taken out; `checked` asks `Removed:` to say so.
+            Some((_, "")) => Summary::taken_out(),
             Some((_, first)) => Summary::new(first)?,
             None => return Err(MessageError::EmptySummary),
         };
@@ -687,7 +760,7 @@ impl Message {
             Some((n, _)) => return Err(malformed(n, "a blank line follows the summary")),
             None => return Err(MessageError::Missing("Kind")),
         }
-        let mut values: [Option<&str>; 18] = [None; 18];
+        let mut values: [Option<&str>; 20] = [None; 20];
         let mut last: Option<usize> = None;
         for (n, line) in lines {
             let Some((key, value)) = line.split_once(": ") else {
@@ -719,7 +792,19 @@ impl Message {
             imported_from,
             rest @ ..,
         ] = values;
-        let (notice, source) = rest.split_at(5);
+        let (notice, rest) = rest.split_at(5);
+        let (source, rebuilt) = rest.split_at(7);
+        let (removed, rebuilt_from) = match rebuilt {
+            [removed, rebuilt_from] => (*removed, *rebuilt_from),
+            _ => (None, None),
+        };
+        let removed = removed
+            .map(RemovedParts::parse)
+            .transpose()?
+            .unwrap_or_default();
+        let rebuilt_from = rebuilt_from
+            .map(|b| BlockId::named("Rebuilt-From", b))
+            .transpose()?;
         let kind = kind.ok_or(MessageError::Missing("Kind"))?;
         let kind = Kind::parse(kind).ok_or(MessageError::Invalid {
             field: "Kind",
@@ -755,6 +840,8 @@ impl Message {
             imported_from,
             notice,
             source,
+            removed,
+            rebuilt_from,
         })
     }
 }

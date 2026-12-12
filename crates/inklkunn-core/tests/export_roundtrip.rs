@@ -1314,18 +1314,15 @@ fn what_moderation_hides_of_a_real_revision_is_not_in_the_bundle_and_the_import_
             .values()
             .map(|b| String::from_utf8_lossy(b).into_owned())
             .collect();
-        for word in [
-            "Say hello properly",
-            "Aiko Tanaka",
-            "Ben (maintainer)",
-            "Mona Moderator",
-        ] {
+        for word in ["Say hello properly", "Aiko Tanaka", "Mona Moderator"] {
             assert!(!everything.contains(word), "`{word}` is in the bundle");
         }
         // The change is still there, in its place, marked.
         let history = json_lines(get(&files, "history/home-1.jsonl"));
         let line = history.get(1).unwrap();
         assert_eq!(at(line, "/inklkunn/kind"), "proposal");
+        // Who accepted it is another account, and is named, as on the change's page (RM-T0 (f); RM-T2).
+        assert_eq!(at(line, "/inklkunn/accepted_by/name"), "Ben (maintainer)");
         assert_eq!(
             at(line, "/suppressed"),
             &serde_json::json!(["summary", "author"])
@@ -1339,7 +1336,8 @@ fn what_moderation_hides_of_a_real_revision_is_not_in_the_bundle_and_the_import_
         );
         assert!(!at(history.first().unwrap(), "/summary").is_null());
         let users = String::from_utf8(get(&files, "users.yaml").clone()).unwrap();
-        assert_eq!(users, "users: []\n");
+        assert_eq!(users.matches("- id: ").count(), 1, "{users}");
+        assert!(users.contains("names: [\"Ben (maintainer)\"]"), "{users}");
         let manifest = String::from_utf8(get(&files, "wiki-bundle.yaml").clone()).unwrap();
         assert!(
             manifest.contains("  tombstones:\n    entries: 1\n"),

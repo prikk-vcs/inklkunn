@@ -15,8 +15,8 @@ use inklkunn_store::removal::{
 use inklkunn_store::sqlite::{MIGRATIONS, REMOVAL_VERSION, SCHEMA_VERSION};
 use inklkunn_store::{
     AccountId, Base, ContentRedaction, FileChange, GovernanceStore, HiddenItemKind, REMOVED_TEXT,
-    RebuildAct, RebuildBlock, RebuildEnd, Redaction, RevisionContent, Rewrite, SqliteStore,
-    StoreError, WikiId, hidden_parts,
+    RebuildAct, RebuildBlock, RebuildEnd, Redaction, RemovalStore, RevisionContent, Rewrite,
+    SqliteStore, StoreError, WikiId, hidden_parts,
 };
 use rusqlite::Connection;
 use rusqlite::types::Value;
@@ -929,6 +929,10 @@ fn a_second_removal_moves_the_map_so_a_lookup_is_one_step() {
         Some(newer(4))
     );
     assert_eq!(world.store.removal_generation(&world.wiki).unwrap(), 2);
+    // A block is dated by the latest rebuild that gave it its id; one that no removal rebuilt, not at all.
+    assert_eq!(world.store.rebuilt_at(&world.wiki, &newer(4)), Ok(Some(6)));
+    assert_eq!(world.store.rebuilt_at(&world.wiki, &old(4)), Ok(None));
+    assert_eq!(world.store.rebuilt_at(&world.other, &newer(4)), Ok(None));
 }
 
 #[test]
@@ -1301,4 +1305,30 @@ fn an_account_deletion_is_marked_once_with_the_wikis_done() {
         Err(StoreError::AlreadyRecorded)
     );
     assert_eq!(world.store.account_deletion(&world.reviewer).unwrap(), None);
+}
+
+/// A rebuilt change's time is its original's, never the run's (RFC 013; RM-T2): a time is read from the end of the
+/// acceptance or of the system act that sealed the block, and from when the block was first seen. Each moves to the new id
+/// with the time it had.
+#[test]
+fn a_rebuilt_block_keeps_the_time_it_had() {
+    let world = World::new("rm-times");
+    world.record("act-1");
+    let conn = world.raw();
+    let time_of = |sql: &str, block: String| -> i64 {
+        conn.query_row(sql, rusqlite::params![block], |r| r.get(0))
+            .unwrap_or_else(|e| panic!("{sql}: {e}"))
+    };
+    let times = [
+        (4, "SELECT at FROM acceptance_results WHERE block_id = ?1"),
+        (8, "SELECT at FROM system_act_ends WHERE block_id = ?1"),
+        (10, "SELECT seen_at FROM block_seen WHERE block_id = ?1"),
+    ];
+    let before: Vec<i64> = times.iter().map(|(n, sql)| time_of(sql, old(*n))).collect();
+    world
+        .store
+        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .unwrap();
+    let after: Vec<i64> = times.iter().map(|(n, sql)| time_of(sql, new(*n))).collect();
+    assert_eq!(after, before);
 }

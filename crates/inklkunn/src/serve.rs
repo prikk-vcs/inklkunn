@@ -205,6 +205,7 @@ fn prepare_probing(
             Some(hints),
         )
         .with_tombstones(tombstones.clone())
+        .with_removals(store.clone())
         // The flags of accepted changes (minor, machine-assisted) are the proposal records' (RFC 004 D-10).
         .with_revision_flags(store.clone())
         // `knowledge.review_after` (RFC 005 part 2 D-10): the operator's setting, in days; the config bounds it. A wiki's

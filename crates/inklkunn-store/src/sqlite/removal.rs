@@ -17,7 +17,9 @@ use crate::removal::{
     AccountDeletion, BLOCK_COLUMNS, CONTENT_COLUMNS, DIGEST_COLUMNS, RebuildAct, RebuildBlock,
     RebuildEnd, Rewrite, TEXT_COLUMNS,
 };
-use crate::{AccountId, Anchor, OverlapText, Result, RevisionContent, StoreError, WikiId};
+use crate::{
+    AccountId, Anchor, OverlapText, RemovalStore, Result, RevisionContent, StoreError, WikiId,
+};
 
 /// How long one try of the closing checkpoint may hold the write lock while it waits for readers.
 const CHECKPOINT_TRY: Duration = Duration::from_millis(100);
@@ -771,5 +773,23 @@ impl SqliteStore {
             }
             std::thread::sleep(Duration::from_millis(250));
         }
+    }
+}
+
+impl RemovalStore for SqliteStore {
+    fn rebuilt_at(&self, wiki: &WikiId, block: &str) -> Result<Option<i64>> {
+        self.with(|conn| {
+            if !has(conn, "block_moves")? {
+                return Ok(None);
+            }
+            conn.query_row(
+                "SELECT MAX(p.at) FROM block_moves m \
+                 JOIN rebuild_phases p ON p.act_id = m.act_id AND p.phase = 3 \
+                 WHERE m.wiki_id = ?1 AND m.new_block = ?2",
+                params![wiki.as_str(), block],
+                |r| r.get(0),
+            )
+            .map_err(backend)
+        })
     }
 }

@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use inklkunn_store::{AccountId, DisplayName, ProposalId};
 use inklkunn_web::api::OPENAPI_PATH;
 use serde_json::{Value, json};
 
@@ -430,6 +431,37 @@ pub(super) fn schema_of_operation(document: &Value, template: &str) -> Value {
         .unwrap_or_else(|| panic!("{template} has no JSON answer in the document"))
 }
 
+/// A proposal's message as a removal rebuilds it once the account that proposed it is deleted.
+fn of_a_former_member(base: &str) -> String {
+    use inklkunn_core::message::{Actor, BlockId, Message, Removal, Summary};
+    let account =
+        |end: &str| AccountId::parse(&format!("019a0000-0000-7000-8000-0000000000{end}")).unwrap();
+    let person = |end: &str| Actor::Account {
+        id: account(end),
+        name: DisplayName::new("Someone").unwrap(),
+    };
+    let block = BlockId::new(base).unwrap();
+    let gone = account("a1");
+    Message::proposal(
+        Summary::new("A change").unwrap(),
+        ProposalId::parse("019a0000-0000-7000-8000-00000000aaaa").unwrap(),
+        person("a1"),
+        person("a2"),
+        block.clone(),
+    )
+    .unwrap()
+    .rebuilt(
+        &Removal {
+            deleted: Some(&gone),
+            ..Removal::default()
+        },
+        block.clone(),
+        Some(block),
+    )
+    .unwrap()
+    .to_text()
+}
+
 /// The worlds and requests that give every shape its members: the route template of each (to find its schema in
 /// the document), the request, and the answer.
 async fn samples() -> Vec<(String, String, Value)> {
@@ -444,6 +476,8 @@ async fn samples() -> Vec<(String, String, Value)> {
         &super::common::page(&["title: Start"], "Moved here.\n"),
     )]);
     w.fake.say(5, "Move the home page");
+    // A change of an account that has since been deleted (RFC 013): a person with a tag and no name.
+    w.fake.say(3, &of_a_former_member(&b(1)));
     w.fake.show(
         5,
         shown(vec![

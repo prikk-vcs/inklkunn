@@ -571,6 +571,7 @@ fn refusal_of(page: &Page, error: &AccountError) -> Option<(StatusCode, String)>
         AccountError::Login(_) => say(Key::AccountFormLoginCharacters),
         AccountError::DisplayName(DisplayNameError::Length) => say(Key::AccountFormNameLength),
         AccountError::DisplayName(DisplayNameError::Control) => say(Key::AccountFormNameControl),
+        AccountError::DisplayName(DisplayNameError::Reserved) => say(Key::AccountFormNameReserved),
         AccountError::DisplayName(_) => say(Key::AccountFormNameSpace),
         AccountError::Password(inklkunn_auth::PasswordRefusal::TooShort) => Some((
             StatusCode::UNPROCESSABLE_ENTITY,

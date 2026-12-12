@@ -201,13 +201,13 @@ fn each_kind_of_record_does_what_the_plan_said_and_the_sources_facts_are_the_mes
     assert_eq!(first.at(), 1_577_872_800);
     assert_eq!(
         first.author().map(|a| (a.name(), a.kind())),
-        Some(("Ada", SourceAuthorKind::Person))
+        Some((Some("Ada"), SourceAuthorKind::Person))
     );
     assert_eq!(first.summary(), Some("first"));
     // r2: an author by id alone is the name and the kind `users.yaml` gives; minor; no summary given and none hidden.
     assert_eq!(
         second.author().map(|a| (a.name(), a.kind())),
-        Some(("Bo", SourceAuthorKind::Bot))
+        Some((Some("Bo"), SourceAuthorKind::Bot))
     );
     assert!(second.is_minor() && !second.is_automated());
     assert!(second.summary().is_none() && !second.summary_hidden());

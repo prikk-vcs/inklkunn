@@ -130,12 +130,13 @@ pub(super) fn schemas() -> Map<String, Value> {
     out.insert(
         "Person".to_owned(),
         object(
-            "Who a message names. `name` is the text of a person as written (an account's display name then, an anonymous proposer's pseudonym, the service's label); it is plain text.",
+            "Who a message names. `name` is the text of a person as written (an account's display name then, an anonymous proposer's pseudonym, the service's label); it is plain text. `former-member` is a deleted account: no name, and in `tag` the last 8 characters of its id.",
             json!({
-                "kind": {"type": "string", "enum": ["account", "anonymous", "service", "hidden"]},
+                "kind": {"type": "string", "enum": ["account", "anonymous", "service", "hidden", "former-member"]},
                 "name": {"type": ["string", "null"]},
+                "tag": {"type": "string"},
             }),
-            &[],
+            &["tag"],
         ),
     );
     out.insert(
@@ -221,6 +222,7 @@ pub(super) fn schemas() -> Map<String, Value> {
                 "did": {"type": "array", "maxItems": 200, "items": schema_ref("Did")},
                 "omitted": {"type": "integer", "minimum": 0, "description": "How many more things it did than are listed."},
                 "too_large": {"type": "boolean", "description": "The change is too large to list what it did."},
+                "no_effect_since": {"type": ["integer", "null"], "description": "Where the change does nothing since a permanent removal rebuilt the history: when that was, in Unix seconds. `null` otherwise."},
                 "page": {"oneOf": [schema_ref("Page"), {"type": "null"}], "description": "The page titled by the `title` parameter as it stood after this change; `null` when no `title` was given."},
             }),
         ),

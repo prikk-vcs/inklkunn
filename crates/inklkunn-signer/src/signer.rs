@@ -670,7 +670,7 @@ impl Accept for Signer {
             return Err(AcceptError::NotPending);
         }
         let message = Message::parse(&change.message).map_err(|_| AcceptError::MessageMismatch)?;
-        if !expected.matches(&message) {
+        if !expected.binds(&message) {
             return Err(AcceptError::MessageMismatch);
         }
         // 1b. The files are the ones that were accepted: the record's digest against the change in hand.
@@ -886,7 +886,7 @@ impl RepositoryBootstrap for Signer {
         let parsed = Message::parse(message).map_err(|_| {
             SignerError::Refused("the first change's message is not a patch message".to_owned())
         })?;
-        if parsed.kind() != Kind::System {
+        if parsed.kind() != Kind::System || parsed.rebuilt_from().is_some() {
             return Err(SignerError::Refused(
                 "the first change of a wiki is a system change".to_owned(),
             ));

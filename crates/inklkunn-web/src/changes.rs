@@ -189,6 +189,7 @@ fn person_text(t: T, person: &Person) -> String {
             .text(),
         Person::Service(label) => t.msg(Key::ChangesPersonService).with("label", label).text(),
         Person::Hidden => crate::tombstone::author_word(t),
+        Person::Former { id } => crate::history::former_member(t, id),
     }
 }
 
