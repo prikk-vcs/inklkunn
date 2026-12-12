@@ -1,6 +1,6 @@
 # RFC 013 — Permanent removal and account deletion: a wiki that can forget, and says what it cannot
 
-**Status.** **Accepted by the owner 2026-12-08** (R-2: Q-1 – Q-6 as recommended, after the re-check at the owner's request). Proposed the same day as 0.7.0's R-1 (`docs/releases/0.7.0-plan.md`,
+**Status.** **Accepted by the owner 2026-12-08** (R-2: Q-1 – Q-6 as recommended, after the re-check at the owner's request). **Corrected by the owner's ruling of 2026-12-13** (D-6, D-10: the store file's free pages; one offline step, `inklkunn compact`). Proposed the same day as 0.7.0's R-1 (`docs/releases/0.7.0-plan.md`,
 authorized 2026-12-04 with P-1 – P-4). Checked against the owner's philosophy three times: by the architect against the
 code; by an independent, code-grounded review (15 points, all taken); and, at the owner's request (*"almost accepted;
 verify carefully"*), each question again, by the architect and a second independent reviewer (the review record is at
@@ -244,12 +244,17 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
     - the wiki's derived rows (pages, titles, search, knowledge, governance, the write index) are dropped and rebuilt;
       the shared search table is cleared with FTS5's own `secure-delete` setting and then `optimize`, so no deleted token
       stays in its segments;
-    - `wal_checkpoint(TRUNCATE)` runs, retried for 60 seconds. **No `VACUUM`:** it would lock the whole store, and other
-      wikis' writes would fail after the 5-second busy timeout. With `secure_delete` it is not needed for the text; only
-      the file's size stays.
+    - `wal_checkpoint(TRUNCATE)` runs, retried for 60 seconds. **No `VACUUM` in the run:** it would lock the whole
+      store, and other wikis' writes would fail after the 5-second busy timeout.
+    - **`secure_delete` reaches only what the run itself rewrites, redacts or drops.** Text freed before the run (an
+      earlier draft, copies left by page rebalancing) stays in the store file's free pages: measured in RM-T1, and only
+      `VACUUM` cleared it. So **one offline step finishes the claim** (the owner's ruling, 2026-12-13): `inklkunn
+      compact` runs `VACUUM`, refused while `serve` or anything else holds the store. The run's outcome and
+      `inklkunn status` name it until it has run.
     - If `serve`'s readers keep the checkpoint from completing, **the marker stays in its last phase**, the outcome says
       so, and `inklkunn wiki remove <wiki> --finish` completes it; if `serve` never lets it, *stop `serve`, then run
-      `--finish`*. The claim of D-10 is made only when the checkpoint has completed.
+      `--finish`*. The claim of D-10 is made only when the checkpoint has completed, and **its claim about the store file
+      only after `inklkunn compact` has run** since the removal.
 
 - **D-7 — The key record is reset, as its own step, and says so.**
   - The key record is a sealed file (`<wiki id>.key.json`), not a store row. Its superseded keys' recorded tips, excused
@@ -310,6 +315,8 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
     says that removals made after the backup are undone.
   - Copies outside this server: clones, archives given away, another wiki that received this one's history.
   - The disk's freed blocks (the old repository's files, the store's earlier file), filesystem snapshots and host backups.
+  - **The store file's free pages, until `inklkunn compact` has run** (D-6). Until then the outcome and `inklkunn status`
+    say so and name the step; a backup made after the run does not carry them.
   - **What D-2 lists:** shared lines, near copies and strings found, by place. **An edited copy that shares neither a
     whole line nor eight words in a row is not found.**
   - An imported change's source: `Imported-From`, `Imported-Rev` and `Imported-At` stay, and the source names its author.
@@ -417,7 +424,9 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
 - **Replace a removed part with words** (`(removed)`, *former member 1a2b3c4d* in the trailer). **Rejected:** the words
   would be English in signed history, would make an imported trailer say what the source never said, and could be taken
   as a name.
-- **`VACUUM` the store, or stop `serve`.** **Rejected:** either stops every wiki for one wiki's removal.
+- **`VACUUM` the store inside the run, or stop `serve` for it.** **Rejected:** either stops every wiki for one wiki's
+  removal. The compaction is its own offline step, run when the operator chooses (D-6; the owner's ruling 2026-12-13).
+  A narrower claim with no step was rejected too: *removed* would then not mean removed from the server's own disk.
 - **One act per rebuilt change.** **Rejected:** thousands of records that say the same thing; one act lists them all.
 - **Remove every hide at once.** Rejected by P-2.
 - **Store a deleted name's mapping or hash, or number removed imported names.** **Rejected:** the store would keep the
@@ -438,7 +447,7 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
     `--abandon` until the store commits; the store names the repository and key record it describes.
   - **C-20f:** the store's ids are rewritten and its text redacted in one recorded transaction, with triggers restored
     from the migrations; `secure_delete`, FTS5 secure-delete and a truncated write-ahead log; the claim waits for the
-    checkpoint.
+    checkpoint, and its claim about the store file for `inklkunn compact`.
   - **C-20g:** the id map holds ids only; an old id answers `308`, never a dead end.
   - **C-20h:** account deletion clears private data first and refuses to remove a wiki's last administrator; a former
     member is a typed actor shown through the catalog; an imported name is read from standard input and stored nowhere.

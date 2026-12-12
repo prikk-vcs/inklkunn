@@ -158,6 +158,12 @@ prikk's words quoted, (e) and (f) as commits.
 - **`--abandon`** until phase 3 commits (it says the store stays at version 20); after, it refuses and says to finish.
   **`--finish`** completes phase 5; if `serve`'s readers keep the checkpoint from completing, it says *stop `serve`,
   then run `--finish`*.
+- **`inklkunn compact`** (the owner's ruling 2026-12-13; RFC 013 D-6): a top-level command beside `backup` and
+  `restore`. It runs `VACUUM` on the store, refused while `serve` or anything else holds the store (the same check
+  `restore` makes), and audited. A store-wide record says *compaction due since <removal>*. The run's outcome and
+  `inklkunn status` name the command until a compaction after the last removal has completed, and only then is the
+  store file said to be clean. **Tests:** text freed before a run is in the file after the run and gone after
+  `compact`; `compact` is refused while the store is held; status says it and stops saying it.
 - **The kill matrix (criterion 4):** a kill in each phase, and between the store's commit and each rename, then a run
   again; `--abandon` at phases 1 and 2. Five passes, at most 30 runs locally per pass.
 - **Tests:** other wikis take writes during every phase; a closed view comes back closed; nested views keep their fork
@@ -201,7 +207,8 @@ prikk's words quoted, (e) and (f) as commits.
   yet* goes everywhere it appears.
 - **The guide's new page,** *Removing content for good, and deleting an account*: what it cannot reach (first), when to
   use it, the plan and **how to judge what it lists** (comparing line numbers with *show hidden content*), how long the
-  wiki takes no changes, `--abandon` and `--finish`, older backups. A test holds its first lines.
+  wiki takes no changes, `--abandon` and `--finish`, **`inklkunn compact` afterwards (with `serve` stopped)**, older
+  backups. A test holds its first lines.
 - **Restore's outcome** says that removals made after the backup are undone.
 - **Every new message** (the maintenance answer, the *removed* tombstone, the moved-address notice, *no effect since
   the history was rebuilt*, the former member's label, the imported author whose name was removed, the act id in the
@@ -211,7 +218,8 @@ prikk's words quoted, (e) and (f) as commits.
 
 - **The rehearsal** exactly as criterion 1 lists it, on the floor 0.54.0 and on 0.65.0, as a test; the planted
   markers searched in the repository's objects, the store file and write-ahead log, the search index, the derived
-  tables, a new export and a new backup.
+  tables, a new export and a new backup. **The store file is searched after `inklkunn compact`**, and the run's
+  outcome before it is held to say the step is due.
 - **The upgrade:** a 0.6.0 store opens in 0.7.0 and stays at 19; a store after a removal is refused by the 0.6.0
   binary, naming version 20 (run the released 0.6.0 binary in the test, as 0.6.0's upgrade test ran 0.5.0's).
 

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-13 — **P66 approved and on `main` (9d4dc0d5); RM-T1–T2: changes requested (RM-F1–RM-F9, due 12-15); prikk 0.67.0 measured (PK-61); store compaction: the owner rules**; **prikk 0.66.0 ruled D by the owner (2026-12-11; maintenance P66-0 – P66-4 due 12-15)**; **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 done 2026-12-07; prikk 0.65.0 measured 2026-12-08; M0-27 – M0-30 done 2026-12-08, the chain after R-0 closed; the prikk letter sent and answered; RFC 013 accepted 2026-12-08 and handed off the same day (R-2, R-3); RM-T0 approved 2026-12-10; prikk 0.66.0 measured: retirement needs the owner's ruling** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-13 — **P66 approved and on `main` (9d4dc0d5); RM-T1–T2: changes requested (RM-F1–RM-F9, due 12-15); prikk 0.67.0 measured (PK-61); store compaction ruled A (`inklkunn compact`)**; **prikk 0.66.0 ruled D by the owner (2026-12-11; maintenance P66-0 – P66-4 due 12-15)**; **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 done 2026-12-07; prikk 0.65.0 measured 2026-12-08; M0-27 – M0-30 done 2026-12-08, the chain after R-0 closed; the prikk letter sent and answered; RFC 013 accepted 2026-12-08 and handed off the same day (R-2, R-3); RM-T0 approved 2026-12-10; prikk 0.66.0 measured: retirement needs the owner's ruling** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1376,6 +1376,10 @@
   - Two older defects fixed: an import no longer stops on two equal texts in a row; a hidden author's accepter is
     hidden by account id, not by name (in the history and in the list of changes).
   - Next: RM-T1 – RM-T2 by 2026-12-13.
+- **2026-12-13 — the owner ruled A on the store's free pages.** A removal runs without `VACUUM`, so other wikis keep
+  working. One offline step, `inklkunn compact` (`VACUUM`, refused while the store is held), finishes the claim, and the
+  run's outcome and `inklkunn status` name it until it has run. RFC 013 D-6 and D-10, threat model C-20f (v0.7.1) and
+  the removal handoff (RM-T4, RM-T7, RM-T8) are corrected.
 - **2026-12-13 — prikk 0.67.0 measured (PK-61).** 6 tests fail, all one thing: with the current branch closed
   outside inklkunn, an acceptance on another view is now sealed where 0.66.0 refused. Probed: nothing stale reaches
   `heads/main`, and `verify` passes. Ruled right. The tests branch on the version, and the test prikk moves to 0.67.0
@@ -1408,8 +1412,6 @@
 
 ## Pending on the owner
 
-- **Store compaction after a removal (2026-12-12):** A (recommended) — the run stays without `VACUUM`; an offline
-  `inklkunn store compact` finishes the claim, named by the run and `status` until it has run.
 - **After the 0.5.0 release:** publish the nine crates by hand, once, from the tag. Then set up Trusted Publishing on
   crates.io, and tell the architect: the release workflow follows it in 0.6.0's R-0 (M68).
 
