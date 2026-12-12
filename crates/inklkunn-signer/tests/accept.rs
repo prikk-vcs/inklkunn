@@ -3178,6 +3178,39 @@ fn retired_on_an_older_prikk(tag: &str, point: Option<&str>) -> Option<Fixture> 
 const WRITES_FORMAT_10: &str = "To go on, run prikk 0.63.0 to 0.65.x for this server until inklkunn 0.8.0 converts the wiki (docs/KEYS.md, the retirement section)";
 
 #[test]
+fn on_0_66_0_a_retirement_of_a_key_that_signed_nothing_leaves_status_silent_and_the_wiki_writable()
+{
+    // P66-6: a superseded key out of the trust store is not enough; it must have signed history.
+    let Some(real) = prikk_probes::prikk_066() else {
+        return;
+    };
+    let Some(f) = fixture_on("p66-silent", Sandbox::Unconfined, true, real) else {
+        return;
+    };
+    std::fs::write(f.ctl.join("say---version"), "prikk 0.65.0\n").unwrap();
+    for old_key in [
+        inklkunn_signer::OldKey::Keep,
+        inklkunn_signer::OldKey::Retire,
+    ] {
+        f.signer
+            .rotate_keys(
+                &inklkunn_signer::KeyAuthority::for_tests(),
+                &f.repo,
+                old_key,
+            )
+            .expect("rotation");
+    }
+    f.uncontrol("say---version");
+    let kept = f.signer.superseded_keys(&f.wiki).unwrap();
+    assert!(
+        kept.iter().any(|k| k.retired && k.findings_recorded == 0),
+        "{kept:?}"
+    );
+    assert_eq!(f.signer.removed_key_history_way_out(&f.repo), None);
+    an_ordinary_write_is_confirmed(&f, "sealed on 0.66.0\n");
+}
+
+#[test]
 fn on_0_66_0_a_wiki_that_retired_a_key_takes_no_change_says_so_in_inklkunns_words_and_nothing_is_written()
  {
     // P66-2, measured end to end: prikk 0.66.0 refuses the seal (after its judgement note, which the signer reads past),
@@ -3284,10 +3317,8 @@ fn on_0_66_0_abandoning_a_retirement_whose_key_was_removed_lets_the_wiki_take_ch
         .accept(&f.wiki, MAIN, &p.token, &p.change)
         .unwrap_or_else(|e| panic!("the wiki takes changes again after the abandon: {e}"));
     assert_eq!(f.history_len(MAIN), before + 1);
-    assert!(
-        f.signer.removed_key_history_way_out(&f.repo).is_some(),
-        "the running prikk is 0.66.0 or later"
-    );
+    // The old key is trusted again: nothing stops the wiki, and `status` says nothing of it (P66-6).
+    assert_eq!(f.signer.removed_key_history_way_out(&f.repo), None);
 }
 
 #[test]

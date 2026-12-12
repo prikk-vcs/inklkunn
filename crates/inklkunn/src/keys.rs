@@ -1049,7 +1049,6 @@ fn report_superseded(
     let mut blind: Vec<&str> = Vec::new();
     // P66-3: where the running prikk refuses a retirement, that is said in place of the command that retires a key.
     let retirement_refused = signer.retirement_refused_here(repo);
-    let mut out_of_trust = false;
     for k in &keys {
         let is_trusted = trusted
             .as_ref()
@@ -1058,7 +1057,6 @@ fn report_superseded(
         if is_trusted != Some(true) && !sees_every_key {
             blind.push(k.maintainer_key_id.as_str());
         }
-        out_of_trust |= is_trusted == Some(false);
         let _ = writeln!(
             out,
             "superseded maintainer key {} (generation {}, replaced {}, {}{}); the newest block of {} view(s) was recorded then",
@@ -1113,9 +1111,9 @@ fn report_superseded(
             }
         }
     }
-    // P66-2: a key out of the repository's trust signed this wiki's history, and the running prikk writes nothing on such
-    // history. The way out is said here once, the same as every refused write says it; never the restore above.
-    if out_of_trust && let Some(way_out) = signer.removed_key_history_way_out(repo) {
+    // P66-2, P66-6: a key this wiki retired signed its history, and the running prikk writes nothing on such history. The
+    // way out is said here once, the same as every refused write says it; never the restore above.
+    if let Some(way_out) = signer.removed_key_history_way_out(repo) {
         let _ = writeln!(out, "{way_out}");
     }
     let blindness = if blind.is_empty() {

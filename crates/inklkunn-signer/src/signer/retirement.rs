@@ -1056,19 +1056,36 @@ impl Signer {
         }
     }
 
-    /// What `status` says of a wiki whose superseded key is out of the repository's trust, on the running prikk (P66-2):
-    /// the way out where that prikk writes nothing on such history, `None` where it still writes it. **Transitional,
-    /// deleted by 0.8.0's floor move (P-3).**
+    /// What `status` says of a wiki that **a retirement of inklkunn's** stops on the running prikk (P66-2, P66-6): the way
+    /// out, where that prikk writes nothing on such history and a superseded key is out of the repository's trust that
+    /// either has recorded findings (it signed history) or is the key of an unfinished retirement. `None` otherwise: a
+    /// retired key that signed nothing leaves the wiki writable, and a key removed by hand is no retirement (the refused
+    /// write says what it is, P66-5). **Transitional, deleted by 0.8.0's floor move (P-3).**
     pub fn removed_key_history_way_out(&self, repo: &std::path::Path) -> Option<String> {
         let running = self.writes.prikk_version();
-        inklkunn_prikk::history_trust::refuses_removed_key_history(running).then(|| {
+        if !inklkunn_prikk::history_trust::refuses_removed_key_history(running) {
+            return None;
+        }
+        let wiki = self.wiki_of(repo).ok()?;
+        let trusted = self.trusted_maintainer_ids(repo).ok()?;
+        let unfinished = self.unfinished_retirement(&wiki).ok().flatten();
+        let stops = self
+            .superseded_keys(&wiki)
+            .ok()?
+            .into_iter()
+            .filter(|k| !trusted.contains(&k.maintainer_key_id))
+            .any(|k| {
+                (k.retired && k.findings_recorded > 0)
+                    || unfinished.as_deref() == Some(k.maintainer_key_id.as_str())
+            });
+        stops.then(|| {
             let (major, minor, patch) = inklkunn_prikk::history_trust::REFUSES_REMOVED_KEY_HISTORY;
             let runs = match running {
                 Some((a, b, c)) => format!("this server runs prikk {a}.{b}.{c}"),
                 None => "this server's prikk did not say its version".to_owned(),
             };
             format!(
-                "a key out of the repository's trust signed this wiki's history, and prikk {major}.{minor}.{patch} and later write nothing on such history ({runs}), so this wiki takes no change now; nothing was lost. {}",
+                "a key this wiki retired signed its history, and prikk {major}.{minor}.{patch} and later write nothing on such history ({runs}), so this wiki takes no change now; nothing was lost. {}",
                 crate::writes::history_way_out(inklkunn_prikk::history_trust::format_of(repo))
             )
         })
