@@ -332,7 +332,6 @@ pub fn assert_marker_is_below_10(repo: &std::path::Path) {
     assert!(format < 10, "format {format}");
 }
 
-/// Does `prikk` refuse a key retirement the way inklkunn 0.7.0 makes one (maintenance P66-3: prikk 0.66.0 and later, or a
 /// Asserts that inklkunn's answer `refused` (does the signer refuse a key retirement here?) is the one `prikk`'s version
 /// calls for (maintenance P66-3: prikk 0.66.0 and later, or a prikk whose version cannot be read). The tests of a
 /// retirement branch on the product's answer, and this ties that answer to the prikk they run. **Transitional, deleted by

@@ -1409,7 +1409,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "outcome_note.history_frozen",
-        "Nothing was changed, and the proposal is kept. The person who runs this wiki has been told; once they have put it right, accept the proposal again.",
+        "Nothing was changed, and the proposal is kept. Tell the person who runs this wiki; once they have put it right, accept the proposal again.",
     ),
     msg("outcome.unavailable", "Could not be done now"),
     msg(
@@ -2426,7 +2426,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "views_new.frozen",
-        "Nothing was changed. The person who runs this wiki has been told; once they have put it right, create the view again.",
+        "Nothing was changed. Tell the person who runs this wiki; once they have put it right, create the view again.",
     ),
     msg("views_new.failed_heading", "The view was not created"),
     msg(

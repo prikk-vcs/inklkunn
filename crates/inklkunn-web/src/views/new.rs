@@ -67,8 +67,8 @@ pub enum ViewOutcome {
     KeysMissing,
     /// A change to the wiki's keys is not finished.
     RetirementUnfinished,
-    /// The wiki cannot take changes now, and the person who runs it has been told (prikk 0.66.0 and later write nothing
-    /// on its history; maintenance P66-2). **Transitional, deleted by 0.8.0's floor move (P-3).**
+    /// The wiki cannot take changes now (prikk 0.66.0 and later write nothing on its history; maintenance P66-2): the
+    /// person is asked to tell the person who runs it. **Transitional, deleted by 0.8.0's floor move (P-3).**
     HistoryFrozen,
     /// The history did not accept the view; nothing was changed.
     Failed,

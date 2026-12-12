@@ -89,9 +89,9 @@ pub enum Unchanged {
     /// The proposal's view was closed outside the wiki and takes no more changes (maintenance M0-8). The proposal is
     /// kept.
     ViewClosed,
-    /// The wiki cannot take changes now, and the person who runs it has been told (prikk 0.66.0 and later write
-    /// nothing on its history; maintenance P66-2). The proposal is kept. **Transitional, deleted by 0.8.0's floor move
-    /// (P-3).**
+    /// The wiki cannot take changes now (prikk 0.66.0 and later write nothing on its history; maintenance P66-2): the
+    /// person is asked to tell the person who runs it. The proposal is kept. **Transitional, deleted by 0.8.0's floor
+    /// move (P-3).**
     HistoryFrozen,
 }
 
