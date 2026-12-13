@@ -415,6 +415,13 @@ pub fn is_line_or_control(c: char) -> bool {
     c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
 }
 
+/// Is `c` a bidirectional embedding, override or isolate (U+202A – U+202E, U+2066 – U+2069)? A name that holds one can be shown
+/// reversed or reordered (`"\u{202E}d4c3b2a1 rebmem remrof"` is shown as *former member 1a2b3c4d*), and no name needs one: a
+/// name is **refused** them when it is chosen (RM-G1), never cleaned.
+pub fn is_bidi_embedding(c: char) -> bool {
+    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 /// A display name (a wiki's, and a person's in a signed message): one free-text field in any script
 /// (RFC 002 D-1), 1–120 characters, no control characters or line breaks (U+2028 and U+2029 included),
 /// trimmed. It enters the signed creation message's first line and the bundle manifest, so
@@ -424,8 +431,19 @@ pub fn is_line_or_control(c: char) -> bool {
 pub struct DisplayName(String);
 
 impl DisplayName {
-    /// Validate a display name.
+    /// Validate a display name **that is being chosen**: as [`DisplayName::from_record`], and no bidirectional embedding,
+    /// override or isolate ([`is_bidi_embedding`]) is in it (RM-G1), refused with the control characters.
     pub fn new(s: &str) -> Result<Self, DisplayNameError> {
+        if s.chars().any(is_bidi_embedding) {
+            return Err(DisplayNameError::Control);
+        }
+        Self::from_record(s)
+    }
+
+    /// Validate a display name **that is read** from the store, from a signed message or from a record: a name chosen before
+    /// 0.7.0 may hold a bidirectional control, and must still be readable. The rule of the form a person chooses is
+    /// [`DisplayName::new`]'s.
+    pub fn from_record(s: &str) -> Result<Self, DisplayNameError> {
         let n = s.chars().count();
         if n == 0 || n > 120 {
             return Err(DisplayNameError::Length);
@@ -457,7 +475,7 @@ impl fmt::Display for DisplayName {
 impl TryFrom<String> for DisplayName {
     type Error = DisplayNameError;
     fn try_from(s: String) -> Result<Self, DisplayNameError> {
-        DisplayName::new(&s)
+        DisplayName::from_record(&s)
     }
 }
 
@@ -478,7 +496,8 @@ pub fn former_member_tag(id: &AccountId) -> &str {
     id.get(id.len().saturating_sub(8)..).unwrap_or(id)
 }
 
-/// Is `c` a character that shows nothing (Unicode's *Default_Ignorable_Code_Point*, and every format character, *Cf*)? Such a
+/// Is `c` a character that shows nothing (Unicode's *Default_Ignorable_Code_Point*, every format character, *Cf*, and the blank
+/// Braille pattern U+2800, which shows as a space and is neither whitespace nor ignorable)? Such a
 /// character put inside a word changes no one's reading of it, so the comparison of a name with the former member's form
 /// leaves it out. The ranges are written out (no crate of properties is in the tree); a test holds one of each class.
 fn shows_nothing(c: char) -> bool {
@@ -486,7 +505,7 @@ fn shows_nothing(c: char) -> bool {
         0x00ad | 0x034f | 0x061c | 0x0600..=0x0605 | 0x06dd | 0x070f | 0x0890..=0x0891 | 0x08e2
         | 0x115f..=0x1160 | 0x17b4..=0x17b5 | 0x180b..=0x180f
         | 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x206f
-        | 0x3164 | 0xfe00..=0xfe0f | 0xfeff | 0xffa0 | 0xfff0..=0xfff8 | 0xfff9..=0xfffb
+        | 0x2800 | 0x3164 | 0xfe00..=0xfe0f | 0xfeff | 0xffa0 | 0xfff0..=0xfff8 | 0xfff9..=0xfffb
         | 0x110bd | 0x110cd | 0x13430..=0x1343f | 0x1bca0..=0x1bca3 | 0x1d173..=0x1d17a
         | 0xe0000..=0xe0fff)
 }
@@ -498,11 +517,14 @@ fn shows_nothing(c: char) -> bool {
 /// 2019-2023*): the tag is any run of eight or more hexadecimal digits and hyphens.
 pub fn is_former_member_form(name: &str) -> bool {
     use unicode_normalization::UnicodeNormalization;
+    // The order matters (RM-G1): what shows nothing is left out **before** the normalization, or it keeps two characters
+    // from composing (a zero-width space between a half-width katakana and its mark); the normalization makes new spaces and
+    // marks, so it is left out **again**; and what is left is composed (NFC) so that a letter and its separate mark are one.
     fn plain(text: &str) -> String {
-        text.nfkc()
-            .filter(|c| !c.is_whitespace() && !shows_nothing(*c))
-            .flat_map(char::to_lowercase)
-            .collect()
+        let keep = |c: &char| !c.is_whitespace() && !shows_nothing(*c);
+        let first: String = text.chars().filter(keep).collect();
+        let second: String = first.nfkc().filter(keep).collect();
+        second.nfc().flat_map(char::to_lowercase).collect()
     }
     let name = plain(name);
     FORMER_MEMBER_WORDS.iter().any(|words| {

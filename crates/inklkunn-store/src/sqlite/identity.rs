@@ -137,7 +137,8 @@ fn row_to_account(row: &Row<'_>) -> rusqlite::Result<Account> {
     };
     Ok(Account {
         id: AccountId::parse(&id).ok_or_else(|| invalid("id"))?,
-        display_name: DisplayName::new(&display_name).map_err(|_| invalid("display_name"))?,
+        display_name: DisplayName::from_record(&display_name)
+            .map_err(|_| invalid("display_name"))?,
         local,
         created_at: row.get(4)?,
         disabled: disabled != 0,

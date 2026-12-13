@@ -1171,7 +1171,7 @@ impl ProposalAcceptor {
             .ok_or(StoreError::AccountNotFound)?;
         Ok(Actor::Account {
             id: id.clone(),
-            name: DisplayName::new(account.display_name.as_str()).map_err(|_| {
+            name: DisplayName::from_record(account.display_name.as_str()).map_err(|_| {
                 AcceptFailure::Unavailable("an account's name is not usable".to_owned())
             })?,
         })

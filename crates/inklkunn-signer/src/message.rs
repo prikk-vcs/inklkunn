@@ -451,7 +451,8 @@ impl Actor {
             id => {
                 let id = AccountId::parse(id)
                     .ok_or_else(|| bad("an account id, `anonymous` or `system`"))?;
-                let name = DisplayName::new(inner).map_err(|_| bad("a valid display name"))?;
+                let name =
+                    DisplayName::from_record(inner).map_err(|_| bad("a valid display name"))?;
                 Ok(Actor::Account { id, name })
             }
         }

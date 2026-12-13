@@ -1760,7 +1760,8 @@ fn row_to_record(row: &Row<'_>) -> rusqlite::Result<WikiRecord> {
     Ok(WikiRecord {
         id: WikiId::parse(&id).ok_or_else(|| invalid("id"))?,
         slug: Slug::from_stored(&slug).map_err(|_| invalid("slug"))?,
-        display_name: DisplayName::new(&display_name).map_err(|_| invalid("display_name"))?,
+        display_name: DisplayName::from_record(&display_name)
+            .map_err(|_| invalid("display_name"))?,
         default_view: row.get(3)?,
         default_license: row.get(4)?,
         languages: serde_json::from_str(&languages).map_err(|_| invalid("languages"))?,

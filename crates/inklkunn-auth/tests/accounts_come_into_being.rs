@@ -670,3 +670,48 @@ fn a_display_name_of_the_former_members_form_is_refused_wherever_a_name_is_chose
         assert_eq!(w.auth.register_external(name, NOW).err(), reserved);
     }
 }
+
+/// RM-G1 (a): a name with a bidirectional override, embedding or isolate is refused wherever a name is chosen: the reversed
+/// words of the former member's form are shown by a browser as the form itself.
+#[test]
+fn a_display_name_with_a_bidirectional_control_is_refused_wherever_a_name_is_chosen() {
+    let w = world();
+    let refused = Some(AccountError::DisplayName(
+        inklkunn_store::DisplayNameError::Control,
+    ));
+    let mine = w
+        .auth
+        .register_local("mika", "Mika", LONG, NOW)
+        .expect("an account");
+    for name in [
+        "\u{202E}d4c3b2a1 rebmem remrof",
+        "Mika\u{202a}",
+        "\u{2066}Mika\u{2069}",
+    ] {
+        assert_eq!(
+            w.auth.register_local("other", name, LONG, NOW).err(),
+            refused,
+            "{name:?}"
+        );
+        assert_eq!(w.auth.set_display_name(&mine.id, name).err(), refused);
+        assert_eq!(w.auth.register_external(name, NOW).err(), refused);
+    }
+    // An invitation: the refusal spends nothing of the link, and the person chooses another name with the same link.
+    let invitation = w.auth.invite(None, DEFAULT_LIFETIME_SECS, NOW).unwrap();
+    let link = invitation.secret.as_str();
+    let said = w.auth.redeem_with_password(
+        link,
+        "Dora",
+        "\u{202E}d4c3b2a1 rebmem remrof",
+        LONG,
+        &ip("203.0.113.9"),
+        NOW + 1,
+    );
+    assert!(said.is_err(), "the invitation took the name");
+    assert!(
+        w.auth
+            .redeem_with_password(link, "Dora", "Dora", LONG, &ip("203.0.113.9"), NOW + 2)
+            .is_ok(),
+        "the link is not spent by the refusal"
+    );
+}

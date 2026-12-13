@@ -243,6 +243,14 @@ fn the_former_members_form_is_read_through_case_spacing_width_and_invisible_char
         "former member\u{e0020} 1a2b3c4d",
         "former member 1a2b\u{e0041}3c4d",
         "元\u{2066}メンバー 1a2b3c4d",
+        // RM-G1 (b): what shows nothing is left out before the normalization, or it keeps a half-width katakana from composing
+        // with its mark; and a mark that normalizes to a separate one (U+309B) is composed again after it.
+        "元ﾒﾝﾊ\u{200b}ﾞｰ 1a2b3c4d",
+        "元ﾒﾝﾊ\u{309b}ｰ 1a2b3c4d",
+        "元ﾒﾝﾊ\u{200b}\u{309b}ｰ 1a2b3c4d",
+        // RM-G1 (c): the blank Braille pattern shows as a space.
+        "former\u{2800}member 1a2b3c4d",
+        "元メンバー\u{2800}1a2b3c4d",
         "former member 1a2b3c4d\u{200b}",
         // A name that only resembles the form is refused too, by design: the tag is any eight hexadecimal digits and hyphens.
         "Former member 2019-2023",
@@ -267,4 +275,28 @@ fn the_former_members_form_is_read_through_case_spacing_width_and_invisible_char
     let id =
         AccountId::parse("019a0000-0000-7000-8000-00001a2b3c4d").unwrap_or_else(|| panic!("an id"));
     assert_eq!(former_member_tag(&id), "1a2b3c4d");
+}
+
+/// RM-G1 (a): a name that holds a bidirectional embedding, override or isolate is refused when it is chosen: the reversed words
+/// of the form (`"\u{202E}d4c3b2a1 rebmem remrof"`) are shown by a browser as the form itself. A name read from the store
+/// or from a signed message is still readable: one chosen before 0.7.0 may hold one.
+#[test]
+fn a_name_with_a_bidirectional_embedding_is_refused_when_chosen_and_still_read() {
+    for c in ('\u{202a}'..='\u{202e}').chain('\u{2066}'..='\u{2069}') {
+        let name = format!("Aiko{c}Tanaka");
+        assert_eq!(
+            DisplayName::new(&name),
+            Err(DisplayNameError::Control),
+            "{c:?}"
+        );
+        assert!(DisplayName::from_record(&name).is_ok(), "{c:?} read");
+        assert!(
+            DisplayName::try_from(name.clone()).is_ok(),
+            "{c:?} deserialized"
+        );
+    }
+    let reversed = "\u{202E}d4c3b2a1 rebmem remrof";
+    assert_eq!(DisplayName::new(reversed), Err(DisplayNameError::Control));
+    // Marks that do not reorder are names (a left-to-right mark in a name in Hebrew, say).
+    assert!(DisplayName::new("שלום\u{200e}").is_ok());
 }
