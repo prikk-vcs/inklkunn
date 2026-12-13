@@ -493,7 +493,25 @@ fn a_closed_current_branch(prikk: PathBuf, tag: &str) {
     w.by_hand(&["branch", "close", "heads/side"]);
     let before = w.files();
 
-    let err = w.accept(&pending).unwrap_err();
+    let answer = w.accept(&pending);
+    prikk_probes::assert_an_acceptance_over_a_closed_current_branch(&w.prikk, answer.is_err());
+    // From prikk 0.67.0 the closed current branch is read and the view written is another: the acceptance is sealed, the file is
+    // the new one and not `heads/side`'s older text, the wiki checks and is not flagged, and no word of a blocked history is
+    // recorded (P67-1).
+    let err = match answer {
+        Ok(()) => {
+            assert_eq!(w.state(&pending), ProposalState::Accepted);
+            assert!(w.recorded(&pending).is_empty());
+            let home = std::fs::read_to_string(w.repo.join("pages/Home.md")).unwrap();
+            assert!(home.contains("Dos.") && !home.contains("Uno."), "{home}");
+            assert!(
+                matches!(w.checked().outcome, CheckOutcome::Verified) && !w.flagged(),
+                "checked"
+            );
+            return;
+        }
+        Err(err) => err,
+    };
     let AcceptFailure::Failed { word, detail, .. } = &err else {
         panic!("{err:?}");
     };

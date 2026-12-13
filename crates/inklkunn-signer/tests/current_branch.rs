@@ -75,7 +75,8 @@ fn done(prikk: &Path, repo: &Path, maintainer_seed: &Path, args: &[&str]) -> Str
 }
 
 /// Make a branch of `heads/main`, switch to it and close it: the current branch is a closed one, and the files on disk
-/// are still `heads/main`'s. Asserts that this is the situation: a read that names no ref is refused, with the advice.
+/// are still `heads/main`'s. Asserts what each prikk says to a read that names no ref (P67-1): before 0.67.0 it is refused, with the
+/// advice; from 0.67.0 the closed current branch is read.
 fn close_the_current_branch(prikk: &Path, repo: &Path, maintainer_seed: &Path) {
     for args in [
         &["branch", "create", "heads/side", "--from", "heads/main"][..],
@@ -85,13 +86,7 @@ fn close_the_current_branch(prikk: &Path, repo: &Path, maintainer_seed: &Path) {
         done(prikk, repo, maintainer_seed, args);
     }
     let bare = by_hand(prikk, repo, maintainer_seed, &["log", "--limit", "1"]);
-    let said = String::from_utf8_lossy(&bare.stderr);
-    assert!(
-        !bare.status.success()
-            && said.contains("which is closed")
-            && said.contains("prikk branch switch"),
-        "{said}"
-    );
+    prikk_probes::assert_a_bare_read_off_a_closed_current_branch(prikk, &bare);
 }
 
 /// A wiki made by the real signer, with its first change sealed (`Main.md`).
@@ -252,6 +247,8 @@ fn a_first_change_asked_of_a_wiki_with_history_is_refused_in_inklkunns_words() {
     close_the_current_branch(&prikk, &repo, &seed);
 
     let again = signer.commit_and_seal(&repo, &w.first_message);
+    // In inklkunn's words on every prikk: the history check answers from `heads/main`, so what prikk says of the closed current
+    // branch (before 0.67.0) or reads of it (from) does not reach the operator.
     assert!(
         matches!(&again, Err(SignerError::Refused(why))
             if why.contains("already has history")
@@ -373,8 +370,29 @@ fn a_closed_current_branch_is_said_and_the_way_out_works(prikk: &Path, tag: &str
         );
     };
     let three = "# Main\n\nthree\n";
-    match accept(&w, &ledger, &two.block_id, three) {
+    let first_try = accept(&w, &ledger, &two.block_id, three);
+    prikk_probes::assert_an_acceptance_over_a_closed_current_branch(prikk, first_try.is_err());
+    match first_try {
         Err(AcceptError::CurrentBranchClosed(why)) => said(&why),
+        // From prikk 0.67.0 the closed current branch is read and the view written is another: the acceptance is sealed, the
+        // file is the new one (`heads/side`'s older text did not reach it), the question recovery asks is answered with no
+        // advice of prikk's, and there is no way out to follow (P67-1).
+        Ok(sealed) => {
+            assert_ne!(sealed.block_id, two.block_id);
+            assert_eq!(
+                std::fs::read_to_string(w.repo.join("pages/Main.md")).unwrap(),
+                three
+            );
+            let witnesses = Witnesses::new(
+                prikk,
+                Sandbox::Unconfined,
+                RootLayout::new(w.tmp.0.join("root")),
+            );
+            assert!(witnesses.worktree(&w.id).expect("compared").clean);
+            let checked = by_hand(prikk, &w.repo, &seed, &["verify"]);
+            assert!(checked.status.success(), "{checked:?}");
+            return;
+        }
         other => panic!("{other:?}"),
     }
     let witnesses = Witnesses::new(

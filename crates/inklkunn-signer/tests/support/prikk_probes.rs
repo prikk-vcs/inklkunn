@@ -325,6 +325,42 @@ pub fn assert_a_plain_switch_off_a_closed_branch(
     }
 }
 
+/// Asserts what a read that names no ref (`prikk log --limit 1`) answers while the repository's current branch is closed (maintenance
+/// P67-1, ledger PK-61): **before 0.67.0** it refuses, saying the branch is closed and giving prikk's own advice (`prikk branch
+/// switch`); **from 0.67.0** it reads the closed current branch and answers.
+pub fn assert_a_bare_read_off_a_closed_current_branch(
+    prikk: &std::path::Path,
+    output: &std::process::Output,
+) {
+    let version =
+        inklkunn_prikk::probe_version(prikk.as_os_str()).expect("prikk's version is read");
+    let said = String::from_utf8_lossy(&output.stderr);
+    if version < (0, 67, 0) {
+        assert!(
+            !output.status.success()
+                && said.contains("which is closed")
+                && said.contains("prikk branch switch"),
+            "{version:?}: {said}"
+        );
+    } else {
+        assert!(output.status.success(), "{version:?}: {said}");
+    }
+}
+
+/// Asserts that inklkunn's answer `refused` (is an acceptance on another view, over a current branch closed outside inklkunn, refused
+/// with the word of a history that takes no changes?) is the one `prikk`'s version calls for (maintenance P67-1, ledger PK-61):
+/// **before 0.67.0** the acceptance is refused; **from 0.67.0** it is sealed, for the closed current branch is read and the view
+/// written is another. The tests branch on the product's answer, and this ties that answer to the prikk they run.
+pub fn assert_an_acceptance_over_a_closed_current_branch(prikk: &std::path::Path, refused: bool) {
+    let version =
+        inklkunn_prikk::probe_version(prikk.as_os_str()).expect("prikk's version is read");
+    assert_eq!(
+        refused,
+        version < (0, 67, 0),
+        "the answer of an acceptance on another view does not match prikk {version:?}"
+    );
+}
+
 /// Asserts that the repository's format marker is a number below 10: the older, unanchored trust chain.
 pub fn assert_marker_is_below_10(repo: &std::path::Path) {
     let marker = std::fs::read_to_string(repo.join(".prikk/FORMAT")).expect("a marker");
