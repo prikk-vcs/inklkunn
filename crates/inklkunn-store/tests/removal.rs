@@ -2380,3 +2380,62 @@ fn a_composed_map_that_names_a_block_the_act_did_not_give_is_refused() {
     assert_eq!(rows(&conn), cells);
     assert_eq!(schema(&conn), objects);
 }
+
+/// *Finished* needs phase 5 **and** both clean-up steps, each by itself (RM-F6, RM-G2): rows written by hand, which the store's own
+/// path never writes, show that neither condition stands in for the other.
+#[test]
+fn finished_needs_phase_five_and_both_cleanup_steps_each_by_itself() {
+    let step = |conn: &Connection, step: &str| {
+        insert(
+            conn,
+            "rebuild_cleanup",
+            &[
+                ("act_id", text("act-1")),
+                ("step", text(step)),
+                ("millis", num(1)),
+                ("at", num(7)),
+            ],
+        );
+    };
+    // Both steps recorded, no phase 5.
+    let world = World::new("rm-finish-a");
+    world.record("act-1");
+    world
+        .store
+        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .unwrap();
+    world.store.record_rebuild_phase("act-1", 4, 6).unwrap();
+    let conn = world.raw();
+    step(&conn, "merge");
+    step(&conn, "checkpoint");
+    assert_eq!(
+        world.store.end_rebuild("act-1", RebuildEnd::Finished, 8),
+        Err(StoreError::StateChanged),
+        "both steps are no phase 5"
+    );
+    // Phase 5, and only one step.
+    let world = World::new("rm-finish-b");
+    world.record("act-1");
+    world
+        .store
+        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .unwrap();
+    world.store.record_rebuild_phase("act-1", 4, 6).unwrap();
+    let conn = world.raw();
+    step(&conn, "merge");
+    insert(
+        &conn,
+        "rebuild_phases",
+        &[("act_id", text("act-1")), ("phase", num(5)), ("at", num(7))],
+    );
+    assert_eq!(
+        world.store.end_rebuild("act-1", RebuildEnd::Finished, 8),
+        Err(StoreError::StateChanged),
+        "a phase 5 without both steps"
+    );
+    step(&conn, "checkpoint");
+    world
+        .store
+        .end_rebuild("act-1", RebuildEnd::Finished, 8)
+        .unwrap();
+}
