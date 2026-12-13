@@ -35,6 +35,17 @@ fn new(n: u64) -> String {
 /// The id of the seeded hide of a claim comment (the first world's: its ids are suffixed with the first letter of `a`).
 const CLAIM_COMMENT_HIDE: &str = "00000000-0000-0000-0000-0000000025fa";
 
+/// The digest of the **old** change of an acceptance (0) and of a system act (1): the digest of removed content, which would
+/// confirm a guess of it (RM-G4).
+fn old_change_digest(which: u64) -> String {
+    format!("{:064x}", 0x9000 + which)
+}
+
+/// The digest of the change the rebuild seals as the block of number `number`.
+fn rebuilt_change_digest(number: usize) -> String {
+    format!("{:064x}", 0x7000 + number)
+}
+
 /// The state a block left its view in (prikk's `RefState` id): one for each block, and none of them a block's id.
 fn state_of(block: &str) -> String {
     format!("5{}", &block[1..])
@@ -265,7 +276,7 @@ impl World {
                 ("acceptor_role", text("maintainer")),
                 ("policy_version", text("1")),
                 ("proposer", a.clone()),
-                ("digest", text(DIGEST)),
+                ("digest", text(&old_change_digest(0))),
                 ("bytes", num(1)),
                 ("created_at", num(1)),
                 ("policy_block", text(&old(2))),
@@ -325,7 +336,7 @@ impl World {
                 ("base_block", text(&old(7))),
                 ("message", text(secret)),
                 ("message_digest", text(DIGEST)),
-                ("digest", text(DIGEST)),
+                ("digest", text(&old_change_digest(1))),
                 ("bytes", num(1)),
                 ("created_at", num(1)),
             ],
@@ -525,7 +536,7 @@ impl World {
                 .map(|(number, old_block)| RebuildBlock {
                     states: states_at(&old_block),
                     message: format!("the rebuilt message of block {number}"),
-                    change_digest: DIGEST.to_owned(),
+                    change_digest: rebuilt_change_digest(number),
                     no_effect: no_effect.contains(&old_block),
                     old_block,
                 })
@@ -2164,4 +2175,75 @@ fn a_draft_on_a_child_view_based_on_a_shared_block_moves_with_the_state_of_its_o
         no_effect: false,
     });
     assert!(world.store.record_rebuild(&act).is_err());
+}
+
+/// **A digest of the removed change is no longer anywhere** (RM-G4): the acceptance's and the system act's digest of the change
+/// they sealed commits to text a removal took out, so someone who suspects the text could check the guess against it. Each is
+/// replaced with the digest of the change the rebuild sealed in its place, in the same transaction, and listed.
+#[test]
+fn the_digest_of_a_removed_change_is_replaced_with_the_rebuilt_ones_and_is_nowhere() {
+    let world = World::new("rm-digests");
+    world.record("act-1");
+    let conn = world.raw();
+    let digest = |sql: &str| -> String { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+    assert_eq!(
+        digest("SELECT digest FROM acceptances"),
+        old_change_digest(0)
+    );
+    assert_eq!(
+        digest("SELECT digest FROM system_acts"),
+        old_change_digest(1)
+    );
+    world
+        .store
+        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .unwrap();
+    // The acceptance sealed block 4 (number 3), the system act block 8 (number 7).
+    assert_eq!(
+        digest("SELECT digest FROM acceptances"),
+        rebuilt_change_digest(3)
+    );
+    assert_eq!(
+        digest("SELECT digest FROM system_acts"),
+        rebuilt_change_digest(7)
+    );
+    let listed = world.store.redacted_rows("act-1").unwrap();
+    for table in ["acceptances", "system_acts"] {
+        assert!(
+            listed.iter().any(|(t, _)| t == table),
+            "{table}: {listed:?}"
+        );
+    }
+    // Nowhere in the store, in any cell of any table, is the old change's digest.
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    for table in tables {
+        let columns: Vec<String> = conn
+            .prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        for column in columns {
+            for old in [old_change_digest(0), old_change_digest(1)] {
+                let held: i64 = conn
+                    .query_row(
+                        &format!("SELECT COUNT(*) FROM {table} WHERE CAST({column} AS TEXT) LIKE '%' || ?1 || '%'"),
+                        [&old],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(
+                    held, 0,
+                    "{table}.{column} holds the digest of a removed change"
+                );
+            }
+        }
+    }
 }

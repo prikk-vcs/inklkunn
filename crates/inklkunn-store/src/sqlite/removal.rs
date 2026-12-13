@@ -344,6 +344,55 @@ fn replace_messages(
     Ok(())
 }
 
+/// **Replace the digest of each moved act's change** with the digest of the change the rebuild sealed in its place (RM-G4): an
+/// acceptance's and a system act's `digest` commit to the text of the change they sealed, and a digest of removed content
+/// confirms a guess of it. An acceptance that sealed nothing (it failed) never made history and keeps its own.
+fn replace_digests(
+    tx: &Transaction<'_>,
+    rewrite: &Rewrite,
+    touched: &mut BTreeSet<(String, String)>,
+) -> Result<()> {
+    for (table, from) in [
+        (
+            "acceptances",
+            "acceptance_results r JOIN acceptances i ON i.id = r.acceptance_id",
+        ),
+        (
+            "system_acts",
+            "system_act_ends r JOIN system_acts i ON i.id = r.act_id",
+        ),
+    ] {
+        let rows: Vec<(String, String)> = {
+            let mut statement = tx
+                .prepare(&format!(
+                    "SELECT i.id, b.change_digest FROM {from} \
+                     JOIN rebuild_blocks b ON b.act_id = ?2 AND b.old_block = r.block_id \
+                     WHERE i.wiki_id = ?1 AND r.outcome = 'sealed'"
+                ))
+                .map_err(backend)?;
+            let found = statement
+                .query_map(params![rewrite.wiki.as_str(), rewrite.act], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .map_err(backend)?;
+            found.collect::<rusqlite::Result<_>>().map_err(backend)?
+        };
+        for (id, digest) in rows {
+            let changed = tx
+                .execute(
+                    &format!("UPDATE {table} SET digest = ?2 WHERE id = ?1"),
+                    params![id, digest],
+                )
+                .map_err(backend)?;
+            if changed != 1 {
+                return Err(refused("a moved act's digest could not be replaced"));
+            }
+            touched.insert((table.to_owned(), id));
+        }
+    }
+    Ok(())
+}
+
 /// Move every column that holds a block id from the old id to the new one, the old ids held in the temporary table.
 fn block_columns(
     tx: &Transaction<'_>,
@@ -888,6 +937,7 @@ impl SqliteStore {
             let mut touched = BTreeSet::new();
             redact(&tx, rewrite, &mut touched)?;
             replace_messages(&tx, rewrite, &mut touched)?;
+            replace_digests(&tx, rewrite, &mut touched)?;
             let state_blocks: BTreeMap<String, String> = {
                 let mut statement = tx
                     .prepare(
