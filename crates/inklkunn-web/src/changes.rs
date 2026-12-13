@@ -298,6 +298,10 @@ pub(crate) fn flag_marks(t: T, row: &ChangeRow) -> Vec<String> {
     if row.minor {
         marks.push(t.get(Key::ChangesMinorLabel));
     }
+    // A removal left it with nothing to do (RFC 013 D-4): said in the list, so that it is not taken for a change that did something.
+    if row.no_effect {
+        marks.push(t.get(Key::ChangesNoEffectLabel));
+    }
     if row.machine_assisted {
         marks.push(match &row.accepted_by {
             Some(person) => t

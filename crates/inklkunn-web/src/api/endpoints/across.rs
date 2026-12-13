@@ -317,6 +317,10 @@ pub(super) async fn changes(
                     // What moderation hides of the change is told in place of it (RFC 006 D-8).
                     if let Value::Object(members) = &mut item {
                         shape::tombstones(members, &row.hidden);
+                        // Only where a removal left the change with nothing to do (RFC 013 D-4).
+                        if row.no_effect {
+                            members.insert("no_effect".to_owned(), json!(true));
+                        }
                     }
                     item
                 })

@@ -852,6 +852,7 @@ keys! {
     ChangesActiveMinorHide => "changes.active_minor_hide",
     ChangesActiveMinorOnly => "changes.active_minor_only",
     ChangesMinorLabel => "changes.minor_label",
+    ChangesNoEffectLabel => "changes.no_effect_label",
     ChangesMachineAssisted => "changes.machine_assisted",
     ChangesMachineAssistedOnly => "changes.machine_assisted_only",
     // proposals (handoff 004 T3): begin

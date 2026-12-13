@@ -1342,6 +1342,7 @@ pub const CATALOG: &[Entry] = &[
     msg("changes.active_minor_hide", "軽微な変更は表示していません"),
     msg("changes.active_minor_only", "軽微な変更のみ"),
     msg("changes.minor_label", "軽微な変更"),
+    msg("changes.no_effect_label", "履歴の再構築以降、効果なし"),
     msg(
         "changes.machine_assisted",
         "自動化ツールの補助によるコンテンツ（受け入れた人: {person}）",

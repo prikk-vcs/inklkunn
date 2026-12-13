@@ -3,7 +3,7 @@
 use inklkunn_core::read::ChangeKind;
 
 use super::*;
-use crate::catalog::EN;
+use crate::catalog::{EN, Lang};
 
 fn query(pairs: &[(&str, &str)]) -> HashMap<String, String> {
     pairs
@@ -21,6 +21,7 @@ fn person(name: &str) -> Option<Person> {
 
 fn row(view: &str, pages: Option<&[&str]>) -> ChangeRow {
     ChangeRow {
+        no_effect: false,
         block_id: "b".repeat(64),
         view: view.to_owned(),
         parent_block: None,
@@ -45,6 +46,24 @@ fn row(view: &str, pages: Option<&[&str]>) -> ChangeRow {
                 .collect()
         }),
     }
+}
+
+/// A removal left a change with nothing to do: the list says so, beside the other marks (RM-F3), in both languages.
+#[test]
+fn a_change_with_no_effect_says_so_in_the_list() {
+    let mut r = row("heads/main", None);
+    for t in [T::new(EN), T::new(Lang::from_tag("ja").expect("Japanese"))] {
+        assert!(flag_marks(t, &r).is_empty());
+    }
+    r.no_effect = true;
+    let en = flag_marks(T::new(EN), &r);
+    assert_eq!(
+        en,
+        vec!["No effect since the history was rebuilt".to_owned()]
+    );
+    let ja = flag_marks(T::new(Lang::from_tag("ja").expect("Japanese")), &r);
+    assert_eq!(ja.len(), 1);
+    assert!(ja.first() != en.first() && ja.first().is_some_and(|m| !m.contains('{')));
 }
 
 #[test]

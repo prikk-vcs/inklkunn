@@ -407,10 +407,11 @@ pub(super) fn schemas() -> Map<String, Value> {
                 "automated": {"type": "boolean", "description": "The wiki service made it itself (an import, creating the wiki), or it was proposed as machine-assisted (`machine_assisted`)."},
                 "minor": {"type": "boolean", "description": "It was proposed as a minor change."},
                 "machine_assisted": {"type": "boolean", "description": "It was proposed as machine-assisted content. The person who accepted it (`provenance.accepted_by`) answers for it."},
+                "no_effect": {"type": "boolean", "description": "Present, and `true`, where a permanent removal left the change with nothing to do: it keeps its place in the history and does nothing since the history was rebuilt (`revisions/{id}` says when)."},
                 "first_seen": {"type": ["integer", "null"], "description": "When this server first saw the change, in Unix seconds; not when it was made, which the history does not say. `null` when unknown."},
                 "pages": {"type": ["array", "null"], "items": schema_ref("ChangePage"), "description": "What it touched; `null` when that could not be asked just now (`pages_missing`)."},
             }),
-            &[],
+            &["no_effect"],
         ),
     );
     out.insert(

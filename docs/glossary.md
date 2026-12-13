@@ -658,6 +658,7 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `changes.active_minor_hide` | in the list of filters in use, on the recent changes | "Minor changes are hidden" | "軽微な変更は表示していません" |
 | `changes.active_minor_only` | in the list of filters in use, on the recent changes | "Only minor changes" | "軽微な変更のみ" |
 | `changes.minor_label` | a mark on a change that was proposed as minor | "Minor change" | "軽微な変更" |
+| `changes.no_effect_label` | a mark in the list of changes on a change a permanent removal left with nothing to do | "No effect since the history was rebuilt" | "履歴の再構築以降、効果なし" |
 | `changes.machine_assisted` | a mark on a change that was proposed as machine-assisted; `{person}` is who accepted it and answers for it | "Machine-assisted content, accepted by {person}" | "自動化ツールの補助によるコンテンツ（受け入れた人: {person}）" |
 | `changes.machine_assisted_only` | the same mark, when nobody who accepted it is known | "Machine-assisted content" | "自動化ツールの補助によるコンテンツ" |
 | `wiki.nav_proposals` | in the wiki's navigation: the link to its proposals | "Proposals" | "提案" |

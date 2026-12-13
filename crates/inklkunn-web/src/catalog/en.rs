@@ -1260,6 +1260,10 @@ pub const CATALOG: &[Entry] = &[
     msg("changes.active_minor_only", "Only minor changes"),
     msg("changes.minor_label", "Minor change"),
     msg(
+        "changes.no_effect_label",
+        "No effect since the history was rebuilt",
+    ),
+    msg(
         "changes.machine_assisted",
         "Machine-assisted content, accepted by {person}",
     ),
