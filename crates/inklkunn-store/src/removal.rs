@@ -145,14 +145,25 @@ pub struct CleanUp {
     pub done: bool,
 }
 
+/// A state a view had at a block (RM-G3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RebuildState {
+    /// The view (`heads/main`).
+    pub view: String,
+    /// The view's `RefState` id at the block (64 lower-case hex).
+    pub old_state: String,
+}
+
 /// One block a rebuild will seal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RebuildBlock {
     /// The block it is rebuilt from.
     pub old_block: String,
-    /// The state (prikk's `RefState` id, 64 hex) the old block left the view in: what a draft's or a revision's base
-    /// names beside the block ([`crate::Base::state_id`]).
-    pub old_state: String,
+    /// **Every** state (prikk's `RefState` id, 64 hex) the old block left a view in, with the view: what a draft's or a
+    /// revision's base names beside the block ([`crate::Base::state_id`]). A block that two views share has a state in each
+    /// (measured on prikk 0.67.0: `branch create` gives the new view a state of its own at the same block), and a draft on
+    /// the forked view is based on that one (RM-G3). At least one.
+    pub states: Vec<RebuildState>,
     /// The message it must carry. **It replaces the stored copy of the message the old block was sealed with**, in the
     /// act's record (an intent's or a system act's), with the digest of that copy.
     pub message: String,
@@ -217,7 +228,7 @@ pub struct Rewrite {
     pub plan_digest: String,
     /// Every old block id with its new one: **exactly the blocks the act records**.
     pub blocks: Vec<(String, String)>,
-    /// Every old state id with its new one: exactly the states the act records, one for each block. A draft's or a
+    /// Every old state id with its new one: exactly the states the act records, all of them, each view's at each block. A draft's or a
     /// revision's base is moved in both its parts.
     pub states: Vec<(String, String)>,
     /// The cells to redact.

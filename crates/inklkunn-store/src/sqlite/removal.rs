@@ -15,7 +15,7 @@ use super::{
 };
 use crate::removal::{
     AccountDeletion, BLOCK_COLUMNS, CONTENT_COLUMNS, CleanUp, DIGEST_COLUMNS, RebuildAct,
-    RebuildBlock, RebuildEnd, Rewrite, TEXT_COLUMNS, message_digest,
+    RebuildBlock, RebuildEnd, RebuildState, Rewrite, TEXT_COLUMNS, message_digest,
 };
 use crate::{
     AccountId, Anchor, OverlapText, RemovalStore, Result, RevisionContent, StoreError, WikiId,
@@ -210,6 +210,7 @@ fn contents(
     rewrite: &Rewrite,
     moves: &BTreeMap<&str, &str>,
     states: &BTreeMap<&str, &str>,
+    state_blocks: &BTreeMap<String, String>,
     touched: &mut BTreeSet<(String, String)>,
 ) -> Result<()> {
     let mut redacted: BTreeMap<(String, Option<u32>), &RevisionContent> = BTreeMap::new();
@@ -249,6 +250,17 @@ fn contents(
                     "a draft's or a revision's base is not of the history the act rebuilds",
                 ));
             };
+            // And the state is of **that block**: a pair that names one block's state beside another block's id would move
+            // to a pair no view ever had.
+            if state_blocks
+                .get(content.base.state_id.as_str())
+                .map(String::as_str)
+                != Some(content.base.block_id.as_str())
+            {
+                return Err(refused(
+                    "a draft's or a revision's base names a state that is not of its block",
+                ));
+            }
             content.base.block_id = (*block).to_owned();
             content.base.state_id = (*state).to_owned();
             let text = serde_json::to_string(&content).map_err(|e| refused(&e.to_string()))?;
@@ -429,19 +441,33 @@ impl SqliteStore {
             for (number, block) in act.blocks.iter().enumerate() {
                 tx.execute(
                     "INSERT INTO rebuild_blocks \
-                     (act_id, number, old_block, old_state, message, change_digest, no_effect) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                     (act_id, number, old_block, message, change_digest, no_effect) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                     params![
                         act.id,
                         i64::try_from(number).map_err(|_| refused("too many blocks"))?,
                         block.old_block,
-                        block.old_state,
                         block.message,
                         block.change_digest,
                         block.no_effect
                     ],
                 )
                 .map_err(super::proposal::write_refusal)?;
+                if block.states.is_empty() {
+                    return Err(refused("a block is recorded with no state of any view"));
+                }
+                for state in &block.states {
+                    tx.execute(
+                        "INSERT INTO rebuild_states (act_id, number, view, old_state) VALUES (?1, ?2, ?3, ?4)",
+                        params![
+                            act.id,
+                            i64::try_from(number).map_err(|_| refused("too many blocks"))?,
+                            state.view,
+                            state.old_state
+                        ],
+                    )
+                    .map_err(super::proposal::write_refusal)?;
+                }
             }
             tx.commit().map_err(backend)
         })
@@ -492,24 +518,45 @@ impl SqliteStore {
                 .map_err(backend)?;
             let mut blocks = conn
                 .prepare(
-                    "SELECT old_block, old_state, message, change_digest, no_effect FROM rebuild_blocks \
+                    "SELECT number, old_block, message, change_digest, no_effect FROM rebuild_blocks \
                      WHERE act_id = ?1 ORDER BY number",
                 )
                 .map_err(backend)?;
+            let mut states = conn
+                .prepare(
+                    "SELECT view, old_state FROM rebuild_states WHERE act_id = ?1 AND number = ?2 ORDER BY view",
+                )
+                .map_err(backend)?;
             for entry in &mut entries {
-                entry.act.blocks = blocks
+                let numbered = blocks
                     .query_map(params![entry.act.id], |r| {
-                        Ok(RebuildBlock {
-                            old_block: r.get(0)?,
-                            old_state: r.get(1)?,
-                            message: r.get(2)?,
-                            change_digest: r.get(3)?,
-                            no_effect: r.get(4)?,
-                        })
+                        Ok((
+                            r.get::<_, i64>(0)?,
+                            RebuildBlock {
+                                old_block: r.get(1)?,
+                                states: Vec::new(),
+                                message: r.get(2)?,
+                                change_digest: r.get(3)?,
+                                no_effect: r.get(4)?,
+                            },
+                        ))
                     })
                     .map_err(backend)?
                     .collect::<rusqlite::Result<Vec<_>>>()
                     .map_err(backend)?;
+                for (number, mut block) in numbered {
+                    block.states = states
+                        .query_map(params![entry.act.id, number], |r| {
+                            Ok(RebuildState {
+                                view: r.get(0)?,
+                                old_state: r.get(1)?,
+                            })
+                        })
+                        .map_err(backend)?
+                        .collect::<rusqlite::Result<Vec<_>>>()
+                        .map_err(backend)?;
+                    entry.act.blocks.push(block);
+                }
             }
             Ok(entries)
         })
@@ -791,7 +838,7 @@ impl SqliteStore {
             }
             let recorded: BTreeSet<String> = {
                 let mut statement = tx
-                    .prepare("SELECT old_state FROM rebuild_blocks WHERE act_id = ?1")
+                    .prepare("SELECT old_state FROM rebuild_states WHERE act_id = ?1 ORDER BY old_state")
                     .map_err(backend)?;
                 let rows = statement
                     .query_map(params![rewrite.act], |r| r.get(0))
@@ -841,7 +888,20 @@ impl SqliteStore {
             let mut touched = BTreeSet::new();
             redact(&tx, rewrite, &mut touched)?;
             replace_messages(&tx, rewrite, &mut touched)?;
-            contents(&tx, rewrite, &moves, &states, &mut touched)?;
+            let state_blocks: BTreeMap<String, String> = {
+                let mut statement = tx
+                    .prepare(
+                        "SELECT s.old_state, b.old_block FROM rebuild_states s \
+                         JOIN rebuild_blocks b ON b.act_id = s.act_id AND b.number = s.number \
+                         WHERE s.act_id = ?1",
+                    )
+                    .map_err(backend)?;
+                let rows = statement
+                    .query_map(params![rewrite.act], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .map_err(backend)?;
+                rows.collect::<rusqlite::Result<_>>().map_err(backend)?
+            };
+            contents(&tx, rewrite, &moves, &states, &state_blocks, &mut touched)?;
             block_columns(&tx, &rewrite.wiki, &moves, &mut touched)?;
             // The map stays one step: what pointed at a block that moves now points at its newest id.
             tx.execute(

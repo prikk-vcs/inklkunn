@@ -1380,7 +1380,6 @@ CREATE TABLE rebuild_blocks (
     act_id        TEXT NOT NULL REFERENCES rebuild_acts(id),
     number        INTEGER NOT NULL CHECK (number >= 0),
     old_block     TEXT NOT NULL CHECK (length(old_block) = 64 AND old_block NOT GLOB '*[^0-9a-f]*'),
-    old_state     TEXT NOT NULL CHECK (length(old_state) = 64 AND old_state NOT GLOB '*[^0-9a-f]*'),
     message       TEXT NOT NULL CHECK (message <> ''),
     change_digest TEXT NOT NULL,
     no_effect     INTEGER NOT NULL DEFAULT 0 CHECK (no_effect IN (0, 1)),
@@ -1393,6 +1392,21 @@ BEGIN SELECT RAISE(ABORT, 'rebuild blocks are append-only'); END;
 CREATE TRIGGER rebuild_blocks_no_replace BEFORE INSERT ON rebuild_blocks
 WHEN EXISTS (SELECT 1 FROM rebuild_blocks WHERE act_id = NEW.act_id AND number = NEW.number)
 BEGIN SELECT RAISE(ABORT, 'rebuild blocks are append-only'); END;
+CREATE TABLE rebuild_states (
+    act_id    TEXT NOT NULL REFERENCES rebuild_acts(id),
+    number    INTEGER NOT NULL CHECK (number >= 0),
+    view      TEXT NOT NULL CHECK (length(view) BETWEEN 1 AND 255),
+    old_state TEXT NOT NULL CHECK (length(old_state) = 64 AND old_state NOT GLOB '*[^0-9a-f]*'),
+    PRIMARY KEY (act_id, number, view),
+    UNIQUE (act_id, old_state)
+);
+CREATE TRIGGER rebuild_states_no_update BEFORE UPDATE ON rebuild_states
+BEGIN SELECT RAISE(ABORT, 'rebuild states are append-only'); END;
+CREATE TRIGGER rebuild_states_no_delete BEFORE DELETE ON rebuild_states
+BEGIN SELECT RAISE(ABORT, 'rebuild states are append-only'); END;
+CREATE TRIGGER rebuild_states_no_replace BEFORE INSERT ON rebuild_states
+WHEN EXISTS (SELECT 1 FROM rebuild_states WHERE act_id = NEW.act_id AND number = NEW.number AND view = NEW.view)
+BEGIN SELECT RAISE(ABORT, 'rebuild states are append-only'); END;
 CREATE TABLE rebuild_phases (
     act_id TEXT NOT NULL REFERENCES rebuild_acts(id),
     phase  INTEGER NOT NULL CHECK (phase BETWEEN 1 AND 5),

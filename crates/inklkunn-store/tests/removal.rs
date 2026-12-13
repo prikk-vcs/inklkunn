@@ -15,8 +15,8 @@ use inklkunn_store::removal::{
 use inklkunn_store::sqlite::{MIGRATIONS, REMOVAL_VERSION, SCHEMA_VERSION};
 use inklkunn_store::{
     AccountId, Base, ContentRedaction, FileChange, GovernanceStore, HiddenItemKind, REMOVED_TEXT,
-    RebuildAct, RebuildBlock, RebuildEnd, Redaction, RemovalStore, RevisionContent, Rewrite,
-    SqliteStore, StoreError, WikiId, hidden_parts,
+    RebuildAct, RebuildBlock, RebuildEnd, RebuildState, Redaction, RemovalStore, RevisionContent,
+    Rewrite, SqliteStore, StoreError, WikiId, hidden_parts,
 };
 use rusqlite::Connection;
 use rusqlite::types::Value;
@@ -38,6 +38,38 @@ const CLAIM_COMMENT_HIDE: &str = "00000000-0000-0000-0000-0000000025fa";
 /// The state a block left its view in (prikk's `RefState` id): one for each block, and none of them a block's id.
 fn state_of(block: &str) -> String {
     format!("5{}", &block[1..])
+}
+
+/// The state a second view (`heads/side`, made from `heads/main`) has at the same block: **its own**, measured on prikk 0.67.0
+/// (`branch create` gives the new view a `RefState` of its own at the block it shares) (RM-G3).
+fn side_state_of(block: &str) -> String {
+    format!("6{}", &block[1..])
+}
+
+/// Both views' states at `block`.
+fn states_at(block: &str) -> Vec<RebuildState> {
+    vec![
+        RebuildState {
+            view: "heads/main".to_owned(),
+            old_state: state_of(block),
+        },
+        RebuildState {
+            view: "heads/side".to_owned(),
+            old_state: side_state_of(block),
+        },
+    ]
+}
+
+/// The map of both views' states, block by block, from one history's ids to another's.
+fn state_map(from: &dyn Fn(u64) -> String, to: &dyn Fn(u64) -> String) -> Vec<(String, String)> {
+    (1..=18)
+        .flat_map(|n| {
+            [
+                (state_of(&from(n)), state_of(&to(n))),
+                (side_state_of(&from(n)), side_state_of(&to(n))),
+            ]
+        })
+        .collect()
 }
 
 fn text(s: &str) -> Value {
@@ -491,7 +523,7 @@ impl World {
                 .into_iter()
                 .enumerate()
                 .map(|(number, old_block)| RebuildBlock {
-                    old_state: state_of(&old_block),
+                    states: states_at(&old_block),
                     message: format!("the rebuilt message of block {number}"),
                     change_digest: DIGEST.to_owned(),
                     no_effect: no_effect.contains(&old_block),
@@ -509,9 +541,7 @@ impl World {
             act: act.to_owned(),
             plan_digest: DIGEST.to_owned(),
             blocks: (1..=18).map(|n| (old(n), new(n))).collect(),
-            states: (1..=18)
-                .map(|n| (state_of(&old(n)), state_of(&new(n))))
-                .collect(),
+            states: state_map(&old, &new),
             redactions: Vec::new(),
             contents: Vec::new(),
             at: 6,
@@ -711,6 +741,7 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         protections: id seq wiki_id at event kind target requirement rung actor actor_rung expires_at of_event appeal_id
         rebuild_acts: id seq wiki_id plan_digest repo_name keys_name created_at
         rebuild_blocks: act_id number no_effect
+        rebuild_states: act_id number view
         rebuild_cleanup: act_id step millis at
         rebuild_ends: act_id outcome at
         rebuild_phases: act_id phase at
@@ -737,7 +768,8 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
     const HISTORICAL: &str = "
         acceptance_results: patch_id
         block_moves: old_block new_block
-        rebuild_blocks: old_block old_state
+        rebuild_blocks: old_block
+        rebuild_states: old_state
         system_act_ends: patch_id
     ";
     let mut historical = BTreeSet::new();
@@ -976,9 +1008,7 @@ fn a_second_removal_moves_the_map_so_a_lookup_is_one_step() {
     let mut second = world.rewrite_of("act-2");
     let newer = |n: u64| format!("{:064x}", 0x2000 + n);
     second.blocks = (1..=18).map(|n| (new(n), newer(n))).collect();
-    second.states = (1..=18)
-        .map(|n| (state_of(&new(n)), state_of(&newer(n))))
-        .collect();
+    second.states = state_map(&new, &newer);
     world.store.rewrite_for_removal(&second, &|| true).unwrap();
     assert_eq!(
         world.store.moved_block(&world.wiki, &old(4)).unwrap(),
@@ -1445,9 +1475,7 @@ fn a_change_with_no_effect_is_dated_by_the_first_removal_that_left_it_so() {
     world.store.record_rebuild_phase("act-2", 2, 8).unwrap();
     let mut second = world.rewrite_of("act-2");
     second.blocks = (1..=18).map(|n| (new(n), newer(n))).collect();
-    second.states = (1..=18)
-        .map(|n| (state_of(&new(n)), state_of(&newer(n))))
-        .collect();
+    second.states = state_map(&new, &newer);
     second.at = 9;
     world.store.rewrite_for_removal(&second, &|| true).unwrap();
     let found = ask(&world.wiki, &now(&newer));
@@ -1506,7 +1534,7 @@ fn the_message_a_block_is_rebuilt_with_replaces_the_stored_copy_and_its_digest()
         created_at: 1,
         blocks: vec![RebuildBlock {
             old_block: old(1),
-            old_state: state_of(&old(1)),
+            states: states_at(&old(1)),
             message: String::new(),
             change_digest: DIGEST.to_owned(),
             no_effect: false,
@@ -1879,7 +1907,7 @@ fn measure_the_write_lock_a_removal_holds() {
         created_at: 1,
         blocks: vec![RebuildBlock {
             old_block: old(1),
-            old_state: state_of(&old(1)),
+            states: states_at(&old(1)),
             message: "m".to_owned(),
             change_digest: DIGEST.to_owned(),
             no_effect: false,
@@ -1893,7 +1921,10 @@ fn measure_the_write_lock_a_removal_holds() {
         act: "act-measure".to_owned(),
         plan_digest: DIGEST.to_owned(),
         blocks: vec![(old(1), new(1))],
-        states: vec![(state_of(&old(1)), state_of(&new(1)))],
+        states: vec![
+            (state_of(&old(1)), state_of(&new(1))),
+            (side_state_of(&old(1)), side_state_of(&new(1))),
+        ],
         redactions: Vec::new(),
         contents: Vec::new(),
         at: 2,
@@ -2061,4 +2092,76 @@ fn the_merge_takes_the_removed_titles_out_of_the_indexs_segments() {
             "{needle} in the log"
         );
     }
+}
+
+/// **A draft on a child view, based on a block the views share** (RM-G3). Measured on prikk 0.67.0: `branch create` gives the
+/// new view a `RefState` of its own at the block it shares with its parent (the same block's `ref_state_id` in the two logs
+/// differs), so the draft's base is the pair (the child view's state, the shared block). With one state recorded for each block
+/// that draft was refused and removal could never run on a wiki with a forked view. The act records the state of **each view**
+/// at each block, the rewrite moves each to the state the new history gives that view at the new block, and a state
+/// beside a block that is not its own is refused.
+#[test]
+fn a_draft_on_a_child_view_based_on_a_shared_block_moves_with_the_state_of_its_own_view() {
+    let based_on = |state: String, block: &str| {
+        let mut content = revision(block, "text");
+        content.base.state_id = state;
+        serde_json::to_string(&content).unwrap()
+    };
+    // The child view's state beside the shared block.
+    let world = World::new("rm-child-view");
+    world.record("act-1");
+    let conn = world.raw();
+    conn.execute(
+        "UPDATE proposal_drafts SET content = ?1",
+        [based_on(side_state_of(&old(17)), &old(17))],
+    )
+    .unwrap();
+    drop(conn);
+    world
+        .store
+        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .unwrap();
+    let stored: String = world
+        .raw()
+        .query_row("SELECT content FROM proposal_drafts", [], |r| r.get(0))
+        .unwrap();
+    let moved: RevisionContent = serde_json::from_str(&stored).unwrap();
+    assert_eq!(moved.base.block_id, new(17));
+    assert_eq!(
+        moved.base.state_id,
+        side_state_of(&new(17)),
+        "the child view's own state, at the new block"
+    );
+    // A state beside a block that is not its own: refused, and nothing changes.
+    let world = World::new("rm-child-mismatch");
+    world.record("act-1");
+    let conn = world.raw();
+    conn.execute(
+        "UPDATE proposal_drafts SET content = ?1",
+        [based_on(side_state_of(&old(2)), &old(17))],
+    )
+    .unwrap();
+    let (cells, objects) = (rows(&conn), schema(&conn));
+    let refused = world
+        .store
+        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true);
+    assert!(
+        matches!(refused, Err(StoreError::Backend(_))),
+        "{refused:?}"
+    );
+    assert_eq!(rows(&conn), cells);
+    assert_eq!(schema(&conn), objects);
+    // A block recorded with no state of any view is refused when it is recorded.
+    let world = World::new("rm-no-state");
+    let mut act = world.record_unpaused("act-0", vec![old(1)]);
+    assert!(act.blocks.pop().is_some());
+    act.id = "act-x".to_owned();
+    act.blocks.push(RebuildBlock {
+        old_block: old(1),
+        states: Vec::new(),
+        message: "m".to_owned(),
+        change_digest: DIGEST.to_owned(),
+        no_effect: false,
+    });
+    assert!(world.store.record_rebuild(&act).is_err());
 }
