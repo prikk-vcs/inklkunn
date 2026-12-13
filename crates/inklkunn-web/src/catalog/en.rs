@@ -449,11 +449,11 @@ pub const CATALOG: &[Entry] = &[
     msg("people.former_member", "former member {id}"),
     msg(
         "people.imported_name_removed",
-        "Imported; the author's name was removed by this wiki's operator, {date}: {summary}",
+        "Imported. Originally by an author whose name this wiki's operator removed, {date}: {summary}",
     ),
     msg(
         "people.imported_name_removed_no_summary",
-        "Imported; the author's name was removed by this wiki's operator, {date}",
+        "Imported. Originally by an author whose name this wiki's operator removed, {date}",
     ),
     msg("import.notice", "Imported from {origin} on {date}."),
     msg("import.notice_origin", "{name} ({address})"),

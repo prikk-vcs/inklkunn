@@ -29,13 +29,17 @@ fn a_taken_out_name_of_an_imported_author_is_said_to_be_this_wikis_doing() {
     let summary = Said::Given("Fix a typo".to_owned());
     let said = imported_sentence(t, &revision(Said::NameRemoved, summary));
     assert!(
-        said.contains("the author's name was removed by this wiki's operator"),
+        said.starts_with(
+            "Imported. Originally by an author whose name this wiki's operator removed, "
+        ),
         "{said}"
     );
     assert!(said.ends_with(": Fix a typo"), "{said}");
     let without = imported_sentence(t, &revision(Said::NameRemoved, Said::NotGiven));
     assert!(
-        without.contains("removed by this wiki's operator") && !without.contains('{'),
+        without.contains("whose name this wiki's operator removed")
+            && without.ends_with("(originally)")
+            && !without.contains('{'),
         "{without}"
     );
     for t in languages() {
