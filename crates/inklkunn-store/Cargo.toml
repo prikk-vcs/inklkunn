@@ -12,6 +12,7 @@ description = "inklkunn's service store: wiki records, proposals and review stat
 rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = "0.10"
 unicode-normalization = { workspace = true }
 
 [lints]

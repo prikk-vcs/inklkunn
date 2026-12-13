@@ -15,7 +15,7 @@ use super::{
 };
 use crate::removal::{
     AccountDeletion, BLOCK_COLUMNS, CONTENT_COLUMNS, DIGEST_COLUMNS, RebuildAct, RebuildBlock,
-    RebuildEnd, Rewrite, TEXT_COLUMNS,
+    RebuildEnd, Rewrite, TEXT_COLUMNS, message_digest,
 };
 use crate::{
     AccountId, Anchor, OverlapText, RemovalStore, Result, RevisionContent, StoreError, WikiId,
@@ -209,6 +209,7 @@ fn contents(
     tx: &Transaction<'_>,
     rewrite: &Rewrite,
     moves: &BTreeMap<&str, &str>,
+    states: &BTreeMap<&str, &str>,
     touched: &mut BTreeSet<(String, String)>,
 ) -> Result<()> {
     let mut redacted: BTreeMap<(String, Option<u32>), &RevisionContent> = BTreeMap::new();
@@ -238,9 +239,18 @@ fn contents(
                 None => serde_json::from_str(&stored)
                     .map_err(|_| refused("a proposal's content cannot be read"))?,
             };
-            if let Some(new) = moves.get(content.base.block_id.as_str()) {
-                content.base.block_id = (*new).to_owned();
-            }
+            // A base is one block and the state it left the view in, and both are of the history being replaced: one that is
+            // not is a cell the rewrite would leave behind (RM-F8).
+            let (Some(block), Some(state)) = (
+                moves.get(content.base.block_id.as_str()),
+                states.get(content.base.state_id.as_str()),
+            ) else {
+                return Err(refused(
+                    "a draft's or a revision's base is not of the history the act rebuilds",
+                ));
+            };
+            content.base.block_id = (*block).to_owned();
+            content.base.state_id = (*state).to_owned();
             let text = serde_json::to_string(&content).map_err(|e| refused(&e.to_string()))?;
             if text == stored {
                 continue;
@@ -266,6 +276,62 @@ fn contents(
     }
 }
 
+/// **Replace the copy of each moved act's message** with the message its block is rebuilt with, and the digest of it
+/// (RM-F5): an intent's or a system act's `message` says `Base: <old block>`, and reconciliation and recovery find an act
+/// by the digest of what it sealed. A copy redacted in place would never match a block the repository holds. An act that
+/// sealed no block of the wiki keeps what it has: a message that was never sealed is not in the repository. The rows are
+/// those whose sealed block the act moves, so the replacement is the act's own message for exactly that block.
+fn replace_messages(
+    tx: &Transaction<'_>,
+    rewrite: &Rewrite,
+    touched: &mut BTreeSet<(String, String)>,
+) -> Result<()> {
+    for (table, result, key) in [
+        (
+            "intents",
+            "acceptance_results r JOIN intents i ON i.acceptance_id = r.acceptance_id",
+            "i.id",
+        ),
+        (
+            "system_acts",
+            "system_act_ends r JOIN system_acts i ON i.id = r.act_id",
+            "i.id",
+        ),
+    ] {
+        let rows: Vec<(String, String)> = {
+            let mut statement = tx
+                .prepare(&format!(
+                    "SELECT {key}, b.message FROM {result} \
+                     JOIN rebuild_blocks b ON b.act_id = ?2 AND b.old_block = r.block_id \
+                     WHERE i.wiki_id = ?1 AND r.outcome = 'sealed'"
+                ))
+                .map_err(backend)?;
+            let found = statement
+                .query_map(params![rewrite.wiki.as_str(), rewrite.act], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .map_err(backend)?;
+            found.collect::<rusqlite::Result<_>>().map_err(backend)?
+        };
+        for (id, message) in rows {
+            if message.is_empty() {
+                return Err(refused("a moved act has no rebuilt message"));
+            }
+            let changed = tx
+                .execute(
+                    &format!("UPDATE {table} SET message = ?2, message_digest = ?3 WHERE id = ?1"),
+                    params![id, message, message_digest(&message)],
+                )
+                .map_err(backend)?;
+            if changed != 1 {
+                return Err(refused("a moved act's message could not be replaced"));
+            }
+            touched.insert((table.to_owned(), id));
+        }
+    }
+    Ok(())
+}
+
 /// Move every column that holds a block id from the old id to the new one, the old ids held in the temporary table.
 fn block_columns(
     tx: &Transaction<'_>,
@@ -279,6 +345,8 @@ fn block_columns(
         if (*table, *column) == ("tombstones", "item_id") {
             condition.push_str(" AND item_kind = 'page-revision'");
         }
+        // **Nothing is left behind** (RM-F8): after the move, no block id of this wiki is one the act did not give a new id
+        // (a hide on a block that is gone would hide nothing). Checked in each column, and in the same transaction.
         let keys = key_columns(table);
         let select: Vec<String> = keys.iter().map(|k| format!("CAST({k} AS TEXT)")).collect();
         let found: Vec<Vec<String>> = {
@@ -295,17 +363,32 @@ fn block_columns(
                 .map_err(backend)?;
             rows.collect::<rusqlite::Result<_>>().map_err(backend)?
         };
-        if found.is_empty() {
-            continue;
+        if !found.is_empty() {
+            tx.execute(
+                &format!(
+                    "UPDATE {table} SET {column} = (SELECT new FROM moving WHERE old = {table}.{column}) \
+                     WHERE {condition}"
+                ),
+                params![wiki.as_str()],
+            )
+            .map_err(backend)?;
         }
-        tx.execute(
-            &format!(
-                "UPDATE {table} SET {column} = (SELECT new FROM moving WHERE old = {table}.{column}) \
-                 WHERE {condition}"
-            ),
-            params![wiki.as_str()],
-        )
-        .map_err(backend)?;
+        let mut left = format!(
+            "SELECT COUNT(*) FROM {table} WHERE {} AND {column} IS NOT NULL AND length({column}) = 64 \
+             AND {column} NOT GLOB '*[^0-9a-f]*' AND {column} NOT IN (SELECT new FROM moving)",
+            scope(table)
+        );
+        if (*table, *column) == ("tombstones", "item_id") {
+            left.push_str(" AND item_kind = 'page-revision'");
+        }
+        let behind: i64 = tx
+            .query_row(&left, params![wiki.as_str()], |r| r.get(0))
+            .map_err(backend)?;
+        if behind != 0 {
+            return Err(refused(&format!(
+                "{table}.{column} holds {behind} block id(s) of this wiki that the act does not move"
+            )));
+        }
         for mut key in found {
             // A key that holds the column moved is named as it is now.
             for (part, name) in key.iter_mut().zip(keys) {
@@ -345,14 +428,17 @@ impl SqliteStore {
             .map_err(super::proposal::write_refusal)?;
             for (number, block) in act.blocks.iter().enumerate() {
                 tx.execute(
-                    "INSERT INTO rebuild_blocks (act_id, number, old_block, message, change_digest) \
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    "INSERT INTO rebuild_blocks \
+                     (act_id, number, old_block, old_state, message, change_digest, no_effect) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                     params![
                         act.id,
                         i64::try_from(number).map_err(|_| refused("too many blocks"))?,
                         block.old_block,
+                        block.old_state,
                         block.message,
-                        block.change_digest
+                        block.change_digest,
+                        block.no_effect
                     ],
                 )
                 .map_err(super::proposal::write_refusal)?;
@@ -406,7 +492,7 @@ impl SqliteStore {
                 .map_err(backend)?;
             let mut blocks = conn
                 .prepare(
-                    "SELECT old_block, message, change_digest FROM rebuild_blocks \
+                    "SELECT old_block, old_state, message, change_digest, no_effect FROM rebuild_blocks \
                      WHERE act_id = ?1 ORDER BY number",
                 )
                 .map_err(backend)?;
@@ -415,8 +501,10 @@ impl SqliteStore {
                     .query_map(params![entry.act.id], |r| {
                         Ok(RebuildBlock {
                             old_block: r.get(0)?,
-                            message: r.get(1)?,
-                            change_digest: r.get(2)?,
+                            old_state: r.get(1)?,
+                            message: r.get(2)?,
+                            change_digest: r.get(3)?,
+                            no_effect: r.get(4)?,
                         })
                     })
                     .map_err(backend)?
@@ -428,29 +516,43 @@ impl SqliteStore {
     }
 
     /// Record that the run of `act` reached `phase` (1, 2, 4 or 5; 3 is the rewrite's own, and is written by it alone).
+    ///
+    /// **The store holds the whole order** (RFC 013 D-11): each phase is recorded only after the one before it, and only
+    /// while the act has not ended; [`StoreError::StateChanged`] otherwise. The rewrite is phase 3 and needs phase 2: it
+    /// is the one that changes what the store says of the wiki's blocks, and from the moment reads are not paused a
+    /// running server would still read the repository the old ids belong to.
     pub fn record_rebuild_phase(&self, act: &str, phase: u8, at: i64) -> Result<()> {
-        if phase == 3 {
+        if phase == 3 || !(1..=5).contains(&phase) {
             return Err(StoreError::StateChanged);
         }
         self.with(|conn| {
-            conn.execute(
-                "INSERT INTO rebuild_phases (act_id, phase, at) VALUES (?1, ?2, ?3)",
-                params![act, phase, at],
-            )
-            .map_err(super::proposal::write_refusal)?;
-            Ok(())
+            let written = conn
+                .execute(
+                    "INSERT INTO rebuild_phases (act_id, phase, at) SELECT ?1, ?2, ?3 \
+                     WHERE NOT EXISTS (SELECT 1 FROM rebuild_ends WHERE act_id = ?1) \
+                       AND (?2 = 1 OR EXISTS \
+                            (SELECT 1 FROM rebuild_phases WHERE act_id = ?1 AND phase = ?2 - 1))",
+                    params![act, phase, at],
+                )
+                .map_err(super::proposal::write_refusal)?;
+            if written == 1 {
+                Ok(())
+            } else {
+                Err(StoreError::StateChanged)
+            }
         })
     }
 
     /// End a rebuild act, once. [`StoreError::StateChanged`] for an end its phases do not allow: a run is finished only
-    /// after the store's rewrite, and abandoned only before it (RFC 013 D-11).
+    /// after its last phase (5, the clean-up), and abandoned only before the store's rewrite (RFC 013 D-11).
     pub fn end_rebuild(&self, act: &str, how: RebuildEnd, at: i64) -> Result<()> {
         self.with(|conn| {
             let written = conn
                 .execute(
                     "INSERT INTO rebuild_ends (act_id, outcome, at) SELECT ?1, ?2, ?3 \
-                     WHERE (?2 = 'finished') = \
-                       EXISTS (SELECT 1 FROM rebuild_phases WHERE act_id = ?1 AND phase = 3)",
+                     WHERE CASE WHEN ?2 = 'finished' \
+                       THEN EXISTS (SELECT 1 FROM rebuild_phases WHERE act_id = ?1 AND phase = 5) \
+                       ELSE NOT EXISTS (SELECT 1 FROM rebuild_phases WHERE act_id = ?1 AND phase = 3) END",
                     params![act, how.as_str(), at],
                 )
                 .map_err(super::proposal::write_refusal)?;
@@ -609,6 +711,20 @@ impl SqliteStore {
         if news.iter().any(|new| moves.contains_key(new)) {
             return Err(refused("a new block id is also an old one"));
         }
+        let mut states: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut new_states: BTreeSet<&str> = BTreeSet::new();
+        for (old, new) in &rewrite.states {
+            if !is_block_id(old)
+                || !is_block_id(new)
+                || states.insert(old, new).is_some()
+                || !new_states.insert(new)
+            {
+                return Err(refused("the state ids are not one new id for each old one"));
+            }
+        }
+        if new_states.iter().any(|new| states.contains_key(new)) {
+            return Err(refused("a new state id is also an old one"));
+        }
         self.with(|conn| {
             run_pragmas(conn)?;
             let tx = conn
@@ -642,6 +758,18 @@ impl SqliteStore {
             if ended != 0 {
                 return Err(StoreError::AlreadyRecorded);
             }
+            // The store holds the order of the phases (RM-F6): the rewrite follows the pause of reads. Without it a running
+            // server would still read the old repository by ids this transaction is about to take from the store.
+            let paused: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM rebuild_phases WHERE act_id = ?1 AND phase = 2",
+                    params![rewrite.act],
+                    |r| r.get(0),
+                )
+                .map_err(backend)?;
+            if paused != 1 {
+                return Err(StoreError::StateChanged);
+            }
             if digest != rewrite.plan_digest || !unchanged() {
                 return Err(StoreError::PlanChanged);
             }
@@ -658,6 +786,18 @@ impl SqliteStore {
             };
             if !sealed.iter().map(String::as_str).eq(moves.keys().copied()) {
                 return Err(refused("the block ids are not those the act records"));
+            }
+            let recorded: BTreeSet<String> = {
+                let mut statement = tx
+                    .prepare("SELECT old_state FROM rebuild_blocks WHERE act_id = ?1")
+                    .map_err(backend)?;
+                let rows = statement
+                    .query_map(params![rewrite.act], |r| r.get(0))
+                    .map_err(backend)?;
+                rows.collect::<rusqlite::Result<_>>().map_err(backend)?
+            };
+            if !recorded.iter().map(String::as_str).eq(states.keys().copied()) {
+                return Err(refused("the state ids are not those the act records"));
             }
 
             // The triggers of the tables about to be rewritten go, and come back as the migrations write them.
@@ -698,7 +838,8 @@ impl SqliteStore {
             }
             let mut touched = BTreeSet::new();
             redact(&tx, rewrite, &mut touched)?;
-            contents(&tx, rewrite, &moves, &mut touched)?;
+            replace_messages(&tx, rewrite, &mut touched)?;
+            contents(&tx, rewrite, &moves, &states, &mut touched)?;
             block_columns(&tx, &rewrite.wiki, &moves, &mut touched)?;
             // The map stays one step: what pointed at a block that moves now points at its newest id.
             tx.execute(
@@ -722,16 +863,13 @@ impl SqliteStore {
                 .map_err(backend)?;
             }
 
-            // The derived rows go, the search index by FTS5's own secure delete, and its segments are merged so that no
-            // deleted word stays in one.
-            tx.execute(
-                "INSERT INTO search_fts (search_fts, rank) VALUES ('secure-delete', 1)",
-                [],
-            )
-            .map_err(backend)?;
+            // The derived rows go, the wiki's rows of the search index with them. **FTS5's own `secure-delete` is not used**
+            // (RM-F9): measured on a store of five wikis and a 177 MB index it made this one statement hold the write lock for
+            // 106 seconds, where every other wiki's write fails after five, and it would have changed the index's format
+            // for good. What the delete leaves in the index's segments goes with the merge that
+            // [`SqliteStore::optimize_search_index`] does after this commit, and the file's freed pages are zeroed by
+            // SQLite's own `secure_delete` (set at the top).
             derived::drop_wiki(&tx, &rewrite.wiki)?;
-            tx.execute("INSERT INTO search_fts (search_fts) VALUES ('optimize')", [])
-                .map_err(backend)?;
 
             tx.execute(
                 "INSERT INTO rebuild_phases (act_id, phase, at) VALUES (?1, 3, ?2)",
@@ -747,6 +885,25 @@ impl SqliteStore {
             let rows = u64::try_from(touched.len()).map_err(|_| refused("too many rows"))?;
             tx.commit().map_err(backend)?;
             Ok(rows)
+        })
+    }
+
+    /// **Merge the search index into one segment**, which drops what the rewrite deleted from it: until this has run, the
+    /// index's old segments still hold what the delete left of the removed text (the trigram index holds three-character
+    /// pieces, never the text; the documents' own rows are gone with the rewrite) (RM-F9). One write transaction of its own, run
+    /// after the rewrite commits and before the checkpoint (RFC 013 D-11, phase 5); it holds the store's write lock for as
+    /// long as the merge takes, which grows with **the whole shared index**, not with the wiki: measured at 1.2 seconds
+    /// for 177 MB (five wikis of 2,000 pages). The run says how long it took.
+    pub fn optimize_search_index(&self) -> Result<Duration> {
+        self.with(|conn| {
+            run_pragmas(conn)?;
+            let start = Instant::now();
+            conn.execute(
+                "INSERT INTO search_fts (search_fts) VALUES ('optimize')",
+                [],
+            )
+            .map_err(backend)?;
+            Ok(start.elapsed())
         })
     }
 
@@ -777,19 +934,32 @@ impl SqliteStore {
 }
 
 impl RemovalStore for SqliteStore {
-    fn rebuilt_at(&self, wiki: &WikiId, block: &str) -> Result<Option<i64>> {
+    fn no_effect_since(&self, wiki: &WikiId, blocks: &[String]) -> Result<BTreeMap<String, i64>> {
         self.with(|conn| {
             if !has(conn, "block_moves")? {
-                return Ok(None);
+                return Ok(BTreeMap::new());
             }
-            conn.query_row(
-                "SELECT MAX(p.at) FROM block_moves m \
-                 JOIN rebuild_phases p ON p.act_id = m.act_id AND p.phase = 3 \
-                 WHERE m.wiki_id = ?1 AND m.new_block = ?2",
-                params![wiki.as_str(), block],
-                |r| r.get(0),
-            )
-            .map_err(backend)
+            // A block's id now has one row for each id it had (the map is composed, and each row keeps the removal that moved
+            // it from there): the earliest removal after which the block had nothing left to do is the first of those whose
+            // rebuild of it was flagged.
+            let mut statement = conn
+                .prepare(
+                    "SELECT MIN(p.at) FROM block_moves m \
+                     JOIN rebuild_blocks b ON b.act_id = m.act_id AND b.old_block = m.old_block AND b.no_effect = 1 \
+                     JOIN rebuild_phases p ON p.act_id = m.act_id AND p.phase = 3 \
+                     WHERE m.wiki_id = ?1 AND m.new_block = ?2",
+                )
+                .map_err(backend)?;
+            let mut out = BTreeMap::new();
+            for block in blocks {
+                let at: Option<i64> = statement
+                    .query_row(params![wiki.as_str(), block], |r| r.get(0))
+                    .map_err(backend)?;
+                if let Some(at) = at {
+                    out.insert(block.clone(), at);
+                }
+            }
+            Ok(out)
         })
     }
 }

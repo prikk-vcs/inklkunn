@@ -7,6 +7,8 @@
 //! a derived table ([`DERIVED_TABLES`], dropped whole and built again) or is named by the schema test as holding
 //! neither a block id nor free text; a column added without joining one fails that test.
 
+use std::collections::BTreeMap;
+
 use crate::{AccountId, Result, RevisionContent, WikiId};
 
 /// What a redacted text is replaced by. The invisible separators keep a person's own `removed` apart from it, and a
@@ -94,10 +96,22 @@ pub const DERIVED_TABLES: &[&str] = &[
     "write_state",
 ];
 
+/// The SHA-256 of a message in lower-case hex: the digest an intent and a system act keep of the message they sealed. The one
+/// definition: the acceptance's own digest is this, and the rewrite computes it again for the message a rebuild put in its place.
+pub fn message_digest(message: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(message.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 /// What a reader of a wiki asks of its removals.
 pub trait RemovalStore: Send + Sync {
-    /// When the history was last rebuilt, for a block of `wiki` by its id now; `None` for a block no removal rebuilt.
-    fn rebuilt_at(&self, wiki: &WikiId, block: &str) -> Result<Option<i64>>;
+    /// For each of `blocks` (their ids now) of `wiki` that **lost every effect** in a removal, **the earliest** removal's
+    /// time (its phase 3): a change that had nothing left to write when the history was rebuilt (RFC 013 D-4). A block that
+    /// did something, or that no removal rebuilt, is not in the answer.
+    fn no_effect_since(&self, wiki: &WikiId, blocks: &[String]) -> Result<BTreeMap<String, i64>>;
 }
 
 /// The rebuild act of one removal of one wiki (RFC 013 D-4): written once, before anything else of the run, and what the
@@ -125,10 +139,17 @@ pub struct RebuildAct {
 pub struct RebuildBlock {
     /// The block it is rebuilt from.
     pub old_block: String,
-    /// The message it must carry.
+    /// The state (prikk's `RefState` id, 64 hex) the old block left the view in: what a draft's or a revision's base
+    /// names beside the block ([`crate::Base::state_id`]).
+    pub old_state: String,
+    /// The message it must carry. **It replaces the stored copy of the message the old block was sealed with**, in the
+    /// act's record (an intent's or a system act's), with the digest of that copy.
     pub message: String,
     /// The digest of the change it must make.
     pub change_digest: String,
+    /// The change has nothing left to write (RFC 013 D-4): the rebuild seals it as two patches on the reserved path. Read
+    /// back, with the removal's time, by [`RemovalStore::no_effect_since`].
+    pub no_effect: bool,
 }
 
 /// How a rebuild act ended.
@@ -183,8 +204,11 @@ pub struct Rewrite {
     pub act: String,
     /// The digest of the plan, which must be the act's.
     pub plan_digest: String,
-    /// Every old block id with its new one.
+    /// Every old block id with its new one: **exactly the blocks the act records**.
     pub blocks: Vec<(String, String)>,
+    /// Every old state id with its new one: exactly the states the act records, one for each block. A draft's or a
+    /// revision's base is moved in both its parts.
+    pub states: Vec<(String, String)>,
     /// The cells to redact.
     pub redactions: Vec<Redaction>,
     /// The drafts and revisions to redact.

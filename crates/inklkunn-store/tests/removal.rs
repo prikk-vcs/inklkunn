@@ -32,6 +32,14 @@ fn new(n: u64) -> String {
     format!("{:064x}", 0x1000 + n)
 }
 
+/// The id of the seeded hide of a claim comment (the first world's: its ids are suffixed with the first letter of `a`).
+const CLAIM_COMMENT_HIDE: &str = "00000000-0000-0000-0000-0000000025fa";
+
+/// The state a block left its view in (prikk's `RefState` id): one for each block, and none of them a block's id.
+fn state_of(block: &str) -> String {
+    format!("5{}", &block[1..])
+}
+
 fn text(s: &str) -> Value {
     Value::Text(s.to_owned())
 }
@@ -60,7 +68,7 @@ fn content(base: &str, body: &str) -> String {
 fn revision(base: &str, body: &str) -> RevisionContent {
     RevisionContent {
         base: Base {
-            state_id: old(900),
+            state_id: state_of(base),
             block_id: base.to_owned(),
         },
         files: vec![FileChange {
@@ -448,7 +456,21 @@ impl World {
         self.record_of(id, (1..=18).map(old).collect())
     }
 
+    /// The act, and the first two of its phases: the rebuild is built and reads are paused, which is what the rewrite needs.
     fn record_of(&self, id: &str, blocks: Vec<String>) -> RebuildAct {
+        let act = self.record_unpaused(id, blocks);
+        self.store.record_rebuild_phase(id, 1, 5).unwrap();
+        self.store.record_rebuild_phase(id, 2, 5).unwrap();
+        act
+    }
+
+    /// The act alone: no phase recorded.
+    fn record_unpaused(&self, id: &str, blocks: Vec<String>) -> RebuildAct {
+        self.record_flagged(id, blocks, &[])
+    }
+
+    /// The act alone, the blocks in `no_effect` flagged as having nothing left to do.
+    fn record_flagged(&self, id: &str, blocks: Vec<String>, no_effect: &[String]) -> RebuildAct {
         let act = RebuildAct {
             id: id.to_owned(),
             wiki: self.wiki.clone(),
@@ -458,10 +480,13 @@ impl World {
             created_at: 5,
             blocks: blocks
                 .into_iter()
-                .map(|old_block| RebuildBlock {
-                    old_block,
-                    message: "a message".to_owned(),
+                .enumerate()
+                .map(|(number, old_block)| RebuildBlock {
+                    old_state: state_of(&old_block),
+                    message: format!("the rebuilt message of block {number}"),
                     change_digest: DIGEST.to_owned(),
+                    no_effect: no_effect.contains(&old_block),
+                    old_block,
                 })
                 .collect(),
         };
@@ -475,6 +500,9 @@ impl World {
             act: act.to_owned(),
             plan_digest: DIGEST.to_owned(),
             blocks: (1..=18).map(|n| (old(n), new(n))).collect(),
+            states: (1..=18)
+                .map(|n| (state_of(&old(n)), state_of(&new(n))))
+                .collect(),
             redactions: Vec::new(),
             contents: Vec::new(),
             at: 6,
@@ -640,7 +668,7 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
     // Columns that hold neither a block id nor text a person wrote: ids, numbers, times, fixed words, names of views,
     // paths and accounts' own data (which an account deletion clears, RFC 013 D-9).
     const NEITHER: &str = "
-        acceptance_results: acceptance_id outcome patch_id word at
+        acceptance_results: acceptance_id outcome word at
         acceptances: id seq proposal_id revision wiki_id view acceptor acceptor_role policy_version proposer bytes created_at hatch
         account_deletion_wikis: account_id wiki_id at
         account_deletions: account_id at
@@ -649,7 +677,7 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         api_tokens: id hash account_id scope label created_at expires_at revoked_at
         appeals: id seq wiki_id at action_kind action_id action_actor appellant status decided_at decided_by overturn_id decided_rung
         audit_log: seq at principal action resource outcome detail
-        block_moves: wiki_id old_block new_block act_id
+        block_moves: wiki_id act_id
         block_seen: wiki_id seen_at
         change_claims: acceptance_id claim how
         claim_comments: id wiki_id claim_id seq author parent created_at
@@ -673,7 +701,7 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         proposals: id seq wiki_id view state author superseded_by created_at updated_at submitted_at closed_at
         protections: id seq wiki_id at event kind target requirement rung actor actor_rung expires_at of_event appeal_id
         rebuild_acts: id seq wiki_id plan_digest repo_name keys_name created_at
-        rebuild_blocks: act_id number old_block
+        rebuild_blocks: act_id number no_effect
         rebuild_ends: act_id outcome at
         rebuild_phases: act_id phase at
         recovery_act_ends: act_id ending at
@@ -683,7 +711,7 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         role_grants: wiki_id account_id role granted_by granted_at seq
         schema_meta: key value
         sessions: id_hash account_id csrf created_at expires_at
-        system_act_ends: act_id outcome patch_id word at
+        system_act_ends: act_id outcome word at
         system_acts: id seq wiki_id view kind bytes created_at
         tombstones: id seq wiki_id at act_id event item_kind item_ref hides_content hides_summary hides_author reason_category affected actor actor_rung of_event appeal_id declined_transition
         view_act_ends: act_id outcome word at
@@ -693,6 +721,22 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         wikis: id slug display_name default_view default_license languages visibility policy_bootstrap prikk_format_version verification_state verification_at author_key_id maintainer_key_id created_at seq checkpoint_prikk_version checkpoint_refresh_requested_at attempt_at attempt_why verification_explained_by
         write_generation: wiki_id view generation
     ";
+    // The ids of the **old history**, kept as they were: what a removal gives a new id to is the one it moves, and these are
+    // the names of what it replaced. A patch id changes in a rebuild (the rebuild makes new patches) and is not moved by the
+    // rewrite; it is still returned as the patch of an act that was already signed (RM-T4 decides what it should say).
+    const HISTORICAL: &str = "
+        acceptance_results: patch_id
+        block_moves: old_block new_block
+        rebuild_blocks: old_block old_state
+        system_act_ends: patch_id
+    ";
+    let mut historical = BTreeSet::new();
+    for line in HISTORICAL.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let (table, names) = line.split_once(':').unwrap();
+        for name in names.split_whitespace() {
+            historical.insert((table.to_owned(), name.to_owned()));
+        }
+    }
     let mut neither = BTreeSet::new();
     for line in NEITHER.lines().map(str::trim).filter(|l| !l.is_empty()) {
         let (table, names) = line.split_once(':').unwrap();
@@ -718,16 +762,17 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
     for column in &all {
         let in_lists = listed.iter().filter(|l| *l == column).count();
         let in_neither = usize::from(neither.contains(column));
+        let in_history = usize::from(historical.contains(column));
         assert!(
-            in_lists + in_neither >= 1,
+            in_lists + in_neither + in_history >= 1,
             "{column:?} is in no list: does it hold a block id or text?"
         );
         assert!(
-            in_lists == 0 || in_neither == 0,
-            "{column:?} is in a list and in NEITHER"
+            in_lists + in_neither + in_history == 1,
+            "{column:?} is in more than one list"
         );
     }
-    for column in listed.iter().chain(&neither) {
+    for column in listed.iter().chain(&neither).chain(&historical) {
         assert!(all.contains(column), "{column:?} is listed and not there");
     }
     // Every derived table is there.
@@ -829,8 +874,8 @@ fn a_rewrite_moves_every_block_id_keeps_the_triggers_and_leaves_an_unnamed_hide_
         assert_eq!(content.base.block_id, new(n), "{table}");
         assert_eq!(
             content.base.state_id,
-            old(900),
-            "a state id is not a block's"
+            state_of(&new(n)),
+            "the state moves with its block, to the state the act's rebuild gave it"
         );
     }
     // `block_seen` keeps when the block was first seen.
@@ -911,6 +956,9 @@ fn a_second_removal_moves_the_map_so_a_lookup_is_one_step() {
         world.store.end_rebuild("act-1", RebuildEnd::Abandoned, 7),
         Err(StoreError::StateChanged)
     );
+    for phase in [4, 5] {
+        world.store.record_rebuild_phase("act-1", phase, 7).unwrap();
+    }
     world
         .store
         .end_rebuild("act-1", RebuildEnd::Finished, 7)
@@ -919,6 +967,9 @@ fn a_second_removal_moves_the_map_so_a_lookup_is_one_step() {
     let mut second = world.rewrite_of("act-2");
     let newer = |n: u64| format!("{:064x}", 0x2000 + n);
     second.blocks = (1..=18).map(|n| (new(n), newer(n))).collect();
+    second.states = (1..=18)
+        .map(|n| (state_of(&new(n)), state_of(&newer(n))))
+        .collect();
     world.store.rewrite_for_removal(&second, &|| true).unwrap();
     assert_eq!(
         world.store.moved_block(&world.wiki, &old(4)).unwrap(),
@@ -929,10 +980,6 @@ fn a_second_removal_moves_the_map_so_a_lookup_is_one_step() {
         Some(newer(4))
     );
     assert_eq!(world.store.removal_generation(&world.wiki).unwrap(), 2);
-    // A block is dated by the latest rebuild that gave it its id; one that no removal rebuilt, not at all.
-    assert_eq!(world.store.rebuilt_at(&world.wiki, &newer(4)), Ok(Some(6)));
-    assert_eq!(world.store.rebuilt_at(&world.wiki, &old(4)), Ok(None));
-    assert_eq!(world.store.rebuilt_at(&world.other, &newer(4)), Ok(None));
 }
 
 #[test]
@@ -1077,8 +1124,7 @@ fn redactions_change_the_named_cells_and_are_listed_without_the_old_text() {
     rewrite.redactions = vec![
         cell("proposals", "summary", &["proposal-a"], REMOVED_TEXT),
         cell("proposal_comments", "body", &["comment-a"], REMOVED_TEXT),
-        cell("intents", "message", &["intent-a"], "a new message"),
-        cell("intents", "message_digest", &["intent-a"], &old(77)),
+        cell("tombstones", "note", &[CLAIM_COMMENT_HIDE], REMOVED_TEXT),
         cell("rebuild_blocks", "message", &["act-1", "0"], "another"),
         cell("proposal_transitions", "reason", &["1"], REMOVED_TEXT),
     ];
@@ -1099,8 +1145,10 @@ fn redactions_change_the_named_cells_and_are_listed_without_the_old_text() {
     let one = |sql: &str| -> String { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
     assert_eq!(one("SELECT summary FROM proposals"), REMOVED_TEXT);
     assert_eq!(one("SELECT body FROM proposal_comments"), REMOVED_TEXT);
-    assert_eq!(one("SELECT message FROM intents"), "a new message");
-    assert_eq!(one("SELECT message_digest FROM intents"), old(77));
+    assert_eq!(
+        one("SELECT note FROM tombstones WHERE item_kind = 'claim-comment'"),
+        REMOVED_TEXT
+    );
     assert_eq!(one("SELECT message FROM rebuild_blocks"), "another");
     assert_eq!(one("SELECT reason FROM proposal_transitions"), REMOVED_TEXT);
     for table in ["proposal_drafts", "proposal_revisions"] {
@@ -1182,6 +1230,18 @@ fn what_the_run_frees_is_gone_from_the_file_and_the_write_ahead_log_after_the_ch
         "the text is there to begin with"
     );
     world.record("act-1");
+    // The index's format is the one it was made in: the run sets no FTS5 option that is kept in the file for good (RM-F9), so
+    // a binary of an older build reads a backup of this store as it reads any other.
+    let fts_config = || -> Vec<(String, i64)> {
+        let conn = world.raw();
+        conn.prepare("SELECT k, v FROM search_fts_config ORDER BY k")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    let config_before = fts_config();
     let mut rewrite = world.rewrite_of("act-1");
     let cells = |table: &'static str, column: &'static str, key: &str| Redaction {
         table,
@@ -1225,6 +1285,13 @@ fn what_the_run_frees_is_gone_from_the_file_and_the_write_ahead_log_after_the_ch
         })
         .collect();
     world.store.rewrite_for_removal(&rewrite, &|| true).unwrap();
+    // The index's old segments still hold what the delete left until the merge, which is its own step after the commit.
+    world.store.optimize_search_index().unwrap();
+    assert_eq!(
+        fts_config(),
+        config_before,
+        "the index's format is as it was"
+    );
     assert!(
         world
             .store
@@ -1331,4 +1398,505 @@ fn a_rebuilt_block_keeps_the_time_it_had() {
         .unwrap();
     let after: Vec<i64> = times.iter().map(|(n, sql)| time_of(sql, new(*n))).collect();
     assert_eq!(after, before);
+}
+
+/// A second removal does not move the date of a change that already had no effect (RM-F3): each block is dated by the
+/// earliest removal that left it nothing to do, however many have composed the map since.
+#[test]
+fn a_change_with_no_effect_is_dated_by_the_first_removal_that_left_it_so() {
+    let world = World::new("rm-no-effect");
+    let newer = |n: u64| format!("{:064x}", 0x2000 + n);
+    let blocks = |f: &dyn Fn(u64) -> String| (1..=18).map(f).collect::<Vec<_>>();
+    // The first removal (at 6) leaves block 3 with nothing to do.
+    world.record_flagged("act-1", blocks(&old), &[old(3)]);
+    world.store.record_rebuild_phase("act-1", 1, 5).unwrap();
+    world.store.record_rebuild_phase("act-1", 2, 5).unwrap();
+    world
+        .store
+        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .unwrap();
+    for phase in [4, 5] {
+        world.store.record_rebuild_phase("act-1", phase, 7).unwrap();
+    }
+    world
+        .store
+        .end_rebuild("act-1", RebuildEnd::Finished, 7)
+        .unwrap();
+    let ask = |wiki: &WikiId, ids: &[String]| world.store.no_effect_since(wiki, ids).unwrap();
+    let now = |f: &dyn Fn(u64) -> String| blocks(f);
+    let found = ask(&world.wiki, &now(&new));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found.get(&new(3)), Some(&6));
+    // The second (at 9) flags block 3 again and leaves block 5 with nothing to do.
+    world.record_flagged("act-2", blocks(&new), &[new(3), new(5)]);
+    world.store.record_rebuild_phase("act-2", 1, 8).unwrap();
+    world.store.record_rebuild_phase("act-2", 2, 8).unwrap();
+    let mut second = world.rewrite_of("act-2");
+    second.blocks = (1..=18).map(|n| (new(n), newer(n))).collect();
+    second.states = (1..=18)
+        .map(|n| (state_of(&new(n)), state_of(&newer(n))))
+        .collect();
+    second.at = 9;
+    world.store.rewrite_for_removal(&second, &|| true).unwrap();
+    let found = ask(&world.wiki, &now(&newer));
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found.get(&newer(3)), Some(&6), "the first removal's date");
+    assert_eq!(found.get(&newer(5)), Some(&9));
+    // Ids that are not the block's id now say nothing, and another wiki has none of them.
+    assert!(ask(&world.wiki, &now(&old)).is_empty());
+    assert!(ask(&world.wiki, &now(&new)).is_empty());
+    assert!(ask(&world.other, &now(&newer)).is_empty());
+}
+
+/// A message the rebuild sealed takes the place of the stored copy of the one the old block was sealed with, with its
+/// digest, in an intent and in a system act (RM-F5); an act that sealed nothing keeps its text.
+#[test]
+fn the_message_a_block_is_rebuilt_with_replaces_the_stored_copy_and_its_digest() {
+    let world = World::new("rm-messages");
+    world.record("act-1");
+    let conn = world.raw();
+    let stored = |sql: &str| -> (String, String) {
+        conn.query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+    };
+    let (before, _) = stored("SELECT message, message_digest FROM intents");
+    assert!(before.contains("secret"), "{before}");
+    world
+        .store
+        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .unwrap();
+    // Block 4 is the acceptance's, block 8 the system act's; the messages are those of the act's blocks 3 and 7 (by number).
+    for (sql, block) in [
+        ("SELECT message, message_digest FROM intents", 4),
+        ("SELECT message, message_digest FROM system_acts", 8),
+    ] {
+        let (message, digest) = stored(sql);
+        assert_eq!(
+            message,
+            format!("the rebuilt message of block {}", block - 1)
+        );
+        assert_eq!(digest, inklkunn_store::message_digest(&message), "{sql}");
+    }
+    let listed = world.store.redacted_rows("act-1").unwrap();
+    for table in ["intents", "system_acts"] {
+        assert!(
+            listed.iter().any(|(t, _)| t == table),
+            "{table}: {listed:?}"
+        );
+    }
+    // A rebuild that carries no message for a block is not recorded.
+    let act = RebuildAct {
+        id: "act-empty".to_owned(),
+        wiki: world.wiki.clone(),
+        plan_digest: DIGEST.to_owned(),
+        repo_name: "r".to_owned(),
+        keys_name: "k".to_owned(),
+        created_at: 1,
+        blocks: vec![RebuildBlock {
+            old_block: old(1),
+            old_state: state_of(&old(1)),
+            message: String::new(),
+            change_digest: DIGEST.to_owned(),
+            no_effect: false,
+        }],
+    };
+    assert!(world.store.record_rebuild(&act).is_err());
+}
+
+/// The store holds the whole order of the phases (RM-F6), and the rewrite is refused where reads were not paused.
+#[test]
+fn the_phases_are_recorded_in_order_and_the_rewrite_needs_the_pause_of_reads() {
+    let world = World::new("rm-order");
+    world.record_unpaused("act-1", (1..=18).map(old).collect());
+    let conn = world.raw();
+    let (cells, objects) = (rows(&conn), schema(&conn));
+    let phase = |n: u8| world.store.record_rebuild_phase("act-1", n, 7);
+    // Nothing before phase 1, and nothing out of order.
+    for n in [2, 4, 5, 6, 0] {
+        assert_eq!(phase(n), Err(StoreError::StateChanged), "phase {n}");
+    }
+    // The rewrite without the pause: nothing is changed, and it says why.
+    assert_eq!(
+        world
+            .store
+            .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true),
+        Err(StoreError::StateChanged)
+    );
+    assert_eq!(rows(&conn), cells);
+    assert_eq!(schema(&conn), objects);
+    phase(1).unwrap();
+    assert_eq!(
+        world
+            .store
+            .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true),
+        Err(StoreError::StateChanged),
+        "reads are paused in phase 2, not before"
+    );
+    assert_eq!(phase(4), Err(StoreError::StateChanged));
+    phase(2).unwrap();
+    assert_eq!(phase(2), Err(StoreError::AlreadyRecorded));
+    assert_eq!(phase(4), Err(StoreError::StateChanged), "4 follows 3");
+    world
+        .store
+        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .unwrap();
+    assert_eq!(phase(5), Err(StoreError::StateChanged), "5 follows 4");
+    // It is finished after its last phase, and not before.
+    assert_eq!(
+        world.store.end_rebuild("act-1", RebuildEnd::Finished, 8),
+        Err(StoreError::StateChanged)
+    );
+    phase(4).unwrap();
+    assert_eq!(
+        world.store.end_rebuild("act-1", RebuildEnd::Finished, 8),
+        Err(StoreError::StateChanged)
+    );
+    phase(5).unwrap();
+    world
+        .store
+        .end_rebuild("act-1", RebuildEnd::Finished, 8)
+        .unwrap();
+    // An ended act takes no more.
+    world.record_unpaused("act-2", (1..=2).map(old).collect());
+    world.store.record_rebuild_phase("act-2", 1, 9).unwrap();
+    world
+        .store
+        .end_rebuild("act-2", RebuildEnd::Abandoned, 9)
+        .unwrap();
+    assert_eq!(
+        world.store.record_rebuild_phase("act-2", 2, 9),
+        Err(StoreError::StateChanged)
+    );
+}
+
+/// What the act did not give a new id is refused, in a column of each kind, and the state ids the act does not record too
+/// (RM-F4, RM-F8): nothing is left behind, and a refusal changes nothing.
+#[test]
+fn an_id_the_act_does_not_move_is_refused_and_the_states_are_the_acts_own() {
+    let refused_with = |tag: &str, plant: &dyn Fn(&World, &Connection), why: &str| {
+        let world = World::new(tag);
+        world.record("act-1");
+        let conn = world.raw();
+        plant(&world, &conn);
+        let (cells, objects) = (rows(&conn), schema(&conn));
+        let e = world
+            .store
+            .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true);
+        assert!(matches!(e, Err(StoreError::Backend(_))), "{why}: {e:?}");
+        assert_eq!(rows(&conn), cells, "{why}: the store changed");
+        assert_eq!(schema(&conn), objects, "{why}: the triggers changed");
+    };
+    // A block of this wiki the act does not have: seen, and hidden as a page revision.
+    refused_with(
+        "rm-left-seen",
+        &|world, conn| {
+            insert(
+                conn,
+                "block_seen",
+                &[
+                    ("wiki_id", text(world.wiki.as_str())),
+                    ("block_id", text(&old(60))),
+                    ("seen_at", num(1)),
+                ],
+            );
+        },
+        "a block seen that is not the act's",
+    );
+    refused_with(
+        "rm-left-hide",
+        &|world, conn| {
+            insert(
+                conn,
+                "tombstones",
+                &[
+                    ("id", text("00000000-0000-0000-0000-00000000ff01")),
+                    ("seq", num(900)),
+                    ("wiki_id", text(world.wiki.as_str())),
+                    ("at", num(1)),
+                    ("act_id", text("00000000-0000-0000-0000-00000000ff02")),
+                    ("event", text("hide")),
+                    ("item_kind", text("page-revision")),
+                    ("item_id", text(&old(60))),
+                    ("hides_content", num(1)),
+                    ("hides_summary", num(0)),
+                    ("hides_author", num(0)),
+                    ("reason_category", text("personal-data")),
+                    ("actor", text(world.reviewer.as_str())),
+                    ("actor_rung", text("maintainer")),
+                ],
+            );
+        },
+        "a hide on a page revision whose block the act does not have",
+    );
+    // A draft whose base is of no block the act has, and one whose state it does not have.
+    for (tag, base, state) in [
+        ("rm-left-base", old(60), state_of(&old(1))),
+        ("rm-left-state", old(1), state_of(&old(60))),
+    ] {
+        refused_with(
+            tag,
+            &|world, conn| {
+                let mut stray = revision(&base, "text");
+                stray.base.state_id = state.clone();
+                insert(
+                    conn,
+                    "proposals",
+                    &[
+                        ("id", text("proposal-stray")),
+                        ("seq", num(99)),
+                        ("wiki_id", text(world.wiki.as_str())),
+                        ("view", text("heads/main")),
+                        ("state", text("draft")),
+                        ("author", text(world.author.as_str())),
+                        ("summary", text("s")),
+                        ("sources", text("[]")),
+                        ("created_at", num(1)),
+                        ("updated_at", num(1)),
+                    ],
+                );
+                insert(
+                    conn,
+                    "proposal_drafts",
+                    &[
+                        ("proposal_id", text("proposal-stray")),
+                        ("content", text(&serde_json::to_string(&stray).unwrap())),
+                    ],
+                );
+            },
+            "a draft's base that is not of the act's history",
+        );
+    }
+    // The states are exactly the act's.
+    let world = World::new("rm-states");
+    world.record("act-1");
+    let conn = world.raw();
+    let (cells, objects) = (rows(&conn), schema(&conn));
+    let mut short = world.rewrite_of("act-1");
+    short.states.pop();
+    let mut extra = world.rewrite_of("act-1");
+    extra.states.push((state_of(&old(40)), state_of(&new(40))));
+    let mut wrong = world.rewrite_of("act-1");
+    wrong.states = wrong
+        .states
+        .into_iter()
+        .map(|(old, new)| (old, new.replace('5', "6")))
+        .collect();
+    wrong.states.push((state_of(&old(41)), state_of(&old(1))));
+    for (rewrite, why) in [
+        (short, "a state the act records is left out"),
+        (extra, "a state the act does not record"),
+        (wrong, "a new state that is an old one"),
+    ] {
+        let e = world.store.rewrite_for_removal(&rewrite, &|| true);
+        assert!(matches!(e, Err(StoreError::Backend(_))), "{why}: {e:?}");
+        assert_eq!(rows(&conn), cells, "{why}");
+        assert_eq!(schema(&conn), objects, "{why}");
+    }
+}
+
+/// **A measurement, not a test** (RM-F9; run with `--ignored --nocapture`): how long the removal's transaction holds the store's
+/// write lock on a store with several wikis and a realistic search index, and what each step of the clean-up costs of it.
+/// Every other wiki's write waits for that time, and fails after five seconds.
+#[test]
+#[ignore = "a measurement: cargo test -p inklkunn-store --test removal measure_the_write_lock -- --ignored --nocapture"]
+fn measure_the_write_lock_a_removal_holds() {
+    use std::time::Instant;
+    let (wikis, docs, words) = (5_usize, 2_000_usize, 300_usize);
+    let dir = temp("rm-measure");
+    let db = dir.0.join("store.sqlite");
+    let store = SqliteStore::open(&db).unwrap();
+    let ids: Vec<WikiId> = (0..wikis)
+        .map(|n| wiki(&store, &format!("measured-{n}")).id)
+        .collect();
+    let target = ids.first().unwrap().clone();
+    let author = account(&store);
+    let conn = Connection::open(&db).unwrap();
+    conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;")
+        .unwrap();
+    // A vocabulary of 5,000 words, and documents of 300 of them (about 2 KB), the same for every wiki: what the trigram index
+    // makes of it is the cost.
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let vocabulary: Vec<String> = (0..5_000)
+        .map(|_| {
+            (0..4 + next() % 7)
+                .map(|_| char::from(b'a' + u8::try_from(next() % 26).unwrap()))
+                .collect()
+        })
+        .collect();
+    let start = Instant::now();
+    conn.execute_batch("BEGIN").unwrap();
+    for wiki in &ids {
+        for d in 0..docs {
+            let body: String = (0..words)
+                .map(|_| {
+                    vocabulary
+                        .get(usize::try_from(next() % 5_000).unwrap())
+                        .unwrap()
+                        .as_str()
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            conn.execute(
+                "INSERT INTO search_docs (wiki_id, tip, path, kind, text) VALUES (?1, ?2, ?3, 'body', ?4)",
+                rusqlite::params![wiki.as_str(), old(1), format!("pages/P{d}.md"), body],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO search_fts (rowid, folded) VALUES (?1, ?2)",
+                rusqlite::params![conn.last_insert_rowid(), body],
+            )
+            .unwrap();
+        }
+    }
+    // One document of the target wiki carries a marker no other has.
+    let marker = "zqxplantedmarkerwords";
+    conn.execute(
+        "INSERT INTO search_docs (wiki_id, tip, path, kind, text) VALUES (?1, ?2, 'pages/Marked.md', 'body', ?3)",
+        rusqlite::params![target.as_str(), old(1), marker],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO search_fts (rowid, folded) VALUES (?1, ?2)",
+        rusqlite::params![conn.last_insert_rowid(), marker],
+    )
+    .unwrap();
+    conn.execute_batch("COMMIT").unwrap();
+    let size = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
+    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
+    println!(
+        "built {wikis} wikis x {docs} documents x {words} words in {:?}; the file is {} MB",
+        start.elapsed(),
+        size(&db) / 1_000_000
+    );
+    // The steps on a copy, one at a time.
+    let copy = dir.0.join("copy.sqlite");
+    std::fs::copy(&db, &copy).unwrap();
+    // FTS5's own `secure-delete` setting, as RM-T1 first made the run: it removes each token from its segment as the row goes.
+    let with_setting = dir.0.join("with-setting.sqlite");
+    std::fs::copy(&db, &with_setting).unwrap();
+    let w = Connection::open(&with_setting).unwrap();
+    w.execute_batch("PRAGMA secure_delete = ON;").unwrap();
+    let t = Instant::now();
+    w.execute(
+        "INSERT INTO search_fts (search_fts, rank) VALUES ('secure-delete', 1)",
+        [],
+    )
+    .unwrap();
+    println!("FTS5 secure-delete setting: {:?}", t.elapsed());
+    let one_wiki =
+        "DELETE FROM search_fts WHERE rowid IN (SELECT id FROM search_docs WHERE wiki_id = ?1)";
+    let t = Instant::now();
+    w.execute(one_wiki, rusqlite::params![target.as_str()])
+        .unwrap();
+    println!(
+        "  with that setting, deleting the wiki's index rows: {:?}",
+        t.elapsed()
+    );
+    // Without it: SQLite's `secure_delete` zeroes what is freed, and one `optimize` merges the segments into one, which
+    // drops what was deleted. (The trigram index holds three-character pieces, so a longer marker is never in it whole: what
+    // this checks is the documents' own rows, which hold the text.)
+    let c = Connection::open(&copy).unwrap();
+    c.execute_batch("PRAGMA secure_delete = ON;").unwrap();
+    let t = Instant::now();
+    c.execute(one_wiki, rusqlite::params![target.as_str()])
+        .unwrap();
+    println!(
+        "without it, deleting the wiki's index rows: {:?}",
+        t.elapsed()
+    );
+    // The documents' own rows go too, as `drop_wiki` does: the text is in them as well.
+    c.execute(
+        "DELETE FROM search_docs WHERE wiki_id = ?1",
+        rusqlite::params![target.as_str()],
+    )
+    .unwrap();
+    c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+    println!(
+        "  the marker is in the file after the delete and a checkpoint: {}",
+        holds(&copy, marker)
+    );
+    let t = Instant::now();
+    c.execute(
+        "INSERT INTO search_fts (search_fts) VALUES ('optimize')",
+        [],
+    )
+    .unwrap();
+    println!("  FTS5 optimize: {:?}", t.elapsed());
+    let t = Instant::now();
+    c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+    println!("  checkpoint: {:?}", t.elapsed());
+    println!(
+        "  the marker is in the file after the merge and a checkpoint: {}",
+        holds(&copy, marker)
+    );
+    let version: String = c
+        .query_row(
+            "SELECT v FROM search_fts_config WHERE k = 'version'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or_else(|e| format!("({e})"));
+    println!("search_fts_config version without the setting: {version}");
+    let version: String = w
+        .query_row(
+            "SELECT v FROM search_fts_config WHERE k = 'version'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or_else(|e| format!("({e})"));
+    println!("search_fts_config version with the setting: {version}");
+    // The whole transaction, on the store itself.
+    let act = RebuildAct {
+        id: "act-measure".to_owned(),
+        wiki: target.clone(),
+        plan_digest: DIGEST.to_owned(),
+        repo_name: "r".to_owned(),
+        keys_name: "k".to_owned(),
+        created_at: 1,
+        blocks: vec![RebuildBlock {
+            old_block: old(1),
+            old_state: state_of(&old(1)),
+            message: "m".to_owned(),
+            change_digest: DIGEST.to_owned(),
+            no_effect: false,
+        }],
+    };
+    store.record_rebuild(&act).unwrap();
+    store.record_rebuild_phase("act-measure", 1, 1).unwrap();
+    store.record_rebuild_phase("act-measure", 2, 1).unwrap();
+    let rewrite = Rewrite {
+        wiki: target,
+        act: "act-measure".to_owned(),
+        plan_digest: DIGEST.to_owned(),
+        blocks: vec![(old(1), new(1))],
+        states: vec![(state_of(&old(1)), state_of(&new(1)))],
+        redactions: Vec::new(),
+        contents: Vec::new(),
+        at: 2,
+    };
+    let _ = author;
+    let t = Instant::now();
+    store.rewrite_for_removal(&rewrite, &|| true).unwrap();
+    println!("the whole rewrite, write lock held: {:?}", t.elapsed());
+}
+
+/// The digest the store recomputes for a replaced message is the one the acceptance ledger checks (RM-F5): SHA-256 of the
+/// bytes, in lower-case hex, with one definition in the store.
+#[test]
+fn the_message_digest_is_sha256_in_lower_hex() {
+    assert_eq!(
+        inklkunn_store::message_digest("abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(
+        inklkunn_store::message_digest(""),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
 }

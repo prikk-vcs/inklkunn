@@ -105,7 +105,7 @@ pub use record::{
 };
 pub use removal::{
     AccountDeletion, ContentRedaction, REMOVED_TEXT, RebuildAct, RebuildBlock, RebuildEnd,
-    Redaction, RemovalStore, Rewrite,
+    Redaction, RemovalStore, Rewrite, message_digest,
 };
 pub use review::{ClaimHow, ClaimOutcome, ClaimReview};
 pub use root::RootLayout;

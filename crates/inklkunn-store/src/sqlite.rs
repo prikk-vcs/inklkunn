@@ -1380,8 +1380,10 @@ CREATE TABLE rebuild_blocks (
     act_id        TEXT NOT NULL REFERENCES rebuild_acts(id),
     number        INTEGER NOT NULL CHECK (number >= 0),
     old_block     TEXT NOT NULL CHECK (length(old_block) = 64 AND old_block NOT GLOB '*[^0-9a-f]*'),
-    message       TEXT NOT NULL,
+    old_state     TEXT NOT NULL CHECK (length(old_state) = 64 AND old_state NOT GLOB '*[^0-9a-f]*'),
+    message       TEXT NOT NULL CHECK (message <> ''),
     change_digest TEXT NOT NULL,
+    no_effect     INTEGER NOT NULL DEFAULT 0 CHECK (no_effect IN (0, 1)),
     PRIMARY KEY (act_id, number)
 );
 CREATE TRIGGER rebuild_blocks_no_update BEFORE UPDATE ON rebuild_blocks
