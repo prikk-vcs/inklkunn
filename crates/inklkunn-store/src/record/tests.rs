@@ -230,6 +230,22 @@ fn the_former_members_form_is_read_through_case_spacing_width_and_invisible_char
         "元メンバー 1a2b3c4d",
         "元メンバー1a2b3c4d",
         "元メンバー １Ａ２Ｂ-３Ｃ４Ｄ",
+        // Half-width katakana are the plain ones after normalization.
+        "元ﾒﾝﾊﾞｰ 1a2b3c4d",
+        // Each class of character that shows nothing, inside either word and the tag.
+        "former\u{2066}member 1a2b3c4d",
+        "former\u{202a}member\u{202e} 1a2b3c4d",
+        "former\u{34f}member 1a2b3c4d",
+        "former\u{180e}member 1a2b3c4d",
+        "former\u{fe0f}member 1a2b3c4d",
+        "former\u{3164}member 1a2b3c4d",
+        "former\u{115f}member 1a2b3c4d",
+        "former member\u{e0020} 1a2b3c4d",
+        "former member 1a2b\u{e0041}3c4d",
+        "元\u{2066}メンバー 1a2b3c4d",
+        "former member 1a2b3c4d\u{200b}",
+        // A name that only resembles the form is refused too, by design: the tag is any eight hexadecimal digits and hyphens.
+        "Former member 2019-2023",
     ] {
         assert!(is_former_member_form(taken), "{taken:?}");
     }
@@ -240,6 +256,9 @@ fn the_former_members_form_is_read_through_case_spacing_width_and_invisible_char
         "元メンバー",
         "元メンバーの佐藤",
         "a former member 1a2b3c4d",
+        "Former member 2019",
+        "Former member 2019-20",
+        "former member of 2019-2023",
         "member-1a2b3c",
         "Mika Tanaka",
     ] {

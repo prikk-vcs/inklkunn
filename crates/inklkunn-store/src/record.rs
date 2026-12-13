@@ -478,19 +478,29 @@ pub fn former_member_tag(id: &AccountId) -> &str {
     id.get(id.len().saturating_sub(8)..).unwrap_or(id)
 }
 
+/// Is `c` a character that shows nothing (Unicode's *Default_Ignorable_Code_Point*, and every format character, *Cf*)? Such a
+/// character put inside a word changes no one's reading of it, so the comparison of a name with the former member's form
+/// leaves it out. The ranges are written out (no crate of properties is in the tree); a test holds one of each class.
+fn shows_nothing(c: char) -> bool {
+    matches!(u32::from(c),
+        0x00ad | 0x034f | 0x061c | 0x0600..=0x0605 | 0x06dd | 0x070f | 0x0890..=0x0891 | 0x08e2
+        | 0x115f..=0x1160 | 0x17b4..=0x17b5 | 0x180b..=0x180f
+        | 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x206f
+        | 0x3164 | 0xfe00..=0xfe0f | 0xfeff | 0xffa0 | 0xfff0..=0xfff8 | 0xfff9..=0xfffb
+        | 0x110bd | 0x110cd | 0x13430..=0x1343f | 0x1bca0..=0x1bca3 | 0x1d173..=0x1d17a
+        | 0xe0000..=0xe0fff)
+}
+
 /// Does `name` have the form a deleted account is shown in, in either language? **A name is not a status**: an account
-/// may not be called so (RFC 013 D-9). Read without regard to case, spacing, full-width letters or invisible characters.
+/// may not be called so (RFC 013 D-9). Compared after Unicode compatibility normalization (NFKC: full-width and half-width
+/// forms are the plain ones), without case, spacing, or any character that shows nothing. The name is stored as it was
+/// written; this is the comparison only. **It also refuses a name that merely resembles the form** (*Former member
+/// 2019-2023*): the tag is any run of eight or more hexadecimal digits and hyphens.
 pub fn is_former_member_form(name: &str) -> bool {
+    use unicode_normalization::UnicodeNormalization;
     fn plain(text: &str) -> String {
-        text.chars()
-            .filter(|c| {
-                !c.is_whitespace()
-                    && !matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{2064}' | '\u{feff}')
-            })
-            .map(|c| match u32::from(c) {
-                wide @ 0xff01..=0xff5e => char::from_u32(wide - 0xfee0).unwrap_or(c),
-                _ => c,
-            })
+        text.nfkc()
+            .filter(|c| !c.is_whitespace() && !shows_nothing(*c))
             .flat_map(char::to_lowercase)
             .collect()
     }
