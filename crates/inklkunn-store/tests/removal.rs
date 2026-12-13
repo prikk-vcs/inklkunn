@@ -523,7 +523,14 @@ impl World {
 
     /// The act alone, the blocks in `no_effect` flagged as having nothing left to do.
     fn record_flagged(&self, id: &str, blocks: Vec<String>, no_effect: &[String]) -> RebuildAct {
-        let act = RebuildAct {
+        let act = self.act_of(id, blocks, no_effect);
+        self.store.record_rebuild(&act).unwrap();
+        act
+    }
+
+    /// The act, not recorded.
+    fn act_of(&self, id: &str, blocks: Vec<String>, no_effect: &[String]) -> RebuildAct {
+        RebuildAct {
             id: id.to_owned(),
             wiki: self.wiki.clone(),
             plan_digest: DIGEST.to_owned(),
@@ -541,9 +548,7 @@ impl World {
                     old_block,
                 })
                 .collect(),
-        };
-        self.store.record_rebuild(&act).unwrap();
-        act
+        }
     }
 
     fn rewrite_of(&self, act: &str) -> Rewrite {
@@ -726,7 +731,7 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         accounts: id display_name login password_hash created_at disabled
         api_tokens: id hash account_id scope label created_at expires_at revoked_at
         appeals: id seq wiki_id at action_kind action_id action_actor appellant status decided_at decided_by overturn_id decided_rung
-        audit_log: seq at principal action resource outcome detail
+        audit_log: seq at principal action resource outcome
         block_moves: wiki_id act_id
         block_seen: wiki_id seen_at
         change_claims: acceptance_id claim how
@@ -757,7 +762,7 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         rebuild_ends: act_id outcome at
         rebuild_phases: act_id phase at
         recovery_act_ends: act_id ending at
-        recovery_acts: id seq wiki_id plan created_at
+        recovery_acts: id seq wiki_id created_at
         redactions: seq act_id table_name row_key
         restrictions: id seq wiki_id at event account actor actor_rung expires_at of_event appeal_id
         role_grants: wiki_id account_id role granted_by granted_at seq
@@ -778,7 +783,9 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
     // rewrite; it is still returned as the patch of an act that was already signed (RM-T4 decides what it should say).
     const HISTORICAL: &str = "
         acceptance_results: patch_id
+        audit_log: detail
         block_moves: old_block new_block
+        recovery_acts: plan
         rebuild_blocks: old_block
         rebuild_states: old_state
         system_act_ends: patch_id
@@ -2246,4 +2253,121 @@ fn the_digest_of_a_removed_change_is_replaced_with_the_rebuilt_ones_and_is_nowhe
             }
         }
     }
+}
+
+/// What the store still let through (RM-G5): a second open removal of a wiki, and an open recovery beside one.
+#[test]
+fn the_store_refuses_a_removal_beside_an_open_removal_or_an_open_recovery() {
+    let world = World::new("rm-open");
+    let conn = world.raw();
+    let all = || (1..=18).map(old).collect::<Vec<_>>();
+    // An open recovery of the wiki: no removal is recorded beside it, and nothing is written.
+    insert(
+        &conn,
+        "recovery_acts",
+        &[
+            ("id", text("recovery-open")),
+            ("seq", num(1)),
+            ("wiki_id", text(world.wiki.as_str())),
+            ("plan", text("a plan naming old blocks")),
+            ("created_at", num(1)),
+        ],
+    );
+    let cells = rows(&conn);
+    let refused = world
+        .store
+        .record_rebuild(&world.act_of("act-1", all(), &[]));
+    assert!(
+        matches!(&refused, Err(StoreError::Backend(why)) if why.contains("recovery that has not ended")),
+        "{refused:?}"
+    );
+    assert_eq!(rows(&conn), cells);
+    // The recovery ended: the removal is recorded. A second one beside it, while it is open, is refused.
+    insert(
+        &conn,
+        "recovery_act_ends",
+        &[
+            ("act_id", text("recovery-open")),
+            ("ending", text("recovered")),
+            ("at", num(2)),
+        ],
+    );
+    world.record("act-1");
+    let cells = rows(&conn);
+    let second = world
+        .store
+        .record_rebuild(&world.act_of("act-2", all(), &[]));
+    assert!(
+        matches!(&second, Err(StoreError::Backend(why)) if why.contains("removal that has not ended")),
+        "{second:?}"
+    );
+    assert_eq!(rows(&conn), cells);
+    // Once the first has ended, the second is recorded.
+    world
+        .store
+        .end_rebuild("act-1", RebuildEnd::Abandoned, 4)
+        .unwrap();
+    world
+        .store
+        .record_rebuild(&world.act_of("act-2", all(), &[]))
+        .unwrap();
+}
+
+/// A replacement content carries the base the stored content has (RM-G5): the base moves with the act's maps, never with
+/// whatever a caller wrote, so a replacement whose base is another is refused and nothing is changed.
+#[test]
+fn a_replacement_content_with_another_base_is_refused() {
+    let world = World::new("rm-replacement");
+    world.record("act-1");
+    let conn = world.raw();
+    let (cells, objects) = (rows(&conn), schema(&conn));
+    let mut rewrite = world.rewrite_of("act-1");
+    rewrite.contents = vec![ContentRedaction {
+        proposal: "proposal-a".to_owned(),
+        revision: None,
+        content: revision(&old(3), REMOVED_TEXT),
+    }];
+    let refused = world.store.rewrite_for_removal(&rewrite, &|| true);
+    assert!(
+        matches!(&refused, Err(StoreError::Backend(why)) if why.contains("base")),
+        "{refused:?}"
+    );
+    assert_eq!(rows(&conn), cells);
+    assert_eq!(schema(&conn), objects);
+    // With the stored base, it goes through.
+    rewrite.contents = vec![ContentRedaction {
+        proposal: "proposal-a".to_owned(),
+        revision: None,
+        content: revision(&old(17), REMOVED_TEXT),
+    }];
+    world.store.rewrite_for_removal(&rewrite, &|| true).unwrap();
+}
+
+/// The composed map names only the blocks the act gave (RM-G5): a step of the wiki's map that points at a block that is neither
+/// moved nor the act's own would send a lookup to a block the repository no longer has, and refuses the rewrite.
+#[test]
+fn a_composed_map_that_names_a_block_the_act_did_not_give_is_refused() {
+    let world = World::new("rm-stale-map");
+    world.record("act-1");
+    let conn = world.raw();
+    insert(
+        &conn,
+        "block_moves",
+        &[
+            ("wiki_id", text(world.wiki.as_str())),
+            ("old_block", text(&old(70))),
+            ("new_block", text(&old(71))),
+            ("act_id", text("act-1")),
+        ],
+    );
+    let (cells, objects) = (rows(&conn), schema(&conn));
+    let refused = world
+        .store
+        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true);
+    assert!(
+        matches!(&refused, Err(StoreError::Backend(why)) if why.contains("block_moves.new_block")),
+        "{refused:?}"
+    );
+    assert_eq!(rows(&conn), cells);
+    assert_eq!(schema(&conn), objects);
 }

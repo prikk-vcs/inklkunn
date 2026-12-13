@@ -235,10 +235,18 @@ fn contents(
             found.collect::<rusqlite::Result<_>>().map_err(backend)?
         };
         for (proposal, number, stored) in rows {
+            let was: RevisionContent = serde_json::from_str(&stored)
+                .map_err(|_| refused("a proposal's content cannot be read"))?;
             let mut content: RevisionContent = match redacted.remove(&(proposal.clone(), number)) {
-                Some(replacement) => replacement.clone(),
-                None => serde_json::from_str(&stored)
-                    .map_err(|_| refused("a proposal's content cannot be read"))?,
+                // A replacement carries the base the stored content has, or it is the rewrite's wrong guess (RM-G5): the base
+                // moves with the act's maps, not with whatever a caller wrote.
+                Some(replacement) if replacement.base == was.base => replacement.clone(),
+                Some(_) => {
+                    return Err(refused(
+                        "a replacement content's base is not the base of the content it replaces",
+                    ));
+                }
+                None => was,
             };
             // A base is one block and the state it left the view in, and both are of the history being replaced: one that is
             // not is a cell the rewrite would leave behind (RM-F8).
@@ -474,6 +482,34 @@ impl SqliteStore {
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(backend)?;
             ensure_version(&tx)?;
+            // **One open act of a wiki at a time, and none beside an open recovery** (RM-G5): a second one would plan over
+            // blocks the first is about to move, and a recovery plan kept across a removal would point at dead ids.
+            let open_removal: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM rebuild_acts a WHERE a.wiki_id = ?1 \
+                     AND NOT EXISTS (SELECT 1 FROM rebuild_ends e WHERE e.act_id = a.id)",
+                    params![act.wiki.as_str()],
+                    |r| r.get(0),
+                )
+                .map_err(backend)?;
+            if open_removal != 0 {
+                return Err(StoreError::Backend(
+                    "a removal cannot be recorded: this wiki has a removal that has not ended".to_owned(),
+                ));
+            }
+            let open_recovery: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM recovery_acts a WHERE a.wiki_id = ?1 \
+                     AND NOT EXISTS (SELECT 1 FROM recovery_act_ends e WHERE e.act_id = a.id)",
+                    params![act.wiki.as_str()],
+                    |r| r.get(0),
+                )
+                .map_err(backend)?;
+            if open_recovery != 0 {
+                return Err(StoreError::Backend(
+                    "a removal cannot be recorded: this wiki has a recovery that has not ended".to_owned(),
+                ));
+            }
             tx.execute(
                 "INSERT INTO rebuild_acts (id, seq, wiki_id, plan_digest, repo_name, keys_name, created_at) \
                  VALUES (?1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM rebuild_acts), ?2, ?3, ?4, ?5, ?6)",
@@ -966,6 +1002,20 @@ impl SqliteStore {
                 params![rewrite.wiki.as_str(), rewrite.act],
             )
             .map_err(backend)?;
+            // **The composed map names only the act's new blocks** (RM-G5), as every other column does: an older step that was not
+            // carried to the newest id would send a lookup to a block the repository no longer has.
+            let stale: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM block_moves WHERE wiki_id = ?1 AND new_block NOT IN (SELECT new FROM moving)",
+                    params![rewrite.wiki.as_str()],
+                    |r| r.get(0),
+                )
+                .map_err(backend)?;
+            if stale != 0 {
+                return Err(refused(&format!(
+                    "block_moves.new_block holds {stale} block id(s) of this wiki that the act did not give"
+                )));
+            }
             tx.execute_batch("DROP TABLE moving").map_err(backend)?;
             for (table, key) in &touched {
                 tx.execute(
