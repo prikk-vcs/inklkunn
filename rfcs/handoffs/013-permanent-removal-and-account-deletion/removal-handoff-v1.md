@@ -158,9 +158,15 @@ prikk's words quoted, (e) and (f) as commits.
 - **`--abandon`** until phase 3 commits (it says the store stays at version 20); after, it refuses and says to finish.
   **`--finish`** completes phase 5; if `serve`'s readers keep the checkpoint from completing, it says *stop `serve`,
   then run `--finish`*.
-- **Phase 5 is a store method** (RM-G2): it merges the search index, then checkpoints, and records both with their
-  times; *finished* is refused without them. Measured on a store ten times RM-F9's; if one merge holds the write lock
-  past a second, it runs as incremental FTS5 `merge` steps in short transactions until the index is one segment.
+- **The act's states and digests** (RM-G3, RM-G4):
+  - the planner reads every view's log and records each view's state at each block (`rebuild_states`);
+  - for every failed acceptance whose revision the act redacts, it supplies the digest of the redacted revision's
+    change against its moved base. The rewrite refuses if one is missing and lists each in `redactions`.
+  - Test: no failed acceptance of a redacted revision keeps its digest.
+- **Phase 5 is `clean_up_after_removal`** (RM-G2, in the store since `424fa45d`); the run reports the merge's and the
+  checkpoint's times.
+- **Phase 5's measurement** (RM-G2): on a store ten times RM-F9's. If one merge holds the write lock past a second,
+  the merge runs as incremental FTS5 `merge` steps in short transactions until the index is one segment.
 - **`inklkunn compact`** (the owner's ruling 2026-12-13; RFC 013 D-6): a top-level command beside `backup` and
   `restore`. It runs `VACUUM` on the store, refused while `serve` or anything else holds the store (the same check
   `restore` makes), and audited. A store-wide record says *compaction due since <removal>*. The run's outcome and
