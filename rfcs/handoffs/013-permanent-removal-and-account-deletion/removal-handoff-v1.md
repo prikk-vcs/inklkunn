@@ -158,6 +158,9 @@ prikk's words quoted, (e) and (f) as commits.
 - **`--abandon`** until phase 3 commits (it says the store stays at version 20); after, it refuses and says to finish.
   **`--finish`** completes phase 5; if `serve`'s readers keep the checkpoint from completing, it says *stop `serve`,
   then run `--finish`*.
+- **Phase 5 is a store method** (RM-G2): it merges the search index, then checkpoints, and records both with their
+  times; *finished* is refused without them. Measured on a store ten times RM-F9's; if one merge holds the write lock
+  past a second, it runs as incremental FTS5 `merge` steps in short transactions until the index is one segment.
 - **`inklkunn compact`** (the owner's ruling 2026-12-13; RFC 013 D-6): a top-level command beside `backup` and
   `restore`. It runs `VACUUM` on the store, refused while `serve` or anything else holds the store (the same check
   `restore` makes), and audited. A store-wide record says *compaction due since <removal>*. The run's outcome and
@@ -181,6 +184,9 @@ prikk's words quoted, (e) and (f) as commits.
   the API carries a `moved` problem with the new id.
 - **Tests:** every route that takes a block id (`/-/change/`, `/-/at/`, `/-/diff/`, the API's revisions) under an old id;
   an id from before two removals resolves in one step; an unknown id is still *not found*.
+- **The former member's label is never shown as a name** (RM-G1 (d)): never a link, marked as a kind (as imported names
+  are), `kind: deleted` in the API and never in the name field. A test: a living account named with Cyrillic look-alikes
+  of the label renders as a name and links to the account; the deleted one renders as the label and does not.
 
 ## RM-T6 — Account deletion and imported names (D-9)
 

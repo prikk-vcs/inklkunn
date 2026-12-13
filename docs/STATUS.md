@@ -1376,6 +1376,14 @@
   - Two older defects fixed: an import no longer stops on two equal texts in a row; a hidden author's accepter is
     hidden by account id, not by name (in the history and in the list of changes).
   - Next: RM-T1 – RM-T2 by 2026-12-13.
+- **2026-12-13 — RM-F1 – RM-F9 reviewed: changes requested, RM-G1 – RM-G7, due 12-15.** Still open:
+  - the former member's form can still be imitated, by a right-to-left override and by order of normalization;
+  - the search index's merge is not yet required before *finished*;
+  - a draft on a child view needs a test;
+  - digests of the removed change stay.
+
+  FTS5 `secure-delete` was dropped after measurement (106 s under the write lock), and RFC 013 D-6 is corrected. P67
+  (test prikk 0.67.0) is pushed with this round.
 - **2026-12-13 — the owner ruled A on the store's free pages.** A removal runs without `VACUUM`, so other wikis keep
   working. One offline step, `inklkunn compact` (`VACUUM`, refused while the store is held), finishes the claim, and the
   run's outcome and `inklkunn status` name it until it has run. RFC 013 D-6 and D-10, threat model C-20f (v0.7.1) and

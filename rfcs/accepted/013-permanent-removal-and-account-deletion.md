@@ -242,8 +242,12 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
   - **A clean file without stopping other wikis:**
     - the run's connection sets `secure_delete`, so every row it rewrites, redacts or drops is overwritten in place;
     - the wiki's derived rows (pages, titles, search, knowledge, governance, the write index) are dropped and rebuilt;
-      the shared search table is cleared with FTS5's own `secure-delete` setting and then `optimize`, so no deleted token
-      stays in its segments;
+      the wiki's rows of the shared search table are deleted, and **after the commit the index is merged into one
+      segment** on a `secure_delete` connection, so no deleted trigram (the index keeps their positions, so they spell the
+      text) stays in its segments. The store records the merge and the checkpoint, and *finished* needs both. FTS5's own
+      `secure-delete` setting is **not** used: measured in RM-F9, it held the write lock for 106 s on a 177 MB index and
+      changes the index's format for good. If one merge would hold the lock past a second, it runs in short incremental
+      steps (architect's correction, 2026-12-13; the claim is unchanged);
     - `wal_checkpoint(TRUNCATE)` runs, retried for 60 seconds. **No `VACUUM` in the run:** it would lock the whole
       store, and other wikis' writes would fail after the 5-second busy timeout.
     - **`secure_delete` reaches only what the run itself rewrites, redacts or drops.** Text freed before the run (an
@@ -446,8 +450,8 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
   - **C-20e:** five phases with a per-wiki marker; a kill leaves the wiki as it was or finishes on a run again;
     `--abandon` until the store commits; the store names the repository and key record it describes.
   - **C-20f:** the store's ids are rewritten and its text redacted in one recorded transaction, with triggers restored
-    from the migrations; `secure_delete`, FTS5 secure-delete and a truncated write-ahead log; the claim waits for the
-    checkpoint, and its claim about the store file for `inklkunn compact`.
+    from the migrations; `secure_delete`, the search index merged after the commit, and a truncated write-ahead log; the
+    claim waits for the merge and the checkpoint, and its claim about the store file for `inklkunn compact`.
   - **C-20g:** the id map holds ids only; an old id answers `308`, never a dead end.
   - **C-20h:** account deletion clears private data first and refuses to remove a wiki's last administrator; a former
     member is a typed actor shown through the catalog; an imported name is read from standard input and stored nowhere.
