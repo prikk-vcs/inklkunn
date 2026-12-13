@@ -502,11 +502,11 @@ pub const CATALOG: &[Entry] = &[
     msg("people.former_member", "元メンバー {id}"),
     msg(
         "people.imported_name_removed",
-        "インポートされた変更。元の作成者: 名前をこの Wiki の運営者が削除した作成者、{date}: {summary}",
+        "インポートされた変更。元の作成者: （名前はこの Wiki の運営者が削除）、{date}: {summary}",
     ),
     msg(
         "people.imported_name_removed_no_summary",
-        "インポートされた変更。元の作成者: 名前をこの Wiki の運営者が削除した作成者、{date}",
+        "インポートされた変更。元の作成者: （名前はこの Wiki の運営者が削除）、{date}",
     ),
     msg(
         "import.notice",

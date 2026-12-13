@@ -1558,7 +1558,16 @@ fn the_message_a_block_is_rebuilt_with_replaces_the_stored_copy_and_its_digest()
             no_effect: false,
         }],
     };
-    assert!(world.store.record_rebuild(&act).is_err());
+    // (In a world of its own: an open removal beside it would refuse it for another reason.)
+    let fresh = World::new("rm-empty-message");
+    let refused = fresh.store.record_rebuild(&RebuildAct {
+        wiki: fresh.wiki.clone(),
+        ..act
+    });
+    assert!(
+        matches!(&refused, Err(StoreError::Backend(why)) if why.contains("no message to seal it with")),
+        "{refused:?}"
+    );
 }
 
 /// The store holds the whole order of the phases (RM-F6), and the rewrite is refused where reads were not paused.

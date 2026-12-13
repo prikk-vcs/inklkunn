@@ -334,9 +334,6 @@ fn replace_messages(
             found.collect::<rusqlite::Result<_>>().map_err(backend)?
         };
         for (id, message) in rows {
-            if message.is_empty() {
-                return Err(refused("a moved act has no rebuilt message"));
-            }
             let changed = tx
                 .execute(
                     &format!("UPDATE {table} SET message = ?2, message_digest = ?3 WHERE id = ?1"),
@@ -524,6 +521,14 @@ impl SqliteStore {
             )
             .map_err(super::proposal::write_refusal)?;
             for (number, block) in act.blocks.iter().enumerate() {
+                // The one refusal of a block with no message, in the store's own sentence: the table's `CHECK` would also
+                // refuse it, but with a constraint's name (RM-G7).
+                if block.message.is_empty() {
+                    return Err(StoreError::Backend(
+                        "a removal cannot be recorded: a block is recorded with no message to seal it with"
+                            .to_owned(),
+                    ));
+                }
                 tx.execute(
                     "INSERT INTO rebuild_blocks \
                      (act_id, number, old_block, message, change_digest, no_effect) \
