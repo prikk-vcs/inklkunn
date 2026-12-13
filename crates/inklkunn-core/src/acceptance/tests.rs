@@ -1322,3 +1322,14 @@ mod interwiki;
 mod lease_rung;
 mod protections;
 mod restricted_reviewer;
+
+/// The ledger's digest of a message is the store's (RM-F5): a removal recomputes the stored copy's digest with the one definition.
+#[test]
+fn the_ledgers_message_digest_is_the_stores() {
+    for message in ["", "abc", "Accept: a change\n\nRemoved: content"] {
+        assert_eq!(
+            super::ledger::message_digest(message),
+            inklkunn_store::message_digest(message)
+        );
+    }
+}

@@ -952,15 +952,19 @@ fn what_a_removal_took_out_of_a_message_is_hidden_and_a_deleted_account_is_a_for
 }
 
 /// When the history was rebuilt, as a store would say it.
-struct RebuiltAt(i64);
+struct RebuiltAt(i64, String);
 
 impl inklkunn_store::RemovalStore for RebuiltAt {
-    fn rebuilt_at(
+    fn no_effect_since(
         &self,
         _: &inklkunn_store::WikiId,
-        _: &str,
-    ) -> inklkunn_store::Result<Option<i64>> {
-        Ok(Some(self.0))
+        blocks: &[String],
+    ) -> inklkunn_store::Result<std::collections::BTreeMap<String, i64>> {
+        Ok(blocks
+            .iter()
+            .filter(|b| **b == self.1)
+            .map(|b| (b.clone(), self.0))
+            .collect())
     }
 }
 
@@ -984,7 +988,7 @@ fn a_change_only_on_the_reserved_path_keeps_its_place_and_is_listed_nowhere() {
     w.fake().show(2, change(empty()));
     assert_eq!(numbers(&history(&w, "Home", None)), vec![3, 1]);
     let service = World::service_over(&w.counting, &w.store, &w.layout, ttl_zero())
-        .with_removals(std::sync::Arc::new(RebuiltAt(1_700_000_000)));
+        .with_removals(std::sync::Arc::new(RebuiltAt(1_700_000_000, block_id(2))));
     let of = |block: u64| match service.change(&w.wiki, None, &block_id(block)) {
         Ok(ChangeOutcome::Found(detail)) => *detail,
         other => panic!("{other:?}"),
@@ -1014,4 +1018,61 @@ fn a_change_only_on_the_reserved_path_keeps_its_place_and_is_listed_nowhere() {
             title: "Guide".to_owned()
         })]
     );
+}
+
+/// Only an operation that names the reserved path and nothing else is left out (RM-F7): one that moves a page to it may have
+/// written something else, and is kept.
+#[test]
+fn an_operation_that_names_another_path_beside_the_reserved_one_is_kept() {
+    let w = wiki_with(&[("Hand sealed", vec![op("edit-text", &["pages/Guide.md"])])]);
+    w.fake().show(
+        2,
+        change(vec![op("rename-path", &["pages/Guide.md", ".no-effect"])]),
+    );
+    let ChangeOutcome::Found(detail) = w
+        .service
+        .change(&w.wiki, None, &block_id(2))
+        .expect("a change")
+    else {
+        panic!("no such change");
+    };
+    assert_eq!(detail.did.len(), 1, "left out: {:?}", detail.did);
+    assert_eq!(detail.no_effect_since, None);
+}
+
+/// The list of changes says which changes a removal left with nothing to do (RM-F3), from the store's record.
+#[test]
+fn the_list_of_changes_marks_the_ones_a_removal_left_with_nothing_to_do() {
+    let empty = || {
+        vec![
+            op("create-file", &[".no-effect"]),
+            op("delete-node", &[".no-effect"]),
+        ]
+    };
+    let w = wiki_with(&[
+        ("placeholder", empty()),
+        (
+            "Edit the home page",
+            vec![op("edit-text", &["pages/Home.md"])],
+        ),
+    ]);
+    w.fake().show(2, change(empty()));
+    let plain = w
+        .service
+        .changes(&w.wiki, &ChangeFilter::default(), 10)
+        .expect("a list");
+    assert!(plain.rows.iter().all(|r| !r.no_effect));
+    let service = World::service_over(&w.counting, &w.store, &w.layout, ttl_zero())
+        .with_removals(std::sync::Arc::new(RebuiltAt(1_700_000_000, block_id(2))));
+    let list = service
+        .changes(&w.wiki, &ChangeFilter::default(), 10)
+        .expect("a list");
+    let marked: Vec<u64> = list
+        .rows
+        .iter()
+        .filter(|r| r.no_effect)
+        .map(|r| r.update_seq)
+        .collect();
+    assert_eq!(marked, vec![2]);
+    assert_eq!(list.rows.len(), 3);
 }

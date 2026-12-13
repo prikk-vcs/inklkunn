@@ -840,11 +840,14 @@ fn classify(change: &PrikkChange) -> Vec<Touch> {
     let mut out = Vec::new();
     for (patch, one) in change.patches.iter().enumerate() {
         for op in &one.operations {
-            // The reserved path is no page and no file: no surface lists it (RFC 013 D-4).
-            if op
-                .paths
-                .iter()
-                .any(|p| p.path.as_deref().is_some_and(is_reserved))
+            // The reserved path is no page and no file: no surface lists it (RFC 013 D-4). **Only an operation that names no other
+            // path is left out** (RM-F7), as `only_no_effect` reads it: one that moves a page to it, or names an unresolved path
+            // beside it, may have written something else and is kept.
+            if !op.paths.is_empty()
+                && op
+                    .paths
+                    .iter()
+                    .all(|p| p.path.as_deref().is_some_and(is_reserved))
             {
                 continue;
             }
@@ -1433,10 +1436,8 @@ impl ReadService {
         let shown = self
             .storage
             .change(&self.layout.repo_dir(&wiki.id), block_id);
-        let mut no_effect = false;
         let (mut did, too_large) = match shown {
             Ok(change) => {
-                no_effect = only_no_effect(&change);
                 let touches = classify(&change);
                 // What moderation hides of a file this change wrote is asked once, of this change's records, and only when the change wrote a
                 // file under `attachments/` at all.
@@ -1456,13 +1457,18 @@ impl ReadService {
         };
         let omitted = did.len().saturating_sub(MAX_DID);
         did.truncate(MAX_DID);
-        let no_effect_since = match (&self.removals, no_effect) {
-            (Some(removals), true) => removals.rebuilt_at(&wiki.id, block_id).map_err(|e| {
-                self.store_failures
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                ReadError::CouldNotBeReadNow(Cause::Store(e))
-            })?,
-            _ => None,
+        // Whether a removal left it with nothing to do is the store's record of that removal (RM-F3), the earliest one.
+        let no_effect_since = match &self.removals {
+            Some(removals) => removals
+                .no_effect_since(&wiki.id, &[block_id.to_owned()])
+                .map_err(|e| {
+                    self.store_failures
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    ReadError::CouldNotBeReadNow(Cause::Store(e))
+                })?
+                .get(block_id)
+                .copied(),
+            None => None,
         };
         Ok(ChangeOutcome::Found(Box::new(ChangeDetail {
             info,

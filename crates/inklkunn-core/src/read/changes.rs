@@ -208,6 +208,9 @@ pub struct ChangeRow {
     pub first_seen: i64,
     /// What it touched; `None` when `show` could not be asked just now.
     pub pages: Option<Vec<ChangedPage>>,
+    /// A removal left it with nothing to do (RFC 013 D-4; RM-F3): it keeps its place, and no page's history has it. Read from
+    /// the store's record of the removal, not from what the change did.
+    pub no_effect: bool,
     /// What moderation hides of this change now (RFC 006 D-8): its summary is already empty and its people are
     /// [`Person::Hidden`] where they are hidden.
     pub hidden: crate::tombstone::Hidden,
@@ -646,8 +649,21 @@ impl ReadService {
                 machine_assisted: flagged.automated,
                 first_seen,
                 pages: titled,
+                no_effect: false,
                 imported,
             });
+        }
+        // The rows that a removal left with nothing to do, asked of the store once for all of them.
+        if let Some(removals) = &self.removals {
+            let ids: Vec<String> = rows.iter().map(|r| r.block_id.clone()).collect();
+            let none = removals.no_effect_since(&wiki.id, &ids).map_err(|e| {
+                self.store_failures
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                ReadError::CouldNotBeReadNow(Cause::Store(e))
+            })?;
+            for row in &mut rows {
+                row.no_effect = none.contains_key(&row.block_id);
+            }
         }
         Ok(ChangeList {
             rows,

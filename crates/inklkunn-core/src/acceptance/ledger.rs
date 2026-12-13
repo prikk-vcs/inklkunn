@@ -24,17 +24,14 @@ use inklkunn_store::{
     AcceptanceId, AcceptanceOutcome, AcceptanceStore, ActStore, RecoveryActId, SystemActId,
     ViewActId, WikiId,
 };
-use sha2::{Digest as _, Sha256};
 
 use crate::reconcile::{AcceptedRecord, RecordedActs, RecordsError, SystemActRecord};
 
 /// The SHA-256 of a text in lower-case hex: the digest an intent keeps of its message.
+///
+/// The store's (the rewrite of a removal computes it again for the message a rebuild put in place of the sealed one).
 pub fn message_digest(message: &str) -> String {
-    hex(&Sha256::digest(message.as_bytes()))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    inklkunn_store::message_digest(message)
 }
 
 /// A [`ChangeDigest`] from the 64 hex characters a record keeps.
