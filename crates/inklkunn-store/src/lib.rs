@@ -104,7 +104,7 @@ pub use record::{
     is_former_member_form,
 };
 pub use removal::{
-    AccountDeletion, ContentRedaction, REMOVED_TEXT, RebuildAct, RebuildBlock, RebuildEnd,
+    AccountDeletion, CleanUp, ContentRedaction, REMOVED_TEXT, RebuildAct, RebuildBlock, RebuildEnd,
     Redaction, RemovalStore, Rewrite, message_digest,
 };
 pub use review::{ClaimHow, ClaimOutcome, ClaimReview};

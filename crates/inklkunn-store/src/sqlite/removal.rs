@@ -14,8 +14,8 @@ use super::{
     MIGRATIONS, REMOVAL_VERSION, SCHEMA_VERSION, SqliteStore, V20, backend, derived, read_version,
 };
 use crate::removal::{
-    AccountDeletion, BLOCK_COLUMNS, CONTENT_COLUMNS, DIGEST_COLUMNS, RebuildAct, RebuildBlock,
-    RebuildEnd, Rewrite, TEXT_COLUMNS, message_digest,
+    AccountDeletion, BLOCK_COLUMNS, CONTENT_COLUMNS, CleanUp, DIGEST_COLUMNS, RebuildAct,
+    RebuildBlock, RebuildEnd, Rewrite, TEXT_COLUMNS, message_digest,
 };
 use crate::{
     AccountId, Anchor, OverlapText, RemovalStore, Result, RevisionContent, StoreError, WikiId,
@@ -515,14 +515,15 @@ impl SqliteStore {
         })
     }
 
-    /// Record that the run of `act` reached `phase` (1, 2, 4 or 5; 3 is the rewrite's own, and is written by it alone).
+    /// Record that the run of `act` reached `phase` (1, 2 or 4; 3 is the rewrite's own, and 5 is the clean-up's own: each is
+    /// written by that alone).
     ///
     /// **The store holds the whole order** (RFC 013 D-11): each phase is recorded only after the one before it, and only
     /// while the act has not ended; [`StoreError::StateChanged`] otherwise. The rewrite is phase 3 and needs phase 2: it
     /// is the one that changes what the store says of the wiki's blocks, and from the moment reads are not paused a
     /// running server would still read the repository the old ids belong to.
     pub fn record_rebuild_phase(&self, act: &str, phase: u8, at: i64) -> Result<()> {
-        if phase == 3 || !(1..=5).contains(&phase) {
+        if phase == 3 || phase == 5 || !(1..=5).contains(&phase) {
             return Err(StoreError::StateChanged);
         }
         self.with(|conn| {
@@ -552,6 +553,7 @@ impl SqliteStore {
                     "INSERT INTO rebuild_ends (act_id, outcome, at) SELECT ?1, ?2, ?3 \
                      WHERE CASE WHEN ?2 = 'finished' \
                        THEN EXISTS (SELECT 1 FROM rebuild_phases WHERE act_id = ?1 AND phase = 5) \
+                        AND (SELECT COUNT(*) FROM rebuild_cleanup WHERE act_id = ?1) = 2 \
                        ELSE NOT EXISTS (SELECT 1 FROM rebuild_phases WHERE act_id = ?1 AND phase = 3) END",
                     params![act, how.as_str(), at],
                 )
@@ -866,9 +868,10 @@ impl SqliteStore {
             // The derived rows go, the wiki's rows of the search index with them. **FTS5's own `secure-delete` is not used**
             // (RM-F9): measured on a store of five wikis and a 177 MB index it made this one statement hold the write lock for
             // 106 seconds, where every other wiki's write fails after five, and it would have changed the index's format
-            // for good. What the delete leaves in the index's segments goes with the merge that
-            // [`SqliteStore::optimize_search_index`] does after this commit, and the file's freed pages are zeroed by
-            // SQLite's own `secure_delete` (set at the top).
+            // for good. **The old segments of the index still hold the removed titles after this delete** (a trigram index keeps
+            // every trigram with its position, so the text can be read back from them): they go with the merge that
+            // [`SqliteStore::clean_up_after_removal`] runs after this commit, and the file's freed pages are zeroed by
+            // SQLite's own `secure_delete` (set at the top). The act is not finished before the merge is recorded.
             derived::drop_wiki(&tx, &rewrite.wiki)?;
 
             tx.execute(
@@ -888,13 +891,14 @@ impl SqliteStore {
         })
     }
 
-    /// **Merge the search index into one segment**, which drops what the rewrite deleted from it: until this has run, the
-    /// index's old segments still hold what the delete left of the removed text (the trigram index holds three-character
-    /// pieces, never the text; the documents' own rows are gone with the rewrite) (RM-F9). One write transaction of its own, run
-    /// after the rewrite commits and before the checkpoint (RFC 013 D-11, phase 5); it holds the store's write lock for as
-    /// long as the merge takes, which grows with **the whole shared index**, not with the wiki: measured at 1.2 seconds
-    /// for 177 MB (five wikis of 2,000 pages). The run says how long it took.
-    pub fn optimize_search_index(&self) -> Result<Duration> {
+    /// **Merge the search index into one segment**, which drops what the rewrite deleted from it. Until it has run, the
+    /// old segments of the index still hold the removed titles and aliases: `search_fts` is a trigram index with every
+    /// trigram kept with its position, so its overlapping trigrams give the folded text back exactly (RM-G2). The segment
+    /// rows the merge frees are zeroed by `secure_delete`, set on this connection, and leave the file at the checkpoint.
+    /// One write transaction of its own, after the rewrite commits: it holds the store's write lock for as long as the merge
+    /// takes, which grows with **the whole shared index**, not with the wiki (1.25 s for 177 MB; RM-T4 measures a store ten
+    /// times that and, if one merge holds the lock past a second, merges in steps).
+    fn optimize_search_index(&self) -> Result<Duration> {
         self.with(|conn| {
             run_pragmas(conn)?;
             let start = Instant::now();
@@ -904,6 +908,80 @@ impl SqliteStore {
             )
             .map_err(backend)?;
             Ok(start.elapsed())
+        })
+    }
+
+    /// **Phase 5, the store's part: the merge of the search index, the checkpoint, and the record of both with their times**
+    /// (RFC 013 D-6, D-11; RM-G2). Needs phase 4 and no end ([`StoreError::StateChanged`] otherwise). A step already
+    /// recorded is not run again, so a run whose checkpoint could not finish (a reader held the log for the whole `wait`) is
+    /// asked again later and only the checkpoint is tried. **Phase 5 is recorded when both steps are**, and
+    /// [`SqliteStore::end_rebuild`] finishes the act only then: a backup taken before the merge would carry the removed titles.
+    pub fn clean_up_after_removal(&self, act: &str, wait: Duration, at: i64) -> Result<CleanUp> {
+        let has_phase = |n: i64| -> Result<bool> {
+            self.with(|conn| {
+                conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM rebuild_phases WHERE act_id = ?1 AND phase = ?2) \
+                     AND NOT EXISTS (SELECT 1 FROM rebuild_ends WHERE act_id = ?1)",
+                    params![act, n],
+                    |r| r.get(0),
+                )
+                .map_err(backend)
+            })
+        };
+        if !has_phase(4)? {
+            return Err(StoreError::StateChanged);
+        }
+        let step = |name: &str| -> Result<Option<i64>> {
+            self.with(|conn| {
+                conn.query_row(
+                    "SELECT millis FROM rebuild_cleanup WHERE act_id = ?1 AND step = ?2",
+                    params![act, name],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(backend)
+            })
+        };
+        let record = |name: &str, took: Duration| -> Result<()> {
+            let millis = i64::try_from(took.as_millis()).unwrap_or(i64::MAX);
+            self.with(|conn| {
+                conn.execute(
+                    "INSERT INTO rebuild_cleanup (act_id, step, millis, at) VALUES (?1, ?2, ?3, ?4)",
+                    params![act, name, millis, at],
+                )
+                .map(|_| ())
+                .map_err(super::proposal::write_refusal)
+            })
+        };
+        let mut merge = step("merge")?;
+        if merge.is_none() {
+            let took = self.optimize_search_index()?;
+            record("merge", took)?;
+            merge = step("merge")?;
+        }
+        let mut checkpoint = step("checkpoint")?;
+        if checkpoint.is_none() {
+            let start = Instant::now();
+            if self.checkpoint_truncate(wait)? {
+                record("checkpoint", start.elapsed())?;
+                checkpoint = step("checkpoint")?;
+            }
+        }
+        let done = merge.is_some() && checkpoint.is_some();
+        if done && !has_phase(5)? {
+            self.with(|conn| {
+                conn.execute(
+                    "INSERT INTO rebuild_phases (act_id, phase, at) VALUES (?1, 5, ?2)",
+                    params![act, at],
+                )
+                .map(|_| ())
+                .map_err(super::proposal::write_refusal)
+            })?;
+        }
+        Ok(CleanUp {
+            merge_millis: merge,
+            checkpoint_millis: checkpoint,
+            done,
         })
     }
 

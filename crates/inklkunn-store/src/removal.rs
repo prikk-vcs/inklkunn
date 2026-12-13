@@ -134,6 +134,17 @@ pub struct RebuildAct {
     pub blocks: Vec<RebuildBlock>,
 }
 
+/// What the store's clean-up of a removal (phase 5) did, and how long each step took: the run's report says them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CleanUp {
+    /// The merge of the search index, in milliseconds; `None` where it has not run.
+    pub merge_millis: Option<i64>,
+    /// The checkpoint, in milliseconds; `None` where readers held the log for the whole wait and it is to be tried again.
+    pub checkpoint_millis: Option<i64>,
+    /// Both are recorded and so is phase 5: the act may be finished.
+    pub done: bool,
+}
+
 /// One block a rebuild will seal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RebuildBlock {

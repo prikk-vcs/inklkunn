@@ -1418,6 +1418,20 @@ BEGIN SELECT RAISE(ABORT, 'rebuild ends are append-only'); END;
 CREATE TRIGGER rebuild_ends_no_replace BEFORE INSERT ON rebuild_ends
 WHEN EXISTS (SELECT 1 FROM rebuild_ends WHERE act_id = NEW.act_id)
 BEGIN SELECT RAISE(ABORT, 'rebuild ends are append-only'); END;
+CREATE TABLE rebuild_cleanup (
+    act_id TEXT NOT NULL REFERENCES rebuild_acts(id),
+    step   TEXT NOT NULL CHECK (step IN ('merge', 'checkpoint')),
+    millis INTEGER NOT NULL CHECK (millis >= 0),
+    at     INTEGER NOT NULL,
+    PRIMARY KEY (act_id, step)
+);
+CREATE TRIGGER rebuild_cleanup_no_update BEFORE UPDATE ON rebuild_cleanup
+BEGIN SELECT RAISE(ABORT, 'rebuild clean-up steps are append-only'); END;
+CREATE TRIGGER rebuild_cleanup_no_delete BEFORE DELETE ON rebuild_cleanup
+BEGIN SELECT RAISE(ABORT, 'rebuild clean-up steps are append-only'); END;
+CREATE TRIGGER rebuild_cleanup_no_replace BEFORE INSERT ON rebuild_cleanup
+WHEN EXISTS (SELECT 1 FROM rebuild_cleanup WHERE act_id = NEW.act_id AND step = NEW.step)
+BEGIN SELECT RAISE(ABORT, 'rebuild clean-up steps are append-only'); END;
 CREATE TABLE block_moves (
     wiki_id   TEXT NOT NULL REFERENCES wikis(id),
     old_block TEXT NOT NULL CHECK (length(old_block) = 64 AND old_block NOT GLOB '*[^0-9a-f]*'),

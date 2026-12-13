@@ -464,6 +464,15 @@ impl World {
         act
     }
 
+    /// Phase 5 of the act (it needs phase 4): the merge and the checkpoint are done and recorded.
+    fn clean_up(&self, act: &str, at: i64) {
+        let done = self
+            .store
+            .clean_up_after_removal(act, Duration::from_secs(10), at)
+            .unwrap();
+        assert!(done.done, "{done:?}");
+    }
+
     /// The act alone: no phase recorded.
     fn record_unpaused(&self, id: &str, blocks: Vec<String>) -> RebuildAct {
         self.record_flagged(id, blocks, &[])
@@ -702,6 +711,7 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         protections: id seq wiki_id at event kind target requirement rung actor actor_rung expires_at of_event appeal_id
         rebuild_acts: id seq wiki_id plan_digest repo_name keys_name created_at
         rebuild_blocks: act_id number no_effect
+        rebuild_cleanup: act_id step millis at
         rebuild_ends: act_id outcome at
         rebuild_phases: act_id phase at
         recovery_act_ends: act_id ending at
@@ -956,9 +966,8 @@ fn a_second_removal_moves_the_map_so_a_lookup_is_one_step() {
         world.store.end_rebuild("act-1", RebuildEnd::Abandoned, 7),
         Err(StoreError::StateChanged)
     );
-    for phase in [4, 5] {
-        world.store.record_rebuild_phase("act-1", phase, 7).unwrap();
-    }
+    world.store.record_rebuild_phase("act-1", 4, 7).unwrap();
+    world.clean_up("act-1", 7);
     world
         .store
         .end_rebuild("act-1", RebuildEnd::Finished, 7)
@@ -1285,8 +1294,12 @@ fn what_the_run_frees_is_gone_from_the_file_and_the_write_ahead_log_after_the_ch
         })
         .collect();
     world.store.rewrite_for_removal(&rewrite, &|| true).unwrap();
-    // The index's old segments still hold what the delete left until the merge, which is its own step after the commit.
-    world.store.optimize_search_index().unwrap();
+    // The index's old segments still hold what the delete left until the merge, which is the store's phase 5 (RM-G2).
+    world.store.record_rebuild_phase("act-1", 4, 7).unwrap();
+    world
+        .store
+        .clean_up_after_removal("act-1", Duration::from_secs(10), 7)
+        .unwrap();
     assert_eq!(
         fts_config(),
         config_before,
@@ -1415,9 +1428,8 @@ fn a_change_with_no_effect_is_dated_by_the_first_removal_that_left_it_so() {
         .store
         .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
         .unwrap();
-    for phase in [4, 5] {
-        world.store.record_rebuild_phase("act-1", phase, 7).unwrap();
-    }
+    world.store.record_rebuild_phase("act-1", 4, 7).unwrap();
+    world.clean_up("act-1", 7);
     world
         .store
         .end_rebuild("act-1", RebuildEnd::Finished, 7)
@@ -1551,7 +1563,12 @@ fn the_phases_are_recorded_in_order_and_the_rewrite_needs_the_pause_of_reads() {
         world.store.end_rebuild("act-1", RebuildEnd::Finished, 8),
         Err(StoreError::StateChanged)
     );
-    phase(5).unwrap();
+    assert_eq!(
+        phase(5),
+        Err(StoreError::StateChanged),
+        "5 is the clean-up's own"
+    );
+    world.clean_up("act-1", 8);
     world
         .store
         .end_rebuild("act-1", RebuildEnd::Finished, 8)
@@ -1800,8 +1817,8 @@ fn measure_the_write_lock_a_removal_holds() {
         t.elapsed()
     );
     // Without it: SQLite's `secure_delete` zeroes what is freed, and one `optimize` merges the segments into one, which
-    // drops what was deleted. (The trigram index holds three-character pieces, so a longer marker is never in it whole: what
-    // this checks is the documents' own rows, which hold the text.)
+    // drops what was deleted. (This marker check is of the documents' own rows; the index's segments are checked with
+    // their trigrams in `the_merge_takes_the_removed_titles_out_of_the_indexs_segments`, RM-G2.)
     let c = Connection::open(&copy).unwrap();
     c.execute_batch("PRAGMA secure_delete = ON;").unwrap();
     let t = Instant::now();
@@ -1899,4 +1916,149 @@ fn the_message_digest_is_sha256_in_lower_hex() {
         inklkunn_store::message_digest(""),
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     );
+}
+
+/// **Phase 5 is the store's** (RM-G2): the merge of the search index and the checkpoint are run and recorded with their
+/// times, and an act is finished only after both; a checkpoint that readers hold back leaves the act unfinished and is tried
+/// again, the merge not run twice.
+#[test]
+fn phase_five_runs_the_merge_and_the_checkpoint_and_finished_needs_both() {
+    let world = World::new("rm-cleanup");
+    world.record("act-1");
+    let wait = Duration::ZERO;
+    // Not before the rewrite's phase 4.
+    assert_eq!(
+        world.store.clean_up_after_removal("act-1", wait, 6),
+        Err(StoreError::StateChanged)
+    );
+    world
+        .store
+        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .unwrap();
+    assert_eq!(
+        world.store.clean_up_after_removal("act-1", wait, 6),
+        Err(StoreError::StateChanged),
+        "phase 4 first"
+    );
+    world.store.record_rebuild_phase("act-1", 4, 6).unwrap();
+    // A reader that began before the merge holds the log: the checkpoint cannot finish, and the act cannot end.
+    let reader = world.raw();
+    reader
+        .execute_batch("BEGIN; SELECT COUNT(*) FROM wikis;")
+        .unwrap();
+    let held = world
+        .store
+        .clean_up_after_removal("act-1", wait, 7)
+        .unwrap();
+    assert!(held.merge_millis.is_some(), "{held:?}");
+    assert_eq!(held.checkpoint_millis, None);
+    assert!(!held.done);
+    assert_eq!(
+        world.store.end_rebuild("act-1", RebuildEnd::Finished, 8),
+        Err(StoreError::StateChanged),
+        "finished needs the clean-up"
+    );
+    // The reader lets go: the checkpoint is run, the merge is not run again, and phase 5 is recorded.
+    reader.execute_batch("COMMIT").unwrap();
+    let done = world
+        .store
+        .clean_up_after_removal("act-1", Duration::from_secs(10), 9)
+        .unwrap();
+    assert!(done.done, "{done:?}");
+    assert_eq!(done.merge_millis, held.merge_millis, "the merge ran once");
+    let conn = world.raw();
+    let steps: Vec<(String, i64)> = conn
+        .prepare("SELECT step, at FROM rebuild_cleanup ORDER BY step")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(
+        steps,
+        vec![("checkpoint".to_owned(), 9), ("merge".to_owned(), 7)]
+    );
+    let again = world
+        .store
+        .clean_up_after_removal("act-1", Duration::from_secs(10), 10)
+        .unwrap();
+    assert_eq!(again, done, "asked again, nothing runs and nothing changes");
+    world
+        .store
+        .end_rebuild("act-1", RebuildEnd::Finished, 10)
+        .unwrap();
+    // An ended act takes no clean-up.
+    assert_eq!(
+        world.store.clean_up_after_removal("act-1", wait, 11),
+        Err(StoreError::StateChanged)
+    );
+}
+
+/// **The merge is shown** (RM-G2): the index is a trigram index that keeps every trigram with its position, so a removed
+/// title is in the index's old segments after the rewrite deleted its rows, and not after the merge.
+#[test]
+fn the_merge_takes_the_removed_titles_out_of_the_indexs_segments() {
+    const TITLE: &str = "qzjxvwkpt";
+    let world = World::new("rm-merge");
+    let conn = world.raw();
+    for (id, wiki, text) in [
+        (1, &world.wiki, TITLE),
+        (2, &world.other, "an ordinary title"),
+    ] {
+        conn.execute(
+            "INSERT INTO search_docs (id, wiki_id, tip, path, kind, text) VALUES (?1, ?2, ?3, 'pages/T.md', 'title', ?4)",
+            rusqlite::params![id, wiki.as_str(), old(900), text],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO search_fts (rowid, folded) VALUES (?1, ?2)",
+            rusqlite::params![id, text],
+        )
+        .unwrap();
+    }
+    let segments_hold = |term: &str| -> bool {
+        let mut statement = conn.prepare("SELECT block FROM search_fts_data").unwrap();
+        let blocks: Vec<Vec<u8>> = statement
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        blocks
+            .iter()
+            .any(|b| b.windows(term.len()).any(|w| w == term.as_bytes()))
+    };
+    assert!(
+        segments_hold("qzj"),
+        "the title is in the index to begin with"
+    );
+    world.record("act-1");
+    world
+        .store
+        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .unwrap();
+    let left = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+    assert_eq!(left("SELECT COUNT(*) FROM search_docs WHERE id = 1"), 0);
+    assert_eq!(
+        left("SELECT COUNT(*) FROM search_docs WHERE id = 2"),
+        1,
+        "another wiki's document stays"
+    );
+    assert!(
+        segments_hold("qzj"),
+        "the old segments still hold the removed title's trigrams after the rewrite"
+    );
+    world.store.record_rebuild_phase("act-1", 4, 7).unwrap();
+    world.clean_up("act-1", 8);
+    assert!(
+        !segments_hold("qzj") && !segments_hold("zjx") && !segments_hold("jxv"),
+        "the merge leaves none of the removed title's trigrams"
+    );
+    let db = world.db();
+    for needle in [TITLE, "qzj"] {
+        assert!(!holds(&db, needle), "{needle} in the file");
+        assert!(
+            !holds(&db.with_extension("sqlite-wal"), needle),
+            "{needle} in the log"
+        );
+    }
 }
