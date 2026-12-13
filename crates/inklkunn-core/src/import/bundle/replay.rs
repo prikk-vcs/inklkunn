@@ -252,7 +252,10 @@ fn title_of(path: &str) -> String {
     path_to_title(path).unwrap_or_else(|| path.to_owned())
 }
 
-/// The kind of author the source says, and the name to show for them (the record's, else the `users.yaml` entry's, else the id).
+/// The kind of author the source says, and the name to show for them (the record's, else its label's, else the `users.yaml`
+/// entry's). **An id is never a name** (RM-F2 ruling, RFC 013 D-4): an author the source gave an id and nothing to call them
+/// by is not named, and the history says so in its own words. This is what an account the source deleted comes to, exported as
+/// its id and kind alone.
 fn author_of(
     revision: &Revision,
     users: &BTreeMap<String, (String, String)>,
@@ -263,8 +266,7 @@ fn author_of(
         .name
         .clone()
         .or_else(|| a.label.clone())
-        .or_else(|| listed.map(|(n, _)| n.clone()))
-        .or_else(|| a.id.clone())?;
+        .or_else(|| listed.map(|(n, _)| n.clone()))?;
     let kind = match a.kind.as_deref().or(listed.map(|(_, k)| k.as_str())) {
         Some("person") => SourceAuthorKind::Person,
         Some("bot") => SourceAuthorKind::Bot,
@@ -1026,3 +1028,6 @@ fn keep_report(layout: &RootLayout, id: &WikiId, text: &str) -> Result<(), Strin
         .and_then(|()| file.sync_all())
         .map_err(|e| format!("the report could not be kept ({})", e.kind()))
 }
+
+#[cfg(test)]
+mod tests;
