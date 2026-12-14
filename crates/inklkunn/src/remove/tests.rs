@@ -279,6 +279,55 @@ mod real {
         assert_ne!(code, 0);
     }
 
+    /// The gate in front of prikk (`serve`'s): a wiki whose store generation a removal raised is **forgotten once** (what the server
+    /// held of it in memory is of a repository that is gone), and a wiki with a marker beside it is not read at all.
+    #[test]
+    fn the_serve_gate_forgets_a_wiki_once_when_a_removal_raises_its_generation_and_pauses_reads_while_a_marker_stands()
+     {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use crate::serve::removal_gate::RemovalGate;
+
+        let Some(w) = world("rm-gate") else { return };
+        let (act, _) = hidden(&w);
+        let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+        let repo = w.layout().repo_dir(&record.id);
+        let second = Arc::new(inklkunn_store::SqliteStore::open(&w.settings.store_path()).unwrap());
+        let gate = RemovalGate::new(Arc::new(w.storage.clone()), second);
+        let forgotten = Arc::new(AtomicUsize::new(0));
+        let counted = forgotten.clone();
+        gate.on_raised(Box::new(move |_| {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }));
+        // The server looks first: nothing was raised.
+        gate.views(&repo).unwrap();
+        gate.views(&repo).unwrap();
+        assert_eq!(forgotten.load(Ordering::SeqCst), 0);
+        // A removal runs; the next call forgets the wiki, and only the next.
+        let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+        let token = token_of(&plan);
+        let (status, out, err) = w.cli(&[
+            "wiki",
+            "remove",
+            "notes",
+            "--act",
+            &act,
+            "--plan-digest",
+            &token,
+        ]);
+        assert_eq!(status, 0, "{out}{err}");
+        gate.views(&repo).unwrap();
+        gate.views(&repo).unwrap();
+        assert_eq!(forgotten.load(Ordering::SeqCst), 1, "forgotten once");
+        // A marker beside the wiki: the call does not reach prikk.
+        let marker = w.layout().removal_marker(&record.id);
+        std::fs::write(&marker, b"x").unwrap();
+        assert!(gate.views(&repo).is_err(), "a read pauses under a marker");
+        std::fs::remove_file(&marker).unwrap();
+        gate.views(&repo).unwrap();
+    }
+
     use crate::remove::run::KILL_AT;
 
     /// What the wiki's directory holds besides the live repository.

@@ -539,6 +539,40 @@ fn a_block_no_record_explains_refuses_and_names_the_way_forward() {
     );
 }
 
+/// A revision whose operation names no path (a node id only) cannot be read for what it wrote, so it is **not counted as clear**:
+/// the plan refuses, says the history cannot be read whole, and plans nothing.
+#[test]
+fn a_revision_that_names_no_path_is_not_counted_as_clear() {
+    let r = rig();
+    let mut history = history();
+    // B3 now has an edit whose path is a node id only.
+    if let Some((_, change)) = history.last_mut() {
+        for patch in &mut change.patches {
+            for operation in &mut patch.operations {
+                for path in &mut operation.paths {
+                    path.unresolved_node_id = Some("node-1".to_owned());
+                    path.path = None;
+                }
+            }
+        }
+    }
+    let stand = Stand::new(Default::default(), history)
+        .giving(B1, "pages/Two.md", SECRET)
+        .giving(
+            B3,
+            "pages/Two.md",
+            "---\ntitle: Two\nid: p2\n---\n\nThe harbour opens at six.\n",
+        );
+    let act = hide(&r, page(B1), ALL);
+    let p = plain(&r, &stand, &[&act]);
+    assert!(
+        matches!(p.refusals.as_slice(), [Refusal::HistoryUnreadable(_)]),
+        "{:?}",
+        p.refusals
+    );
+    assert!(!p.is_runnable() && p.rebuild.is_none());
+}
+
 /// A repository that also holds history received from another wiki.
 struct WithRemote(Stand);
 
