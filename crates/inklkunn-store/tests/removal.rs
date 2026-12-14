@@ -2049,6 +2049,127 @@ fn measure_the_write_lock_a_removal_holds() {
     println!("the whole rewrite, write lock held: {:?}", t.elapsed());
 }
 
+/// **A measurement, not a test** (RM-H9; run with `--ignored --nocapture`): how long phase 3's transaction holds the store's write lock
+/// for a wiki of `INKLKUNN_MEASURE_CHANGES` changes (default 3,000, the wiki RM-T0 measured a rebuild of) in two views, beside four other
+/// wikis of the same size. The store holds, for each change of the removed wiki: its act's record (a message of 300 bytes, two states),
+/// a row in `block_seen`, two in `write_blocks`, one in `path_writes`, a derived page (3 KB) and a search document of 2 KB with its
+/// index entry. The rows other tables hold for a change (acceptances, intents and the rest) are counted in the plan's digest and are a
+/// small share of these. No prikk is called in the transaction (RM-H9): this is all there is of the time.
+#[test]
+#[ignore = "a measurement: cargo test -p inklkunn-store --test removal measure_phase_three -- --ignored --nocapture"]
+fn measure_phase_three_the_write_lock_on_a_wiki_of_three_thousand_changes() {
+    use std::time::Instant;
+    let changes: u64 = std::env::var("INKLKUNN_MEASURE_CHANGES")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(3_000);
+    let dir = temp("rm-measure-3");
+    let db = dir.0.join("store.sqlite");
+    let store = SqliteStore::open(&db).unwrap();
+    let ids: Vec<WikiId> = (0..5)
+        .map(|n| wiki(&store, &format!("measured-{n}")).id)
+        .collect();
+    let target = ids.first().unwrap().clone();
+    let conn = Connection::open(&db).unwrap();
+    conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;")
+        .unwrap();
+    let body = "word ".repeat(400);
+    let html = "<p>x</p>".repeat(400);
+    let start = Instant::now();
+    conn.execute_batch("BEGIN").unwrap();
+    for wiki in &ids {
+        for n in 1..=changes {
+            let block = old(n);
+            let tip = old(changes);
+            conn.execute(
+                "INSERT INTO block_seen (wiki_id, block_id, seen_at) VALUES (?1, ?2, 1)",
+                rusqlite::params![wiki.as_str(), block],
+            )
+            .unwrap();
+            for view in ["heads/main", "heads/side"] {
+                conn.execute(
+                    "INSERT INTO write_blocks (wiki_id, view, number, block_id) VALUES (?1, ?2, ?3, ?4)",
+                    rusqlite::params![wiki.as_str(), view, i64::try_from(n).unwrap(), block],
+                )
+                .unwrap();
+            }
+            conn.execute(
+                "INSERT INTO path_writes (wiki_id, view, path, number, kind) VALUES (?1, 'heads/main', ?2, ?3, 'wrote')",
+                rusqlite::params![wiki.as_str(), format!("pages/P{n}.md"), i64::try_from(n).unwrap()],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO derived_pages (wiki_id, tip, path, lang, presentation, html, meta, links, toc, computed_at) VALUES (?1, ?2, ?3, 'en', 'p', ?4, '{}', '[]', '[]', 1)",
+                rusqlite::params![wiki.as_str(), tip, format!("pages/P{n}.md"), html],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO search_docs (wiki_id, tip, path, kind, text) VALUES (?1, ?2, ?3, 'body', ?4)",
+                rusqlite::params![wiki.as_str(), tip, format!("pages/P{n}.md"), body],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO search_fts (rowid, folded) VALUES (?1, ?2)",
+                rusqlite::params![conn.last_insert_rowid(), body],
+            )
+            .unwrap();
+        }
+    }
+    conn.execute_batch("COMMIT").unwrap();
+    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
+    println!(
+        "built 5 wikis x {changes} changes in {:?}; the file is {} MB",
+        start.elapsed(),
+        std::fs::metadata(&db).map_or(0, |m| m.len()) / 1_000_000
+    );
+    let act = RebuildAct {
+        id: "act-measure-3".to_owned(),
+        wiki: target.clone(),
+        plan_digest: DIGEST.to_owned(),
+        repo_name: "r".to_owned(),
+        keys_name: "k".to_owned(),
+        created_at: 1,
+        blocks: (1..=changes)
+            .map(|n| RebuildBlock {
+                old_block: old(n),
+                states: states_at(&old(n)),
+                message: "m".repeat(300),
+                change_digest: DIGEST.to_owned(),
+                no_effect: false,
+            })
+            .collect(),
+    };
+    store.record_rebuild(&act).unwrap();
+    store.record_rebuild_phase("act-measure-3", 1, 1).unwrap();
+    store.record_rebuild_phase("act-measure-3", 2, 1).unwrap();
+    let rewrite = Rewrite {
+        wiki: target,
+        act: "act-measure-3".to_owned(),
+        plan_digest: DIGEST.to_owned(),
+        blocks: (1..=changes).map(|n| (old(n), new(n))).collect(),
+        states: (1..=changes)
+            .flat_map(|n| {
+                [
+                    (state_of(&old(n)), state_of(&new(n))),
+                    (side_state_of(&old(n)), side_state_of(&new(n))),
+                ]
+            })
+            .collect(),
+        redactions: Vec::new(),
+        contents: Vec::new(),
+        was: Vec::new(),
+        hides: Vec::new(),
+        at: 2,
+    };
+    let t = Instant::now();
+    let changed = store.rewrite_for_removal(&rewrite).unwrap();
+    println!(
+        "phase 3, the whole rewrite of {changes} changes ({changed} rows changed), write lock held: {:?}",
+        t.elapsed()
+    );
+}
+
 /// **A measurement, not a test** (RM-T4 phase 5, handoff RM-G2: "on a store ten times RM-F9's"): the clean-up after a removal on a
 /// store of `INKLKUNN_MEASURE_WIKIS` wikis (default 50, ten times RM-F9's five) of 2,000 pages of 300 words, with the real
 /// `clean_up_after_removal`: how long the merge and the checkpoint take, and what the merge costs **in short steps** on a copy
