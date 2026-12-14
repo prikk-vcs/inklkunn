@@ -105,6 +105,12 @@ pub enum SignerError {
         /// The process that holds the lock, when it could be read (a courtesy for the operator).
         holder: Option<u32>,
     },
+    /// **A permanent removal has this wiki** (RFC 013 D-11): its marker stands. Nothing was done; the wiki takes no change until the
+    /// removal is finished.
+    Removing {
+        /// The wiki.
+        wiki: String,
+    },
     /// The call was stopped by its memory ceiling (`RLIMIT_DATA`; threat model C-9a). **Not a refusal and not a
     /// failed check**: nothing is wrong with what was asked, the call needed more memory than its ceiling
     /// allowed. Where the repository is depends on the step the caller was at.
@@ -189,6 +195,10 @@ impl std::fmt::Display for SignerError {
             SignerError::TrustChainDamaged(m) => {
                 write!(f, "prikk says the repository is damaged: {m}")
             }
+            SignerError::Removing { wiki } => write!(
+                f,
+                "wiki {wiki} is under maintenance (a permanent removal); nothing was done, try again when it is finished"
+            ),
             SignerError::Busy { wiki, holder } => match holder {
                 Some(pid) => write!(
                     f,

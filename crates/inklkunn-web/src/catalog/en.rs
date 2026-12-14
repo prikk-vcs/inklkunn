@@ -1071,6 +1071,10 @@ pub const CATALOG: &[Entry] = &[
         "Send it again after the time Retry-After gives.",
     ),
     msg(
+        "problem.maintenance.detail",
+        "This wiki is under maintenance; try again later. Nothing was done.",
+    ),
+    msg(
         "problem.backup.detail",
         "This wiki is being backed up; try again in a moment. Nothing was done.",
     ),
@@ -1335,6 +1339,7 @@ pub const CATALOG: &[Entry] = &[
     msg("outcome.not_allowed", "Not allowed"),
     msg("outcome.busy", "The wiki is busy"),
     msg("outcome.backup", "This wiki is being backed up"),
+    msg("outcome.maintenance", "This wiki is under maintenance"),
     msg(
         "outcome.keys_missing",
         "This wiki cannot take changes until the person who runs it restores its keys",
@@ -1362,6 +1367,10 @@ pub const CATALOG: &[Entry] = &[
         "outcome_note.busy_depth",
         "One acceptance is waiting ahead of yours.",
         "{count} acceptances are waiting ahead of yours.",
+    ),
+    msg(
+        "outcome_note.maintenance",
+        "Nothing was changed. The person who runs this wiki is removing content from it for good, which takes some minutes; send the change again when it is done.",
     ),
     msg(
         "outcome_note.backup",

@@ -1148,6 +1148,10 @@ pub const CATALOG: &[Entry] = &[
         "Retry-After が示す時間のあとで、もう一度送ってください。",
     ),
     msg(
+        "problem.maintenance.detail",
+        "この Wiki はメンテナンス中です。しばらくしてからもう一度お試しください。何も行われていません。",
+    ),
+    msg(
         "problem.backup.detail",
         "この Wiki はバックアップ中です。しばらくしてからもう一度お試しください。何も行われていません。",
     ),
@@ -1418,6 +1422,7 @@ pub const CATALOG: &[Entry] = &[
     msg("outcome.not_allowed", "許可されていません"),
     msg("outcome.busy", "Wiki は混み合っています"),
     msg("outcome.backup", "この Wiki はバックアップ中です"),
+    msg("outcome.maintenance", "この Wiki はメンテナンス中です"),
     msg(
         "outcome.keys_missing",
         "この Wiki は、運営している人が鍵を復元するまで、変更を受け付けられません",
@@ -1441,6 +1446,10 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "outcome_note.busy_depth",
         "あなたの前に {count} 件の受け入れが待っています。",
+    ),
+    msg(
+        "outcome_note.maintenance",
+        "何も変更していません。この Wiki を運営している人が内容を完全に削除しています。数分かかります。終わってから、もう一度送信してください。",
     ),
     msg(
         "outcome_note.backup",

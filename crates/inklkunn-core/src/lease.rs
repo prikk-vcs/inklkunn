@@ -168,6 +168,12 @@ pub enum BusyWhy {
         /// The recorded holder.
         holder: Option<u32>,
     },
+    /// **A permanent removal has the wiki** (RFC 013 D-11): its marker stands, or its lock's record says so. Refused at once (a
+    /// removal takes the wiki for minutes, never a wait), with *this wiki is under maintenance*.
+    Removing {
+        /// The recorded holder, when there is one.
+        holder: Option<u32>,
+    },
     /// **A backup holds the wiki** (RFC 012 D-1): its lock's record says so. The act is refused with *this wiki is being backed up*,
     /// never a general busy; a backup holds a wiki for the time it takes to copy it locally and no longer.
     BackedUp {
@@ -393,6 +399,10 @@ impl WikiLeases {
                     Err(LeaseRefusal::BackedUp { holder }) => {
                         other_process = Some(Holder::Backup(holder));
                     }
+                    Err(LeaseRefusal::Removing { holder }) => {
+                        self.leave(wiki, ticket);
+                        return Err(self.busy_now(wiki, BusyWhy::Removing { holder }));
+                    }
                     // An act of this process that took the lock without the queue (a key act).
                     Err(LeaseRefusal::ThisProcess) => other_process = None,
                 }
@@ -469,6 +479,9 @@ impl WikiLeases {
                     }
                     LeaseRefusal::BackedUp { holder } => {
                         self.busy_now(wiki, BusyWhy::BackedUp { holder })
+                    }
+                    LeaseRefusal::Removing { holder } => {
+                        self.busy_now(wiki, BusyWhy::Removing { holder })
                     }
                     LeaseRefusal::ThisProcess => self.busy_now(wiki, BusyWhy::Waited),
                 })

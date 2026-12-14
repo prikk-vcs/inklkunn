@@ -130,6 +130,11 @@ pub enum AcceptOutcome {
         /// What `Retry-After` says.
         retry_after: u64,
     },
+    /// *This wiki is under maintenance* (RFC 013 D-11): a permanent removal has it. Never the general busy.
+    Maintenance {
+        /// What `Retry-After` says.
+        retry_after: u64,
+    },
     /// *This wiki cannot take changes until the person who runs it restores its keys* (RFC 012 D-6): the wiki's key records are missing.
     KeysMissing,
     /// *The wiki needs recovery.*
@@ -214,6 +219,11 @@ pub(crate) fn outcome_of(
         Err(AcceptFailure::Busy(busy)) if matches!(busy.why, BusyWhy::BackedUp { .. }) => {
             AcceptOutcome::BackedUp {
                 retry_after: busy.estimate.as_secs().clamp(1, LONGEST_WAIT),
+            }
+        }
+        Err(AcceptFailure::Busy(busy)) if matches!(busy.why, BusyWhy::Removing { .. }) => {
+            AcceptOutcome::Maintenance {
+                retry_after: busy.estimate.as_secs().clamp(60, LONGEST_WAIT.max(60)),
             }
         }
         Err(AcceptFailure::Busy(busy)) => AcceptOutcome::Busy {
@@ -370,6 +380,11 @@ pub fn render_accept_outcome(
             Key::OutcomeBackup,
             vec![t.get(Key::OutcomeNoteBackup)],
         ),
+        AcceptOutcome::Maintenance { .. } => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Key::OutcomeMaintenance,
+            vec![t.get(Key::OutcomeNoteMaintenance)],
+        ),
         AcceptOutcome::KeysMissing => (
             StatusCode::SERVICE_UNAVAILABLE,
             Key::OutcomeKeysMissing,
@@ -501,7 +516,9 @@ pub fn render_accept_outcome(
     }
     let response = notice(page, wiki, status, heading, paragraphs, choices, None);
     match outcome {
-        AcceptOutcome::Busy { retry_after, .. } | AcceptOutcome::BackedUp { retry_after } => {
+        AcceptOutcome::Busy { retry_after, .. }
+        | AcceptOutcome::BackedUp { retry_after }
+        | AcceptOutcome::Maintenance { retry_after } => {
             retry_after_secs(response, *retry_after)
         }
         AcceptOutcome::NeedsRecovery

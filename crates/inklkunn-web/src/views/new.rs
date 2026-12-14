@@ -63,6 +63,8 @@ pub enum ViewOutcome {
     },
     /// A backup holds the wiki (RFC 012 D-1): *this wiki is being backed up*. Never the general busy.
     BackedUp,
+    /// *This wiki is under maintenance* (RFC 013 D-11).
+    Maintenance,
     /// The wiki's key records are missing (RFC 012 D-6): *this wiki cannot take changes until the person who runs it restores its keys*.
     KeysMissing,
     /// A change to the wiki's keys is not finished.
@@ -112,6 +114,11 @@ pub fn render_view_outcome(page: &Page, wiki: &WikiRecord, outcome: &ViewOutcome
             StatusCode::SERVICE_UNAVAILABLE,
             Key::OutcomeBackup,
             vec![t.get(Key::OutcomeNoteBackup)],
+        ),
+        ViewOutcome::Maintenance => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Key::OutcomeMaintenance,
+            vec![t.get(Key::OutcomeNoteMaintenance)],
         ),
         ViewOutcome::KeysMissing => (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -170,6 +177,7 @@ pub fn render_view_outcome(page: &Page, wiki: &WikiRecord, outcome: &ViewOutcome
     match outcome {
         ViewOutcome::Busy
         | ViewOutcome::BackedUp
+        | ViewOutcome::Maintenance
         | ViewOutcome::NeedsRecovery
         | ViewOutcome::Unavailable
         | ViewOutcome::SigningNotConfigured => with_retry_after(response),
@@ -564,6 +572,9 @@ fn ended(
         ViewFailure::TooMany { bound } => outcome(ViewOutcome::TooMany { bound: *bound }),
         ViewFailure::Busy(busy) if matches!(busy.why, BusyWhy::BackedUp { .. }) => {
             outcome(ViewOutcome::BackedUp)
+        }
+        ViewFailure::Busy(busy) if matches!(busy.why, BusyWhy::Removing { .. }) => {
+            outcome(ViewOutcome::Maintenance)
         }
         ViewFailure::Busy(_) => outcome(ViewOutcome::Busy),
         ViewFailure::KeysMissing => {

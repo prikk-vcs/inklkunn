@@ -262,6 +262,13 @@ pub(crate) fn acceptance_problem(failure: AcceptFailure, log: &dyn Fn(Line)) -> 
                 .detailed(Key::ProblemBackupDetail)
                 .retry_after(busy.estimate.as_secs().max(1))
         }
+        // A permanent removal holds the wiki (RFC 013 D-11): the code is `busy`, the reason and the sentence say it is maintenance.
+        AcceptFailure::Busy(busy) if matches!(busy.why, BusyWhy::Removing { .. }) => {
+            Problem::new(Code::Busy)
+                .named("reason", "maintenance")
+                .detailed(Key::ProblemMaintenanceDetail)
+                .retry_after(busy.estimate.as_secs().max(60))
+        }
         AcceptFailure::Busy(busy) => Problem::new(Code::Busy)
             .member("waiting", json!(busy.depth))
             .said("waiting", busy.depth)

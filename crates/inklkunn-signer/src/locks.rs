@@ -171,6 +171,11 @@ impl WikiLocks {
                 borrowed: true,
             });
         }
+        if std::fs::symlink_metadata(root.removal_marker(wiki)).is_ok() {
+            return Err(SignerError::Removing {
+                wiki: wiki.to_string(),
+            });
+        }
         self.enter(wiki);
         match flock::exclusive_within(&root.lock_file(wiki), LOCK_GRACE) {
             Ok(Acquired::Held(file)) => Ok(WriteGuard {

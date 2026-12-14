@@ -54,6 +54,12 @@ pub enum LeaseRefusal {
         /// The recorded holder.
         holder: Option<u32>,
     },
+    /// **A permanent removal has the wiki** (RFC 013 D-11): either its marker stands, or the lock's record says its holder is the
+    /// removal. The refusal says *this wiki is under maintenance*, never a general busy. `holder` is the process id it recorded.
+    Removing {
+        /// The recorded holder, when it could be read.
+        holder: Option<u32>,
+    },
     /// The lock could not be taken at all (the lock file's directory is missing or unwritable). The text is
     /// for operators.
     Unavailable(String),
@@ -102,6 +108,13 @@ impl WriteLeases {
         wiki: &WikiId,
         label: Option<&str>,
     ) -> Result<WriteLease, LeaseRefusal> {
+        // The marker is the removal's, and stands from before the store's rewrite to after its checkpoint: while it does, no write
+        // to the wiki is taken, whoever holds the lock (a run that was killed holds none).
+        if label != Some(flock::REMOVAL_LABEL)
+            && std::fs::symlink_metadata(self.root.removal_marker(wiki)).is_ok()
+        {
+            return Err(LeaseRefusal::Removing { holder: None });
+        }
         let Some(generation) = self.locks.try_enter(wiki) else {
             return Err(LeaseRefusal::ThisProcess);
         };
@@ -115,8 +128,11 @@ impl WriteLeases {
             }),
             Ok(Acquired::Busy { holder }) => {
                 self.locks.leave(wiki);
-                if flock::recorded_label(&path).as_deref() == Some(flock::BACKUP_LABEL) {
+                let recorded = flock::recorded_label(&path);
+                if recorded.as_deref() == Some(flock::BACKUP_LABEL) {
                     Err(LeaseRefusal::BackedUp { holder })
+                } else if recorded.as_deref() == Some(flock::REMOVAL_LABEL) {
+                    Err(LeaseRefusal::Removing { holder })
                 } else {
                     Err(LeaseRefusal::OtherProcess { holder })
                 }

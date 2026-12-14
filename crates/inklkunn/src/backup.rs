@@ -627,6 +627,7 @@ fn holder_words(refusal: &LeaseRefusal, store: &Path, wiki: &WikiFact) -> String
         LeaseRefusal::OtherProcess { holder: Some(pid) } => format!("process {pid}"),
         LeaseRefusal::OtherProcess { holder: None } => "another process".to_owned(),
         LeaseRefusal::ThisProcess => "another act of this process".to_owned(),
+        LeaseRefusal::Removing { .. } => "a permanent removal".to_owned(),
         LeaseRefusal::Unavailable(why) => return why.clone(),
     };
     // The record the holder left in the store (a witness, not the lock): who it says it is and what it holds the wiki for.
@@ -652,6 +653,13 @@ fn take_lease(
             Err(LeaseRefusal::Unavailable(why)) => {
                 return Err(format!(
                     "wiki `{}` ({}): {why}; nothing was backed up",
+                    wiki.slug, wiki.id
+                ));
+            }
+            // A removal takes the wiki for minutes and its marker for longer: no wait, and no copy of a wiki in the middle of one.
+            Err(LeaseRefusal::Removing { .. }) => {
+                return Err(format!(
+                    "wiki `{}` ({}) is under a permanent removal (`inklkunn wiki remove`); it is not backed up until the removal is finished, and nothing was backed up",
                     wiki.slug, wiki.id
                 ));
             }
