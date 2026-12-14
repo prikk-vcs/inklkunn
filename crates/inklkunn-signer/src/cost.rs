@@ -30,6 +30,11 @@
 //! only): it appends one signed record to the ref log, the primitive `branch create` ends in, and ran under
 //! `RLIMIT_DATA` of 256 KiB, the smallest probe. It takes `branch create`'s flat rule and is not measured on the
 //! larger stores.
+//!
+//! **`branch close`** (RFC 013 D-4, the rebuild's closes; measured 2026-12-14 on the floor, prikk 0.54.0, by the same method,
+//! a fresh copy per probe): 256 KiB or less (the smallest probe) on a small store, **4.4 MiB on 10,000 pages** (a 7 MiB store
+//! of one change). It takes `branch create`'s flat rule, 16 MiB (a ceiling of 24 MiB), which is more than three times the largest
+//! need measured.
 
 use std::path::Path;
 
