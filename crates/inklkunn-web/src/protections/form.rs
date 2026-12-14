@@ -45,6 +45,8 @@ enum Outcome {
     NotKept,
     /// The records could not be used; nothing was changed.
     Unavailable,
+    /// A permanent removal of the wiki is under way (RFC 013 D-11); nothing was recorded.
+    Maintenance,
 }
 
 fn outcome_page(page: &Page, ctx: &Ctx, outcome: &Outcome) -> Response {
@@ -65,6 +67,11 @@ fn outcome_page(page: &Page, ctx: &Ctx, outcome: &Outcome) -> Response {
             Key::OutcomeUnavailable,
             Key::ProtectUnavailable,
         ),
+        Outcome::Maintenance => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Key::OutcomeMaintenance,
+            Key::OutcomeNoteMaintenance,
+        ),
     };
     let response = notice(
         page,
@@ -79,7 +86,7 @@ fn outcome_page(page: &Page, ctx: &Ctx, outcome: &Outcome) -> Response {
         None,
     );
     match outcome {
-        Outcome::Unavailable => with_retry_after(response),
+        Outcome::Unavailable | Outcome::Maintenance => with_retry_after(response),
         Outcome::NotAllowed | Outcome::NotKept => response,
     }
 }
@@ -542,6 +549,7 @@ fn act_on(page: &Page, ctx: &Ctx, typed: &Typed, act: &str) -> Response {
             vec![t.get(Key::ProtectProblemChanged)],
             StatusCode::CONFLICT,
         ),
+        Err(ProtectError::Maintenance) => outcome_page(page, ctx, &Outcome::Maintenance),
         Err(ProtectError::Store(why)) => {
             let _ = &why;
             ctx.log(Line::warn(event::PROTECTION_NOT_RECORDED));

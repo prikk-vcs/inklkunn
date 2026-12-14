@@ -14,9 +14,9 @@ use inklkunn_store::removal::{
 };
 use inklkunn_store::sqlite::{MIGRATIONS, REMOVAL_VERSION, SCHEMA_VERSION};
 use inklkunn_store::{
-    AccountId, Base, ContentRedaction, FileChange, GovernanceStore, HiddenItemKind, REMOVED_TEXT,
-    RebuildAct, RebuildBlock, RebuildEnd, RebuildState, Redaction, RemovalStore, RevisionContent,
-    Rewrite, SqliteStore, StoreError, WikiId, hidden_parts,
+    AccountId, Base, BaseMove, ContentRedaction, FileChange, GovernanceStore, HiddenItemKind,
+    REMOVED_TEXT, RebuildAct, RebuildBlock, RebuildEnd, RebuildState, Redaction, RemovalStore,
+    RevisionContent, Rewrite, SqliteStore, StoreError, WikiId, hidden_parts,
 };
 use rusqlite::Connection;
 use rusqlite::types::Value;
@@ -138,6 +138,19 @@ struct World {
 impl World {
     fn db(&self) -> std::path::PathBuf {
         self.dir.0.join("store.sqlite")
+    }
+
+    /// A connection for **planting** rows after the act is recorded: the store's guard (RM-H12) refuses a write to a wiki under a
+    /// removal, and the test's own row in the bypass table lets this connection's writes through (the removal's own rewrite lists
+    /// the wiki, and deletes only its own row).
+    fn raw_planting(&self) -> Connection {
+        let conn = self.raw();
+        conn.execute(
+            "INSERT INTO removal_bypass (wiki_id) VALUES ('test-planting')",
+            [],
+        )
+        .unwrap();
+        conn
     }
 
     fn raw(&self) -> Connection {
@@ -733,6 +746,8 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         appeals: id seq wiki_id at action_kind action_id action_actor appellant status decided_at decided_by overturn_id decided_rung
         audit_log: seq at principal action resource outcome
         block_moves: wiki_id act_id
+        removal_bypass: wiki_id
+        state_moves: wiki_id act_id
         block_seen: wiki_id seen_at
         change_claims: acceptance_id claim how
         claim_comments: id wiki_id claim_id seq author parent created_at
@@ -785,6 +800,7 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         acceptance_results: patch_id
         audit_log: detail
         block_moves: old_block new_block
+        state_moves: old_state new_state
         recovery_acts: plan
         rebuild_blocks: old_block
         rebuild_states: old_state
@@ -984,15 +1000,28 @@ fn a_rewrite_moves_every_block_id_keeps_the_triggers_and_leaves_an_unnamed_hide_
         )) && listed.contains(&("proposal_revisions".to_owned(), "proposal-a/1".to_owned())),
         "{listed:?}"
     );
-    // The store is append-only again.
-    for sql in [
-        "UPDATE tombstones SET note = 'x'",
-        "DELETE FROM proposal_revisions",
-        "UPDATE block_moves SET new_block = old_block",
-        "UPDATE redactions SET row_key = 'x'",
+    // The store is append-only again; and while the act is open the guard of the wiki answers first for the wiki's own tables (RM-H12).
+    for (sql, says) in [
+        // (Which of the two triggers SQLite runs first is not defined; either one refuses.)
+        (
+            "UPDATE tombstones SET note = 'x'",
+            "append-only|permanent removal",
+        ),
+        (
+            "DELETE FROM proposal_revisions",
+            "append-only|permanent removal",
+        ),
+        (
+            "UPDATE block_moves SET new_block = old_block",
+            "append-only",
+        ),
+        ("UPDATE redactions SET row_key = 'x'", "append-only"),
     ] {
         let e = conn.execute(sql, []).unwrap_err();
-        assert!(e.to_string().contains("append-only"), "{sql}: {e}");
+        assert!(
+            says.split('|').any(|w| e.to_string().contains(w)),
+            "{sql}: {e}"
+        );
     }
     // A rewrite happens once.
     assert_eq!(
@@ -1037,6 +1066,59 @@ fn a_second_removal_moves_the_map_so_a_lookup_is_one_step() {
         Some(newer(4))
     );
     assert_eq!(world.store.removal_generation(&world.wiki).unwrap(), 2);
+    // A base a client sent before either removal: moved to the newest ids in one step, whichever removal it predates; a pair that
+    // names one of the two and not the other is refused; one of no replaced history is kept (RM-H12).
+    let base_of = |state: String, block: String| Base {
+        state_id: state,
+        block_id: block,
+    };
+    for (state, block) in [
+        (state_of(&old(4)), old(4)),
+        (state_of(&new(4)), new(4)),
+        (side_state_of(&old(4)), old(4)),
+    ] {
+        let moved = world
+            .store
+            .moved_base(&world.wiki, &base_of(state.clone(), block))
+            .unwrap();
+        let expected = if state == side_state_of(&old(4)) {
+            side_state_of(&newer(4))
+        } else {
+            state_of(&newer(4))
+        };
+        assert_eq!(moved, BaseMove::Moved(base_of(expected, newer(4))));
+    }
+    assert_eq!(
+        world
+            .store
+            .moved_base(&world.wiki, &base_of(state_of(&old(4)), new(5)))
+            .unwrap(),
+        BaseMove::Moved(base_of(state_of(&newer(4)), newer(5))),
+        "a pair that is not one block's is moved id by id, as the stored drafts' are checked by the rewrite"
+    );
+    assert_eq!(
+        world
+            .store
+            .moved_base(&world.wiki, &base_of(state_of(&newer(4)), old(4)))
+            .unwrap(),
+        BaseMove::Refused,
+        "the present state beside a replaced block is a pair no view had"
+    );
+    assert_eq!(
+        world
+            .store
+            .moved_base(&world.wiki, &base_of(state_of(&newer(4)), newer(4)))
+            .unwrap(),
+        BaseMove::Kept
+    );
+    // Another wiki is not touched by this wiki's maps.
+    assert_eq!(
+        world
+            .store
+            .moved_base(&world.other, &base_of(state_of(&old(4)), old(4)))
+            .unwrap(),
+        BaseMove::Kept
+    );
 }
 
 #[test]
@@ -1388,7 +1470,7 @@ fn the_checkpoint_says_it_did_not_finish_while_a_reader_holds_the_log() {
             for n in 0..8 {
                 let start = std::time::Instant::now();
                 writer
-                    .execute("UPDATE proposals SET updated_at = ?1", [n])
+                    .execute("UPDATE accounts SET created_at = ?1", [n])
                     .unwrap();
                 slowest = slowest.max(start.elapsed());
                 std::thread::sleep(Duration::from_millis(200));
@@ -1648,7 +1730,7 @@ fn an_id_the_act_does_not_move_is_refused_and_the_states_are_the_acts_own() {
     let refused_with = |tag: &str, plant: &dyn Fn(&World, &Connection), why: &str| {
         let world = World::new(tag);
         world.record("act-1");
-        let conn = world.raw();
+        let conn = world.raw_planting();
         plant(&world, &conn);
         let (cells, objects) = (rows(&conn), schema(&conn));
         let e = world
@@ -2318,7 +2400,7 @@ fn a_draft_on_a_child_view_based_on_a_shared_block_moves_with_the_state_of_its_o
     // The child view's state beside the shared block.
     let world = World::new("rm-child-view");
     world.record("act-1");
-    let conn = world.raw();
+    let conn = world.raw_planting();
     conn.execute(
         "UPDATE proposal_drafts SET content = ?1",
         [based_on(side_state_of(&old(17)), &old(17))],
@@ -2343,7 +2425,7 @@ fn a_draft_on_a_child_view_based_on_a_shared_block_moves_with_the_state_of_its_o
     // A state beside a block that is not its own: refused, and nothing changes.
     let world = World::new("rm-child-mismatch");
     world.record("act-1");
-    let conn = world.raw();
+    let conn = world.raw_planting();
     conn.execute(
         "UPDATE proposal_drafts SET content = ?1",
         [based_on(side_state_of(&old(2)), &old(17))],

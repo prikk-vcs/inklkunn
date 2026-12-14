@@ -132,3 +132,24 @@ fn the_refusal_for_a_file_on_too_many_pages_names_the_graphs_own_bound_in_both_l
         );
     }
 }
+
+/// A write the store refused because a permanent removal of the wiki is under way is the maintenance sentence, not *unavailable*
+/// (RFC 013 D-11; RM-H12), in both languages, and it says that waiting helps.
+#[test]
+fn a_write_the_store_refused_for_a_removal_is_the_maintenance_sentence_in_both_languages() {
+    let error = ProposalError::Store(inklkunn_store::StoreError::UnderRemoval);
+    assert!(error.is_maintenance());
+    for t in [T::new(EN), T::new(Lang::from_def(&JA_DEF))] {
+        let page = refusal(t, &error).expect("a page of its own");
+        assert_eq!(page.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(page.heading, Key::OutcomeMaintenance);
+        assert_eq!(page.paragraphs, vec![t.get(Key::OutcomeNoteMaintenance)]);
+        assert!(page.retry);
+    }
+    let other = ProposalError::Store(inklkunn_store::StoreError::Backend("x".to_owned()));
+    assert!(!other.is_maintenance());
+    assert_eq!(
+        refusal(T::new(EN), &other).expect("a page").heading,
+        Key::UnavailableHeading
+    );
+}

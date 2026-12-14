@@ -11,6 +11,7 @@ use inklkunn_core::governance::{Fault, ReadFault, Require, Target};
 use inklkunn_core::proposal::{Invalid, ProposalError, QuotaRefusal, Reset};
 use inklkunn_core::protection::{Lack, Notice};
 use inklkunn_core::{BusyWhy, RestrictionNotice};
+use inklkunn_store::StoreError;
 use serde_json::json;
 
 use super::Request;
@@ -164,6 +165,7 @@ impl Request {
                 self.log(Line::warn(event::PROPOSAL_BASE_UNREADABLE));
                 Problem::new(Code::Unavailable)
             }
+            ProposalError::Store(StoreError::UnderRemoval) => maintenance_problem(),
             ProposalError::Store(cause) => {
                 self.log(Line::warn(event::PROPOSAL_RECORDS_UNUSABLE).kind(cause.log_kind()));
                 Problem::new(Code::Unavailable)
@@ -237,6 +239,15 @@ pub(crate) fn quota_problem(q: &QuotaRefusal, now: i64) -> Problem {
     }
 }
 
+/// **`503 busy`, `reason: maintenance`**: a permanent removal of the wiki is under way (RFC 013 D-11), whether the signer's lease
+/// said it or the store's guard did. The sentence is the one the operator's maintenance note is; `Retry-After` is a minute.
+pub(crate) fn maintenance_problem() -> Problem {
+    Problem::new(Code::Busy)
+        .named("reason", "maintenance")
+        .detailed(Key::ProblemMaintenanceDetail)
+        .retry_after(60)
+}
+
 /// The problem an acceptance that did not put its change in the history is. `Proposal` and `Refused` are the
 /// proposal service's own refusals and quotas, told by [`Request::refusal`] and [`quota_problem`] (they are
 /// failures of the service, here only because the acceptance wraps them); the cause of anything that is the
@@ -264,10 +275,7 @@ pub(crate) fn acceptance_problem(failure: AcceptFailure, log: &dyn Fn(Line)) -> 
         }
         // A permanent removal holds the wiki (RFC 013 D-11): the code is `busy`, the reason and the sentence say it is maintenance.
         AcceptFailure::Busy(busy) if matches!(busy.why, BusyWhy::Removing { .. }) => {
-            Problem::new(Code::Busy)
-                .named("reason", "maintenance")
-                .detailed(Key::ProblemMaintenanceDetail)
-                .retry_after(busy.estimate.as_secs().max(60))
+            maintenance_problem().retry_after(busy.estimate.as_secs().max(60))
         }
         AcceptFailure::Busy(busy) => Problem::new(Code::Busy)
             .member("waiting", json!(busy.depth))
@@ -358,6 +366,7 @@ pub(crate) fn acceptance_problem(failure: AcceptFailure, log: &dyn Fn(Line)) -> 
             log(Line::warn(event::ACCEPTANCE_UNAVAILABLE));
             Problem::new(Code::Unavailable)
         }
+        AcceptFailure::Store(StoreError::UnderRemoval) => maintenance_problem(),
         AcceptFailure::Store(cause) => {
             log(Line::warn(event::ACCEPTANCE_RECORDS_UNUSABLE).kind(cause.log_kind()));
             Problem::new(Code::Unavailable)

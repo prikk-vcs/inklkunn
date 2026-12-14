@@ -57,6 +57,8 @@ pub enum AppealError {
     Changed,
     /// The facts or the records could not be had now (the text is for the operator): nothing was changed.
     Unavailable(String),
+    /// **A permanent removal of the wiki is under way** (RFC 013 D-11): nothing was changed; it is maintenance, send it again later.
+    Maintenance,
 }
 
 /// Why a person who holds the rung that decides appeals may not decide **this** one.
@@ -115,6 +117,7 @@ impl std::fmt::Display for AppealError {
             AppealError::Overturn(why) => write!(f, "the action cannot be reversed: {why:?}"),
             AppealError::Changed => write!(f, "the records changed meanwhile"),
             AppealError::Unavailable(why) => write!(f, "could not be done now: {why}"),
+            AppealError::Maintenance => write!(f, "the wiki is under maintenance"),
         }
     }
 }
@@ -130,6 +133,7 @@ pub(super) fn store_failure(e: StoreError) -> AppealError {
     match e {
         StoreError::StateChanged | StoreError::AlreadyRecorded => AppealError::Changed,
         StoreError::NotFound => AppealError::NoSuchAppeal,
+        StoreError::UnderRemoval => AppealError::Maintenance,
         other => unavailable(other),
     }
 }

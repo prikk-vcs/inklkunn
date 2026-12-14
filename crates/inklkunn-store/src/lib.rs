@@ -90,10 +90,10 @@ pub use inbox::{InboxEvent, InboxEventKind, InboxStore, WatchRecord, WatchTarget
 pub use invitation::{InvitationRecord, InvitationStore, InvitationUse};
 pub use memory::MemoryStore;
 pub use proposal::{
-    Anchor, Base, CommentRecord, DecisionKind, DecisionRecord, FileChange, ProposalChange,
-    ProposalEvent, ProposalEventKind, ProposalFilter, ProposalOp, ProposalRecord, ProposalState,
-    ProposalStore, ProposalTransition, Quote, Rename, RevisionContent, RevisionFlags,
-    RevisionRecord,
+    Anchor, Base, BaseMove, CommentRecord, DecisionKind, DecisionRecord, FileChange,
+    ProposalChange, ProposalEvent, ProposalEventKind, ProposalFilter, ProposalOp, ProposalRecord,
+    ProposalState, ProposalStore, ProposalTransition, Quote, Rename, RevisionContent,
+    RevisionFlags, RevisionRecord,
 };
 pub use record::{
     AcceptanceId, AccountId, AppealId, Attempt, Checkpoint, CommentId, DecisionId, DisplayName,
@@ -166,6 +166,10 @@ pub enum StoreError {
     InvitationUnusable,
     /// A permanent removal's plan no longer matches what the store holds (RFC 013 D-3, D-11); nothing was changed.
     PlanChanged,
+    /// **The wiki is under a permanent removal** (RFC 013 D-11; RM-H12): from the removal's first write until its act ends, the store
+    /// accepts no write to a row of the wiki but the removal's own. Nothing was changed. The web, the API and the commands say the
+    /// maintenance sentence.
+    UnderRemoval,
     /// The backing store failed; the text is the backend's, without content.
     Backend(String),
 }
@@ -213,6 +217,9 @@ impl std::fmt::Display for StoreError {
                 f,
                 "what the plan covered has changed since it was made; nothing was changed, plan again"
             ),
+            StoreError::UnderRemoval => {
+                write!(f, "the wiki is under maintenance; nothing was changed")
+            }
             StoreError::Backend(e) => write!(f, "store backend: {e}"),
         }
     }

@@ -352,6 +352,25 @@ pub(crate) fn notice_offering(
     answer(status, page, rendered)
 }
 
+/// **The page of a write the store refused because a permanent removal of the wiki is under way** (RFC 013 D-11; RM-H12): the
+/// maintenance sentence, `503`, and when to try again. Nothing was changed.
+pub(crate) fn maintenance_notice(page: &Page, wiki: &WikiRecord, back: Vec<Choice>) -> Response {
+    let t = page.t();
+    let mut response = notice(
+        page,
+        wiki,
+        StatusCode::SERVICE_UNAVAILABLE,
+        Key::OutcomeMaintenance,
+        vec![t.get(Key::OutcomeNoteMaintenance)],
+        back,
+        None,
+    );
+    response
+        .headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
+    response
+}
+
 pub(crate) fn with_retry_after(mut response: Response) -> Response {
     response
         .headers_mut()

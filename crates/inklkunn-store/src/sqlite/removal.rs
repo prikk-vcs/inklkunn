@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
 use super::{
-    MIGRATIONS, REMOVAL_VERSION, SCHEMA_VERSION, SqliteStore, V20, backend, derived, read_version,
+    MIGRATIONS, REMOVAL_VERSION, SCHEMA_VERSION, SqliteStore, backend, derived, guard,
+    read_version, v20_sql,
 };
 use crate::removal::{
     AccountDeletion, BLOCK_COLUMNS, CONTENT_COLUMNS, CleanUp, DIGEST_COLUMNS, RebuildAct,
@@ -72,9 +73,22 @@ fn refused(what: &str) -> StoreError {
 /// Add version 20 inside the caller's transaction, if the store does not have it. Never by `open`, and never by a plan.
 fn ensure_version(tx: &Transaction<'_>) -> Result<()> {
     match read_version(tx)? {
-        Some(v) if v == REMOVAL_VERSION => Ok(()),
+        Some(v) if v == REMOVAL_VERSION => {
+            // A store that was made at 20 before the guard existed gets it now (nothing has released one).
+            let guarded: bool = tx
+                .query_row(
+                    "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?1)",
+                    params![guard::SENTINEL],
+                    |r| r.get(0),
+                )
+                .map_err(backend)?;
+            if !guarded {
+                tx.execute_batch(&guard::sql()).map_err(backend)?;
+            }
+            Ok(())
+        }
         Some(v) if v == SCHEMA_VERSION => {
-            tx.execute_batch(V20).map_err(backend)?;
+            tx.execute_batch(&v20_sql()).map_err(backend)?;
             tx.execute(
                 "UPDATE schema_meta SET value = ?1 WHERE key = 'schema_version'",
                 params![REMOVAL_VERSION.to_string()],
@@ -131,7 +145,7 @@ fn migration_triggers() -> Result<BTreeMap<String, (String, String)>> {
     for (_, sql) in MIGRATIONS {
         tx.execute_batch(sql).map_err(backend)?;
     }
-    tx.execute_batch(V20).map_err(backend)?;
+    tx.execute_batch(&v20_sql()).map_err(backend)?;
     tx.commit().map_err(backend)?;
     triggers(&conn)
 }
@@ -728,6 +742,42 @@ impl SqliteStore {
         })
     }
 
+    /// **A base a client sent, as the wiki has it now** (RM-H12): a base made before a removal names a block and a state of the
+    /// history that is gone. Both are moved to their new ids, in one step whatever the number of removals since; a base that names
+    /// neither is the repository's now and is kept; **a base that names one and not the other is refused**, since it is a pair no
+    /// view ever had.
+    pub fn moved_base(&self, wiki: &WikiId, base: &crate::Base) -> Result<crate::BaseMove> {
+        self.with(|conn| {
+            if !has(conn, "block_moves")? || !has(conn, "state_moves")? {
+                return Ok(crate::BaseMove::Kept);
+            }
+            let look = |table: &str,
+                        old_column: &str,
+                        new_column: &str,
+                        old: &str|
+             -> Result<Option<String>> {
+                conn.query_row(
+                    &format!(
+                        "SELECT {new_column} FROM {table} WHERE wiki_id = ?1 AND {old_column} = ?2"
+                    ),
+                    params![wiki.as_str(), old],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(backend)
+            };
+            let block = look("block_moves", "old_block", "new_block", &base.block_id)?;
+            let state = look("state_moves", "old_state", "new_state", &base.state_id)?;
+            Ok(match (block, state) {
+                (None, None) => crate::BaseMove::Kept,
+                (Some(block_id), Some(state_id)) => {
+                    crate::BaseMove::Moved(crate::Base { state_id, block_id })
+                }
+                _ => crate::BaseMove::Refused,
+            })
+        })
+    }
+
     /// How many times the wiki's store rows were rewritten: what a running server compares to know that what it holds of
     /// the wiki in memory is of a repository that is gone (RFC 013 D-11, phase 5).
     pub fn removal_generation(&self, wiki: &WikiId) -> Result<u64> {
@@ -985,7 +1035,7 @@ impl SqliteStore {
                 .chain(CONTENT_COLUMNS)
                 .map(|(t, _)| *t)
                 .chain(rewrite.redactions.iter().map(|r| r.table))
-                .chain(["block_moves"])
+                .chain(["block_moves", "state_moves"])
                 .collect();
             let written = migration_triggers()?;
             let live = triggers(&tx)?;
@@ -1006,8 +1056,25 @@ impl SqliteStore {
                     .map_err(backend)?;
             }
 
-            tx.execute_batch("CREATE TEMP TABLE moving (old TEXT PRIMARY KEY, new TEXT NOT NULL)")
+            // **The removal's own writes pass the guard** (RM-H12): this transaction lists the wiki, and no other connection sees
+            // the row, which is deleted again before the commit.
+            tx.execute(
+                &format!("INSERT INTO {} (wiki_id) VALUES (?1)", guard::BYPASS_TABLE),
+                params![rewrite.wiki.as_str()],
+            )
+            .map_err(backend)?;
+            tx.execute_batch(
+                "CREATE TEMP TABLE moving (old TEXT PRIMARY KEY, new TEXT NOT NULL); \
+                 CREATE TEMP TABLE moving_states (old TEXT PRIMARY KEY, new TEXT NOT NULL)",
+            )
+            .map_err(backend)?;
+            for (old, new) in &states {
+                tx.execute(
+                    "INSERT INTO moving_states (old, new) VALUES (?1, ?2)",
+                    params![old, new],
+                )
                 .map_err(backend)?;
+            }
             for (old, new) in &moves {
                 tx.execute(
                     "INSERT INTO moving (old, new) VALUES (?1, ?2)",
@@ -1047,6 +1114,19 @@ impl SqliteStore {
                 params![rewrite.wiki.as_str(), rewrite.act],
             )
             .map_err(backend)?;
+            // The same for the states a view left at a block: a base is a state and its block (RM-H12).
+            tx.execute(
+                "UPDATE state_moves SET new_state = (SELECT new FROM moving_states WHERE old = state_moves.new_state) \
+                 WHERE wiki_id = ?1 AND new_state IN (SELECT old FROM moving_states)",
+                params![rewrite.wiki.as_str()],
+            )
+            .map_err(backend)?;
+            tx.execute(
+                "INSERT INTO state_moves (wiki_id, old_state, new_state, act_id) \
+                 SELECT ?1, old, new, ?2 FROM moving_states",
+                params![rewrite.wiki.as_str(), rewrite.act],
+            )
+            .map_err(backend)?;
             // **The composed map names only the act's new blocks** (RM-G5), as every other column does: an older step that was not
             // carried to the newest id would send a lookup to a block the repository no longer has.
             let stale: i64 = tx
@@ -1061,7 +1141,8 @@ impl SqliteStore {
                     "block_moves.new_block holds {stale} block id(s) of this wiki that the act did not give"
                 )));
             }
-            tx.execute_batch("DROP TABLE moving").map_err(backend)?;
+            tx.execute_batch("DROP TABLE moving; DROP TABLE moving_states")
+                .map_err(backend)?;
             for (table, key) in &touched {
                 tx.execute(
                     "INSERT INTO redactions (act_id, table_name, row_key) VALUES (?1, ?2, ?3)",
@@ -1090,6 +1171,11 @@ impl SqliteStore {
                     .ok_or_else(|| refused("a trigger has no written form"))?;
                 tx.execute_batch(sql).map_err(backend)?;
             }
+            tx.execute(
+                &format!("DELETE FROM {} WHERE wiki_id = ?1", guard::BYPASS_TABLE),
+                params![rewrite.wiki.as_str()],
+            )
+            .map_err(backend)?;
             let rows = u64::try_from(touched.len()).map_err(|_| refused("too many rows"))?;
             tx.commit().map_err(backend)?;
             Ok(rows)

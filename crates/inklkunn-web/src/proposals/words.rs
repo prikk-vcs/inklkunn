@@ -313,6 +313,12 @@ pub(crate) fn refusal(t: T, error: &ProposalError) -> Option<Refusal> {
             Key::NoViewHeading,
             vec![t.msg(Key::NoViewBody).with("view", view).text()],
         ),
+        ProposalError::Store(inklkunn_store::StoreError::UnderRemoval) => Some(Refusal {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            heading: Key::OutcomeMaintenance,
+            paragraphs: vec![t.get(Key::OutcomeNoteMaintenance)],
+            retry: true,
+        }),
         ProposalError::BaseUnavailable(_) | ProposalError::Store(_) => Some(Refusal {
             status: StatusCode::SERVICE_UNAVAILABLE,
             heading: Key::UnavailableHeading,

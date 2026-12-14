@@ -180,6 +180,17 @@ pub struct Base {
     pub block_id: String,
 }
 
+/// What a removal did to a base a client sent (RFC 013 D-11; RM-H12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BaseMove {
+    /// The base is not of a history a removal replaced: it is kept as it came.
+    Kept,
+    /// The base was of the replaced history, and this is the same place in the new one.
+    Moved(Base),
+    /// The base names a block or a state of the replaced history **and not the other**: a pair no view ever had. Refused.
+    Refused,
+}
+
 fn is_hex64(s: &str) -> bool {
     s.len() == 64
         && s.bytes()
@@ -508,6 +519,12 @@ pub struct ProposalEvent {
 /// [`StateChanged`](crate::StoreError::StateChanged) (the record is no longer as the change assumed) and
 /// [`AlreadyRecorded`](crate::StoreError::AlreadyRecorded) (a write-once record exists under that key).
 pub trait ProposalStore: Send + Sync {
+    /// A base a client sent, **as the wiki has it now**: a base made before a permanent removal is moved to the new history's ids
+    /// (or refused), and never stored as it came. A store that has had no removal keeps every base.
+    fn moved_base(&self, _wiki: &WikiId, _base: &Base) -> Result<BaseMove> {
+        Ok(BaseMove::Kept)
+    }
+
     /// Open a proposal as a draft: the record (in [`ProposalState::Draft`], not submitted), its working copy,
     /// and the creation step of its log, together.
     fn create_proposal(

@@ -24,6 +24,7 @@ impl StoreError {
             StoreError::AlreadyRecorded => "store.already-recorded",
             StoreError::InvitationUnusable => "store.invitation-unusable",
             StoreError::PlanChanged => "store.plan-changed",
+            StoreError::UnderRemoval => "store.under-removal",
             StoreError::Backend(_) => "store.backend",
         }
     }

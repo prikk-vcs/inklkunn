@@ -48,6 +48,8 @@ pub(crate) enum Outcome {
     NotAllowed,
     /// The records could not be used; nothing was changed.
     Unavailable,
+    /// A permanent removal of the wiki is under way (RFC 013 D-11); nothing was changed.
+    Maintenance,
 }
 
 pub(crate) fn outcome_page(page: &Page, ctx: &Ctx, outcome: &Outcome) -> Response {
@@ -63,6 +65,11 @@ pub(crate) fn outcome_page(page: &Page, ctx: &Ctx, outcome: &Outcome) -> Respons
             Key::OutcomeUnavailable,
             Key::ModerateUnavailable,
         ),
+        Outcome::Maintenance => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Key::OutcomeMaintenance,
+            Key::OutcomeNoteMaintenance,
+        ),
     };
     let response = notice(
         page,
@@ -77,7 +84,7 @@ pub(crate) fn outcome_page(page: &Page, ctx: &Ctx, outcome: &Outcome) -> Respons
         None,
     );
     match outcome {
-        Outcome::Unavailable => with_retry_after(response),
+        Outcome::Unavailable | Outcome::Maintenance => with_retry_after(response),
         Outcome::NotAllowed => response,
     }
 }
@@ -454,6 +461,7 @@ pub(crate) fn refused(page: &Page, ctx: &Ctx, error: &ModerationError) -> Respon
         ModerationError::NotAllowed | ModerationError::Restricted(_) => {
             outcome_page(page, ctx, &Outcome::NotAllowed)
         }
+        ModerationError::Maintenance => outcome_page(page, ctx, &Outcome::Maintenance),
         _ => {
             ctx.log(Line::warn(event::MODERATION_UNAVAILABLE));
             outcome_page(page, ctx, &Outcome::Unavailable)

@@ -17,7 +17,9 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
 use crate::record::WikiId;
-use crate::sqlite::{MIGRATIONS, REMOVAL_VERSION, V20, WINDOW_INDEX_SQL, backend, read_version};
+use crate::sqlite::{
+    MIGRATIONS, REMOVAL_VERSION, WINDOW_INDEX_SQL, backend, read_version, v20_sql,
+};
 use crate::{Result, StoreError};
 
 /// One wiki as a store records it, for a backup's manifest and a restore's checks.
@@ -256,7 +258,7 @@ fn fresh_objects(version: i64) -> Result<std::collections::BTreeSet<(String, Str
     }
     // Version 20 is no migration: it is added on demand (RFC 013 D-6), and a store that has it is compared with it.
     if version >= REMOVAL_VERSION {
-        tx.execute_batch(V20).map_err(backend)?;
+        tx.execute_batch(&v20_sql()).map_err(backend)?;
     }
     // The two indexes the windows read through are made when a store is opened, not by a migration.
     if has_table(&tx, "proposals")? {

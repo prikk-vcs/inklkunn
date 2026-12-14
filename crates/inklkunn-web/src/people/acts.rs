@@ -340,6 +340,13 @@ fn ended(page: &Page, ctx: &Ctx, error: &PeopleError) -> Response {
             Key::RefusedNotNowHeading,
             vec![t.get(Key::PeopleChanged)],
         ),
+        PeopleError::Maintenance => with_retry_after(refusal_page(
+            page,
+            ctx,
+            StatusCode::SERVICE_UNAVAILABLE,
+            Key::OutcomeMaintenance,
+            vec![t.get(Key::OutcomeNoteMaintenance)],
+        )),
         PeopleError::Unavailable(_) => {
             ctx.log(Line::warn(event::PEOPLE_CHANGE_UNAVAILABLE));
             with_retry_after(refusal_page(

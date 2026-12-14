@@ -614,6 +614,13 @@ impl std::fmt::Display for AcceptFailure {
 
 impl std::error::Error for AcceptFailure {}
 
+impl AcceptFailure {
+    /// **A permanent removal of the wiki is under way** (RFC 013 D-11), as the store said it: nothing was changed.
+    pub const fn is_maintenance(&self) -> bool {
+        matches!(self, AcceptFailure::Store(StoreError::UnderRemoval))
+    }
+}
+
 impl From<StoreError> for AcceptFailure {
     fn from(e: StoreError) -> Self {
         AcceptFailure::Store(e)

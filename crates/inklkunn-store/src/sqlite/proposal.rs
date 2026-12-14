@@ -9,9 +9,9 @@ use serde::de::DeserializeOwned;
 use super::{SqliteStore, backend};
 use crate::access::Role;
 use crate::proposal::{
-    Anchor, CommentRecord, DecisionKind, DecisionRecord, ProposalChange, ProposalEvent,
-    ProposalEventKind, ProposalFilter, ProposalOp, ProposalRecord, ProposalState, ProposalStore,
-    ProposalTransition, RevisionContent, RevisionFlags, RevisionRecord, held_shape,
+    Anchor, Base, BaseMove, CommentRecord, DecisionKind, DecisionRecord, ProposalChange,
+    ProposalEvent, ProposalEventKind, ProposalFilter, ProposalOp, ProposalRecord, ProposalState,
+    ProposalStore, ProposalTransition, RevisionContent, RevisionFlags, RevisionRecord, held_shape,
 };
 use crate::record::{AcceptanceId, AccountId, CommentId, DecisionId, ProposalId, WikiId};
 use crate::review::{ClaimOutcome, ClaimReview};
@@ -490,6 +490,10 @@ impl SqliteStore {
 }
 
 impl ProposalStore for SqliteStore {
+    fn moved_base(&self, wiki: &WikiId, base: &Base) -> Result<BaseMove> {
+        SqliteStore::moved_base(self, wiki, base)
+    }
+
     fn create_proposal(
         &self,
         proposal: &ProposalRecord,

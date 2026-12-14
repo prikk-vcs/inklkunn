@@ -127,7 +127,8 @@ pub(crate) fn problem(t: T, error: &PeopleError, up_to: Option<Role>) -> Option<
         | PeopleError::Restricted(_)
         | PeopleError::RulesUnreadable(_)
         | PeopleError::Changed
-        | PeopleError::Unavailable(_) => return None,
+        | PeopleError::Unavailable(_)
+        | PeopleError::Maintenance => return None,
     };
     Some(t.get(key))
 }

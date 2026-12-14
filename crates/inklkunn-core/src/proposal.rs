@@ -560,6 +560,14 @@ impl std::fmt::Display for ProposalError {
 
 impl std::error::Error for ProposalError {}
 
+impl ProposalError {
+    /// **A permanent removal of the wiki is under way** (RFC 013 D-11): the store took no write, and the person is told it is
+    /// maintenance and to send it again later.
+    pub const fn is_maintenance(&self) -> bool {
+        matches!(self, ProposalError::Store(StoreError::UnderRemoval))
+    }
+}
+
 impl From<StoreError> for ProposalError {
     fn from(e: StoreError) -> Self {
         match e {
@@ -1198,10 +1206,27 @@ impl ProposalService {
     }
 
     /// The edit's own base, checked, or `fallback`.
-    fn base_of(edit: &ProposalEdit, fallback: impl FnOnce() -> Result<Base>) -> Result<Base> {
+    ///
+    /// **A base the client sent is moved to the wiki's present history** (RFC 013 D-11; RM-H12): one made before a permanent
+    /// removal names a block and a state of a history that is gone, and is mapped through the removal's maps, or refused when it
+    /// names one and not the other. It is never stored as it came.
+    fn base_of(
+        &self,
+        wiki: &WikiRecord,
+        edit: &ProposalEdit,
+        fallback: impl FnOnce() -> Result<Base>,
+    ) -> Result<Base> {
         match &edit.base {
             Some(b) => {
-                Base::new(&b.state_id, &b.block_id).ok_or(ProposalError::Invalid(Invalid::BadBase))
+                let sent = Base::new(&b.state_id, &b.block_id)
+                    .ok_or(ProposalError::Invalid(Invalid::BadBase))?;
+                match self.proposals.moved_base(&wiki.id, &sent)? {
+                    inklkunn_store::BaseMove::Kept => Ok(sent),
+                    inklkunn_store::BaseMove::Moved(now) => Ok(now),
+                    inklkunn_store::BaseMove::Refused => {
+                        Err(ProposalError::Invalid(Invalid::BadBase))
+                    }
+                }
             }
             None => fallback(),
         }
@@ -1389,7 +1414,7 @@ impl ProposalService {
         let author = account_of(principal)?;
         self.allow_pages(principal, wiki, &edit.touched())?;
         let view = view.unwrap_or(&wiki.default_view).to_owned();
-        let base = Self::base_of(&edit, || Ok(self.bases.base(wiki, &view)?))?;
+        let base = self.base_of(wiki, &edit, || Ok(self.bases.base(wiki, &view)?))?;
         let content = self.content_of(&edit, base);
         let held = matches!(origin, Origin::Reconfirm(_) | Origin::Sent);
         if held {
@@ -1506,7 +1531,7 @@ impl ProposalService {
             .proposals
             .draft(id, Some(author))?
             .ok_or(ProposalError::Changed)?;
-        let base = Self::base_of(&edit, || Ok(current.base.clone()))?;
+        let base = self.base_of(wiki, &edit, || Ok(current.base.clone()))?;
         let content = self.content_of(&edit, base);
         validate(&edit.summary, &edit.sources, &content, Finish::Draft)?;
         self.judge_files(principal, wiki, &p.view, &content)?;
@@ -1613,7 +1638,7 @@ impl ProposalService {
         let previous = self.latest_revision(id, author)?;
         self.quotas
             .check_revisions(author, u64::from(previous.seq))?;
-        let base = Self::base_of(&edit, || Ok(previous.content.base.clone()))?;
+        let base = self.base_of(wiki, &edit, || Ok(previous.content.base.clone()))?;
         let content = self.content_of(&edit, base);
         validate(&edit.summary, &edit.sources, &content, Finish::Submit)?;
         self.judge_files(principal, wiki, &p.view, &content)?;

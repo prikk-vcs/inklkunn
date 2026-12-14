@@ -83,6 +83,8 @@ pub enum ProtectError {
     Changed,
     /// The store failed (the text is for operators).
     Store(String),
+    /// **A permanent removal of the wiki is under way** (RFC 013 D-11): nothing was recorded; it is maintenance, send it again later.
+    Maintenance,
 }
 
 impl std::fmt::Display for ProtectError {
@@ -103,6 +105,7 @@ impl std::fmt::Display for ProtectError {
             ProtectError::NotInForce => f.write_str("no temporary protection is in force there"),
             ProtectError::Changed => f.write_str("the protection changed while the act was made"),
             ProtectError::Store(why) => write!(f, "the protection could not be recorded: {why}"),
+            ProtectError::Maintenance => f.write_str("the wiki is under maintenance"),
         }
     }
 }
@@ -114,6 +117,7 @@ impl std::error::Error for ProtectError {}
 fn changed_or_failed(e: StoreError) -> ProtectError {
     match e {
         StoreError::StateChanged | StoreError::AlreadyRecorded => ProtectError::Changed,
+        StoreError::UnderRemoval => ProtectError::Maintenance,
         other => other.into(),
     }
 }

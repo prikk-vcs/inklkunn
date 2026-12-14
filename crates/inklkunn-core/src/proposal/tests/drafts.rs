@@ -243,3 +243,96 @@ fn a_draft_survives_a_restart_and_is_still_its_authors_alone() {
         proposal
     );
 }
+
+/// **A base the client sent before a permanent removal is moved to the new history's ids, or refused, and never stored as it came**
+/// (RFC 013 D-11; RM-H12): a form that was open across the removal sends the state and the block of a history that is gone.
+#[test]
+fn a_base_sent_from_before_a_removal_is_moved_to_the_new_history_or_refused() {
+    use inklkunn_store::{RebuildAct, RebuildBlock, RebuildState, Rewrite};
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let e = Env::over(Arc::clone(&store), QuotaConfig::default());
+    let d = e.draft(&e.author, "Half a thought", "pages/a.md");
+    let was = e
+        .service
+        .draft(&e.author.principal, &e.wiki, &d.id)
+        .unwrap()
+        .base;
+    let (new_block, new_state) = (format!("{:064x}", 0xaaaa), format!("{:064x}", 0xbbbb));
+    let act = RebuildAct {
+        id: "act-1".to_owned(),
+        wiki: e.wiki.id.clone(),
+        plan_digest: format!("{:064x}", 0xff),
+        repo_name: "wiki.rebuild".to_owned(),
+        keys_name: "wiki.key.rebuild".to_owned(),
+        created_at: 5,
+        blocks: vec![RebuildBlock {
+            old_block: was.block_id.clone(),
+            states: vec![RebuildState {
+                view: "heads/main".to_owned(),
+                old_state: was.state_id.clone(),
+            }],
+            message: "a message".to_owned(),
+            change_digest: format!("{:064x}", 0x71),
+            no_effect: false,
+        }],
+    };
+    store.record_rebuild(&act).unwrap();
+    store.record_rebuild_phase("act-1", 1, 5).unwrap();
+    store.record_rebuild_phase("act-1", 2, 5).unwrap();
+    store
+        .rewrite_for_removal(
+            &Rewrite {
+                wiki: e.wiki.id.clone(),
+                act: "act-1".to_owned(),
+                plan_digest: act.plan_digest.clone(),
+                blocks: vec![(was.block_id.clone(), new_block.clone())],
+                states: vec![(was.state_id.clone(), new_state.clone())],
+                redactions: Vec::new(),
+                contents: Vec::new(),
+                at: 6,
+            },
+            &|| true,
+        )
+        .unwrap();
+    store.record_rebuild_phase("act-1", 4, 7).unwrap();
+    let done = store
+        .clean_up_after_removal("act-1", std::time::Duration::from_secs(5), 7)
+        .unwrap();
+    assert!(done.done);
+    store
+        .end_rebuild("act-1", inklkunn_store::RebuildEnd::Finished, 8)
+        .unwrap();
+
+    // The form that was open sends the old pair: the draft is based on the new one.
+    let mut sent = edit("Most of a thought", "pages/a.md", "saved text");
+    sent.base = Some(was.clone());
+    e.service
+        .save_draft(&e.author.principal, &e.wiki, &d.id, sent)
+        .unwrap();
+    let now = e
+        .service
+        .draft(&e.author.principal, &e.wiki, &d.id)
+        .unwrap()
+        .base;
+    assert_eq!(now.block_id, new_block);
+    assert_eq!(now.state_id, new_state);
+    // A pair that names the old block and the new state is no pair any view had.
+    let mut mixed = edit("Most of a thought", "pages/a.md", "again");
+    mixed.base = Some(inklkunn_store::Base {
+        state_id: new_state.clone(),
+        block_id: was.block_id.clone(),
+    });
+    assert_eq!(
+        e.service
+            .save_draft(&e.author.principal, &e.wiki, &d.id, mixed)
+            .unwrap_err(),
+        ProposalError::Invalid(crate::proposal::Invalid::BadBase)
+    );
+    // And the stored draft is as it was.
+    let kept = e
+        .service
+        .draft(&e.author.principal, &e.wiki, &d.id)
+        .unwrap()
+        .base;
+    assert_eq!((kept.block_id, kept.state_id), (new_block, new_state));
+}

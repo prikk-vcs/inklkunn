@@ -142,6 +142,13 @@ impl std::fmt::Display for ViewFailure {
 
 impl std::error::Error for ViewFailure {}
 
+impl ViewFailure {
+    /// **A permanent removal of the wiki is under way** (RFC 013 D-11), as the store said it: nothing was changed.
+    pub const fn is_maintenance(&self) -> bool {
+        matches!(self, ViewFailure::Store(StoreError::UnderRemoval))
+    }
+}
+
 impl From<StoreError> for ViewFailure {
     fn from(e: StoreError) -> Self {
         ViewFailure::Store(e)

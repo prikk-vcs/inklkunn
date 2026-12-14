@@ -51,6 +51,7 @@ enum Done {
     NeedsAccount,
     Full,
     NotFound,
+    Maintenance,
 }
 
 /// `POST /{slug}/-/watch/{*title}`.
@@ -105,6 +106,7 @@ pub(crate) async fn watch(
             Err(InboxError::NeedsAccount) => Done::NeedsAccount,
             Err(InboxError::TooManyWatches) => Done::Full,
             Err(InboxError::NotAllowed | InboxError::BadTitle(_)) => Done::NotFound,
+            Err(InboxError::Store(inklkunn_store::StoreError::UnderRemoval)) => Done::Maintenance,
             Err(InboxError::Store(e)) => {
                 Line::warn(event::WATCH_NOT_RECORDED)
                     .kind(e.log_kind())
@@ -126,6 +128,9 @@ pub(crate) async fn watch(
     let (status, heading, text) = match done {
         None => return render_failed(&page),
         Some(Done::NotFound) => return generic_not_found(&page),
+        Some(Done::Maintenance) => {
+            return crate::wiki::maintenance_notice(&page, &wiki, vec![back, inbox]);
+        }
         Some(Done::NeedsAccount) => (
             StatusCode::FORBIDDEN,
             Key::InboxAccountHeading,

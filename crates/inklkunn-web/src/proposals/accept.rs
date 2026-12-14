@@ -309,6 +309,11 @@ pub(crate) fn outcome_of(
             log(Line::warn(event::ACCEPTANCE_UNAVAILABLE));
             AcceptOutcome::Unavailable
         }
+        // A permanent removal of the wiki began between the check and the write (RFC 013 D-11): the store refused it, and nothing
+        // was changed, so this is not *uncertain*.
+        Err(AcceptFailure::Store(inklkunn_store::StoreError::UnderRemoval)) => {
+            AcceptOutcome::Maintenance { retry_after: 60 }
+        }
         Err(AcceptFailure::Store(error)) => {
             log(Line::warn(event::ACCEPTANCE_RECORDS_UNUSABLE).kind(error.log_kind()));
             AcceptOutcome::Uncertain

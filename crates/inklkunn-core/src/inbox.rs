@@ -62,6 +62,13 @@ impl std::fmt::Display for InboxError {
 
 impl std::error::Error for InboxError {}
 
+impl InboxError {
+    /// **A permanent removal of the wiki is under way** (RFC 013 D-11), as the store said it: nothing was changed.
+    pub const fn is_maintenance(&self) -> bool {
+        matches!(self, InboxError::Store(StoreError::UnderRemoval))
+    }
+}
+
 impl From<StoreError> for InboxError {
     fn from(e: StoreError) -> Self {
         InboxError::Store(e)

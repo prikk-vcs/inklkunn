@@ -28,7 +28,7 @@ use crate::logline::Line;
 use crate::logline::vocabulary::event;
 use crate::pages::Page;
 use crate::proposals::Ctx;
-use crate::wiki::{Choice, generic_not_found, notice, with_retry_after};
+use crate::wiki::{Choice, generic_not_found, maintenance_notice, notice, with_retry_after};
 
 /// The body bound of every form of the appeals pages: an appeal's text, written three times over at most, and a few fields.
 pub(crate) const FORM_LIMIT: usize = crate::proposals::SMALL_FORM_LIMIT;
@@ -104,6 +104,7 @@ pub(crate) fn refused(page: &Page, ctx: &Ctx, error: &AppealError, back: Vec<Cho
             Key::RefusedNotNowHeading,
             vec![t.get(Key::RefusedChanged)],
         ),
+        AppealError::Maintenance => return maintenance_notice(page, &ctx.wiki, back),
         AppealError::Unavailable(_) => {
             ctx.log(Line::warn(event::APPEAL_UNAVAILABLE));
             return with_retry_after(notice(

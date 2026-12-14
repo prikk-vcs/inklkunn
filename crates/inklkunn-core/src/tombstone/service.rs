@@ -113,6 +113,8 @@ pub enum ModerationError {
     Changed,
     /// The facts or the records could not be had now (the text is for the operator): nothing was changed.
     Unavailable(String),
+    /// **A permanent removal of the wiki is under way** (RFC 013 D-11): nothing was changed; it is maintenance, send it again later.
+    Maintenance,
 }
 
 impl std::fmt::Display for ModerationError {
@@ -143,6 +145,7 @@ impl std::fmt::Display for ModerationError {
             ModerationError::NoSuchHiding => write!(f, "no such hiding in force"),
             ModerationError::Changed => write!(f, "the records changed meanwhile"),
             ModerationError::Unavailable(why) => write!(f, "could not be done now: {why}"),
+            ModerationError::Maintenance => write!(f, "the wiki is under maintenance"),
         }
     }
 }
@@ -183,6 +186,7 @@ fn store_failure(e: StoreError) -> ModerationError {
     match e {
         StoreError::StateChanged | StoreError::AlreadyRecorded => ModerationError::Changed,
         StoreError::NotFound => ModerationError::NoSuchHiding,
+        StoreError::UnderRemoval => ModerationError::Maintenance,
         other => unavailable(other),
     }
 }

@@ -49,6 +49,9 @@ pub enum PeopleError {
     Changed,
     /// The facts or the records could not be had now (the text is for the operator): nothing was changed.
     Unavailable(String),
+    /// **A permanent removal of the wiki is under way** (RFC 013 D-11): the store takes no write to the wiki's rows until it ends.
+    /// Nothing was changed; the person is told it is maintenance and to send it again later.
+    Maintenance,
 }
 
 impl std::fmt::Display for PeopleError {
@@ -70,6 +73,7 @@ impl std::fmt::Display for PeopleError {
             PeopleError::Reason(why) => write!(f, "the reason is refused: {why:?}"),
             PeopleError::Changed => write!(f, "the records changed meanwhile"),
             PeopleError::Unavailable(why) => write!(f, "could not be done now: {why}"),
+            PeopleError::Maintenance => write!(f, "the wiki is under maintenance"),
         }
     }
 }
@@ -115,6 +119,7 @@ fn store_failure(e: StoreError) -> PeopleError {
     match e {
         StoreError::StateChanged | StoreError::AlreadyRecorded => PeopleError::Changed,
         StoreError::NotFound | StoreError::AccountNotFound => PeopleError::NoSuchAccount,
+        StoreError::UnderRemoval => PeopleError::Maintenance,
         other => unavailable(other),
     }
 }

@@ -18,6 +18,7 @@ mod acts;
 mod claim_thread;
 mod derived;
 mod governance;
+mod guard;
 mod identity;
 mod inbox;
 mod invitation;
@@ -1460,6 +1461,21 @@ BEGIN SELECT RAISE(ABORT, 'block moves are append-only'); END;
 CREATE TRIGGER block_moves_no_replace BEFORE INSERT ON block_moves
 WHEN EXISTS (SELECT 1 FROM block_moves WHERE wiki_id = NEW.wiki_id AND old_block = NEW.old_block)
 BEGIN SELECT RAISE(ABORT, 'block moves are append-only'); END;
+CREATE TABLE state_moves (
+    wiki_id   TEXT NOT NULL REFERENCES wikis(id),
+    old_state TEXT NOT NULL CHECK (length(old_state) = 64 AND old_state NOT GLOB '*[^0-9a-f]*'),
+    new_state TEXT NOT NULL CHECK (length(new_state) = 64 AND new_state NOT GLOB '*[^0-9a-f]*'),
+    act_id    TEXT NOT NULL REFERENCES rebuild_acts(id),
+    PRIMARY KEY (wiki_id, old_state)
+);
+CREATE INDEX state_moves_new ON state_moves(wiki_id, new_state);
+CREATE TRIGGER state_moves_no_update BEFORE UPDATE ON state_moves
+BEGIN SELECT RAISE(ABORT, 'state moves are append-only'); END;
+CREATE TRIGGER state_moves_no_delete BEFORE DELETE ON state_moves
+BEGIN SELECT RAISE(ABORT, 'state moves are append-only'); END;
+CREATE TRIGGER state_moves_no_replace BEFORE INSERT ON state_moves
+WHEN EXISTS (SELECT 1 FROM state_moves WHERE wiki_id = NEW.wiki_id AND old_state = NEW.old_state)
+BEGIN SELECT RAISE(ABORT, 'state moves are append-only'); END;
 CREATE TABLE redactions (
     seq        INTEGER PRIMARY KEY AUTOINCREMENT,
     act_id     TEXT NOT NULL REFERENCES rebuild_acts(id),
@@ -1499,6 +1515,11 @@ CREATE TRIGGER account_deletion_wikis_no_replace BEFORE INSERT ON account_deleti
 WHEN EXISTS (SELECT 1 FROM account_deletion_wikis WHERE account_id = NEW.account_id AND wiki_id = NEW.wiki_id)
 BEGIN SELECT RAISE(ABORT, 'account deletions are append-only'); END;
 ";
+
+/// Version 20's whole text: the records of a removal and **the guard** of the wiki that has one open ([`guard`]).
+pub(crate) fn v20_sql() -> String {
+    format!("{V20}\n{}", guard::sql())
+}
 
 /// How long a statement waits for another process's write lock before it fails.
 pub(crate) const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -1636,6 +1657,12 @@ fn migrate(conn: &mut Connection) -> Result<()> {
 }
 
 pub(crate) fn backend(e: rusqlite::Error) -> StoreError {
+    // The guard of a wiki under a removal (RM-H12) refuses with its own words: a typed refusal, not a failure of the backend.
+    if let rusqlite::Error::SqliteFailure(_, Some(message)) = &e
+        && message.contains(guard::MESSAGE)
+    {
+        return StoreError::UnderRemoval;
+    }
     StoreError::Backend(e.to_string())
 }
 

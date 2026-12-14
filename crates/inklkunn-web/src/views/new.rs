@@ -611,6 +611,9 @@ fn ended(
             ctx.log(Line::warn(event::VIEWS_CREATION_UNCERTAIN));
             outcome(ViewOutcome::Uncertain)
         }
+        ViewFailure::Store(inklkunn_store::StoreError::UnderRemoval) => {
+            outcome(ViewOutcome::Maintenance)
+        }
         ViewFailure::Store(error) => {
             ctx.log(Line::warn(event::VIEWS_RECORDS_UNUSABLE).kind(error.log_kind()));
             outcome(ViewOutcome::Unavailable)
