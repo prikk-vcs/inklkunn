@@ -1157,3 +1157,38 @@ fn a_repository_with_no_format_marker_is_refused() {
     assert!(!p.is_runnable());
     assert!(words(&p).contains("`.prikk/FORMAT`"));
 }
+
+/// **A repository in a format the running prikk no longer makes** (RM-H16, found by the pass on 0.55.0): a prikk from 0.62.0 makes 8, 9
+/// or 10 only, so a wiki in format 7 is refused by the plan (with the way that works), not abandoned in phase 1; a prikk that makes 7
+/// is not refused.
+#[test]
+fn a_repository_in_a_format_the_running_prikk_no_longer_makes_is_refused_by_the_plan() {
+    let r = rig();
+    let stand = stand();
+    let act = hide(&r, page(B1), ALL);
+    let p = make(&r, &stand, &[&act], |i| i.repository_format = Some(7));
+    assert!(
+        p.refusals.contains(&Refusal::FormatNotMade { old: 7 }),
+        "{:?}",
+        p.refusals
+    );
+    let said = words(&p);
+    assert!(
+        said.contains("format 7") && said.contains("INKLKUNN_PRIKK"),
+        "{said}"
+    );
+    assert!(!said.contains("prikk refused"), "{said}");
+    // The prikk that makes 7 (before 0.57.0) is asked nothing and is not refused.
+    let p = make(&r, &stand, &[&act], |i| {
+        i.repository_format = Some(7);
+        i.made_format = Some(7);
+        i.prikk = "prikk 0.55.0".to_owned();
+    });
+    assert!(
+        !p.refusals
+            .iter()
+            .any(|f| matches!(f, Refusal::FormatNotMade { .. })),
+        "{:?}",
+        p.refusals
+    );
+}

@@ -312,6 +312,17 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
     if inputs.repository_format.is_none() {
         p.refusals.push(Refusal::FormatUnknown);
     }
+    // A prikk from 0.62.0 is asked for the format (`init --repository-format`) and makes 8, 9 or 10 only: an older repository cannot be
+    // made again by it, and the plan says so now and not in phase 1.
+    if let (Some(old), None, Some(version)) = (
+        inputs.repository_format,
+        inputs.made_format,
+        inklkunn_prikk::parse_version(&inputs.prikk),
+    ) && old < 8
+        && version >= (0, 62, 0)
+    {
+        p.refusals.push(Refusal::FormatNotMade { old });
+    }
     if let (Some(old), Some(made)) = (inputs.repository_format, inputs.made_format)
         && old != made
     {

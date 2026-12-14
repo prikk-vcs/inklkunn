@@ -91,6 +91,12 @@ pub enum Refusal {
     /// The repository's format marker (`.prikk/FORMAT`) is missing or is not a number: a new repository in a format nobody told is
     /// never made.
     FormatUnknown,
+    /// The repository's format is one prikk 0.62.0 and later no longer make (below 8), and the running prikk is one of them: a new
+    /// repository cannot be built in it.
+    FormatNotMade {
+        /// The repository's format.
+        old: u64,
+    },
     /// The repository format this prikk makes is not the repository's.
     Format {
         /// The repository's format.
