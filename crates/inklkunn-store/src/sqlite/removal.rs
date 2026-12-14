@@ -742,6 +742,23 @@ impl SqliteStore {
         })
     }
 
+    /// **The states the act's new history has** (the new ids of the states its rewrite moved): the evidence that a repository at the
+    /// wiki's path is the one this act built and not the one it replaced (RM-H8). Empty where the act's rewrite has not committed.
+    pub fn new_states_of(&self, act: &str) -> Result<BTreeSet<String>> {
+        self.with(|conn| {
+            if !has(conn, "state_moves")? {
+                return Ok(BTreeSet::new());
+            }
+            let mut statement = conn
+                .prepare("SELECT new_state FROM state_moves WHERE act_id = ?1")
+                .map_err(backend)?;
+            let rows = statement
+                .query_map(params![act], |r| r.get(0))
+                .map_err(backend)?;
+            rows.collect::<rusqlite::Result<_>>().map_err(backend)
+        })
+    }
+
     /// **A base a client sent, as the wiki has it now** (RM-H12): a base made before a removal names a block and a state of the
     /// history that is gone. Both are moved to their new ids, in one step whatever the number of removals since; a base that names
     /// neither is the repository's now and is kept; **a base that names one and not the other is refused**, since it is a pair no

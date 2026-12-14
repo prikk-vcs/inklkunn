@@ -540,4 +540,108 @@ mod real {
             }
         }
     }
+
+    /// Run the removal of `notes` and stop it at `point`, as a kill would; the act and the history's root it started from.
+    fn killed_at(w: &World, point: &'static str) -> (String, String) {
+        let (act, root) = hidden(w);
+        let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+        let token = token_of(&plan);
+        KILL_AT.with(|k| k.set(Some(point)));
+        let (code, out, err) = w.cli(&[
+            "wiki",
+            "remove",
+            "notes",
+            "--act",
+            &act,
+            "--plan-digest",
+            &token,
+        ]);
+        KILL_AT.with(|k| k.set(None));
+        assert_eq!(code, 1, "{point}: {out}{err}");
+        (act, root)
+    }
+
+    /// **The swap demands evidence** (RM-H8): after the store's rewrite, a new repository that is gone from beside the wiki, with the
+    /// old one at the live path, is **not** a swap that was done. It is a wiki that is half old and half new, and `--finish` refuses it,
+    /// naming what it found, moves nothing and does not finish the act.
+    #[test]
+    fn a_new_repository_taken_away_after_the_commit_is_not_taken_for_a_swap_that_was_done() {
+        let Some(w) = world("rm-evidence") else {
+            return;
+        };
+        let (_, root) = killed_at(&w, "committed");
+        let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+        std::fs::remove_dir_all(w.layout().rebuild_dir(&record.id)).unwrap();
+        let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--finish"]);
+        assert_ne!(code, 0, "{out}{err}");
+        assert!(
+            err.contains("not shown to be the one this removal built"),
+            "{err}"
+        );
+        // Nothing moved, nothing finished: the live repository is the old one, and the act is open.
+        assert_eq!(root_of(&w, &record), root);
+        assert!(!w.layout().removed_dir(&record.id).exists());
+        use inklkunn_store::RemovalStore;
+        let open = w.store.rebuild_acts_of(&record.id).unwrap();
+        assert!(
+            open.iter().any(|e| e.end.is_none() && e.phase == Some(3)),
+            "{open:?}"
+        );
+        // And abandoning is not allowed either: the store's rows are the new history's.
+        let (code, _, err) = w.cli(&["wiki", "remove", "notes", "--abandon"]);
+        assert_ne!(code, 0);
+        assert!(err.contains("cannot be abandoned"), "{err}");
+    }
+
+    /// **An error that reaches the run at the commit** may be one where the transaction was written (RM-H8): the run asks the store to
+    /// end the act as abandoned *first*, and discards the build only if the store agreed. Here the store had committed, so it does not,
+    /// and `--finish` completes the removal from the build that is still there.
+    #[test]
+    fn an_error_at_the_commit_that_the_store_did_commit_does_not_discard_the_new_repository() {
+        let Some(w) = world("rm-commit-error") else {
+            return;
+        };
+        let (_, root) = killed_at(&w, "committed");
+        let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+        let world = super::super::world::World::open(&w.settings, "notes", &mut std::io::sink())
+            .expect("a world");
+        use inklkunn_store::RemovalStore;
+        let act = world
+            .store
+            .rebuild_acts_of(&record.id)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.end.is_none())
+            .expect("the open act")
+            .act
+            .id;
+        let said = super::super::run::abandon_clean(
+            &world,
+            &act,
+            1_700_000_400,
+            "the store's rewrite was refused (disk I/O error)",
+        );
+        assert!(said.contains("`--finish` completes it"), "{said}");
+        assert!(
+            w.layout().rebuild_dir(&record.id).exists(),
+            "the new repository is kept"
+        );
+        assert!(
+            w.layout().removal_marker(&record.id).exists(),
+            "and so is the marker"
+        );
+        assert!(
+            world
+                .store
+                .rebuild_acts_of(&record.id)
+                .unwrap()
+                .iter()
+                .any(|e| e.act.id == act && e.end.is_none()),
+            "the act is not ended"
+        );
+        drop(world);
+        let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--finish"]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert_ne!(root_of(&w, &record), root);
+    }
 }

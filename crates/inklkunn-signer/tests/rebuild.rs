@@ -713,8 +713,15 @@ fn a_wiki_whose_key_was_rotated_is_made_again_on_its_current_key_and_its_key_rec
         !f.signer.key_record_rebuilt(&f.wiki).unwrap(),
         "the live record is untouched until phase 4"
     );
-    assert!(f.signer.commit_key_reset(&f.wiki).unwrap());
-    assert!(!f.signer.commit_key_reset(&f.wiki).unwrap(), "idempotent");
+    assert!(f.signer.commit_key_reset(&f.wiki, 1_700_000_000).unwrap());
+    assert!(
+        !f.signer.commit_key_reset(&f.wiki, 1_700_000_000).unwrap(),
+        "idempotent for the removal that staged it"
+    );
+    assert!(
+        f.signer.commit_key_reset(&f.wiki, 1_700_000_001).is_err(),
+        "and not for a time that is not the live record's last reset (another removal's, RM-H8)"
+    );
     assert!(f.signer.key_record_rebuilt(&f.wiki).unwrap());
     let _ = (before, kept);
 }

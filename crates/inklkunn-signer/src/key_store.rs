@@ -736,16 +736,20 @@ impl KeyStore {
         self.dir.join(Self::staged_name(wiki)).is_file()
     }
 
-    /// Put the staged reset record in the live one's place (one rename, then the directory made durable). **Idempotent**: with
-    /// nothing staged and the live record already rebuilt, it is done. Returns whether it moved the record now.
-    pub(crate) fn commit_reset(&self, wiki: &WikiId) -> Result<bool, KeyStoreError> {
+    /// Put the staged reset record in the live one's place (one rename, then the directory made durable). **Idempotent for this
+    /// removal only**: with nothing staged, it is done only if the live record's last entry of a reset is the one made at `at`
+    /// (the time the removal staged it, which its act records); a live record whose last reset is **another** removal's (or none)
+    /// is an error and not a done step (RM-H8). Returns whether it moved the record now.
+    pub(crate) fn commit_reset(&self, wiki: &WikiId, at: i64) -> Result<bool, KeyStoreError> {
         let staged = self.dir.join(Self::staged_name(wiki));
         if !staged.is_file() {
             let (meta, _) = record::open(&self.master, &self.record_text(wiki)?, wiki)?;
-            return if meta.rebuilt.is_empty() {
-                Err(KeyStoreError::Record("no reset record is staged"))
-            } else {
-                Ok(false)
+            return match meta.rebuilt.last() {
+                None => Err(KeyStoreError::Record("no reset record is staged")),
+                Some(last) if last.at == at => Ok(false),
+                Some(_) => Err(KeyStoreError::Record(
+                    "no reset record is staged, and the live record's last reset is not this removal's",
+                )),
             };
         }
         // The staged record is opened first: what is put in place is a record this store can read.

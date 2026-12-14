@@ -339,6 +339,15 @@ impl Signer {
                 "the new repository's current branch is not the old one's".to_owned(),
             ));
         }
+        // **The new repository is on disk before anything says it is ready** (RM-H8): every file and directory of it, and the
+        // directory it stands in, are synced before phase 2 records that the swap may begin. A power loss after the swap would
+        // otherwise leave a wiki whose live path holds a repository that was never written out.
+        sync_tree(&repo).map_err(|e| {
+            RebuildError::Failed(format!(
+                "the new repository could not be made durable ({})",
+                e.kind()
+            ))
+        })?;
         let limit = u64::try_from(spec.bound.len()).unwrap_or(u64::MAX).max(1);
         let mut views = Vec::with_capacity(found.len());
         for v in &found {
@@ -394,6 +403,27 @@ fn status_view(
     Ok(w.status(repo)?.current_branch)
 }
 
+/// Sync every file and directory under `root`, then `root` itself and the directory it stands in. Symlinks are not followed.
+pub(crate) fn sync_tree(root: &std::path::Path) -> std::io::Result<()> {
+    fn walk(dir: &std::path::Path) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                walk(&entry.path())?;
+            } else if kind.is_file() {
+                std::fs::File::open(entry.path())?.sync_all()?;
+            }
+        }
+        std::fs::File::open(dir)?.sync_all()
+    }
+    walk(root)?;
+    match root.parent() {
+        Some(parent) => std::fs::File::open(parent)?.sync_all(),
+        None => Ok(()),
+    }
+}
+
 fn seeds_left(seeds: &super::StoreSeeds<'_>) -> bool {
     seeds.left_over()
 }
@@ -415,13 +445,15 @@ impl Signer {
         self.store.reset_staged(wiki)
     }
 
-    /// Put the staged reset record in place (phase 4 of a removal). Idempotent; `true` when it moved the record now.
+    /// Put the staged reset record in place (phase 4 of a removal). Idempotent for **this** removal: `at` is the time it staged the
+    /// reset at (its act's); `true` when it moved the record now.
     ///
     /// # Errors
-    /// [`SignerError`] when nothing is staged and the live record was never reset.
-    pub fn commit_key_reset(&self, wiki: &WikiId) -> Result<bool, SignerError> {
+    /// [`SignerError`] when nothing is staged and the live record's last reset is not the one made at `at` (none, or another
+    /// removal's).
+    pub fn commit_key_reset(&self, wiki: &WikiId, at: i64) -> Result<bool, SignerError> {
         let _held = self.write_lock(wiki)?;
-        self.store.commit_reset(wiki).map_err(super::ks)
+        self.store.commit_reset(wiki, at).map_err(super::ks)
     }
 
     /// Remove the staged reset record (an abandoned or restarted removal).
@@ -444,5 +476,23 @@ impl Signer {
             .map_err(super::ks)?
             .rebuilt
             .is_empty())
+    }
+}
+
+#[cfg(test)]
+mod sync_tests {
+    use super::sync_tree;
+
+    /// A tree is synced file by file and directory by directory, and a path that is not there is an error and not a success.
+    #[test]
+    fn a_tree_is_synced_and_a_missing_one_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("inkl-sync-{}", std::process::id()));
+        let inner = dir.join("a").join("b");
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::write(inner.join("f"), b"x").unwrap();
+        std::fs::write(dir.join("g"), b"y").unwrap();
+        sync_tree(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(sync_tree(&dir).is_err());
     }
 }

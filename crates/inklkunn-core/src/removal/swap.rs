@@ -158,10 +158,19 @@ pub fn complete_swap(
     layout: &RootLayout,
     signer: &Signer,
     wiki: &WikiId,
+    key_at: i64,
+    evidence: &dyn Fn(&Path) -> Result<(), String>,
 ) -> Result<Swapped, String> {
-    complete_swap_observed(layout, signer, wiki, &mut |_| false)
+    complete_swap_observed(layout, signer, wiki, key_at, evidence, &mut |_| false)
 }
 
+/// **The swap demands evidence** (RM-H8): where the new repository's directory is not there and the live one is, the swap is **not**
+/// taken as done because of that. A new directory that is gone (deleted, or moved by hand) beside the *old* repository at the live
+/// path is a wiki that is half old and half new: the store's rows are the new history's and the repository is the old one's.
+/// `evidence` is asked about the live repository and must say it is **the one this removal built** (its views stand at states the
+/// removal's rewrite gave); otherwise the swap refuses, naming what it found, and moves nothing. `key_at` is the time the removal
+/// staged the key record's reset at: the key step is done only for **this** removal's reset.
+///
 /// [`complete_swap`], telling `stop` where it is (`aside`, `in-place`, `key`, `deleted`) after each step is done and durable: a `true`
 /// answer stops the swap there, as a kill would (the kill matrix's).
 ///
@@ -171,6 +180,8 @@ pub fn complete_swap_observed(
     layout: &RootLayout,
     signer: &Signer,
     wiki: &WikiId,
+    key_at: i64,
+    evidence: &dyn Fn(&Path) -> Result<(), String>,
     stop: &mut dyn FnMut(&'static str) -> bool,
 ) -> Result<Swapped, String> {
     let stopped = |at: &str| format!("stopped at {at}");
@@ -203,9 +214,16 @@ pub fn complete_swap_observed(
         }
     } else if !exists(&live) {
         return Err("neither the live repository nor the new one is there".to_owned());
+    } else {
+        // The new directory is not there: either the swap's renames are done, or it was taken away. Only the live repository can say.
+        evidence(&live).map_err(|found| {
+            format!(
+                "the new repository is not there, and the live one is not shown to be the one this removal built ({found}): nothing was moved, and an operator must look"
+            )
+        })?;
     }
     signer
-        .commit_key_reset(wiki)
+        .commit_key_reset(wiki, key_at)
         .map_err(|e| format!("the key record's reset could not be put in place ({e})"))?;
     if stop("key") {
         return Err(stopped("key"));
