@@ -25,6 +25,39 @@ use super::world::World;
 use crate::backup::archive::utc;
 use crate::config::Settings;
 
+/// The operator's trail (RFC 013: every act of a removal is on it, with ids and a few fixed words, never a content, a path or a name).
+const PRINCIPAL: &str = "system:operator-cli";
+
+/// One event of the trail, for this wiki.
+fn event(world: &World, now: i64, outcome: inklkunn_store::AuditOutcome, detail: &str) -> inklkunn_store::AuditEvent {
+    inklkunn_store::AuditEvent::new(
+        now,
+        PRINCIPAL,
+        "wiki-remove",
+        &format!("wiki:{}", world.record.id),
+        outcome,
+        detail,
+    )
+}
+
+/// Say that an act is **about to** be done. If the trail cannot take it nothing is begun.
+fn begin(world: &World, now: i64, detail: &str) -> Result<(), String> {
+    use inklkunn_store::AuditSink;
+    world
+        .store
+        .record(&event(world, now, inklkunn_store::AuditOutcome::Allowed, detail))
+        .map_err(|e| format!("the audit trail could not be written ({e}); nothing was done"))
+}
+
+/// Say how an act ended. The act has happened either way: a failure here is not hidden, it is said, and the exit is not 0.
+fn ended(world: &World, now: i64, outcome: inklkunn_store::AuditOutcome, detail: &str) -> Result<(), String> {
+    use inklkunn_store::AuditSink;
+    world
+        .store
+        .record(&event(world, now, outcome, detail))
+        .map_err(|e| format!("the audit trail could not be written ({e}); the removal is as the report says"))
+}
+
 /// How long the checkpoint waits for readers to let the log go.
 const CHECKPOINT_WAIT: Duration = Duration::from_secs(30);
 
@@ -167,6 +200,7 @@ pub(super) fn run(
         created_at: now,
         blocks: blocks.clone(),
     };
+    begin(&world, now, &format!("removal {act} begun"))?;
     world
         .store
         .record_rebuild(&record)
@@ -321,7 +355,13 @@ fn abandon_clean(world: &World, act: &str, now: i64, why: &str) -> String {
     }
     if notes.is_empty() {
         match world.store.end_rebuild(act, RebuildEnd::Abandoned, now) {
-            Ok(()) => format!("{why}; the removal was abandoned and the wiki is as it was"),
+            Ok(()) => {
+                let said = ended(world, now, inklkunn_store::AuditOutcome::Failed, &format!("removal {act} abandoned"));
+                match said {
+                    Ok(()) => format!("{why}; the removal was abandoned and the wiki is as it was"),
+                    Err(e) => format!("{why}; the removal was abandoned and the wiki is as it was; {e}"),
+                }
+            }
             Err(e) => open_run(&format!("{why}; the removal could not be ended ({e})"), act),
         }
     } else {
@@ -402,6 +442,7 @@ fn finish_from_4(
         .store
         .end_rebuild(act, RebuildEnd::Finished, now)
         .map_err(|e| open_run(&format!("the removal could not be ended ({e})"), act))?;
+    ended(world, now, inklkunn_store::AuditOutcome::Allowed, &format!("removal {act} finished"))?;
     super::compact::mark_due(&settings.store_path(), act, now);
     let _ = writeln!(
         out,
@@ -428,6 +469,7 @@ pub(super) fn finish(
             entry.act.id
         ));
     }
+    begin(&world, now, &format!("removal {} finish begun", entry.act.id))?;
     let lease = take_lease(&world)?;
     let _scope = lease.scope();
     finish_from_4(&world, settings, &entry.act.id, now, out)
@@ -449,6 +491,7 @@ pub(super) fn abandon(
             entry.act.id
         ));
     }
+    begin(&world, now, &format!("removal {} abandon begun", entry.act.id))?;
     let lease = take_lease(&world)?;
     let _scope = lease.scope();
     swap::discard_build(&world.env.layout, &world.signer, &world.record.id)?;
@@ -457,6 +500,7 @@ pub(super) fn abandon(
         .store
         .end_rebuild(&entry.act.id, RebuildEnd::Abandoned, now)
         .map_err(|e| format!("the removal could not be ended ({e})"))?;
+    ended(&world, now, inklkunn_store::AuditOutcome::Failed, &format!("removal {} abandoned", entry.act.id))?;
     let _ = writeln!(
         out,
         "removal {} abandoned: the wiki is as it was. The store stays at version 20 (the tables of the removal are kept and empty of effect).",
