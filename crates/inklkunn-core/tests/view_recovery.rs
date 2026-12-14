@@ -664,6 +664,8 @@ fn a_real_sigkill_during_branch_create_leaves_a_state_recovery_finishes_or_ends_
         w.uncontrol("kill-branch-create");
         let listed = w.listed().contains(&format!("heads/{name}"));
         let verifies = w.verifies();
+        // **`doctor`'s whole text as the kill left it** (RM-H15): in the message of whichever assertion fails below.
+        let doctor_said = raw_doctor(&w);
         match (listed, verifies) {
             (false, true) => absent += 1,
             (true, false) => lead += 1,
@@ -683,13 +685,15 @@ fn a_real_sigkill_during_branch_create_leaves_a_state_recovery_finishes_or_ends_
                 empty_lock += 1;
                 w.recovery.recover(&w.wiki, RecoveryMode::Run).unwrap()
             }
-            Err(e) => panic!("{name}: {e}"),
+            Err(e) => panic!("{name}: {e}\n{doctor_said}"),
         };
         assert_eq!(
             report.outcome,
             RecoveryOutcome::Recovered,
-            "{name}: {:#?}",
-            report.lines()
+            "{name} (steps {}): {:#?}\ndoctor, as the kill left it:\n{doctor_said}\ndoctor, after recovery:\n{}",
+            6 * i,
+            report.lines(),
+            raw_doctor(&w)
         );
         assert!(w.verifies(), "{name}");
         assert_eq!(w.store.recovery_flag(&w.wiki.id).unwrap(), None, "{name}");
@@ -719,6 +723,23 @@ fn a_real_sigkill_during_branch_create_leaves_a_state_recovery_finishes_or_ends_
     w.accept_a_change(&HOME.replace("One.", "First."))
         .expect("a change is accepted");
     assert!(w.verifies());
+}
+
+/// `prikk doctor` in the wiki's repository, its whole text (stdout and stderr, and the exit status).
+fn raw_doctor(w: &World) -> String {
+    match std::process::Command::new(&w.standin)
+        .arg("doctor")
+        .current_dir(&w.repo)
+        .output()
+    {
+        Ok(o) => format!(
+            "exit {:?}\n{}{}",
+            o.status.code(),
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        ),
+        Err(e) => format!("doctor could not be run: {e}"),
+    }
 }
 
 /// Remove every empty `*.lock` file under `dir`, as an operator would clear a lock that a killed prikk created and
