@@ -23,6 +23,7 @@ mod inbox;
 mod invitation;
 mod proposal;
 mod removal;
+pub use removal::{CompactError, compact_offline};
 mod review;
 mod view_acts;
 

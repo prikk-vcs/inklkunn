@@ -13,6 +13,8 @@
 
 use std::io::Write;
 
+pub(crate) mod compact;
+mod run;
 mod world;
 
 use inklkunn_core::removal::{ActRow, AppealStanding, digest, list_acts, report};
@@ -43,6 +45,16 @@ pub(crate) enum Command {
     List { wiki: String },
     /// `--plan --act <id>...`.
     Plan { wiki: String, acts: Vec<String> },
+    /// `--act <id>... --plan-digest <token>`: the removal.
+    Run {
+        wiki: String,
+        acts: Vec<String>,
+        token: String,
+    },
+    /// `--abandon`.
+    Abandon { wiki: String },
+    /// `--finish`.
+    Finish { wiki: String },
 }
 
 /// Read `wiki remove`'s arguments (what follows `wiki remove`).
@@ -56,6 +68,8 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, Usage> {
     }
     match flags {
         [only] if only == "--list" => return Ok(Command::List { wiki: wiki.clone() }),
+        [only] if only == "--abandon" => return Ok(Command::Abandon { wiki: wiki.clone() }),
+        [only] if only == "--finish" => return Ok(Command::Finish { wiki: wiki.clone() }),
         [] => {
             return Err(usage(
                 "say what to do: --list, --plan, --abandon or --finish",
@@ -64,6 +78,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, Usage> {
         _ => {}
     }
     let mut plan = false;
+    let mut token: Option<String> = None;
     let mut acts: Vec<String> = Vec::new();
     let mut it = flags.iter();
     while let Some(flag) = it.next() {
@@ -75,6 +90,14 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, Usage> {
                     acts.push(id.clone());
                 }
             }
+            "--plan-digest" => {
+                let t = it
+                    .next()
+                    .ok_or_else(|| usage("--plan-digest takes the digest a plan printed"))?;
+                if token.replace(t.clone()).is_some() {
+                    return Err(usage("--plan-digest is given once"));
+                }
+            }
             other => {
                 return Err(usage(&format!(
                     "`{other}` is not a flag of `wiki remove` here"
@@ -82,13 +105,20 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, Usage> {
             }
         }
     }
-    match (plan, acts.is_empty()) {
-        (true, false) => Ok(Command::Plan {
+    match (plan, acts.is_empty(), token) {
+        (true, false, None) => Ok(Command::Plan {
             wiki: wiki.clone(),
             acts,
         }),
-        (true, true) => Err(usage("--plan takes the acts to remove: --act <id>")),
-        (false, _) => Err(usage("that is not a form of `wiki remove`")),
+        (true, true, _) => Err(usage("--plan takes the acts to remove: --act <id>")),
+        (true, false, Some(_)) => Err(usage("--plan makes the digest; --plan-digest takes it to the run")),
+        (false, false, Some(token)) => Ok(Command::Run {
+            wiki: wiki.clone(),
+            acts,
+            token,
+        }),
+        (false, true, Some(_)) => Err(usage("the run takes the acts the plan was made for: --act <id>")),
+        (false, _, None) => Err(usage("the run needs the digest of a plan: --plan-digest <digest>")),
     }
 }
 
@@ -103,8 +133,12 @@ pub(crate) fn execute(
     let result = match command {
         Command::List { wiki } => list(settings, wiki, out, err),
         Command::Plan { wiki, acts } => plan_command(settings, wiki, acts, out, err),
+        Command::Run { wiki, acts, token } => {
+            run::run(settings, wiki, acts, token, now, out, err)
+        }
+        Command::Abandon { wiki } => run::abandon(settings, wiki, now, out, err),
+        Command::Finish { wiki } => run::finish(settings, wiki, now, out, err),
     };
-    let _ = now;
     match result {
         Ok(()) => 0,
         Err(why) => {

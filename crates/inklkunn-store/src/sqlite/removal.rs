@@ -1360,3 +1360,68 @@ impl RemovalStore for SqliteStore {
         })
     }
 }
+
+/// Why an offline compaction did not run, or did not finish.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompactError {
+    /// Another connection (a running `serve`, a backup, a second command) has the store open: nothing was done.
+    Held,
+    /// The store could not be compacted; the text is the backend's.
+    Failed(String),
+}
+
+impl std::fmt::Display for CompactError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CompactError::Held => f.write_str(
+                "the store is open in another process (a running `serve`, a backup or another command): stop it and run `inklkunn compact` again; nothing was done",
+            ),
+            CompactError::Failed(m) => write!(f, "the store could not be compacted: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for CompactError {}
+
+/// **Compact the store offline** (RFC 013 D-6, D-10): `VACUUM`, which writes every live page into a new file and so leaves no free
+/// page that held removed text, and a truncating checkpoint. The store is taken **exclusively** (no other connection may have it
+/// open, and a refusal to take it is [`CompactError::Held`]); it is never compacted under a running server. Returns the size in bytes
+/// before and after (the database and its log).
+///
+/// # Errors
+/// [`CompactError`].
+pub fn compact_offline(path: &std::path::Path) -> std::result::Result<(u64, u64), CompactError> {
+    let failed = |e: rusqlite::Error| CompactError::Failed(e.to_string());
+    let size = || -> u64 {
+        let of = |suffix: &str| {
+            let mut name = path.as_os_str().to_owned();
+            name.push(suffix);
+            std::fs::metadata(std::path::PathBuf::from(name)).map_or(0, |m| m.len())
+        };
+        std::fs::metadata(path).map_or(0, |m| m.len()) + of("-wal")
+    };
+    let before = size();
+    let conn = rusqlite::Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(failed)?;
+    conn.busy_timeout(Duration::from_millis(0)).map_err(failed)?;
+    // Exclusive locking before the first read of the file: a database another connection has open in WAL mode cannot be had.
+    let held = |e: &rusqlite::Error| {
+        matches!(
+            e.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+        )
+    };
+    conn.pragma_update(None, "locking_mode", "EXCLUSIVE")
+        .map_err(|e| if held(&e) { CompactError::Held } else { failed(e) })?;
+    conn.execute_batch("BEGIN EXCLUSIVE; COMMIT;")
+        .map_err(|e| if held(&e) { CompactError::Held } else { failed(e) })?;
+    conn.execute_batch("VACUUM")
+        .map_err(|e| if held(&e) { CompactError::Held } else { failed(e) })?;
+    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .map_err(|e| if held(&e) { CompactError::Held } else { failed(e) })?;
+    drop(conn);
+    Ok((before, size()))
+}

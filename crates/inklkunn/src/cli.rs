@@ -116,6 +116,7 @@ pub(crate) fn run_attached(
             out,
             err,
         ),
+        ["compact"] => compact_command(get_env, dev_unconfined, now, out, err),
         ["status", rest @ ..] => status::command(rest, get_env, dev_unconfined, now, out, err),
         ["audit", "export"] => audit::export(get_env, out, err),
         ["account", rest @ ..] => account::run(rest, get_env, now, out, err),
@@ -188,7 +189,7 @@ pub(crate) fn run_attached(
         other => {
             let _ = writeln!(
                 err,
-                "inklkunn: unknown command `{}`; there are `--version`, `serve`, `backup`, `restore`, `status`, `audit export`, `account`, `wiki keys`, `wiki remove`, `wiki create`, `wiki import-folder`, `wiki import-bundle`, `wiki export`, `wiki recover` and `wiki metrics`\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                "inklkunn: unknown command `{}`; there are `--version`, `serve`, `backup`, `restore`, `compact`, `status`, `audit export`, `account`, `wiki keys`, `wiki remove`, `wiki create`, `wiki import-folder`, `wiki import-bundle`, `wiki export`, `wiki recover` and `wiki metrics`\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
                 other.join(" "),
                 SERVE_USAGE,
                 backup::USAGE,
@@ -202,6 +203,28 @@ pub(crate) fn run_attached(
             2
         }
     }
+}
+
+/// `compact`: the store written again without its free pages (RFC 013 D-10), offline.
+fn compact_command(
+    get_env: &dyn Fn(&str) -> Option<OsString>,
+    dev_unconfined: bool,
+    now: i64,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    let settings = match Settings::load(get_env, dev_unconfined) {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = writeln!(err, "inklkunn: {e}");
+            return 1;
+        }
+    };
+    if let Err(why) = crate::restore::refuse_unfinished(&settings.data_dir) {
+        let _ = writeln!(err, "inklkunn: {why}");
+        return 1;
+    }
+    remove::compact::command(&settings, now, out, err)
 }
 
 /// `wiki remove`: the operator's permanent removal (RFC 013). Like `wiki keys`, never over a restore that did not finish.

@@ -153,6 +153,10 @@ pub(crate) fn report(settings: &Settings, now: i64, out: &mut dyn Write) -> Resu
             facts.schema_version
         ),
     )?;
+    // A removal that finished leaves the store due for compaction until `inklkunn compact` has run (RFC 013 D-10).
+    if let Some((since, act)) = crate::remove::compact::due_since(&settings.store_path()) {
+        write(out, format!("store: {}", crate::remove::compact::due_sentence(since, &act)))?;
+    }
     // The server's counters, with their age.
     let building = server_section(settings, now, out)?;
     let layout = RootLayout::new(settings.wikis_root());
@@ -269,6 +273,23 @@ fn wiki_section(
         (None, false) => "no".to_owned(),
     };
     writeln!(out, "  flagged: {flagged}").map_err(said)?;
+    // A permanent removal's marker (RFC 013 D-11): the wiki takes no change until it is finished.
+    match inklkunn_core::removal::swap::read_marker(layout, &wiki.id) {
+        Ok(None) => {}
+        Ok(Some(marker)) => writeln!(
+            out,
+            "  removal: under maintenance since {} (removal {}); `inklkunn wiki remove {} --finish` completes it, `--abandon` ends one the store was not rewritten for",
+            crate::backup::archive::utc(marker.since),
+            marker.act,
+            wiki.slug
+        )
+        .map_err(said)?,
+        Err(why) => writeln!(
+            out,
+            "  removal: a removal's marker stands and cannot be read ({why}); the wiki is left alone"
+        )
+        .map_err(said)?,
+    }
     // The writes index: only the running server knows its queue.
     let index = match building {
         None => "not known (no current counters)",
