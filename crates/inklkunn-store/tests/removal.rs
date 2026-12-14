@@ -2439,3 +2439,47 @@ fn finished_needs_phase_five_and_both_cleanup_steps_each_by_itself() {
         .end_rebuild("act-1", RebuildEnd::Finished, 8)
         .unwrap();
 }
+
+/// The act records each message with the **old** id on its `Base:` line (the new ids are not known when it is recorded), and the
+/// copy the store keeps, and its digest, is the message the rebuild sealed: the same with the new id.
+#[test]
+fn a_base_line_of_a_rebuilt_message_names_the_new_block_and_one_the_removal_does_not_move_is_refused() {
+    let seal = |base: &str| format!("Summary\n\nProposal: p\nBase: {base}\nKind: proposal\n");
+    let world = World::new("rm-base");
+    let mut act = world.act_of("act-base", (1..=18).map(old).collect(), &[]);
+    for block in &mut act.blocks {
+        block.message = seal(&old(2));
+    }
+    world.store.record_rebuild(&act).unwrap();
+    world.store.record_rebuild_phase("act-base", 1, 5).unwrap();
+    world.store.record_rebuild_phase("act-base", 2, 5).unwrap();
+    world
+        .store
+        .rewrite_for_removal(&world.rewrite_of("act-base"), &|| true)
+        .unwrap();
+    let conn = world.raw();
+    let (message, digest): (String, String) = conn
+        .query_row("SELECT message, message_digest FROM intents", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert_eq!(message, seal(&new(2)));
+    assert_eq!(digest, inklkunn_store::message_digest(&message));
+
+    // A base the removal does not move: refused, and the store is as it was.
+    let world = World::new("rm-base-unmoved");
+    let mut act = world.act_of("act-base", (1..=18).map(old).collect(), &[]);
+    for block in &mut act.blocks {
+        block.message = seal(&old(99));
+    }
+    world.store.record_rebuild(&act).unwrap();
+    world.store.record_rebuild_phase("act-base", 1, 5).unwrap();
+    world.store.record_rebuild_phase("act-base", 2, 5).unwrap();
+    let refused = world
+        .store
+        .rewrite_for_removal(&world.rewrite_of("act-base"), &|| true);
+    assert!(
+        matches!(&refused, Err(StoreError::Backend(why)) if why.contains("does not move")),
+        "{refused:?}"
+    );
+}

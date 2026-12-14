@@ -286,6 +286,33 @@ fn contents(
     }
 }
 
+/// A message with each `Base:` line naming the new id of the block it named. **A base the rewrite does not move is refused**:
+/// the act records every block of the wiki, so a message that names another is not one this rewrite can have sealed.
+fn with_new_bases(message: &str, moved: &std::collections::HashMap<&str, &str>) -> Result<String> {
+    let mut out = String::with_capacity(message.len());
+    for line in message.split_inclusive('\n') {
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        match body.strip_prefix("Base: ") {
+            Some(id) => match moved.get(id.trim()) {
+                Some(new) => {
+                    out.push_str("Base: ");
+                    out.push_str(new);
+                    if line.ends_with('\n') {
+                        out.push('\n');
+                    }
+                }
+                None => {
+                    return Err(refused(
+                        "a moved act's message names a base block the removal does not move",
+                    ));
+                }
+            },
+            None => out.push_str(line),
+        }
+    }
+    Ok(out)
+}
+
 /// **Replace the copy of each moved act's message** with the message its block is rebuilt with, and the digest of it
 /// (RM-F5): an intent's or a system act's `message` says `Base: <old block>`, and reconciliation and recovery find an act
 /// by the digest of what it sealed. A copy redacted in place would never match a block the repository holds. An act that
@@ -296,6 +323,11 @@ fn replace_messages(
     rewrite: &Rewrite,
     touched: &mut BTreeSet<(String, String)>,
 ) -> Result<()> {
+    let moved: std::collections::HashMap<&str, &str> = rewrite
+        .blocks
+        .iter()
+        .map(|(old, new)| (old.as_str(), new.as_str()))
+        .collect();
     for (table, result, key) in [
         (
             "intents",
@@ -324,6 +356,10 @@ fn replace_messages(
             found.collect::<rusqlite::Result<_>>().map_err(backend)?
         };
         for (id, message) in rows {
+            // The act could not know the new ids when it was recorded, so it records `Base:` as the old block's id and the
+            // rebuild sealed the new one's: the copy the store keeps is the sealed message, whose digest reconciliation and
+            // recovery look for.
+            let message = with_new_bases(&message, &moved)?;
             let changed = tx
                 .execute(
                     &format!("UPDATE {table} SET message = ?2, message_digest = ?3 WHERE id = ?1"),
