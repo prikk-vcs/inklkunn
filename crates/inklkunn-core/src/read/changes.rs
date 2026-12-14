@@ -390,7 +390,11 @@ impl ReadService {
     /// a fresh one, and a call to prikk only when there is not (correction L-1): what a request that may look through every view of the
     /// wiki asks, so that it is not a `branch list` of its own.
     pub(super) fn open_views_held(&self, wiki: &WikiRecord) -> Result<Vec<String>, ReadError> {
-        match self.tips.fresh_names(&wiki.id) {
+        match self
+            .tips
+            .fresh_names(&wiki.id)
+            .filter(|_| !self.is_paused(&wiki.id))
+        {
             Some(names) => Ok(default_first(wiki, names)),
             None => self.open_views(wiki),
         }
@@ -403,6 +407,9 @@ impl ReadService {
         repo: &std::path::Path,
         block: &str,
     ) -> Option<Vec<String>> {
+        if self.is_paused(wiki) {
+            return None;
+        }
         let key = (wiki.clone(), block.to_owned());
         if let Some(known) = self
             .block_pages

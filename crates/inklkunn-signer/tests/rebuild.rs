@@ -725,3 +725,34 @@ fn a_wiki_whose_key_was_rotated_is_made_again_on_its_current_key_and_its_key_rec
     assert!(f.signer.key_record_rebuilt(&f.wiki).unwrap());
     let _ = (before, kept);
 }
+
+/// **A rebuild for an act asks the store** (RM-H13): where the store holds no open act with that id (it was never recorded, or it
+/// has ended), nothing is sealed and nothing is written, whatever list the caller holds.
+#[test]
+fn a_rebuild_for_an_act_the_store_does_not_hold_open_seals_nothing() {
+    let Some(f) = fixture("rebuild-no-act") else {
+        return;
+    };
+    let c0 = change(FIRST.iter().map(|(p, t)| file(p, Some(t))).collect(), &[]);
+    let spec = RebuildSpec {
+        format: None,
+        bound: vec![bound(&f, &f.first, &prepared(&c0))],
+        views: vec![("heads/main".to_owned(), false)],
+        current: "heads/main".to_owned(),
+    };
+    let mut ops = vec![Ok(RebuildOp::Seal {
+        old: f.first.clone(),
+        view: "heads/main".to_owned(),
+        change: c0,
+    })]
+    .into_iter();
+    let store = inklkunn_store::MemoryStore::new();
+    let said = f
+        .signer
+        .rebuild_act(&f.wiki, "no-such-act", &store, &spec, &mut ops);
+    assert!(matches!(said, Err(RebuildError::Refused(_))), "{said:?}");
+    assert!(
+        !f.root.rebuild_dir(&f.wiki).join(".prikk").exists(),
+        "no sibling repository was made"
+    );
+}

@@ -308,6 +308,10 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
             p.refusals.push(Refusal::UnfinishedRemoval(entry.act.id));
         }
     }
+    // **A repository whose format is not known is not rebuilt**: a plain `init` would make one in the format the running prikk likes.
+    if inputs.repository_format.is_none() {
+        p.refusals.push(Refusal::FormatUnknown);
+    }
     if let (Some(old), Some(made)) = (inputs.repository_format, inputs.made_format)
         && old != made
     {

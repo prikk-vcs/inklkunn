@@ -468,6 +468,9 @@ pub struct ReadService {
     /// What a permanent removal recorded, asked for when the history was rebuilt (RFC 013); `None` until
     /// [`ReadService::with_removals`] gives it.
     removals: Option<Arc<dyn RemovalStore>>,
+    /// Whether a wiki's reads are paused (a permanent removal's marker stands): **nothing held in memory for a paused wiki is served**
+    /// (RFC 013 D-11; RM-H11). `None` until [`ReadService::with_pause`] gives it.
+    paused: Option<Arc<dyn Fn(&WikiId) -> bool + Send + Sync>>,
     /// The proposal records, asked for the flags of the accepted revisions that recent changes filter on
     /// (RFC 004 D-10); `None` until [`ReadService::with_revision_flags`] gives them.
     flags: Option<Arc<dyn ProposalStore>>,
@@ -552,6 +555,7 @@ impl ReadService {
             titles_filter_runs: AtomicU64::new(0),
             governance: None,
             removals: None,
+            paused: None,
             tombstones: None,
             limits: crate::governance::PlatformLimits::default(),
             rules: rules::RulesState::default(),
@@ -667,6 +671,20 @@ impl ReadService {
     pub fn with_removals(mut self, removals: Arc<dyn RemovalStore>) -> Self {
         self.removals = Some(removals);
         self
+    }
+
+    /// Ask `paused` whether a wiki's reads are paused (a permanent removal's marker stands). **While it says so, nothing this service
+    /// holds in memory for the wiki is served** (its tips, its indexes, the pages of its blocks): the gate in front of prikk stops a
+    /// read that asks prikk, and this stops one that would not (RM-H11). What was held is dropped the first time it is seen paused.
+    #[must_use]
+    pub fn with_pause(mut self, paused: Arc<dyn Fn(&WikiId) -> bool + Send + Sync>) -> Self {
+        self.paused = Some(paused);
+        self
+    }
+
+    /// Are the wiki's reads paused? Every place that serves what is held in memory asks first.
+    pub(crate) fn is_paused(&self, wiki: &WikiId) -> bool {
+        self.paused.as_ref().is_some_and(|paused| paused(wiki))
     }
 
     /// The content origin's address (`https://files.example`, no path), **the one origin a page's image may be loaded from** besides the
@@ -785,6 +803,20 @@ impl ReadService {
     /// pages of old blocks included. The rows in the store are the rewrite's.
     pub fn forget_after_removal(&self, wiki: &WikiRecord) {
         let _ = self.clear_derived(wiki);
+        self.block_pages
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(w, _), _| *w != wiki.id);
+    }
+
+    /// Drop **everything held in memory** for a wiki and touch no row of the store (a paused wiki's rows are the removal's: RM-H11).
+    pub(crate) fn forget_in_memory(&self, wiki: &WikiRecord) {
+        self.forget_wiki(wiki);
+        self.rules.clear(&wiki.id);
+        self.interwiki_maps
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&wiki.id);
         self.block_pages
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -956,6 +988,9 @@ impl ReadService {
     }
 
     fn remembered_knowledge(&self, wiki: &WikiId, tip: &str) -> Option<Arc<KnowledgeIndex>> {
+        if self.is_paused(wiki) {
+            return None;
+        }
         self.knowledge
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -1350,6 +1385,9 @@ impl ReadService {
     }
 
     fn remembered(&self, wiki: &WikiId, tip: &str) -> Option<Arc<TitleIndex>> {
+        if self.is_paused(wiki) {
+            return None;
+        }
         let held = self.indexes.lock().unwrap_or_else(PoisonError::into_inner);
         held.iter()
             .find(|(w, ix)| w == wiki && ix.tip() == tip)

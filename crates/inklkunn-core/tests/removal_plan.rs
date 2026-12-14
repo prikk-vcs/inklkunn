@@ -1142,3 +1142,18 @@ fn all_prints_every_entry_and_the_plain_report_says_what_it_left_out() {
     assert_eq!(long.matches(" holds lines ").count(), 123);
     assert_eq!(short.matches(" holds lines ").count(), 100);
 }
+
+/// RM-H13: a repository whose format marker is missing is refused by the plan, never rebuilt with a plain `init`.
+#[test]
+fn a_repository_with_no_format_marker_is_refused() {
+    let r = rig();
+    let act = hide(&r, page(B1), ALL);
+    let p = make(&r, &stand(), &[&act], |i| i.repository_format = None);
+    assert!(
+        p.refusals.contains(&Refusal::FormatUnknown),
+        "{:?}",
+        p.refusals
+    );
+    assert!(!p.is_runnable());
+    assert!(words(&p).contains("`.prikk/FORMAT`"));
+}

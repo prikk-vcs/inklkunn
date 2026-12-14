@@ -205,7 +205,7 @@ pub(crate) fn run_attached(
     }
 }
 
-/// `compact`: the store written again without its free pages (RFC 013 D-10), offline.
+/// `compact`: the search index merged and the store written again without its free pages (RFC 013 D-10), offline.
 fn compact_command(
     get_env: &dyn Fn(&str) -> Option<OsString>,
     dev_unconfined: bool,

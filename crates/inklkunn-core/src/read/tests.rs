@@ -34,6 +34,7 @@ mod failures;
 mod flags;
 mod history;
 mod interwiki;
+mod paused;
 mod pinned;
 mod preview;
 mod removed;

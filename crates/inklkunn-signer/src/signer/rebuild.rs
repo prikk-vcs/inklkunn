@@ -158,7 +158,66 @@ impl From<SignerError> for RebuildError {
     }
 }
 
+/// The digest of a change as the store keeps it (64 lower-case hex).
+fn change_digest_of(hex: &str) -> Option<ChangeDigest> {
+    if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut bytes = [0_u8; 32];
+    for (i, b) in bytes.iter_mut().enumerate() {
+        *b = u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok()?;
+    }
+    Some(ChangeDigest::from_bytes(bytes))
+}
+
 impl Signer {
+    /// [`Signer::rebuild`] **for a removal's act, read from the store here** (RM-H13): the act must be open (recorded, not ended, its
+    /// store rewrite not begun), and **its list is the one the store holds**: whatever list `spec` carries is replaced. A caller that
+    /// holds a list the store does not (an act that was never recorded, one already ended or abandoned) cannot make the signer seal
+    /// anything.
+    ///
+    /// # Errors
+    /// [`RebuildError::Refused`] when the store has no such open act, or its list is not one the signer can be bound to; otherwise as
+    /// [`Signer::rebuild`].
+    pub fn rebuild_act(
+        &self,
+        wiki: &WikiId,
+        act_id: &str,
+        removals: &dyn inklkunn_store::RemovalStore,
+        spec: &RebuildSpec,
+        ops: &mut dyn Iterator<Item = Result<RebuildOp, String>>,
+    ) -> Result<Built, RebuildError> {
+        let entries = removals.rebuild_acts_of(wiki).map_err(|e| {
+            RebuildError::Failed(format!("the store's removal acts could not be read ({e})"))
+        })?;
+        let Some(entry) = entries
+            .iter()
+            .find(|e| e.act.id == act_id && e.act.wiki == *wiki)
+            .filter(|e| e.end.is_none() && e.phase.is_none_or(|p| p <= 1))
+        else {
+            return Err(RebuildError::Refused(
+                "the store holds no open removal act of this wiki with that id: nothing is sealed"
+                    .to_owned(),
+            ));
+        };
+        let mut bound = Vec::with_capacity(entry.act.blocks.len());
+        for b in &entry.act.blocks {
+            let change_digest = change_digest_of(&b.change_digest).ok_or_else(|| {
+                RebuildError::Refused(
+                    "a change digest of the act is not 64 hex characters".to_owned(),
+                )
+            })?;
+            bound.push(BoundBlock {
+                old: b.old_block.clone(),
+                message: b.message.clone(),
+                change_digest,
+            });
+        }
+        let mut spec = spec.clone();
+        spec.bound = bound;
+        self.rebuild(wiki, &spec, ops)
+    }
+
     /// Make the wiki's repository again in `<wiki id>.rebuild`, as `ops` say, bound to `spec.bound`. See the module documentation.
     ///
     /// # Errors

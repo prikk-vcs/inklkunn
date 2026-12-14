@@ -88,10 +88,24 @@ thread_local! {
     pub(crate) static KILL_AT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// A test's act at a point of the run (a write by another wiki, say): called when the run reaches `point`, which goes on.
+    #[allow(clippy::type_complexity)]
+    pub(crate) static HOOK_AT: std::cell::RefCell<Vec<(&'static str, Box<dyn Fn()>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// Does the kill matrix stop the run at `point`? Never in the product.
 fn killed(point: &'static str) -> bool {
     #[cfg(test)]
     {
+        HOOK_AT.with(|h| {
+            for (at, act) in h.borrow().iter() {
+                if *at == point {
+                    act();
+                }
+            }
+        });
         KILL_AT.with(|k| k.get() == Some(point))
     }
     #[cfg(not(test))]
@@ -245,7 +259,7 @@ pub(super) fn run(
         );
         let built = world
             .signer
-            .rebuild(&id, &spec, &mut ops)
+            .rebuild_act(&id, &act, &*world.store, &spec, &mut ops)
             .map_err(|e| format!("the new repository could not be built ({e:?})"))?;
         world
             .signer
@@ -304,10 +318,15 @@ pub(super) fn run(
     // ---- phase 3: the store's transaction ----
     let unsealed = {
         use inklkunn_store::RemovalStore;
-        world
-            .store
-            .unsealed_acceptances(&id)
-            .map_err(|e| format!("the acceptances could not be read ({e})"))?
+        world.store.unsealed_acceptances(&id).map_err(|e| {
+            // The act is open and the store is not yet rewritten: the way out is the one that works from here.
+            abandon_clean(
+                &world,
+                &act,
+                now,
+                &format!("the acceptances could not be read ({e})"),
+            )
+        })?
     };
     let redacted = redact(inner, &made.cells, &unsealed);
     // **The plan is made again before the transaction, with prikk, under the wiki's lease** (RM-H9): the store's write lock is
@@ -641,7 +660,10 @@ pub(crate) enum Settled {
 /// **At the server's start** (RFC 013 D-11): every wiki whose marker stands is looked at **before anything is read**. A removal whose
 /// store rewrite was committed is completed (the swap, the clean-up: the server has no readers yet to hold the log); any other is
 /// left alone, and the gate keeps the wiki paused and its writes refused.
-pub(crate) fn settle_on_start(settings: &Settings, now: i64) -> Vec<(String, Settled)> {
+pub(crate) fn settle_on_start(
+    settings: &Settings,
+    now: i64,
+) -> Vec<(inklkunn_store::WikiId, Settled)> {
     let Ok(store) = inklkunn_store::SqliteStore::open(&settings.store_path()) else {
         return Vec::new();
     };
@@ -654,7 +676,6 @@ pub(crate) fn settle_on_start(settings: &Settings, now: i64) -> Vec<(String, Set
         if !swap::marker_stands(&layout, &record.id) {
             continue;
         }
-        let slug = record.slug.to_string();
         let mut sink = std::io::sink();
         let done = World::open(settings, record.id.as_str(), &mut sink).and_then(|world| {
             let entry = unfinished(&world)?.ok_or("no removal of this wiki is open")?;
@@ -666,7 +687,7 @@ pub(crate) fn settle_on_start(settings: &Settings, now: i64) -> Vec<(String, Set
             finish_from_4(&world, &entry.act.id, now, &mut sink)
         });
         out.push((
-            slug,
+            record.id.clone(),
             if done.is_ok() {
                 Settled::Finished
             } else {

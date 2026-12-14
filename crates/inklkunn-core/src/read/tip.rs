@@ -483,6 +483,9 @@ impl ReadService {
     /// (`branch list --all`), nothing of the view, and the answer is held as long as the open list is, so that
     /// addresses naming views that are not there cost no call each. A list that cannot be read says no.
     pub fn view_is_closed(&self, wiki: &WikiRecord, view: &str) -> bool {
+        if self.is_paused(&wiki.id) {
+            return false;
+        }
         if let Some(closed) = self.tips.fresh_closed(&wiki.id, view) {
             return closed;
         }
@@ -507,6 +510,18 @@ impl ReadService {
     /// The tip of `view` (the wiki's default view when `None`). Held for [`ReadConfig::tip_ttl`](super::ReadConfig::tip_ttl): a
     /// held answer makes no prikk call. **The one place a [`Tip`] is made.**
     pub fn tip(&self, wiki: &WikiRecord, view: Option<&str>) -> Result<Tip, ReadError> {
+        // **A paused wiki has no tip to give**, held or not (RM-H11): what is held of it in memory is dropped, once seen, and the answer
+        // is the one the gate in front of prikk gives.
+        if self.is_paused(&wiki.id) {
+            self.forget_in_memory(wiki);
+            return Err(self.storage_error(
+                wiki,
+                inklkunn_prikk::StorageError::Driver {
+                    verb: "tip",
+                    detail: "the wiki is under maintenance (a permanent removal)".to_owned(),
+                },
+            ));
+        }
         let view = view.unwrap_or(&wiki.default_view);
         let repo = self.layout.repo_dir(&wiki.id);
         let (name, state) = match self.tips.fresh(&wiki.id, view) {

@@ -561,6 +561,161 @@ mod real {
         (act, root)
     }
 
+    /// **Another wiki is not stopped by a removal** (RM-H16; RM-H12): during a real run of one wiki, a write to a second wiki goes
+    /// through (in phase 1, in the instant before phase 3, and a writer that is waiting while the transaction holds the store), and a
+    /// write to the removed wiki is refused with the maintenance refusal from the run's first write until its end, never stored.
+    #[test]
+    fn a_second_wikis_writes_go_through_during_a_real_run_and_the_removed_wikis_do_not() {
+        use std::path::{Path, PathBuf};
+        use std::sync::{Arc, Mutex};
+
+        use inklkunn_store::{
+            Base, FileChange, ProposalId, ProposalOp, ProposalRecord, ProposalState, ProposalStore,
+            ProposalTransition, RevisionContent, SqliteStore, StoreError,
+        };
+
+        use crate::remove::run::HOOK_AT;
+
+        let Some(w) = world("rm-second") else { return };
+        let (act, _) = hidden(&w);
+        let (code, _, err) = w.cli(&["wiki", "create", "other", "--name", "Other"]);
+        assert_eq!(code, 0, "{err}");
+        let (notes, other) = (w.record("notes"), w.record("other"));
+        let author = AccountId::new();
+        w.store
+            .add_account(&Account {
+                id: author.clone(),
+                display_name: DisplayName::new("Writer").unwrap(),
+                local: None,
+                created_at: 1,
+                disabled: false,
+            })
+            .unwrap();
+        let path: PathBuf = w.settings.store_path();
+        let propose = |path: &Path, wiki: &inklkunn_store::WikiRecord, author: &AccountId| {
+            let store = SqliteStore::open(path)?;
+            let id = ProposalId::new();
+            store.create_proposal(
+                &ProposalRecord {
+                    id: id.clone(),
+                    wiki: wiki.id.clone(),
+                    view: wiki.default_view.clone(),
+                    state: ProposalState::Draft,
+                    author: author.clone(),
+                    summary: "a summary".to_owned(),
+                    sources: Vec::new(),
+                    superseded_by: None,
+                    created_at: 10,
+                    updated_at: 10,
+                    submitted_at: None,
+                    closed_at: None,
+                },
+                &RevisionContent {
+                    base: Base {
+                        state_id: "5".repeat(64),
+                        block_id: "b".repeat(64),
+                    },
+                    files: vec![FileChange {
+                        path: "pages/Mine.md".to_owned(),
+                        text: Some("mine\n".to_owned()),
+                    }],
+                    renames: Vec::new(),
+                    minor: false,
+                    automated: false,
+                },
+                &ProposalTransition {
+                    proposal: id,
+                    op: ProposalOp::Create,
+                    from: None,
+                    to: ProposalState::Draft,
+                    actor: author.clone(),
+                    reason: None,
+                    at: 10,
+                },
+            )
+        };
+        let results: Arc<Mutex<Vec<(&'static str, Result<(), StoreError>)>>> =
+            Arc::new(Mutex::new(Vec::new()));
+        let threads: Arc<Mutex<Vec<std::thread::JoinHandle<Result<(), StoreError>>>>> =
+            Arc::new(Mutex::new(Vec::new()));
+        let at = |point: &'static str| {
+            let (path, other, notes, author) =
+                (path.clone(), other.clone(), notes.clone(), author.clone());
+            let (results, threads) = (results.clone(), threads.clone());
+            let propose = propose;
+            (
+                point,
+                Box::new(move || {
+                    // The second wiki: written to now; and a writer that does not wait for the answer, which meets the
+                    // transaction if the run has reached it.
+                    results
+                        .lock()
+                        .unwrap()
+                        .push((point, propose(&path, &other, &author)));
+                    let (p, o, a) = (path.clone(), other.clone(), author.clone());
+                    threads
+                        .lock()
+                        .unwrap()
+                        .push(std::thread::spawn(move || propose(&p, &o, &a)));
+                    // The removed wiki: refused, whatever the writer is.
+                    results
+                        .lock()
+                        .unwrap()
+                        .push(("removed", propose(&path, &notes, &author)));
+                }) as Box<dyn Fn()>,
+            )
+        };
+        HOOK_AT.with(|h| {
+            h.borrow_mut().push(at("built"));
+            h.borrow_mut().push(at("phase2"));
+        });
+        let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+        let token = token_of(&plan);
+        let (code, out, err) = w.cli(&[
+            "wiki",
+            "remove",
+            "notes",
+            "--act",
+            &act,
+            "--plan-digest",
+            &token,
+        ]);
+        HOOK_AT.with(|h| h.borrow_mut().clear());
+        assert_eq!(code, 0, "{out}{err}");
+        let results = results.lock().unwrap();
+        for (point, result) in results.iter() {
+            match *point {
+                "removed" => assert!(
+                    matches!(result, Err(StoreError::UnderRemoval)),
+                    "the removed wiki's write is refused: {result:?}"
+                ),
+                _ => assert!(
+                    result.is_ok(),
+                    "{point}: the second wiki's write: {result:?}"
+                ),
+            }
+        }
+        assert_eq!(
+            results.iter().filter(|(p, _)| *p == "built").count(),
+            1,
+            "{results:?}"
+        );
+        assert_eq!(
+            results.iter().filter(|(p, _)| *p == "phase2").count(),
+            1,
+            "{results:?}"
+        );
+        for t in threads.lock().unwrap().drain(..) {
+            let done = t.join().unwrap();
+            assert!(
+                done.is_ok(),
+                "a waiting writer of the second wiki: {done:?}"
+            );
+        }
+        // The removal is finished: the removed wiki takes writes again.
+        assert!(propose(&path, &notes, &author).is_ok());
+    }
+
     /// **The swap demands evidence** (RM-H8): after the store's rewrite, a new repository that is gone from beside the wiki, with the
     /// old one at the live path, is **not** a swap that was done. It is a wiki that is half old and half new, and `--finish` refuses it,
     /// naming what it found, moves nothing and does not finish the act.

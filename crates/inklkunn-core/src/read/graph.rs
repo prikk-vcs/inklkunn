@@ -568,6 +568,9 @@ impl ReadService {
         tip: &str,
         map: &Interwiki,
     ) -> Option<Arc<LinkGraph>> {
+        if self.is_paused(&wiki.id) {
+            return None;
+        }
         self.graphs
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

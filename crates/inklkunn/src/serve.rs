@@ -213,6 +213,13 @@ fn prepare_probing(
         )
         .with_tombstones(tombstones.clone())
         .with_removals(store.clone())
+        // A wiki whose removal's marker stands is read from nothing, **memory included**: a held tip or index is not served (RM-H11).
+        .with_pause({
+            let layout = layout.clone();
+            Arc::new(move |wiki: &inklkunn_store::WikiId| {
+                inklkunn_core::removal::swap::marker_stands(&layout, wiki)
+            })
+        })
         // The flags of accepted changes (minor, machine-assisted) are the proposal records' (RFC 004 D-10).
         .with_revision_flags(store.clone())
         // `knowledge.review_after` (RFC 005 part 2 D-10): the operator's setting, in days; the config bounds it. A wiki's
@@ -355,13 +362,15 @@ fn prepare_probing(
         log: log.clone(),
     });
     let mut notes = notes;
-    for (_wiki, settled) in removal_notes {
+    // Each line names its wiki (RM-H13): with two wikis under removal the operator must be told which one.
+    for (wiki, settled) in removal_notes {
         notes.push(match settled {
             crate::remove::Settled::Finished => Line::warn(event::REMOVAL_FINISHED_AT_START)
+                .wiki(&wiki)
                 .says(sentence::REMOVAL_FINISHED_AT_START),
-            crate::remove::Settled::Held => {
-                Line::warn(event::REMOVAL_WIKI_HELD).says(sentence::REMOVAL_WIKI_HELD)
-            }
+            crate::remove::Settled::Held => Line::warn(event::REMOVAL_WIKI_HELD)
+                .wiki(&wiki)
+                .says(sentence::REMOVAL_WIKI_HELD),
         });
     }
     notes.extend(signing.notes);

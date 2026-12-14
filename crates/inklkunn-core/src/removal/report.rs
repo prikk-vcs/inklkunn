@@ -127,6 +127,7 @@ impl Refusal {
             Refusal::UnfinishedRemoval(act) => format!(
                 "removal act {act} of this wiki is not finished. Run `inklkunn wiki remove <wiki> --finish`, or `--abandon` while it has not reached the store's rewrite."
             ),
+            Refusal::FormatUnknown => "the repository's format marker (`.prikk/FORMAT`) is missing or unreadable, and a new repository is never made in a format nobody told. Restore the wiki from a backup (`inklkunn restore`), or export it and import it as a new wiki (`inklkunn wiki export`, `inklkunn wiki import-bundle`).".to_owned(),
             Refusal::Format { old, made } => format!(
                 "the running prikk makes repository format {made} and the wiki's is {old}; a prikk before 0.62.0 cannot make an older one. Run the removal with prikk 0.62.0 or later (INKLKUNN_PRIKK)."
             ),

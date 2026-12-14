@@ -88,6 +88,9 @@ pub enum Refusal {
     UnfinishedRetirement,
     /// A removal of this wiki is unfinished (its act id).
     UnfinishedRemoval(String),
+    /// The repository's format marker (`.prikk/FORMAT`) is missing or is not a number: a new repository in a format nobody told is
+    /// never made.
+    FormatUnknown,
     /// The repository format this prikk makes is not the repository's.
     Format {
         /// The repository's format.

@@ -352,6 +352,18 @@ mod world {
             )
         }
 
+        /// A removal's marker, a rebuild directory or a removed directory stands beside the wiki.
+        pub fn layout_has_marker(&self) -> bool {
+            let layout = RootLayout::new(self.settings.wikis_root());
+            [
+                layout.removal_marker(&self.record.id),
+                layout.rebuild_dir(&self.record.id),
+                layout.removed_dir(&self.record.id),
+            ]
+            .iter()
+            .any(|p| std::fs::symlink_metadata(p).is_ok())
+        }
+
         pub fn verifies(&self) -> bool {
             let repo = RootLayout::new(self.settings.wikis_root()).repo_dir(&self.record.id);
             self.storage.verify(&repo).unwrap().verdict.ok
@@ -618,6 +630,117 @@ fn retiring_the_old_key_needs_both_flags_and_makes_prikk_unable_to_verify_what_i
             .any(|(a, o, d)| a == "keys-rotate" && o == "allowed" && d.contains("old key retired")),
         "{events:?}"
     );
+}
+
+/// **A wiki whose old key was retired the old way, removed on a later prikk** (RM-H16; PK-59: prikk 0.66.0 and later write nothing on
+/// history a retired key signed). The retirement runs where it can (a prikk below 0.66.0); the removal runs under `INKLKUNN_TEST_PRIKK_LATER`
+/// where that names a prikk (the passes name 0.66.0 and 0.67.0) and under the same prikk where it does not. **Either the wiki is rebuilt
+/// (and then it verifies and its key record says what the removal says) or the plan refuses in the removal's own words, nothing
+/// changed**: never a half.
+#[test]
+fn a_wiki_retired_the_old_way_is_rebuilt_on_a_later_prikk_or_refused_in_the_removals_own_words() {
+    use inklkunn_prikk::{Point, Storage as _};
+    use inklkunn_store::access::Role;
+    use inklkunn_store::governance::Actor as GovernanceActor;
+    use inklkunn_store::{
+        Account, AccountId, AccountStore, DisplayName, GovernanceStore, HiddenItem, HiddenItemKind,
+        HiddenParts, ReasonCategory, TombstoneAct, TombstoneActId, TombstoneEvent,
+        TombstoneEventId,
+    };
+
+    let Some(w) = for_retirement(world::world("retire-removal")) else {
+        return;
+    };
+    let (status, _, err) = w.cli(
+        "wiki keys rotate handbook --confirm handbook --retire-old --accept-unverifiable-history",
+    );
+    assert_eq!(status, 0, "{err}");
+    // Hide the root change: content and summary.
+    let root = w
+        .storage
+        .history(
+            &RootLayout::new(w.settings.wikis_root()).repo_dir(&w.record.id),
+            &Point::View(w.record.default_view.clone()),
+            None,
+        )
+        .unwrap()
+        .blocks
+        .last()
+        .unwrap()
+        .block_id
+        .clone();
+    let mona = AccountId::new();
+    w.store
+        .add_account(&Account {
+            id: mona.clone(),
+            display_name: DisplayName::new("Mona").unwrap(),
+            local: None,
+            created_at: 1,
+            disabled: false,
+        })
+        .unwrap();
+    let act = TombstoneActId::new();
+    w.store
+        .record_tombstone_event(&TombstoneEvent {
+            id: TombstoneEventId::new(),
+            wiki: w.record.id.clone(),
+            at: 1_700_000_100,
+            act: TombstoneAct::Hide,
+            act_id: act.clone(),
+            item: HiddenItem {
+                kind: HiddenItemKind::PageRevision,
+                id: root,
+                reference: None,
+            },
+            parts: HiddenParts {
+                content: true,
+                summary: true,
+                author: false,
+            },
+            category: Some(ReasonCategory::PersonalData),
+            note: None,
+            affected: None,
+            by: GovernanceActor {
+                account: mona,
+                rung: Role::Maintainer,
+            },
+            policy_block: None,
+            of_event: None,
+            appeal: None,
+            declined_transition: None,
+        })
+        .unwrap();
+    let later =
+        std::env::var_os("INKLKUNN_TEST_PRIKK_LATER").unwrap_or_else(|| w.settings.prikk.clone());
+    let act = act.to_string();
+    let (code, plan, err) =
+        w.cli_with_prikk(&format!("wiki remove handbook --plan --act {act}"), &later);
+    if code != 0 {
+        // Refused: in the plan's own words, and nothing was changed.
+        assert!(plan.contains("The removal is REFUSED"), "{plan}{err}");
+        assert!(
+            !w.layout_has_marker(),
+            "a refused plan leaves no marker, no new repository"
+        );
+        return;
+    }
+    let token = plan
+        .lines()
+        .find_map(|l| l.strip_prefix("plan digest: "))
+        .expect("the plan's digest")
+        .to_owned();
+    let (code, out, err) = w.cli_with_prikk(
+        &format!("wiki remove handbook --act {act} --plan-digest {token}"),
+        &later,
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!w.layout_has_marker());
+    assert!(
+        w.verifies(),
+        "the rebuilt wiki verifies, signed by the current key only"
+    );
+    let (status, _, err) = w.cli("wiki keys status handbook");
+    assert_eq!(status, 0, "{err}");
 }
 
 #[test]

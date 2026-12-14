@@ -29,7 +29,7 @@ pub(crate) fn due(settings: &Settings) -> Option<(i64, String)> {
 /// The sentence `status` and the outcome of a removal say while compaction is due.
 pub(crate) fn due_sentence(since: i64, act: &str) -> String {
     format!(
-        "compaction due since {} (removal {act}): the store's free pages may still hold removed text; stop `serve` and run `inklkunn compact`",
+        "compaction due since {} (removal {act}): the store's free pages and the search index's old segments may still hold removed text; stop `serve` and run `inklkunn compact` (a backup taken before then merges its own copy)",
         crate::backup::archive::utc(since)
     )
 }

@@ -96,6 +96,9 @@ impl ReadService {
     /// The map this process last had for the wiki, **asking prikk nothing** (empty when it never had one): what a page that is served
     /// without asking ([`ReadService::stale_page`]) is looked up and keyed by.
     pub(super) fn last_known_interwiki(&self, wiki: &WikiId) -> Arc<Interwiki> {
+        if self.is_paused(wiki) {
+            return Arc::new(Interwiki::empty());
+        }
         self.interwiki_maps
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
