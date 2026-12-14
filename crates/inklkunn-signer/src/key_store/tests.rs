@@ -2161,7 +2161,8 @@ fn the_mark_of_a_narrowed_retirement_is_bound_into_the_seal() {
 }
 
 #[test]
-fn a_reset_record_is_staged_beside_the_live_one_and_put_in_place_once_and_a_retirement_refuses_it() {
+fn a_reset_record_is_staged_beside_the_live_one_and_put_in_place_once_and_a_retirement_refuses_it()
+{
     let tmp = temp("reset");
     let store = store_in(&tmp.0.join("keys"));
     let wiki = WikiId::new();
@@ -2179,17 +2180,29 @@ fn a_reset_record_is_staged_beside_the_live_one_and_put_in_place_once_and_a_reti
     assert!(store.status(&wiki).unwrap().rebuilt.is_empty());
     // Every key and its dates kept, every superseded key retired with the block ids cleared, one entry saying when.
     assert_eq!(
-        (staged.generation, staged.created_at, &staged.maintainer_key_id),
+        (
+            staged.generation,
+            staged.created_at,
+            &staged.maintainer_key_id
+        ),
         (m.generation, m.created_at, &m.maintainer_key_id)
     );
-    assert!(staged.superseded.iter().all(|s| s.retired && s.views.is_empty() && s.excused.is_empty()));
+    assert!(
+        staged
+            .superseded
+            .iter()
+            .all(|s| s.retired && s.views.is_empty() && s.excused.is_empty())
+    );
     assert_eq!(staged.rebuilt.len(), 1);
     assert_eq!(staged.rebuilt[0].key_id, m.maintainer_key_id);
 
     assert!(store.commit_reset(&wiki).unwrap(), "moved now");
     assert!(!store.reset_staged(&wiki));
     let now = std::fs::read_to_string(&live).unwrap();
-    assert!(now.contains("inklkunn-key-record/6") && now.contains("rebuilt"), "{now}");
+    assert!(
+        now.contains("inklkunn-key-record/6") && now.contains("rebuilt"),
+        "{now}"
+    );
     assert_eq!(store.status(&wiki).unwrap(), staged);
     // Idempotent: the interrupted swap run again finds it done.
     assert!(!store.commit_reset(&wiki).unwrap());
@@ -2197,8 +2210,15 @@ fn a_reset_record_is_staged_beside_the_live_one_and_put_in_place_once_and_a_reti
     // A record that was never reset stays in format 5, and a reset one cannot be staged during a retirement.
     let other = WikiId::new();
     store.create(&meta(&other), &seeds()).unwrap();
-    assert!(std::fs::read_to_string(tmp.0.join(format!("keys/{other}.key.json"))).unwrap().contains("key-record/5"));
-    assert!(store.commit_reset(&other).is_err(), "nothing staged and never rebuilt");
+    assert!(
+        std::fs::read_to_string(tmp.0.join(format!("keys/{other}.key.json")))
+            .unwrap()
+            .contains("key-record/5")
+    );
+    assert!(
+        store.commit_reset(&other).is_err(),
+        "nothing staged and never rebuilt"
+    );
     let retiring = WikiId::new();
     store.create(&retiring_meta(&retiring), &seeds()).unwrap();
     assert!(store.stage_reset(&retiring, 1).is_err());

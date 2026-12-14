@@ -11,8 +11,8 @@ pub mod measure;
 pub mod plan;
 pub mod rebuilt;
 pub mod redact;
-pub mod swap;
 pub mod report;
+pub mod swap;
 pub mod types;
 
 #[doc(hidden)]

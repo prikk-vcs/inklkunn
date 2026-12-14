@@ -1410,7 +1410,8 @@ pub fn compact_offline(path: &std::path::Path) -> std::result::Result<(u64, u64)
         rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .map_err(failed)?;
-    conn.busy_timeout(Duration::from_millis(0)).map_err(failed)?;
+    conn.busy_timeout(Duration::from_millis(0))
+        .map_err(failed)?;
     // Exclusive locking before the first read of the file: a database another connection has open in WAL mode cannot be had.
     let held = |e: &rusqlite::Error| {
         matches!(
@@ -1419,13 +1420,36 @@ pub fn compact_offline(path: &std::path::Path) -> std::result::Result<(u64, u64)
         )
     };
     conn.pragma_update(None, "locking_mode", "EXCLUSIVE")
-        .map_err(|e| if held(&e) { CompactError::Held } else { failed(e) })?;
+        .map_err(|e| {
+            if held(&e) {
+                CompactError::Held
+            } else {
+                failed(e)
+            }
+        })?;
     conn.execute_batch("BEGIN EXCLUSIVE; COMMIT;")
-        .map_err(|e| if held(&e) { CompactError::Held } else { failed(e) })?;
-    conn.execute_batch("VACUUM")
-        .map_err(|e| if held(&e) { CompactError::Held } else { failed(e) })?;
+        .map_err(|e| {
+            if held(&e) {
+                CompactError::Held
+            } else {
+                failed(e)
+            }
+        })?;
+    conn.execute_batch("VACUUM").map_err(|e| {
+        if held(&e) {
+            CompactError::Held
+        } else {
+            failed(e)
+        }
+    })?;
     conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
-        .map_err(|e| if held(&e) { CompactError::Held } else { failed(e) })?;
+        .map_err(|e| {
+            if held(&e) {
+                CompactError::Held
+            } else {
+                failed(e)
+            }
+        })?;
     drop(conn);
     Ok((before, size()))
 }

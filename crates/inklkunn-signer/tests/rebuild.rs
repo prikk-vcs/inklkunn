@@ -600,7 +600,8 @@ fn a_view_is_made_from_its_fork_point_and_a_closed_one_comes_back_closed_with_th
 /// lets a key be retired (before 0.66.0) the old key is **retired** by the rotation; where it does not (0.66.0 and later, which
 /// refuse a retirement), it is kept: the rebuild is the same on both.
 #[test]
-fn a_wiki_whose_key_was_rotated_is_made_again_on_its_current_key_and_its_key_record_is_reset_once() {
+fn a_wiki_whose_key_was_rotated_is_made_again_on_its_current_key_and_its_key_record_is_reset_once()
+{
     let Some(f) = fixture("rebuild-rotated") else {
         return;
     };
@@ -610,7 +611,11 @@ fn a_wiki_whose_key_was_rotated_is_made_again_on_its_current_key_and_its_key_rec
         inklkunn_signer::OldKey::Retire
     };
     f.signer
-        .rotate_keys(&inklkunn_signer::KeyAuthority::for_tests(), &f.repo, old_key)
+        .rotate_keys(
+            &inklkunn_signer::KeyAuthority::for_tests(),
+            &f.repo,
+            old_key,
+        )
         .expect("rotation");
     let edit = f.accept(
         vec![file(
@@ -641,17 +646,28 @@ fn a_wiki_whose_key_was_rotated_is_made_again_on_its_current_key_and_its_key_rec
         view: "heads/main".to_owned(),
         change: c.clone(),
     };
-    let built = run(&f, &spec, vec![op(&f.first, &c0), op(&edit, &c1)]).expect("rebuilt on the current key");
+    let built = run(&f, &spec, vec![op(&f.first, &c0), op(&edit, &c1)])
+        .expect("rebuilt on the current key");
     assert_eq!(built.blocks.len(), 2);
     assert!(
-        f.storage().verify(&f.root.rebuild_dir(&f.wiki)).unwrap().verdict.ok,
+        f.storage()
+            .verify(&f.root.rebuild_dir(&f.wiki))
+            .unwrap()
+            .verdict
+            .ok,
         "the new repository verifies on the current key alone"
     );
     // The record's reset: staged beside the live one, put in place once, every key kept.
     let before = f.signer.key_status(&f.wiki).expect("status");
-    let kept = f.signer.stage_key_reset(&f.wiki, 1_700_000_000).expect("staged");
+    let kept = f
+        .signer
+        .stage_key_reset(&f.wiki, 1_700_000_000)
+        .expect("staged");
     assert!(f.signer.key_reset_staged(&f.wiki));
-    assert!(!f.signer.key_record_rebuilt(&f.wiki).unwrap(), "the live record is untouched until phase 4");
+    assert!(
+        !f.signer.key_record_rebuilt(&f.wiki).unwrap(),
+        "the live record is untouched until phase 4"
+    );
     assert!(f.signer.commit_key_reset(&f.wiki).unwrap());
     assert!(!f.signer.commit_key_reset(&f.wiki).unwrap(), "idempotent");
     assert!(f.signer.key_record_rebuilt(&f.wiki).unwrap());

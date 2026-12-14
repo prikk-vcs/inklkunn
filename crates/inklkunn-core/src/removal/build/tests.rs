@@ -37,9 +37,8 @@ fn forest(current: &str, closed: &[&str]) -> Whole {
         ("s2", Some("s1")),
         ("l1", Some("s1")),
     ];
-    let v = |name: &str, blocks: &[&str]| {
-        view(name, closed.contains(&name), name == current, blocks)
-    };
+    let v =
+        |name: &str, blocks: &[&str]| view(name, closed.contains(&name), name == current, blocks);
     Whole {
         views: vec![
             v("heads/main", &["r", "a", "b", "c"]),
@@ -92,9 +91,15 @@ fn views_are_made_depth_first_each_right_after_its_fork_point() {
 #[test]
 fn every_close_comes_after_the_last_write_and_the_last_branch_create_of_its_view() {
     for (current, closed) in [
-        ("heads/main", vec!["heads/early", "heads/side", "heads/leaf"]),
+        (
+            "heads/main",
+            vec!["heads/early", "heads/side", "heads/leaf"],
+        ),
         ("heads/main", vec!["heads/main", "heads/side"]),
-        ("heads/leaf", vec!["heads/leaf", "heads/main", "heads/side", "heads/early"]),
+        (
+            "heads/leaf",
+            vec!["heads/leaf", "heads/main", "heads/side", "heads/early"],
+        ),
         ("heads/side", vec![]),
     ] {
         let whole = forest(current, &closed);
@@ -126,7 +131,11 @@ fn every_close_comes_after_the_last_write_and_the_last_branch_create_of_its_view
             .iter()
             .position(|s| matches!(s, Step::Switch { view } if view == current))
             .unwrap();
-        assert!(steps[..switch].iter().all(|s| !matches!(s, Step::Close { .. })));
+        assert!(
+            steps[..switch]
+                .iter()
+                .all(|s| !matches!(s, Step::Close { .. }))
+        );
         if closed.contains(&current) {
             assert!(
                 matches!(steps.last(), Some(Step::Close { view }) if view == current),

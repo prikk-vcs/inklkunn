@@ -90,7 +90,12 @@ pub fn content_digest(content: &RevisionContent) -> String {
         renames: content
             .renames
             .iter()
-            .map(|r| (std::path::PathBuf::from(&r.from), std::path::PathBuf::from(&r.to)))
+            .map(|r| {
+                (
+                    std::path::PathBuf::from(&r.from),
+                    std::path::PathBuf::from(&r.to),
+                )
+            })
             .collect(),
         message: String::new(),
     }

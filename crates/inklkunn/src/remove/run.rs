@@ -19,9 +19,7 @@ use inklkunn_core::removal::build::{self, Source};
 use inklkunn_core::removal::redact::redact;
 use inklkunn_core::removal::swap::{self, Marker};
 use inklkunn_core::removal::{digest, report};
-use inklkunn_store::{
-    CleanUp, RebuildAct, RebuildEnd, RebuildEntry, Rewrite, WikiId,
-};
+use inklkunn_store::{CleanUp, RebuildAct, RebuildEnd, RebuildEntry, Rewrite, WikiId};
 
 use super::world::World;
 use crate::backup::archive::utc;
@@ -150,8 +148,14 @@ pub(super) fn run(
         repo: &repo,
         digests: &inner.digests,
     };
-    let blocks = build::act_blocks(&inner.whole, &inner.removal, &inner.digests, &steps, &source)
-        .map_err(|e| e.to_string())?;
+    let blocks = build::act_blocks(
+        &inner.whole,
+        &inner.removal,
+        &inner.digests,
+        &steps,
+        &source,
+    )
+    .map_err(|e| e.to_string())?;
     let spec = build::spec(&inner.whole, &blocks, made.format).map_err(|e| e.to_string())?;
     let act = inklkunn_store::record::uuid_v7();
     let record = RebuildAct {
@@ -167,13 +171,22 @@ pub(super) fn run(
         .store
         .record_rebuild(&record)
         .map_err(|e| format!("the removal could not be recorded: {e}"))?;
-    let _ = writeln!(out, "removal {act}: phase 1 of 5, the new repository is built beside the live one");
+    let _ = writeln!(
+        out,
+        "removal {act}: phase 1 of 5, the new repository is built beside the live one"
+    );
     if killed("recorded") {
         return Err(kill_words("recorded"));
     }
     let kept = (|| -> Result<(Vec<(String, String)>, Vec<(String, String)>), String> {
         swap::discard_build(&world.env.layout, &world.signer, &id)?;
-        let mut ops = build::ops(&inner.whole, &inner.removal, &inner.digests, &steps, &source);
+        let mut ops = build::ops(
+            &inner.whole,
+            &inner.removal,
+            &inner.digests,
+            &steps,
+            &source,
+        );
         let built = world
             .signer
             .rebuild(&id, &spec, &mut ops)
@@ -187,7 +200,8 @@ pub(super) fn run(
             .iter()
             .map(|v| (v.name.clone(), v.blocks.clone()))
             .collect();
-        let states = build::state_map(&inner.whole, &built.blocks, &views).map_err(|e| e.to_string())?;
+        let states =
+            build::state_map(&inner.whole, &built.blocks, &views).map_err(|e| e.to_string())?;
         world
             .store
             .record_rebuild_phase(&act, 1, now)
@@ -204,16 +218,23 @@ pub(super) fn run(
 
     // ---- phase 2: swap starting ----
     let _ = writeln!(out, "removal {act}: phase 2 of 5, the wiki's reads pause");
-    let starting = swap::write_marker(&world.env.layout, &id, &Marker { act: act.clone(), since: now })
-        .and_then(|()| {
-            if killed("marked") {
-                return Err(kill_words("marked"));
-            }
-            world
-                .store
-                .record_rebuild_phase(&act, 2, now)
-                .map_err(|e| format!("phase 2 could not be recorded: {e}"))
-        });
+    let starting = swap::write_marker(
+        &world.env.layout,
+        &id,
+        &Marker {
+            act: act.clone(),
+            since: now,
+        },
+    )
+    .and_then(|()| {
+        if killed("marked") {
+            return Err(kill_words("marked"));
+        }
+        world
+            .store
+            .record_rebuild_phase(&act, 2, now)
+            .map_err(|e| format!("phase 2 could not be recorded: {e}"))
+    });
     if let Err(why) = starting {
         if why == kill_words("marked") {
             return Err(why);
@@ -267,9 +288,19 @@ pub(super) fn run(
                 "what the plan covered changed while the new repository was built",
             ));
         }
-        Err(e) => return Err(abandon_clean(&world, &act, now, &format!("the store's rewrite was refused ({e})"))),
+        Err(e) => {
+            return Err(abandon_clean(
+                &world,
+                &act,
+                now,
+                &format!("the store's rewrite was refused ({e})"),
+            ));
+        }
     };
-    let _ = writeln!(out, "removal {act}: phase 3 of 5, the store was rewritten ({rows} rows); from here the run goes forward only");
+    let _ = writeln!(
+        out,
+        "removal {act}: phase 3 of 5, the store was rewritten ({rows} rows); from here the run goes forward only"
+    );
     if killed("committed") {
         return Err(kill_words("committed"));
     }
@@ -316,7 +347,9 @@ fn finish_from_4(
     }
     let phase = entry.phase.unwrap_or(0);
     if phase < 3 {
-        return Err("the store was not rewritten: this removal is `--abandon`ed, not finished".to_owned());
+        return Err(
+            "the store was not rewritten: this removal is `--abandon`ed, not finished".to_owned(),
+        );
     }
     if phase < 4 {
         swap::complete_swap_observed(&world.env.layout, &world.signer, id, &mut |at| killed(at))
@@ -326,7 +359,10 @@ fn finish_from_4(
             .record_rebuild_phase(act, 4, now)
             .map_err(|e| open_run(&format!("phase 4 could not be recorded ({e})"), act))?;
     }
-    let _ = writeln!(out, "removal {act}: phase 4 of 5, the new repository is the wiki's");
+    let _ = writeln!(
+        out,
+        "removal {act}: phase 4 of 5, the new repository is the wiki's"
+    );
     if killed("phase4") {
         return Err(kill_words("phase4"));
     }
@@ -464,7 +500,14 @@ pub(crate) fn settle_on_start(settings: &Settings, now: i64) -> Vec<(String, Set
             let _scope = lease.scope();
             finish_from_4(&world, settings, &entry.act.id, now, &mut sink)
         });
-        out.push((slug, if done.is_ok() { Settled::Finished } else { Settled::Held }));
+        out.push((
+            slug,
+            if done.is_ok() {
+                Settled::Finished
+            } else {
+                Settled::Held
+            },
+        ));
     }
     out
 }

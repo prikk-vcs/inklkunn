@@ -37,9 +37,19 @@ fn a_marker_is_written_whole_read_back_and_removed_and_none_is_none() {
 fn a_marker_that_cannot_be_read_still_stands() {
     let (_dir, layout, wiki) = layout();
     let path = layout.removal_marker(&wiki);
-    for garbage in ["", "inklkunn-removal/2\nact x\nsince 1\n", "inklkunn-removal/1\nact a b\nsince 1\n", "inklkunn-removal/1\nact ../x\nsince 1\n", "inklkunn-removal/1\nact x\nsince one\n"] {
+    for garbage in [
+        "",
+        "inklkunn-removal/2\nact x\nsince 1\n",
+        "inklkunn-removal/1\nact a b\nsince 1\n",
+        "inklkunn-removal/1\nact ../x\nsince 1\n",
+        "inklkunn-removal/1\nact x\nsince one\n",
+    ] {
         fs::write(&path, garbage).unwrap();
-        assert_eq!(read_marker(&layout, &wiki), Err(MarkerError::Unreadable), "{garbage:?}");
+        assert_eq!(
+            read_marker(&layout, &wiki),
+            Err(MarkerError::Unreadable),
+            "{garbage:?}"
+        );
         assert!(marker_stands(&layout, &wiki));
     }
     fs::remove_file(&path).unwrap();

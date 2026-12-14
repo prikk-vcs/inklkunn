@@ -628,7 +628,8 @@ fn who_may_create_a_view_what_it_may_be_called_and_what_the_signer_will_not_make
 /// view keeps the number of its changes, the removed text is in no block and no file of the new one, and the old ids map to new ones
 /// state by state.
 #[test]
-fn a_wiki_with_nested_views_is_read_whole_scheduled_and_rebuilt_without_the_removed_text_against_a_real_prikk() {
+fn a_wiki_with_nested_views_is_read_whole_scheduled_and_rebuilt_without_the_removed_text_against_a_real_prikk()
+ {
     use inklkunn_core::removal::build::{self, Source};
     use inklkunn_core::removal::{PlanInputs, plan, sealed_blocks};
     use inklkunn_store::governance::Actor as GovernanceActor;
@@ -650,16 +651,44 @@ fn a_wiki_with_nested_views_is_read_whole_scheduled_and_rebuilt_without_the_remo
         )],
     );
     let secret_block = w.tip(MAIN);
-    w.change(None, "Edit Home", &[pair("pages/Home.md", home("a second wording"))]);
+    w.change(
+        None,
+        "Edit Home",
+        &[pair("pages/Home.md", home("a second wording"))],
+    );
     w.acceptor
-        .create_view(&w.reviewer, &w.wiki, "reading", None, ViewKind::Interpretation)
+        .create_view(
+            &w.reviewer,
+            &w.wiki,
+            "reading",
+            None,
+            ViewKind::Interpretation,
+        )
         .unwrap_or_else(|e| panic!("{e}"));
-    w.change(Some("heads/reading"), "Reading edits Home", &[pair("pages/Home.md", home("reading's wording"))]);
+    w.change(
+        Some("heads/reading"),
+        "Reading edits Home",
+        &[pair("pages/Home.md", home("reading's wording"))],
+    );
     w.acceptor
-        .create_view(&w.reviewer, &w.wiki, "nested", Some("reading"), ViewKind::Experimental)
+        .create_view(
+            &w.reviewer,
+            &w.wiki,
+            "nested",
+            Some("reading"),
+            ViewKind::Experimental,
+        )
         .unwrap_or_else(|e| panic!("{e}"));
-    w.change(Some("heads/nested"), "Nested edits Other", &[pair("pages/Other.md", home("nested wording"))]);
-    w.change(None, "Main goes on", &[pair("pages/Home.md", home("main's third wording"))]);
+    w.change(
+        Some("heads/nested"),
+        "Nested edits Other",
+        &[pair("pages/Other.md", home("nested wording"))],
+    );
+    w.change(
+        None,
+        "Main goes on",
+        &[pair("pages/Home.md", home("main's third wording"))],
+    );
 
     // Hide the secret change's page, content and summary.
     let act = TombstoneActId::new();
@@ -712,25 +741,48 @@ fn a_wiki_with_nested_views_is_read_whole_scheduled_and_rebuilt_without_the_remo
     };
     let made = plan(&inputs, &[act.to_string()]).unwrap_or_else(|e| panic!("{e}"));
     assert!(made.is_runnable(), "{:?}", made.refusals);
-    let inner = made.inner.as_deref().expect("the plan keeps what the run builds from");
+    let inner = made
+        .inner
+        .as_deref()
+        .expect("the plan keeps what the run builds from");
     // Four views' worth of history: the schedule makes `reading` and `nested` after their fork points.
     let names: Vec<&str> = inner.whole.views.iter().map(|v| v.name.as_str()).collect();
-    assert_eq!(names, ["heads/main", "heads/nested", "heads/reading"], "{names:?}");
+    assert_eq!(
+        names,
+        ["heads/main", "heads/nested", "heads/reading"],
+        "{names:?}"
+    );
     let steps = build::schedule(&inner.whole).unwrap_or_else(|e| panic!("{e}"));
     let source = Source {
         storage: &*w.storage,
         repo: &w.repo,
         digests: &inner.digests,
     };
-    let blocks = build::act_blocks(&inner.whole, &inner.removal, &inner.digests, &steps, &source)
-        .unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(blocks.len(), inner.whole.blocks.len(), "every change is rebuilt once");
+    let blocks = build::act_blocks(
+        &inner.whole,
+        &inner.removal,
+        &inner.digests,
+        &steps,
+        &source,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        blocks.len(),
+        inner.whole.blocks.len(),
+        "every change is rebuilt once"
+    );
     assert!(
         blocks.iter().all(|b| !b.message.contains("private page")),
         "the removed summary is in no message of the list"
     );
     let spec = build::spec(&inner.whole, &blocks, made.format).unwrap_or_else(|e| panic!("{e}"));
-    let mut ops = build::ops(&inner.whole, &inner.removal, &inner.digests, &steps, &source);
+    let mut ops = build::ops(
+        &inner.whole,
+        &inner.removal,
+        &inner.digests,
+        &steps,
+        &source,
+    );
     let built = w
         .signer
         .rebuild(&w.wiki.id, &spec, &mut ops)
@@ -742,7 +794,8 @@ fn a_wiki_with_nested_views_is_read_whole_scheduled_and_rebuilt_without_the_remo
         .iter()
         .map(|v| (v.name.clone(), v.blocks.clone()))
         .collect();
-    let states = build::state_map(&inner.whole, &built.blocks, &views).unwrap_or_else(|e| panic!("{e}"));
+    let states =
+        build::state_map(&inner.whole, &built.blocks, &views).unwrap_or_else(|e| panic!("{e}"));
     let distinct: std::collections::BTreeSet<&String> = states.iter().map(|(old, _)| old).collect();
     assert_eq!(distinct.len(), states.len(), "each old state once");
     assert!(states.iter().all(|(old, new)| old != new));
@@ -751,7 +804,8 @@ fn a_wiki_with_nested_views_is_read_whole_scheduled_and_rebuilt_without_the_remo
     let old_views = w.storage.all_views(&w.repo).unwrap();
     let new_views = w.storage.all_views(&new_repo).unwrap();
     let flags = |v: &inklkunn_prikk::storage::Views| {
-        let mut f: Vec<(String, bool)> = v.views.iter().map(|x| (x.name.clone(), x.closed)).collect();
+        let mut f: Vec<(String, bool)> =
+            v.views.iter().map(|x| (x.name.clone(), x.closed)).collect();
         f.sort();
         f
     };
@@ -764,22 +818,41 @@ fn a_wiki_with_nested_views_is_read_whole_scheduled_and_rebuilt_without_the_remo
                 .blocks
                 .len()
         };
-        assert_eq!(at(&new_repo), at(&w.repo), "{}: every change keeps its place", view.name);
+        assert_eq!(
+            at(&new_repo),
+            at(&w.repo),
+            "{}: every change keeps its place",
+            view.name
+        );
     }
     // The removed text and summary are in no file of the new repository's tips and in no message of its history.
     for view in &new_views.views {
         let history = w
             .storage
-            .history(&new_repo, &Point::View(view.name.clone()), Some(u32::MAX.into()))
+            .history(
+                &new_repo,
+                &Point::View(view.name.clone()),
+                Some(u32::MAX.into()),
+            )
             .unwrap();
         for block in &history.blocks {
             for patch in &block.patch_messages {
-                assert!(!patch.message.contains("private page"), "{}: {}", view.name, patch.message);
+                assert!(
+                    !patch.message.contains("private page"),
+                    "{}: {}",
+                    view.name,
+                    patch.message
+                );
             }
         }
         assert!(
             w.storage
-                .read(&new_repo, &Point::View(view.name.clone()), "pages/Private.md", 1 << 20)
+                .read(
+                    &new_repo,
+                    &Point::View(view.name.clone()),
+                    "pages/Private.md",
+                    1 << 20
+                )
                 .is_err(),
             "{}: the removed page was never written",
             view.name

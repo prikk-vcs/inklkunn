@@ -537,8 +537,15 @@ fn a_directory_that_cannot_be_read_stops_the_sweep_with_nothing_removed() {
 /// A rebuild writes a change again as the history wrote it (RFC 013 D-4): the first change's `.prikkignore`, and as many files as
 /// the import wrote. An acceptance may do neither, and nothing else outside the roots is let through by either.
 #[test]
-fn a_rebuild_may_write_the_first_changes_ignore_file_and_more_files_than_an_acceptance_while_an_acceptance_may_not() {
-    let ignore = change(vec![file(".prikkignore", Some("x\n")), file("pages/A.md", Some("a"))], vec![]);
+fn a_rebuild_may_write_the_first_changes_ignore_file_and_more_files_than_an_acceptance_while_an_acceptance_may_not()
+ {
+    let ignore = change(
+        vec![
+            file(".prikkignore", Some("x\n")),
+            file("pages/A.md", Some("a")),
+        ],
+        vec![],
+    );
     assert!(Plan::new(&ignore).is_err());
     let plan = Plan::for_rebuild(&ignore).unwrap();
     assert_eq!(plan.writes.len(), 2);
@@ -550,9 +557,14 @@ fn a_rebuild_may_write_the_first_changes_ignore_file_and_more_files_than_an_acce
     }
     // Many files: an import's change.
     let many = change(
-        (0..=MAX_FILES).map(|n| file(&format!("pages/P{n}.md"), Some("x"))).collect(),
+        (0..=MAX_FILES)
+            .map(|n| file(&format!("pages/P{n}.md"), Some("x")))
+            .collect(),
         vec![],
     );
     assert!(Plan::new(&many).is_err());
-    assert_eq!(Plan::for_rebuild(&many).unwrap().writes.len(), MAX_FILES + 1);
+    assert_eq!(
+        Plan::for_rebuild(&many).unwrap().writes.len(),
+        MAX_FILES + 1
+    );
 }

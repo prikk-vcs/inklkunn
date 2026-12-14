@@ -155,7 +155,13 @@ pub(crate) fn report(settings: &Settings, now: i64, out: &mut dyn Write) -> Resu
     )?;
     // A removal that finished leaves the store due for compaction until `inklkunn compact` has run (RFC 013 D-10).
     if let Some((since, act)) = crate::remove::compact::due_since(&settings.store_path()) {
-        write(out, format!("store: {}", crate::remove::compact::due_sentence(since, &act)))?;
+        write(
+            out,
+            format!(
+                "store: {}",
+                crate::remove::compact::due_sentence(since, &act)
+            ),
+        )?;
     }
     // The server's counters, with their age.
     let building = server_section(settings, now, out)?;

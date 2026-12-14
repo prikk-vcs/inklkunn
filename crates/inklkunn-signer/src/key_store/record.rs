@@ -284,7 +284,10 @@ impl Meta {
                     out.push(0);
                     out.extend_from_slice(tip.block_id.as_bytes());
                 }
-                if format == RECORD_FORMAT || format == RECORD_FORMAT_V6 || format == RECORD_FORMAT_V3 {
+                if format == RECORD_FORMAT
+                    || format == RECORD_FORMAT_V6
+                    || format == RECORD_FORMAT_V3
+                {
                     // The ids are 64 characters each, so counts and bytes are unambiguous.
                     for list in entry.excused.lists() {
                         out.push(0);
@@ -358,7 +361,9 @@ impl Meta {
                 "the author and maintainer ids are the same",
             ));
         }
-        if self.rebuilt.len() > MAX_SUPERSEDED || self.rebuilt.iter().any(|r| !valid_key_id(&r.key_id)) {
+        if self.rebuilt.len() > MAX_SUPERSEDED
+            || self.rebuilt.iter().any(|r| !valid_key_id(&r.key_id))
+        {
             return Err(KeyStoreError::Record(
                 "the list of rebuilds has a value prikk would not issue",
             ));

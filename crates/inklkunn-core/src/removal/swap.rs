@@ -38,8 +38,10 @@ impl Marker {
         }
         let act = lines.next()?.strip_prefix("act ")?.to_owned();
         let since = lines.next()?.strip_prefix("since ")?.parse().ok()?;
-        (lines.next().is_none() && !act.is_empty() && act.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
-            .then_some(Marker { act, since })
+        (lines.next().is_none()
+            && !act.is_empty()
+            && act.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        .then_some(Marker { act, since })
     }
 }
 
@@ -56,7 +58,10 @@ impl std::fmt::Display for MarkerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             MarkerError::Unreadable => f.write_str("the removal marker of the wiki cannot be read"),
-            MarkerError::Io(k) => write!(f, "the removal marker of the wiki could not be looked at ({k})"),
+            MarkerError::Io(k) => write!(
+                f,
+                "the removal marker of the wiki could not be looked at ({k})"
+            ),
         }
     }
 }
@@ -81,7 +86,9 @@ pub fn read_marker(layout: &RootLayout, wiki: &WikiId) -> Result<Option<Marker>,
         Err(e) => return Err(MarkerError::Io(e.kind())),
     }
     let text = fs::read_to_string(&path).map_err(|_| MarkerError::Unreadable)?;
-    Marker::parse(&text).map(Some).ok_or(MarkerError::Unreadable)
+    Marker::parse(&text)
+        .map(Some)
+        .ok_or(MarkerError::Unreadable)
 }
 
 fn sync_dir(dir: &Path) -> std::io::Result<()> {
@@ -120,11 +127,19 @@ pub fn remove_marker(layout: &RootLayout, wiki: &WikiId) -> Result<(), String> {
     match fs::remove_file(&path) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(format!("the removal marker could not be removed ({})", e.kind())),
+        Err(e) => {
+            return Err(format!(
+                "the removal marker could not be removed ({})",
+                e.kind()
+            ));
+        }
     }
-    path.parent()
-        .map_or(Ok(()), sync_dir)
-        .map_err(|e| format!("the removal marker's removal could not be made durable ({})", e.kind()))
+    path.parent().map_or(Ok(()), sync_dir).map_err(|e| {
+        format!(
+            "the removal marker's removal could not be made durable ({})",
+            e.kind()
+        )
+    })
 }
 
 /// What the swap found and did.
@@ -139,7 +154,11 @@ pub struct Swapped {
 ///
 /// # Errors
 /// What was found that no stop of this sequence can leave (both directories gone, a directory that is not one), or could not be done.
-pub fn complete_swap(layout: &RootLayout, signer: &Signer, wiki: &WikiId) -> Result<Swapped, String> {
+pub fn complete_swap(
+    layout: &RootLayout,
+    signer: &Signer,
+    wiki: &WikiId,
+) -> Result<Swapped, String> {
     complete_swap_observed(layout, signer, wiki, &mut |_| false)
 }
 
@@ -160,19 +179,24 @@ pub fn complete_swap_observed(
     let old = layout.removed_dir(wiki);
     let io = |what: &str, e: std::io::Error| format!("{what} ({})", e.kind());
     let exists = |p: &Path| fs::symlink_metadata(p).is_ok();
-    let parent = live.parent().ok_or("the wiki has no directory")?.to_path_buf();
+    let parent = live
+        .parent()
+        .ok_or("the wiki has no directory")?
+        .to_path_buf();
     if exists(&new) {
         if exists(&live) {
             if exists(&old) {
                 return Err("the live repository, the new one and the one set aside are all there: nothing was moved, and an operator must look".to_owned());
             }
-            fs::rename(&live, &old).map_err(|e| io("the live repository could not be set aside", e))?;
+            fs::rename(&live, &old)
+                .map_err(|e| io("the live repository could not be set aside", e))?;
             sync_dir(&parent).map_err(|e| io("the move could not be made durable", e))?;
             if stop("aside") {
                 return Err(stopped("aside"));
             }
         }
-        fs::rename(&new, &live).map_err(|e| io("the new repository could not be put in place", e))?;
+        fs::rename(&new, &live)
+            .map_err(|e| io("the new repository could not be put in place", e))?;
         sync_dir(&parent).map_err(|e| io("the move could not be made durable", e))?;
         if stop("in-place") {
             return Err(stopped("in-place"));
@@ -205,7 +229,12 @@ pub fn discard_build(layout: &RootLayout, signer: &Signer, wiki: &WikiId) -> Res
     match fs::remove_dir_all(&new) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("the new repository could not be removed ({})", e.kind())),
+        Err(e) => {
+            return Err(format!(
+                "the new repository could not be removed ({})",
+                e.kind()
+            ));
+        }
     }
     signer
         .discard_key_reset(wiki)

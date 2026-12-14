@@ -377,7 +377,8 @@ impl Signer {
             w.seal(repo, seeds, view, 1)?;
             return Ok(());
         }
-        let plan = Plan::for_rebuild(change).map_err(|why| RebuildError::Refused(why.to_owned()))?;
+        let plan =
+            Plan::for_rebuild(change).map_err(|why| RebuildError::Refused(why.to_owned()))?;
         self.apply(repo, &plan, applied, &mut Vec::new())?;
         w.commit(repo, seeds, view, &change.message, plan.change_bytes())?;
         w.seal(repo, seeds, view, plan.change_bytes())?;
@@ -437,6 +438,11 @@ impl Signer {
     /// # Errors
     /// [`SignerError`] when the record cannot be read.
     pub fn key_record_rebuilt(&self, wiki: &WikiId) -> Result<bool, SignerError> {
-        Ok(!self.store.status(wiki).map_err(super::ks)?.rebuilt.is_empty())
+        Ok(!self
+            .store
+            .status(wiki)
+            .map_err(super::ks)?
+            .rebuilt
+            .is_empty())
     }
 }

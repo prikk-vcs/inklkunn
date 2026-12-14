@@ -10,8 +10,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use inklkunn_prikk::{
-    Change, Diff, ExtractBounds, FileMeta, History, Materialized, Point, RepoStatus, Result, Storage,
-    StorageError, Tree, Verification, Views,
+    Change, Diff, ExtractBounds, FileMeta, History, Materialized, Point, RepoStatus, Result,
+    Storage, StorageError, Tree, Verification, Views,
 };
 use inklkunn_store::{SqliteStore, WikiId};
 

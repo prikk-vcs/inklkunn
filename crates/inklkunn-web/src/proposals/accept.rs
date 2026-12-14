@@ -518,9 +518,7 @@ pub fn render_accept_outcome(
     match outcome {
         AcceptOutcome::Busy { retry_after, .. }
         | AcceptOutcome::BackedUp { retry_after }
-        | AcceptOutcome::Maintenance { retry_after } => {
-            retry_after_secs(response, *retry_after)
-        }
+        | AcceptOutcome::Maintenance { retry_after } => retry_after_secs(response, *retry_after),
         AcceptOutcome::NeedsRecovery
         | AcceptOutcome::Unchanged(Unchanged::Busy)
         | AcceptOutcome::InProgress

@@ -280,8 +280,7 @@ pub mod sentence {
     /// The same, as a log line says it: the wiki is the line's `wiki`.
     pub const KEYS_MISSING: &str = "the key records of this wiki are missing: restore the key directory from a backup (KEYS.md); re-keying is not available yet";
     /// A removal that stopped after the store's rewrite was completed by the start.
-    pub const REMOVAL_FINISHED_AT_START: &str =
-        "a permanent removal that stopped after the store was rewritten was completed by this start (the swap, the clean-up)";
+    pub const REMOVAL_FINISHED_AT_START: &str = "a permanent removal that stopped after the store was rewritten was completed by this start (the swap, the clean-up)";
     /// A removal's marker stands and the start did not complete it.
     pub const REMOVAL_WIKI_HELD: &str = "a permanent removal of a wiki was not finished and cannot be completed by a start: the wiki takes no reads and no changes until `inklkunn wiki remove <wiki> --finish` or `--abandon`";
     /// A backup that was killed left a staging directory, and the start removed it.

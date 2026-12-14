@@ -20,8 +20,8 @@ use super::history::{Unreadable, Whole, read_whole};
 use super::measure::{Probe, Removed, RemovedLines, digest_of, fold, has_folded};
 use super::rebuilt::{Digests, NO_EFFECT_PATH, Removal, order, rebuilt};
 use super::types::{
-    ActPlan, CellHit, Holder, Inner, Partial, Place, Plan, RebuildPlan, Refusal, StringHit, StringPlace,
-    ViewPlan,
+    ActPlan, CellHit, Holder, Inner, Partial, Place, Plan, RebuildPlan, Refusal, StringHit,
+    StringPlace, ViewPlan,
 };
 use crate::message::Actor;
 use crate::reconcile::RecordedActs;
@@ -528,7 +528,10 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
                     let quoted = *what == "summary"
                         && messages.get(&id).zip(messages.get(&of.block)).is_some_and(
                             |(m, removed)| {
-                                crate::read::quoted_summary(m.summary().as_str(), removed.summary().as_str())
+                                crate::read::quoted_summary(
+                                    m.summary().as_str(),
+                                    removed.summary().as_str(),
+                                )
                             },
                         );
                     if !quoted {

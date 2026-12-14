@@ -74,7 +74,10 @@ pub(crate) fn command(
         AuditEvent::new(now, PRINCIPAL, "store-compact", "store", outcome, detail)
     };
     if let Err(e) = store.record(&event(AuditOutcome::Allowed, "begun")) {
-        return fail(err, &format!("the audit trail could not be written ({e}); nothing was done"));
+        return fail(
+            err,
+            &format!("the audit trail could not be written ({e}); nothing was done"),
+        );
     }
     // The connection above is closed before the store is taken exclusively.
     drop(store);

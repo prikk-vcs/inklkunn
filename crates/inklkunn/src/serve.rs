@@ -176,7 +176,8 @@ fn prepare_probing(
         inklkunn_store::record::now_secs(),
     );
     // A removal that stopped after the store was rewritten is completed before anything is read; any other is held (RFC 013 D-11).
-    let removal_notes = crate::remove::settle_on_start(settings, inklkunn_store::record::now_secs());
+    let removal_notes =
+        crate::remove::settle_on_start(settings, inklkunn_store::record::now_secs());
     let version = storage.version().to_owned();
     let layout = RootLayout::new(settings.wikis_root());
     let storage: Arc<dyn Storage> = Arc::new(storage);

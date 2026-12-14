@@ -749,8 +749,12 @@ impl KeyStore {
             };
         }
         // The staged record is opened first: what is put in place is a record this store can read.
-        let staged_text = read_small(&staged, record::MAX_RECORD_BYTES, "a key record could not be read")?
-            .ok_or(KeyStoreError::NoKeys)?;
+        let staged_text = read_small(
+            &staged,
+            record::MAX_RECORD_BYTES,
+            "a key record could not be read",
+        )?
+        .ok_or(KeyStoreError::NoKeys)?;
         record::open(&self.master, &staged_text, wiki)?;
         std::fs::rename(&staged, self.dir.join(Self::record_name(wiki)))
             .map_err(io("the reset key record could not be put in place"))?;

@@ -179,7 +179,8 @@ mod real {
     }
 
     #[test]
-    fn a_run_rebuilds_the_wiki_moves_the_ids_leaves_no_marker_and_names_the_compaction_which_a_held_store_refuses() {
+    fn a_run_rebuilds_the_wiki_moves_the_ids_leaves_no_marker_and_names_the_compaction_which_a_held_store_refuses()
+     {
         let Some(w) = world("rm-run") else { return };
         let (act, root) = hidden(&w);
         let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
@@ -187,10 +188,24 @@ mod real {
         let (_, plan, err) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
         let token = token_of(&plan);
         let (status, out, err2) = w.cli(&[
-            "wiki", "remove", "notes", "--act", &act, "--plan-digest", &token,
+            "wiki",
+            "remove",
+            "notes",
+            "--act",
+            &act,
+            "--plan-digest",
+            &token,
         ]);
         assert_eq!(status, 0, "{err}\n{out}\n{err2}");
-        for phase in ["phase 1 of 5", "phase 2 of 5", "phase 3 of 5", "phase 4 of 5", "phase 5 of 5", "finished", "inklkunn compact"] {
+        for phase in [
+            "phase 1 of 5",
+            "phase 2 of 5",
+            "phase 3 of 5",
+            "phase 4 of 5",
+            "phase 5 of 5",
+            "finished",
+            "inklkunn compact",
+        ] {
             assert!(out.contains(phase), "{phase}: {out}");
         }
         // The new repository is the wiki's: its history is another block, and verifies; no marker, no sibling is left.
@@ -213,9 +228,15 @@ mod real {
         use inklkunn_store::RemovalStore;
         let acts = w.store.rebuild_acts_of(&record.id).unwrap();
         assert_eq!(acts.len(), 1);
-        assert!(matches!(acts[0].end, Some((inklkunn_store::RebuildEnd::Finished, _))));
+        assert!(matches!(
+            acts[0].end,
+            Some((inklkunn_store::RebuildEnd::Finished, _))
+        ));
         assert_eq!(w.store.removal_generation(&record.id).unwrap(), 1);
-        assert_eq!(w.store.moved_block(&record.id, &root).unwrap(), Some(new_root));
+        assert_eq!(
+            w.store.moved_block(&record.id, &root).unwrap(),
+            Some(new_root)
+        );
         // `status` names the compaction.
         let (_, status_out, _) = w.cli(&["status"]);
         assert!(status_out.contains("compaction due since"), "{status_out}");
@@ -226,7 +247,15 @@ mod real {
         let (_, status_out, _) = w.cli(&["status"]);
         assert!(status_out.contains("compaction due since"), "{status_out}");
         // A second run on the same plan is refused: its acts are not in force with the same history.
-        let (code, _, _) = w.cli(&["wiki", "remove", "notes", "--act", &act, "--plan-digest", &token]);
+        let (code, _, _) = w.cli(&[
+            "wiki",
+            "remove",
+            "notes",
+            "--act",
+            &act,
+            "--plan-digest",
+            &token,
+        ]);
         assert_ne!(code, 0);
     }
 
@@ -261,7 +290,8 @@ mod real {
     /// wiki is mended the one way its state allows. Before the store's commit: nothing refuses it but the marker, `--abandon` leaves
     /// the wiki as it was and a new plan runs. From the commit on: `--finish` completes it, whatever rename it stopped after.
     #[test]
-    fn a_run_killed_at_each_point_is_abandoned_before_the_commit_and_finished_after_it_and_the_wiki_is_whole() {
+    fn a_run_killed_at_each_point_is_abandoned_before_the_commit_and_finished_after_it_and_the_wiki_is_whole()
+     {
         const POINTS: &[(&str, bool)] = &[
             ("recorded", false),
             ("built", false),
@@ -277,24 +307,41 @@ mod real {
             ("unmarked", true),
         ];
         for (n, (point, committed)) in POINTS.iter().enumerate() {
-            let Some(w) = world(&format!("rm-kill-{n}")) else { return };
+            let Some(w) = world(&format!("rm-kill-{n}")) else {
+                return;
+            };
             let (act, root) = hidden(&w);
             let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
             let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
             let token = token_of(&plan);
-            let run = ["wiki", "remove", "notes", "--act", act.as_str(), "--plan-digest", token.as_str()];
+            let run = [
+                "wiki",
+                "remove",
+                "notes",
+                "--act",
+                act.as_str(),
+                "--plan-digest",
+                token.as_str(),
+            ];
             KILL_AT.with(|k| k.set(Some(point)));
             let (code, out, err) = w.cli(&run);
             KILL_AT.with(|k| k.set(None));
             assert_eq!(code, 1, "{point}: {out}{err}");
-            assert!(err.contains(&format!("killed at {point}")) || err.contains(&format!("stopped at {point}")), "{point}: {out}{err}");
+            assert!(
+                err.contains(&format!("killed at {point}"))
+                    || err.contains(&format!("stopped at {point}")),
+                "{point}: {out}{err}"
+            );
             // The killed run left its mark or nothing: a wiki with a marker takes no write, whoever holds no lock.
             let has_marker = w.layout().removal_marker(&record.id).exists();
             if !matches!(*point, "recorded" | "built" | "unmarked") {
                 assert!(has_marker, "{point}: the marker stands");
                 let leases = inklkunn_core::WriteLeases::new(w.layout());
                 assert!(
-                    matches!(leases.try_acquire(&record.id), Err(inklkunn_core::LeaseRefusal::Removing { .. })),
+                    matches!(
+                        leases.try_acquire(&record.id),
+                        Err(inklkunn_core::LeaseRefusal::Removing { .. })
+                    ),
                     "{point}: a write is refused while the marker stands"
                 );
             }
@@ -305,7 +352,10 @@ mod real {
             if *committed {
                 let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--abandon"]);
                 if *point != "unmarked" {
-                    assert_ne!(code, 0, "{point}: a rewritten store is not abandoned: {out}");
+                    assert_ne!(
+                        code, 0,
+                        "{point}: a rewritten store is not abandoned: {out}"
+                    );
                     assert!(err.contains("cannot be abandoned"), "{point}: {err}");
                 }
                 let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--finish"]);
@@ -313,24 +363,50 @@ mod real {
                 assert_ne!(root_of(&w, &record), root, "{point}: the new history");
             } else {
                 let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--finish"]);
-                assert_ne!(code, 0, "{point}: nothing to finish before the commit: {out}");
+                assert_ne!(
+                    code, 0,
+                    "{point}: nothing to finish before the commit: {out}"
+                );
                 assert!(err.contains("--abandon"), "{point}: {err}");
                 let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--abandon"]);
                 assert_eq!(code, 0, "{point}: {out}{err}");
                 assert!(out.contains("store stays at version 20"), "{point}: {out}");
                 assert_eq!(root_of(&w, &record), root, "{point}: the wiki is as it was");
             }
-            assert_eq!(leftovers(&w, &record), Vec::<std::path::PathBuf>::new(), "{point}");
-            assert!(w.storage.verify(&w.layout().repo_dir(&record.id)).unwrap().verdict.ok, "{point}");
+            assert_eq!(
+                leftovers(&w, &record),
+                Vec::<std::path::PathBuf>::new(),
+                "{point}"
+            );
+            assert!(
+                w.storage
+                    .verify(&w.layout().repo_dir(&record.id))
+                    .unwrap()
+                    .verdict
+                    .ok,
+                "{point}"
+            );
             // Whole: a new plan is made and the removal runs to its end (a finished one has nothing left in force to remove, and a
             // plan of the same act says so).
             if !*committed {
                 let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
                 let again = token_of(&plan);
-                let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--act", &act, "--plan-digest", &again]);
+                let (code, out, err) = w.cli(&[
+                    "wiki",
+                    "remove",
+                    "notes",
+                    "--act",
+                    &act,
+                    "--plan-digest",
+                    &again,
+                ]);
                 assert_eq!(code, 0, "{point}: {out}{err}");
                 assert_ne!(root_of(&w, &record), root, "{point}");
-                assert_eq!(leftovers(&w, &record), Vec::<std::path::PathBuf>::new(), "{point}");
+                assert_eq!(
+                    leftovers(&w, &record),
+                    Vec::<std::path::PathBuf>::new(),
+                    "{point}"
+                );
             }
         }
     }
@@ -340,14 +416,31 @@ mod real {
     #[test]
     fn the_start_completes_a_removal_stopped_after_the_commit_and_holds_one_stopped_before_it() {
         use crate::remove::{Settled, settle_on_start};
-        for (point, committed) in [("aside", true), ("in-place", true), ("key", true), ("phase4", true), ("cleaned", true), ("phase2", false)] {
-            let Some(w) = world(&format!("rm-start-{point}")) else { return };
+        for (point, committed) in [
+            ("aside", true),
+            ("in-place", true),
+            ("key", true),
+            ("phase4", true),
+            ("cleaned", true),
+            ("phase2", false),
+        ] {
+            let Some(w) = world(&format!("rm-start-{point}")) else {
+                return;
+            };
             let (act, root) = hidden(&w);
             let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
             let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
             let token = token_of(&plan);
             KILL_AT.with(|k| k.set(Some(point)));
-            let (code, _, _) = w.cli(&["wiki", "remove", "notes", "--act", &act, "--plan-digest", &token]);
+            let (code, _, _) = w.cli(&[
+                "wiki",
+                "remove",
+                "notes",
+                "--act",
+                &act,
+                "--plan-digest",
+                &token,
+            ]);
             KILL_AT.with(|k| k.set(None));
             assert_eq!(code, 1, "{point}");
             let settled = settle_on_start(&w.settings, 1_700_000_500);
@@ -355,11 +448,25 @@ mod real {
             if committed {
                 assert!(matches!(settled[0].1, Settled::Finished), "{point}");
                 assert_ne!(root_of(&w, &record), root, "{point}");
-                assert_eq!(leftovers(&w, &record), Vec::<std::path::PathBuf>::new(), "{point}");
-                assert!(w.storage.verify(&w.layout().repo_dir(&record.id)).unwrap().verdict.ok, "{point}");
+                assert_eq!(
+                    leftovers(&w, &record),
+                    Vec::<std::path::PathBuf>::new(),
+                    "{point}"
+                );
+                assert!(
+                    w.storage
+                        .verify(&w.layout().repo_dir(&record.id))
+                        .unwrap()
+                        .verdict
+                        .ok,
+                    "{point}"
+                );
             } else {
                 assert!(matches!(settled[0].1, Settled::Held), "{point}");
-                assert!(w.layout().removal_marker(&record.id).exists(), "{point}: the wiki stays held");
+                assert!(
+                    w.layout().removal_marker(&record.id).exists(),
+                    "{point}: the wiki stays held"
+                );
                 assert_eq!(root_of(&w, &record), root, "{point}");
             }
         }

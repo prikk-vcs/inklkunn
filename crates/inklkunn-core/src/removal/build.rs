@@ -17,7 +17,7 @@ use inklkunn_signer::{
 };
 use inklkunn_store::{RebuildBlock, RebuildState};
 
-use super::history::{Whole, ViewLog};
+use super::history::{ViewLog, Whole};
 use super::measure::digest_of;
 use super::plan::MAX_FILE;
 use super::rebuilt::{Digests, Rebuilt, Removal, rebuilt};
@@ -89,15 +89,13 @@ pub enum Step {
 pub fn schedule(whole: &Whole) -> Result<Vec<Step>, BuildError> {
     let views = &whole.views;
     let bad = |m: String| BuildError::Views(m);
-    let Some(primary) = views
-        .iter()
-        .find(|v| v.name == FIRST_VIEW)
-        .or_else(|| {
-            views
-                .iter()
-                .find(|v| v.blocks.first().is_some_and(|b| whole.blocks.get(b).is_some_and(|b| b.parent.is_none())))
+    let Some(primary) = views.iter().find(|v| v.name == FIRST_VIEW).or_else(|| {
+        views.iter().find(|v| {
+            v.blocks
+                .first()
+                .is_some_and(|b| whole.blocks.get(b).is_some_and(|b| b.parent.is_none()))
         })
-    else {
+    }) else {
         return Err(bad("no view starts at the wiki's first block".to_owned()));
     };
     // Each other view's parent view: one that lists its first block after another block; else (a view made at the first block) the
@@ -111,9 +109,18 @@ pub fn schedule(whole: &Whole) -> Result<Vec<Step>, BuildError> {
             .iter()
             .filter(|v| v.name != w.name)
             .find(|v| v.blocks.iter().skip(1).any(|b| b == first))
-            .or_else(|| primary.blocks.first().filter(|b| *b == first).map(|_| primary));
+            .or_else(|| {
+                primary
+                    .blocks
+                    .first()
+                    .filter(|b| *b == first)
+                    .map(|_| primary)
+            });
         let Some(from) = from else {
-            return Err(bad(format!("view {} was made at a block no other view lists", w.name)));
+            return Err(bad(format!(
+                "view {} was made at a block no other view lists",
+                w.name
+            )));
         };
         children.entry(from.name.as_str()).or_default().push(w);
     }
@@ -122,7 +129,9 @@ pub fn schedule(whole: &Whole) -> Result<Vec<Step>, BuildError> {
     let mut seen: Vec<&str> = Vec::new();
     emit(primary, 0, &children, &mut out, &mut post, &mut seen);
     if seen.len() != views.len() {
-        return Err(bad("a view is made from a view that is made from it".to_owned()));
+        return Err(bad(
+            "a view is made from a view that is made from it".to_owned()
+        ));
     }
     let Some(current) = views.iter().find(|v| v.current) else {
         return Err(bad("no view is the current branch".to_owned()));
@@ -295,9 +304,9 @@ pub fn act_blocks(
         let r = changes
             .get(old)
             .ok_or_else(|| BuildError::Message(format!("change {old} has no rebuild")))?;
-        let message = block
-            .message()
-            .ok_or_else(|| BuildError::Message(format!("the message of change {old} is not read")))?;
+        let message = block.message().ok_or_else(|| {
+            BuildError::Message(format!("the message of change {old} is not read"))
+        })?;
         let quoting = removed_summaries
             .iter()
             .any(|s| crate::read::quoted_summary(message.summary().as_str(), s));
@@ -347,14 +356,19 @@ pub fn state_map(
     blocks: &[(String, String)],
     built: &[(String, Vec<(String, String)>)],
 ) -> Result<Vec<(String, String)>, BuildError> {
-    let moved: BTreeMap<&str, &str> = blocks.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let moved: BTreeMap<&str, &str> = blocks
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
     let mut out = Vec::new();
     for view in &whole.views {
         let new = built
             .iter()
             .find(|(name, _)| *name == view.name)
             .map(|(_, list)| list)
-            .ok_or_else(|| BuildError::Views(format!("view {} is not in the new repository", view.name)))?;
+            .ok_or_else(|| {
+                BuildError::Views(format!("view {} is not in the new repository", view.name))
+            })?;
         if new.len() != view.entries.len() {
             return Err(BuildError::Views(format!(
                 "view {} has {} log entries and the new one {}",
@@ -363,7 +377,9 @@ pub fn state_map(
                 new.len()
             )));
         }
-        for ((old_block, old_state), (new_block, new_state)) in view.entries.iter().zip(new.iter().rev()) {
+        for ((old_block, old_state), (new_block, new_state)) in
+            view.entries.iter().zip(new.iter().rev())
+        {
             if moved.get(old_block.as_str()) != Some(&new_block.as_str()) {
                 return Err(BuildError::Views(format!(
                     "view {} stands at another block in the new repository",
@@ -377,18 +393,27 @@ pub fn state_map(
 }
 
 /// What the signer is asked to make: the act's list, the views as they were, and the format.
-pub fn spec(whole: &Whole, blocks: &[RebuildBlock], format: Option<u64>) -> Result<RebuildSpec, BuildError> {
+pub fn spec(
+    whole: &Whole,
+    blocks: &[RebuildBlock],
+    format: Option<u64>,
+) -> Result<RebuildSpec, BuildError> {
     let mut bound = Vec::with_capacity(blocks.len());
     for b in blocks {
-        let digest = hex_digest(&b.change_digest)
-            .ok_or_else(|| BuildError::Message("a change digest is not 64 hex characters".to_owned()))?;
+        let digest = hex_digest(&b.change_digest).ok_or_else(|| {
+            BuildError::Message("a change digest is not 64 hex characters".to_owned())
+        })?;
         bound.push(BoundBlock {
             old: b.old_block.clone(),
             message: b.message.clone(),
             change_digest: digest,
         });
     }
-    let mut views: Vec<(String, bool)> = whole.views.iter().map(|v| (v.name.clone(), v.closed)).collect();
+    let mut views: Vec<(String, bool)> = whole
+        .views
+        .iter()
+        .map(|v| (v.name.clone(), v.closed))
+        .collect();
     views.sort();
     let current = whole
         .views

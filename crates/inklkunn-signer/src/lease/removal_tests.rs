@@ -21,7 +21,9 @@ fn a_removals_lease_is_refused_to_a_write_as_maintenance_and_leaves_every_other_
     let (wiki, other) = (WikiId::new(), WikiId::new());
     root.prepare(&wiki).unwrap();
     root.prepare(&other).unwrap();
-    let removal = leases.try_acquire_for_removal(&wiki).expect("the removal's lease");
+    let removal = leases
+        .try_acquire_for_removal(&wiki)
+        .expect("the removal's lease");
     // A write of the same wiki, from another process's lock (a second `WriteLeases`): maintenance, not busy.
     let server = WriteLeases::new(root.clone());
     match server.try_acquire(&wiki) {
@@ -38,20 +40,35 @@ fn a_removals_lease_is_refused_to_a_write_as_maintenance_and_leaves_every_other_
 }
 
 #[test]
-fn a_standing_marker_refuses_every_write_of_its_wiki_with_no_lock_held_and_the_removal_itself_still_takes_the_lease() {
+fn a_standing_marker_refuses_every_write_of_its_wiki_with_no_lock_held_and_the_removal_itself_still_takes_the_lease()
+ {
     let (dir, root, leases) = leases("marker");
     let (wiki, other) = (WikiId::new(), WikiId::new());
     root.prepare(&wiki).unwrap();
     root.prepare(&other).unwrap();
-    std::fs::write(root.removal_marker(&wiki), "inklkunn-removal/1\nact a\nsince 1\n").unwrap();
-    assert!(matches!(leases.try_acquire(&wiki), Err(LeaseRefusal::Removing { holder: None })));
+    std::fs::write(
+        root.removal_marker(&wiki),
+        "inklkunn-removal/1\nact a\nsince 1\n",
+    )
+    .unwrap();
+    assert!(matches!(
+        leases.try_acquire(&wiki),
+        Err(LeaseRefusal::Removing { holder: None })
+    ));
     // A backup meets it too, and is refused as a backup is not let in.
-    assert!(matches!(leases.try_acquire_for_backup(&wiki), Err(LeaseRefusal::Removing { .. })));
+    assert!(matches!(
+        leases.try_acquire_for_backup(&wiki),
+        Err(LeaseRefusal::Removing { .. })
+    ));
     // The run that wrote it holds the lease to finish.
-    let removal = leases.try_acquire_for_removal(&wiki).expect("the run's own lease");
+    let removal = leases
+        .try_acquire_for_removal(&wiki)
+        .expect("the run's own lease");
     drop(removal);
     leases.try_acquire(&other).expect("another wiki is free");
     std::fs::remove_file(root.removal_marker(&wiki)).unwrap();
-    leases.try_acquire(&wiki).expect("free once the marker is gone");
+    leases
+        .try_acquire(&wiki)
+        .expect("free once the marker is gone");
     let _ = std::fs::remove_dir_all(&dir);
 }

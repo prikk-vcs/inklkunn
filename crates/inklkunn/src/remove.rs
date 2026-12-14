@@ -23,10 +23,10 @@ use inklkunn_prikk::{Point, Storage};
 use inklkunn_store::{HiddenItemKind, HiddenParts, WikiRecord};
 
 use crate::admin::{environment, existing_store};
-use world::World;
 use crate::backup::archive::utc;
 use crate::config::Settings;
 use crate::keys::find_wiki;
+use world::World;
 
 /// The usage text.
 pub(crate) const USAGE: &str = "usage: inklkunn [--dev-unconfined] wiki remove <wiki> --list\n       \
@@ -112,14 +112,20 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, Usage> {
             acts,
         }),
         (true, true, _) => Err(usage("--plan takes the acts to remove: --act <id>")),
-        (true, false, Some(_)) => Err(usage("--plan makes the digest; --plan-digest takes it to the run")),
+        (true, false, Some(_)) => Err(usage(
+            "--plan makes the digest; --plan-digest takes it to the run",
+        )),
         (false, false, Some(token)) => Ok(Command::Run {
             wiki: wiki.clone(),
             acts,
             token,
         }),
-        (false, true, Some(_)) => Err(usage("the run takes the acts the plan was made for: --act <id>")),
-        (false, _, None) => Err(usage("the run needs the digest of a plan: --plan-digest <digest>")),
+        (false, true, Some(_)) => Err(usage(
+            "the run takes the acts the plan was made for: --act <id>",
+        )),
+        (false, _, None) => Err(usage(
+            "the run needs the digest of a plan: --plan-digest <digest>",
+        )),
     }
 }
 
@@ -134,9 +140,7 @@ pub(crate) fn execute(
     let result = match command {
         Command::List { wiki } => list(settings, wiki, out, err),
         Command::Plan { wiki, acts } => plan_command(settings, wiki, acts, out, err),
-        Command::Run { wiki, acts, token } => {
-            run::run(settings, wiki, acts, token, now, out, err)
-        }
+        Command::Run { wiki, acts, token } => run::run(settings, wiki, acts, token, now, out, err),
         Command::Abandon { wiki } => run::abandon(settings, wiki, now, out, err),
         Command::Finish { wiki } => run::finish(settings, wiki, now, out, err),
     };
@@ -303,7 +307,12 @@ fn plan_command(
     } else {
         None
     };
-    for line in report(&made, &world.record.slug.to_string(), &utc, token.as_deref()) {
+    for line in report(
+        &made,
+        &world.record.slug.to_string(),
+        &utc,
+        token.as_deref(),
+    ) {
         let _ = writeln!(out, "{line}");
     }
     // A plan that refuses is an answer, and the exit says so.
