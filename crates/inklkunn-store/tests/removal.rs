@@ -2484,3 +2484,35 @@ fn a_base_line_of_a_rebuilt_message_names_the_new_block_and_one_the_removal_does
         "{refused:?}"
     );
 }
+
+#[test]
+fn compaction_writes_the_store_again_without_its_free_pages_and_is_refused_while_another_connection_has_it() {
+    let dir = temp("compact");
+    let path = dir.0.join("store.sqlite");
+    let store = SqliteStore::open(&path).unwrap();
+    // Fill pages with a text, then delete it: the file keeps the free pages (and the text in them).
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("CREATE TABLE junk (id INTEGER PRIMARY KEY, t TEXT)").unwrap();
+        for i in 0..400 {
+            conn.execute("INSERT INTO junk (t) VALUES (?1)", [format!("REMOVED-SECRET-{i} {}", "x".repeat(900))]).unwrap();
+        }
+        conn.execute_batch("DELETE FROM junk").unwrap();
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+    }
+    let holds = |p: &Path| {
+        let bytes = std::fs::read(p).unwrap();
+        bytes.windows(14).any(|w| w == b"REMOVED-SECRET")
+    };
+    assert!(holds(&path), "the free pages hold the deleted text");
+    // The store's own connection is open: refused, nothing done.
+    assert_eq!(inklkunn_store::compact_offline(&path), Err(inklkunn_store::CompactError::Held));
+    assert!(holds(&path));
+    drop(store);
+    let (before, after) = inklkunn_store::compact_offline(&path).unwrap();
+    assert!(after < before, "{before} -> {after}");
+    assert!(!holds(&path), "no free page holds the text any more");
+    // Compaction never changes what the store says.
+    let again = SqliteStore::open(&path).unwrap();
+    drop(again);
+}

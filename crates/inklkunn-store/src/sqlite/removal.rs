@@ -62,6 +62,9 @@ fn is_block_id(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// What a creation's record keeps where an act of another kind keeps a block (all zeros): no block, never moved.
+const NO_BLOCK: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
 fn refused(what: &str) -> StoreError {
     StoreError::Backend(format!("the removal's rewrite was refused: {what}"))
 }
@@ -445,7 +448,8 @@ fn block_columns(
         }
         let mut left = format!(
             "SELECT COUNT(*) FROM {table} WHERE {} AND {column} IS NOT NULL AND length({column}) = 64 \
-             AND {column} NOT GLOB '*[^0-9a-f]*' AND {column} NOT IN (SELECT new FROM moving)",
+             AND {column} NOT GLOB '*[^0-9a-f]*' AND {column} NOT IN (SELECT new FROM moving) \
+             AND {column} <> '{NO_BLOCK}'",
             scope(table)
         );
         if (*table, *column) == ("tombstones", "item_id") {

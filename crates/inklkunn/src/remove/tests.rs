@@ -169,4 +169,64 @@ mod real {
         assert!(!out.contains("plan digest:"), "{out}");
         assert!(err.contains("refused"), "{err}");
     }
+
+    /// The plan's digest token, from the plan's output.
+    fn token(out: &str) -> String {
+        out.lines()
+            .find_map(|l| l.strip_prefix("plan digest: "))
+            .unwrap_or_else(|| panic!("{out}"))
+            .to_owned()
+    }
+
+    #[test]
+    fn a_run_rebuilds_the_wiki_moves_the_ids_leaves_no_marker_and_names_the_compaction_which_a_held_store_refuses() {
+        let Some(w) = world("rm-run") else { return };
+        let (act, root) = hidden(&w);
+        let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+        let repo = w.layout().repo_dir(&record.id);
+        let (_, plan, err) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+        let token = token(&plan);
+        let (status, out, err2) = w.cli(&[
+            "wiki", "remove", "notes", "--act", &act, "--plan-digest", &token,
+        ]);
+        assert_eq!(status, 0, "{err}\n{out}\n{err2}");
+        for phase in ["phase 1 of 5", "phase 2 of 5", "phase 3 of 5", "phase 4 of 5", "phase 5 of 5", "finished", "inklkunn compact"] {
+            assert!(out.contains(phase), "{phase}: {out}");
+        }
+        // The new repository is the wiki's: its history is another block, and verifies; no marker, no sibling is left.
+        let history = w
+            .storage
+            .history(&repo, &Point::View(record.default_view.clone()), None)
+            .unwrap();
+        let new_root = history.blocks.last().unwrap().block_id.clone();
+        assert_ne!(new_root, root);
+        assert!(w.storage.verify(&repo).unwrap().verdict.ok);
+        let layout = w.layout();
+        for gone in [
+            layout.removal_marker(&record.id),
+            layout.rebuild_dir(&record.id),
+            layout.removed_dir(&record.id),
+        ] {
+            assert!(!gone.exists(), "{}", gone.display());
+        }
+        // The store moved the id (the hide is on the new block) and the act is finished.
+        use inklkunn_store::RemovalStore;
+        let acts = w.store.rebuild_acts_of(&record.id).unwrap();
+        assert_eq!(acts.len(), 1);
+        assert!(matches!(acts[0].end, Some((inklkunn_store::RebuildEnd::Finished, _))));
+        assert_eq!(w.store.removal_generation(&record.id).unwrap(), 1);
+        assert_eq!(w.store.moved_block(&record.id, &root).unwrap(), Some(new_root));
+        // `status` names the compaction.
+        let (_, status_out, _) = w.cli(&["status"]);
+        assert!(status_out.contains("compaction due since"), "{status_out}");
+        // This test holds the store open itself, which is what a running `serve` does: compaction is refused and nothing is done.
+        let (code, out, err) = w.cli(&["compact"]);
+        assert_eq!(code, 1, "{out}{err}");
+        assert!(err.contains("open in another process"), "{err}");
+        let (_, status_out, _) = w.cli(&["status"]);
+        assert!(status_out.contains("compaction due since"), "{status_out}");
+        // A second run on the same plan is refused: its acts are not in force with the same history.
+        let (code, _, _) = w.cli(&["wiki", "remove", "notes", "--act", &act, "--plan-digest", &token]);
+        assert_ne!(code, 0);
+    }
 }
