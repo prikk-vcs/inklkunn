@@ -25,6 +25,9 @@ pub struct Holder {
     pub hidden_by: Option<String>,
     /// The holder is the tip of a page in an open view: it cannot be hidden until a proposal changes the tip (RFC 006 D-8).
     pub at_open_tip: bool,
+    /// The holder **is hidden already**, but not in the way that settles this (a hide of another file of the change, of its summary
+    /// or its author only).
+    pub hidden_other: bool,
 }
 
 /// Why a plan refuses, each with the way forward. **The sentence names an id, a number or a category, never a text.**
@@ -49,8 +52,36 @@ pub enum Refusal {
     UnreadableMessage(String),
     /// A block no record of this service explains.
     NotSealedHere(String),
-    /// The history cannot be read whole.
-    HistoryUnreadable(String),
+    /// The history cannot be read whole: which way, with ids only.
+    HistoryUnreadable(super::history::Unreadable),
+    /// A change made an operation inklkunn never writes (a permission, a link): a rebuild would leave it out.
+    OpaqueChange(String),
+    /// An act hides a file of a change that the change did not write.
+    HideNotWritten {
+        /// The act.
+        act: String,
+        /// The change.
+        block: String,
+    },
+    /// A file an act hides, which its change wrote, reads as missing in the repository.
+    RevisionMissing {
+        /// The act.
+        act: String,
+        /// The change.
+        block: String,
+    },
+    /// The views' logs cannot be made again entry for entry (the view, or `None` where the views are not a forest the rebuild can
+    /// walk): a removal of the wiki is not possible yet.
+    ViewLogs(Option<String>),
+    /// An item of the store an act hides, of which the store holds no row.
+    ItemNotFound {
+        /// The act.
+        act: String,
+        /// What kind of item.
+        kind: HiddenItemKind,
+        /// Its id.
+        item: String,
+    },
     /// The wiki is flagged for recovery.
     Flagged,
     /// A key retirement is unfinished.
@@ -138,6 +169,8 @@ pub struct CellHit {
     pub redacted: bool,
     /// The removed line numbers it holds, when it holds lines.
     pub lines: Vec<u32>,
+    /// The cell is one of an item an act hides, redacted whole for the part the act hid (RM-H1), not by line.
+    pub whole: bool,
 }
 
 /// One act of the plan.

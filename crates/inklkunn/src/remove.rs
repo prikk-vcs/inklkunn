@@ -30,10 +30,10 @@ use world::World;
 
 /// The usage text.
 pub(crate) const USAGE: &str = "usage: inklkunn [--dev-unconfined] wiki remove <wiki> --list\n       \
-inklkunn [--dev-unconfined] wiki remove <wiki> --plan --act <id> [--act <id>]...\n       \
+inklkunn [--dev-unconfined] wiki remove <wiki> --plan [--all] --act <id> [--act <id>]...\n       \
 inklkunn [--dev-unconfined] wiki remove <wiki> --act <id> [--act <id>]... --plan-digest <digest>\n       \
 inklkunn [--dev-unconfined] wiki remove <wiki> --abandon | --finish\n\
-<wiki> is the wiki's slug or id. `--list` prints every hide act in force: its id, the kind of item, the item's id, the views, the parts, the reason's category, the date and how the appeals against it stand (never content, a path or a name). `--plan` reads everything and writes nothing: it says what the removal of the named acts would do, what it refuses and why, what it lists for you to judge, how long the wiki would take no changes, and what removal does not reach; it ends with the digest the run needs. The run (`--plan-digest`) refuses if anything the plan covered has changed.";
+<wiki> is the wiki's slug or id. `--list` prints every hide act in force: its id, the kind of item, the item's id, the views, the parts, the reason's category, the date and how the appeals against it stand (never content, a path or a name). `--plan` reads everything and writes nothing: it says what the removal of the named acts would do, what it refuses and why, what it lists for you to judge, how long the wiki would take no changes, and what removal does not reach; it prints at most 100 entries of each list, or every entry with `--all`, and ends with the digest the run needs. The run (`--plan-digest`) refuses if anything the plan covered has changed.";
 
 /// A command line that was not understood.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,7 +45,12 @@ pub(crate) enum Command {
     /// `--list`.
     List { wiki: String },
     /// `--plan --act <id>...`.
-    Plan { wiki: String, acts: Vec<String> },
+    Plan {
+        wiki: String,
+        acts: Vec<String>,
+        /// `--all`: every entry of every list is printed.
+        all: bool,
+    },
     /// `--act <id>... --plan-digest <token>`: the removal.
     Run {
         wiki: String,
@@ -79,12 +84,14 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, Usage> {
         _ => {}
     }
     let mut plan = false;
+    let mut all = false;
     let mut token: Option<String> = None;
     let mut acts: Vec<String> = Vec::new();
     let mut it = flags.iter();
     while let Some(flag) = it.next() {
         match flag.as_str() {
             "--plan" => plan = true,
+            "--all" => all = true,
             "--act" => {
                 let id = it.next().ok_or_else(|| usage("--act takes an act id"))?;
                 if !acts.contains(id) {
@@ -106,10 +113,14 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, Usage> {
             }
         }
     }
+    if all && !plan {
+        return Err(usage("--all goes with --plan"));
+    }
     match (plan, acts.is_empty(), token) {
         (true, false, None) => Ok(Command::Plan {
             wiki: wiki.clone(),
             acts,
+            all,
         }),
         (true, true, _) => Err(usage("--plan takes the acts to remove: --act <id>")),
         (true, false, Some(_)) => Err(usage(
@@ -139,7 +150,7 @@ pub(crate) fn execute(
 ) -> i32 {
     let result = match command {
         Command::List { wiki } => list(settings, wiki, out, err),
-        Command::Plan { wiki, acts } => plan_command(settings, wiki, acts, out, err),
+        Command::Plan { wiki, acts, all } => plan_command(settings, wiki, acts, *all, out, err),
         Command::Run { wiki, acts, token } => run::run(settings, wiki, acts, token, now, out, err),
         Command::Abandon { wiki } => run::abandon(settings, wiki, now, out, err),
         Command::Finish { wiki } => run::finish(settings, wiki, now, out, err),
@@ -295,6 +306,7 @@ fn plan_command(
     settings: &Settings,
     wiki: &str,
     acts: &[String],
+    all: bool,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), String> {
@@ -312,6 +324,7 @@ fn plan_command(
         &world.record.slug.to_string(),
         &utc,
         token.as_deref(),
+        all,
     ) {
         let _ = writeln!(out, "{line}");
     }

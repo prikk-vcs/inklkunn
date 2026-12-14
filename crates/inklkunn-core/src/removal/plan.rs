@@ -205,11 +205,16 @@ fn tips(whole: &Whole) -> HashMap<(String, String), Vec<String>> {
     out
 }
 
-/// The names a change carries, folded: who proposed it and, for an import, the source's author.
+/// The names a removed author takes out of a change, folded: who proposed it, **the acceptor only where it is the same account**
+/// (another account's acceptance stays in the message, and its name is not what is removed: RM-H2), and for an import, the
+/// source's author.
 fn names_of(message: &crate::message::Message) -> Vec<String> {
     let mut out = Vec::new();
-    for actor in [message.proposed_by(), message.accepted_by()] {
-        if let Actor::Account { name, .. } = actor {
+    if let Actor::Account { id, name } = message.proposed_by() {
+        out.push(fold(name.as_str()));
+        if let Actor::Account { id: other, name } = message.accepted_by()
+            && other == id
+        {
             out.push(fold(name.as_str()));
         }
     }
@@ -320,8 +325,7 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
             return Ok(finish(inputs, act_plans, p, None, facts, None));
         }
         Err(e) => {
-            p.refusals
-                .push(Refusal::HistoryUnreadable(format!("{e:?}")));
+            p.refusals.push(Refusal::HistoryUnreadable(e));
             return Ok(finish(inputs, act_plans, p, None, facts, None));
         }
     };
@@ -345,10 +349,40 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
         }
     }
 
+    // **A change that made an operation inklkunn never writes** is not read past: a rebuild would leave it out (RM-H3).
+    for (id, block) in &whole.blocks {
+        if block
+            .ops
+            .iter()
+            .any(|op| matches!(op, super::history::Op::Other(_)))
+        {
+            p.refusals.push(Refusal::OpaqueChange(id.clone()));
+        }
+    }
+    // **Whether the views' logs can be made again, entry for entry, is asked here**, not after a build (ruling 5).
+    match super::build::schedule(&whole) {
+        Err(_) => p.refusals.push(Refusal::ViewLogs(None)),
+        Ok(steps) => {
+            let predicted = super::build::predicted_logs(&whole, &steps);
+            for view in &whole.views {
+                let old: Vec<&str> = view.entries.iter().map(|(b, _)| b.as_str()).collect();
+                let new: Vec<&str> = predicted
+                    .get(&view.name)
+                    .map(|l| l.iter().map(String::as_str).collect())
+                    .unwrap_or_default();
+                if old != new {
+                    p.refusals.push(Refusal::ViewLogs(Some(view.name.clone())));
+                }
+            }
+        }
+    }
+
     // 4. What is removed.
     let mut removal = Removal::default();
     let mut whole_changes: BTreeSet<String> = BTreeSet::new();
     let mut store_items: Vec<&TombstoneEvent> = Vec::new();
+    // The first act that names each change, for the sentences that name an act.
+    let mut acted_on: BTreeMap<String, String> = BTreeMap::new();
     for act in &acts {
         for e in act.in_force() {
             match e.item.kind {
@@ -361,9 +395,26 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
                         });
                         continue;
                     }
+                    acted_on
+                        .entry(block.to_owned())
+                        .or_insert_with(|| act.id.as_str().to_owned());
                     if e.parts.content {
                         match &e.item.reference {
-                            Some(path) => removal.add_content(block, path),
+                            Some(path) => {
+                                // **A hide of a file the change did not write** removes nothing and is refused, never dropped.
+                                if whole
+                                    .blocks
+                                    .get(block)
+                                    .is_some_and(|b| b.written().contains(&path.as_str()))
+                                {
+                                    removal.add_content(block, path);
+                                } else {
+                                    p.refusals.push(Refusal::HideNotWritten {
+                                        act: act.id.as_str().to_owned(),
+                                        block: block.to_owned(),
+                                    });
+                                }
+                            }
                             None => {
                                 whole_changes.insert(block.to_owned());
                             }
@@ -387,7 +438,7 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
             }
         }
     }
-    // A path the change did not write is not a removal of anything.
+    // What is left that the change did not write is an attachment's sidecar it had no use for.
     removal.content.retain(|(b, p)| {
         whole
             .blocks
@@ -404,7 +455,15 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
         let of = place_of(&whole, block);
         let bytes = match p.file(block, path) {
             File::Bytes(b) => b,
-            File::Missing => continue,
+            // **A removed file that reads as missing** is not shown to be gone: refused, not skipped (RM-H3). An attachment's
+            // sidecar a change did not write was dropped above.
+            File::Missing => {
+                p.refusals.push(Refusal::RevisionMissing {
+                    act: acted_on.get(block).cloned().unwrap_or_default(),
+                    block: block.clone(),
+                });
+                continue;
+            }
             File::Unchecked => {
                 p.refusals.push(Refusal::Unchecked {
                     place: of,
@@ -504,6 +563,7 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
     }
 
     // 6. Every revision of every path in every view, measured; and every message.
+    let removed_summaries = super::build::removed_summaries(&whole, &removal);
     let tip_of = tips(&whole);
     let open_views: BTreeSet<&str> = whole
         .views
@@ -513,35 +573,32 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
         .collect();
     let mut digests = Digests::new();
     let mut checked_bad: BTreeSet<String> = BTreeSet::new();
-    let mut holders: Vec<Holder> = Vec::new();
+    let mut holders: Vec<(Holder, String)> = Vec::new();
     let mut partial: BTreeMap<(String, String, bool), BTreeSet<u32>> = BTreeMap::new();
     for id in order(&whole) {
         let Some(block) = whole.blocks.get(&id) else {
             continue;
         };
         let here = place_of(&whole, &id);
-        // The message, as a string place.
-        if let Some(raw) = block.messages.first() {
-            for (what, of, needle) in &needles {
-                if of.block != id && has_folded(raw, needle) {
-                    // A rollback made before H-7 quotes the summary it undid: the rebuild takes that out with the summary.
-                    let quoted = *what == "summary"
-                        && messages.get(&id).zip(messages.get(&of.block)).is_some_and(
-                            |(m, removed)| {
-                                crate::read::quoted_summary(
-                                    m.summary().as_str(),
-                                    removed.summary().as_str(),
-                                )
-                            },
-                        );
-                    if !quoted {
-                        p.strings.push(StringHit {
-                            what,
-                            of: of.clone(),
-                            at: StringPlace::Message(here.clone()),
-                        });
+        // **The message as the rebuild seals it again** is searched, the change's own included (RM-H14): what the rebuild takes out
+        // (a removed summary, the author and the acceptance of the same account, a rollback's quote of the summary) is not there to
+        // be found, and what it leaves is.
+        if !needles.is_empty() && messages.contains_key(&id) {
+            match super::build::rebuilt_message(&whole, &removal, &id, &removed_summaries) {
+                Ok(sealed) => {
+                    let text = sealed.to_text();
+                    for (what, of, needle) in &needles {
+                        if has_folded(&text, needle) {
+                            p.strings.push(StringHit {
+                                what,
+                                of: of.clone(),
+                                at: StringPlace::Message(here.clone()),
+                            });
+                        }
                     }
                 }
+                // A message that cannot be made again stops the run later; the plan says so now.
+                Err(_) => p.refusals.push(Refusal::UnreadableMessage(id.clone())),
             }
         }
         for path in block.written() {
@@ -580,14 +637,18 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
                     _ => continue,
                 };
                 if found.holds {
-                    holders.push(Holder {
-                        removed: removed.of.clone(),
-                        holder: here.clone(),
-                        hidden_by: None,
-                        at_open_tip: tip_of
-                            .get(&(id.clone(), path.to_owned()))
-                            .is_some_and(|v| v.iter().any(|v| open_views.contains(v.as_str()))),
-                    });
+                    holders.push((
+                        Holder {
+                            removed: removed.of.clone(),
+                            holder: here.clone(),
+                            hidden_by: None,
+                            at_open_tip: tip_of
+                                .get(&(id.clone(), path.to_owned()))
+                                .is_some_and(|v| v.iter().any(|v| open_views.contains(v.as_str()))),
+                            hidden_other: false,
+                        },
+                        path.to_owned(),
+                    ));
                 } else if found.is_any() {
                     if !found.shared.is_empty() {
                         partial
@@ -619,7 +680,7 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
         }
     }
     // A holder hidden by an act this run does not name says so.
-    for mut h in holders {
+    for (mut h, path) in holders {
         let events = inputs.gov.tombstone_events_of_id(
             wiki,
             HiddenItemKind::PageRevision,
@@ -629,15 +690,23 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
             .iter()
             .filter_map(|e| e.of_event.as_ref().map(|i| i.as_str()))
             .collect();
-        h.hidden_by = events
+        let in_force: Vec<&TombstoneEvent> = events
+            .iter()
+            .filter(|e| {
+                e.act == inklkunn_store::TombstoneAct::Hide && !ended.contains(e.id.as_str())
+            })
+            .collect();
+        // **An act whose hide covers this file** (the change as a whole, or this path) and that this run does not name: naming it
+        // settles it. Any other hide leaves the holder as it is, and the sentence says so.
+        h.hidden_by = in_force
             .iter()
             .find(|e| {
-                e.act == inklkunn_store::TombstoneAct::Hide
-                    && e.parts.content
-                    && !ended.contains(e.id.as_str())
+                e.parts.content
+                    && e.item.reference.as_deref().is_none_or(|r| r == path)
                     && !acts.iter().any(|a| a.id == e.act_id)
             })
             .map(|e| e.act_id.as_str().to_owned());
+        h.hidden_other = h.hidden_by.is_none() && !in_force.is_empty();
         p.refusals.push(Refusal::Holder(h));
     }
     for ((removed, holder, near), lines) in partial {
@@ -751,6 +820,92 @@ fn store_measure(
             Some(ProposalState::HeldForReview | ProposalState::NeedsRevision)
         ))
     };
+    // **The items' own cells are the removal** (RM-H1): each is redacted whole for each part the act hid, and a hidden item whose
+    // row the store does not hold is refused, never skipped.
+    for e in items {
+        let act = e.act_id.as_str().to_owned();
+        let id = e.item.id.clone();
+        let mut wanted: Vec<(&'static str, &'static str, Vec<String>)> = Vec::new();
+        let seq = e.item.reference.clone().unwrap_or_default();
+        if e.parts.content {
+            match e.item.kind {
+                HiddenItemKind::ProposalComment => {
+                    wanted.push(("proposal_comments", "body", vec![id.clone()]));
+                }
+                HiddenItemKind::ClaimComment => {
+                    wanted.push(("claim_comments", "body", vec![id.clone()]));
+                }
+                HiddenItemKind::ProposalRevision => {
+                    wanted.push((
+                        "proposal_revisions",
+                        "content",
+                        vec![id.clone(), seq.clone()],
+                    ));
+                }
+                HiddenItemKind::PageRevision => {}
+            }
+        }
+        // The store keeps the summary of a proposal's latest revision only: it is the revision's own when this is the latest.
+        if e.parts.summary && e.item.kind == HiddenItemKind::ProposalRevision {
+            let latest = cells
+                .iter()
+                .filter(|c| {
+                    c.table == "proposal_revisions" && c.proposal.as_deref() == Some(id.as_str())
+                })
+                .filter_map(|c| c.key.get(1).and_then(|n| n.parse::<u32>().ok()))
+                .max();
+            if latest == seq.parse::<u32>().ok() {
+                wanted.push(("proposals", "summary", vec![id.clone()]));
+            }
+        }
+        for (table, column, key) in wanted {
+            let Some(cell) = cells
+                .iter()
+                .find(|c| c.table == table && c.column == column && c.key == key)
+            else {
+                p.refusals.push(Refusal::ItemNotFound {
+                    act: act.clone(),
+                    kind: e.item.kind,
+                    item: id.clone(),
+                });
+                continue;
+            };
+            // A revision an open proposal could still be accepted on cannot be taken out from under it.
+            if e.item.kind == HiddenItemKind::ProposalRevision
+                && table == "proposal_revisions"
+                && open(&cell.proposal)?
+            {
+                let latest = cells
+                    .iter()
+                    .filter(|c| c.table == "proposal_revisions" && c.proposal == cell.proposal)
+                    .filter_map(|c| c.key.get(1).and_then(|n| n.parse::<u32>().ok()))
+                    .max();
+                if latest == seq.parse::<u32>().ok() {
+                    p.refusals.push(Refusal::OpenProposal {
+                        proposal: id.clone(),
+                        removed: format!("{}:{id}", e.item.kind.as_str()),
+                    });
+                    continue;
+                }
+            }
+            facts.push(format!(
+                "own cell {table} {column} {} {}",
+                key.join("/"),
+                digest_of(cell.texts.join("\u{1f}").as_bytes())
+            ));
+            p.cells.insert(
+                (cell.table, cell.column, cell.key.clone()),
+                CellHit {
+                    table: cell.table,
+                    column: cell.column,
+                    key: cell.key.clone(),
+                    redacted: true,
+                    lines: Vec::new(),
+                    whole: true,
+                },
+            );
+        }
+    }
     for cell in cells {
         if own(cell.table, &cell.key) {
             continue;
@@ -788,7 +943,11 @@ fn store_measure(
                         },
                     });
                     any = true;
-                    if !open_proposal {
+                    // **A removed summary or name is replaced only where it stands by structure** (a stored copy of a message);
+                    // in free text it is listed and nothing is changed (RM-H2).
+                    if !open_proposal
+                        && super::redact::MESSAGE_COPIES.contains(&(cell.table, cell.column))
+                    {
                         holds = true;
                     }
                 }
@@ -817,6 +976,7 @@ fn store_measure(
                     key: cell.key.clone(),
                     redacted,
                     lines: lines.into_iter().collect(),
+                    whole: false,
                 },
             );
         }

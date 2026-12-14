@@ -272,6 +272,81 @@ pub fn digest_of_change(change: &RebuildChange) -> ChangeDigest {
     }
 }
 
+/// The summaries the removal takes out (a rollback made before H-7 quotes the summary it undid: it goes with it).
+pub fn removed_summaries(whole: &Whole, removal: &Removal) -> Vec<String> {
+    removal
+        .summary
+        .iter()
+        .filter_map(|b| whole.blocks.get(b).and_then(|b| b.message()))
+        .map(|m| m.summary().as_str().to_owned())
+        .collect()
+}
+
+/// The message of the change `old` as the rebuild seals it again (with the **old** base: the new one is not known yet). The one
+/// definition: the act's list is made of it, and the plan searches it for what is removed (RM-H14).
+///
+/// # Errors
+/// [`BuildError::Message`] when the message is not read or cannot be made again.
+pub fn rebuilt_message(
+    whole: &Whole,
+    removal: &Removal,
+    old: &str,
+    removed_summaries: &[String],
+) -> Result<inklkunn_signer::message::Message, BuildError> {
+    let block = whole
+        .blocks
+        .get(old)
+        .ok_or_else(|| BuildError::Message(format!("change {old} is not in the history")))?;
+    let message = block
+        .message()
+        .ok_or_else(|| BuildError::Message(format!("the message of change {old} is not read")))?;
+    let quoting = removed_summaries
+        .iter()
+        .any(|s| crate::read::quoted_summary(message.summary().as_str(), s));
+    let by = MessageRemoval {
+        content: removal.touches(old),
+        summary: removal.summary.contains(old) || quoting,
+        author: removal.author.contains(old),
+        deleted: None,
+        imported_name: None,
+    };
+    let from = BlockId::new(old).map_err(|e| BuildError::Message(e.to_string()))?;
+    message
+        .rebuilt(&by, from, message.base().cloned())
+        .map_err(|e| BuildError::Message(format!("change {old}: {e}")))
+}
+
+/// What each view's log will be, entry by entry, as the old blocks the schedule makes it of: a `branch create` is the new view's
+/// first entry, every seal one, a close one at the block the view stands on. **A view whose old log is anything else cannot be made
+/// again entry for entry**, and the run's state map would stop it after a build; the plan asks here (RM-H14, ruling 5).
+pub fn predicted_logs(whole: &Whole, steps: &[Step]) -> BTreeMap<String, Vec<String>> {
+    let mut logs: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for step in steps {
+        match step {
+            Step::Seal { old, view } => logs.entry(view.clone()).or_default().push(old.clone()),
+            Step::CreateView { name, from } => {
+                let at = logs.get(from).and_then(|l| l.last()).cloned();
+                if let Some(at) = at {
+                    logs.entry(name.clone()).or_default().push(at);
+                }
+            }
+            Step::Close { view } => {
+                let tip = whole
+                    .views
+                    .iter()
+                    .find(|v| v.name == *view)
+                    .and_then(|v| v.blocks.last())
+                    .cloned();
+                if let Some(tip) = tip {
+                    logs.entry(view.clone()).or_default().push(tip);
+                }
+            }
+            Step::Switch { .. } => {}
+        }
+    }
+    logs
+}
+
 /// The act's list, in the order the schedule seals: for each block its message (with the **old** base), the digest of its change,
 /// every state of every view at it, and whether it has no effect.
 ///
@@ -288,13 +363,7 @@ pub fn act_blocks(
         .into_iter()
         .map(|r| (r.old.clone(), r))
         .collect();
-    // A rollback made before H-7 quotes the summary it undid (*Undo: <summary>*): it goes with it.
-    let removed_summaries: Vec<String> = removal
-        .summary
-        .iter()
-        .filter_map(|b| whole.blocks.get(b).and_then(|b| b.message()))
-        .map(|m| m.summary().as_str().to_owned())
-        .collect();
+    let removed_summaries = removed_summaries(whole, removal);
     let mut out = Vec::new();
     for old in sealed_order(steps) {
         let block = whole
@@ -304,23 +373,7 @@ pub fn act_blocks(
         let r = changes
             .get(old)
             .ok_or_else(|| BuildError::Message(format!("change {old} has no rebuild")))?;
-        let message = block.message().ok_or_else(|| {
-            BuildError::Message(format!("the message of change {old} is not read"))
-        })?;
-        let quoting = removed_summaries
-            .iter()
-            .any(|s| crate::read::quoted_summary(message.summary().as_str(), s));
-        let by = MessageRemoval {
-            content: removal.touches(old),
-            summary: removal.summary.contains(old) || quoting,
-            author: removal.author.contains(old),
-            deleted: None,
-            imported_name: None,
-        };
-        let from = BlockId::new(old).map_err(|e| BuildError::Message(e.to_string()))?;
-        let rebuilt_message = message
-            .rebuilt(&by, from, message.base().cloned())
-            .map_err(|e| BuildError::Message(format!("change {old}: {e}")))?;
+        let rebuilt_message = rebuilt_message(whole, removal, old, &removed_summaries)?;
         let change = source.change(r)?;
         let states: Vec<RebuildState> = block
             .states

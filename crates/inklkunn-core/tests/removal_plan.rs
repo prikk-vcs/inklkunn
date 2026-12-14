@@ -213,7 +213,7 @@ fn plain(r: &Rig, storage: &dyn Storage, acts: &[&TombstoneActId]) -> Plan {
 }
 
 fn words(p: &Plan) -> String {
-    report(p, "notes", &|t| format!("@{t}"), Some("key.digest")).join("\n")
+    report(p, "notes", &|t| format!("@{t}"), Some("key.digest"), false).join("\n")
 }
 
 #[test]
@@ -744,4 +744,401 @@ fn a_comment_of_the_store_that_holds_the_removed_text_is_redacted_and_an_open_pr
     // The memory store keeps no free text for the plan to search (that is the SQLite store's): nothing in it holds the text.
     assert!(p.cells.is_empty());
     let _ = hide_acts_for_tests;
+}
+
+// ---- RM-H3, RM-H6, RM-H7, RM-H14: what the plan refuses, and how it says so ----
+
+/// A stand-in whose prikk fails, or lists a log a rebuild cannot repeat.
+struct Odd {
+    stand: Stand,
+    /// `change` fails, with these words of prikk's own.
+    fail_change: Option<&'static str>,
+    /// A block of the main view is listed twice, with another state.
+    twice: Option<&'static str>,
+}
+
+impl Storage for Odd {
+    fn views(&self, r: &Path) -> inklkunn_prikk::Result<Views> {
+        self.stand.views(r)
+    }
+    fn all_views(&self, r: &Path) -> inklkunn_prikk::Result<Views> {
+        self.stand.all_views(r)
+    }
+    fn tree(
+        &self,
+        r: &Path,
+        p: &Point,
+        x: Option<&str>,
+    ) -> inklkunn_prikk::Result<inklkunn_prikk::storage::Tree> {
+        self.stand.tree(r, p, x)
+    }
+    fn stat(
+        &self,
+        r: &Path,
+        p: &Point,
+        x: &str,
+    ) -> inklkunn_prikk::Result<inklkunn_prikk::storage::FileMeta> {
+        self.stand.stat(r, p, x)
+    }
+    fn read(&self, r: &Path, p: &Point, x: &str, m: u64) -> inklkunn_prikk::Result<Vec<u8>> {
+        self.stand.read(r, p, x, m)
+    }
+    fn history(
+        &self,
+        r: &Path,
+        v: &Point,
+        l: Option<u64>,
+    ) -> inklkunn_prikk::Result<inklkunn_prikk::storage::History> {
+        let mut h = self.stand.history(r, v, l)?;
+        if let Some(twice) = self.twice
+            && let Some(at) = h.blocks.iter().position(|b| b.block_id == twice)
+        {
+            let mut again = h.blocks[at].clone();
+            again.ref_state_id = format!("{:064x}", 9_000);
+            h.blocks.insert(at, again);
+        }
+        Ok(h)
+    }
+    fn change(&self, r: &Path, id: &str) -> inklkunn_prikk::Result<Change> {
+        if let Some(words) = self.fail_change {
+            return Err(inklkunn_prikk::StorageError::Refused {
+                verb: "show",
+                message: words.to_owned(),
+                kind: None,
+                reason: None,
+            });
+        }
+        self.stand.change(r, id)
+    }
+    fn diff(
+        &self,
+        r: &Path,
+        a: &Point,
+        b: &Point,
+        p: &[&str],
+    ) -> inklkunn_prikk::Result<inklkunn_prikk::storage::Diff> {
+        self.stand.diff(r, a, b, p)
+    }
+    fn plan(
+        &self,
+        r: &Path,
+        p: &Point,
+    ) -> inklkunn_prikk::Result<inklkunn_prikk::storage::Materialized> {
+        self.stand.plan(r, p)
+    }
+    fn materialize(
+        &self,
+        r: &Path,
+        p: &Point,
+        s: &Path,
+        n: &str,
+        b: inklkunn_prikk::ExtractBounds,
+    ) -> inklkunn_prikk::Result<inklkunn_prikk::storage::Materialized> {
+        self.stand.materialize(r, p, s, n, b)
+    }
+    fn verify(&self, r: &Path) -> inklkunn_prikk::Result<inklkunn_prikk::storage::Verification> {
+        self.stand.verify(r)
+    }
+}
+
+fn odd(stand: Stand) -> Odd {
+    Odd {
+        stand,
+        fail_change: None,
+        twice: None,
+    }
+}
+
+/// RM-H6: prikk's own words are never printed; the sentence has the id of the place and the way forward.
+#[test]
+fn prikks_own_words_are_never_in_a_refusal() {
+    let r = rig();
+    let act = hide(&r, page(B1), ALL);
+    let mut broken = odd(stand());
+    broken.fail_change = Some("SECRET-FROM-PRIKK a line of someone's page");
+    let p = plain(&r, &broken, &[&act]);
+    let said = words(&p);
+    assert!(
+        matches!(p.refusals.as_slice(), [Refusal::HistoryUnreadable(_)]),
+        "{:?}",
+        p.refusals
+    );
+    assert!(
+        !said.contains("SECRET-FROM-PRIKK") && !said.contains("someone's page"),
+        "{said}"
+    );
+    assert!(said.contains(B0) || said.contains("recover"), "{said}");
+}
+
+/// RM-H7: each way the history cannot be read says what works, and none of them points to `recover` when it cannot help.
+#[test]
+fn every_unreadable_history_names_a_way_that_works() {
+    use inklkunn_core::removal::history::Unreadable;
+    let sentence = |u: Unreadable| Refusal::HistoryUnreadable(u).sentence();
+    for (u, needle) in [
+        (
+            Unreadable::TooLong("heads/main".to_owned()),
+            "not possible yet",
+        ),
+        (Unreadable::NotATree(B1.to_owned()), "not possible yet"),
+        (Unreadable::Unrooted(B1.to_owned()), "not possible yet"),
+        (Unreadable::Untraced(B1.to_owned()), "import-bundle"),
+    ] {
+        let said = sentence(u);
+        assert!(
+            said.contains(needle)
+                && said.contains("hide stays in force")
+                    | said.contains("Until then the hide stays in force"),
+            "{said}"
+        );
+        assert!(
+            !said.contains("recover"),
+            "recover fixes none of these: {said}"
+        );
+    }
+    assert!(sentence(Unreadable::Storage(B1.to_owned())).contains("recover"));
+}
+
+/// RM-H3: an operation inklkunn never writes refuses, naming the change.
+#[test]
+fn a_change_with_an_operation_inklkunn_never_writes_refuses_naming_the_change() {
+    let r = rig();
+    let mut h = history();
+    h[2] = block(
+        B2,
+        3,
+        "a2",
+        &proposal("Ann edits the first page", P2, (ANN, "Ann"), B1),
+        &[("set-permission", "pages/One.md")],
+    );
+    let stand = Stand::new(Default::default(), h)
+        .giving(B1, "pages/Two.md", SECRET)
+        .giving(
+            B3,
+            "pages/Two.md",
+            "---\ntitle: Two\nid: p2\n---\n\nThe harbour opens at six.\n",
+        );
+    let act = hide(&r, page(B1), ALL);
+    let p = plain(&r, &stand, &[&act]);
+    assert_eq!(p.refusals, vec![Refusal::OpaqueChange(B2.to_owned())]);
+    assert!(words(&p).contains(B2));
+}
+
+/// RM-H3: a hide of a file its change did not write refuses.
+#[test]
+fn a_hide_of_a_file_the_change_did_not_write_refuses() {
+    let r = rig();
+    let act = hide(
+        &r,
+        HiddenItem {
+            kind: HiddenItemKind::PageRevision,
+            id: B1.to_owned(),
+            reference: Some("pages/Nothing.md".to_owned()),
+        },
+        HiddenParts {
+            content: true,
+            summary: false,
+            author: false,
+        },
+    );
+    let p = plain(&r, &stand(), &[&act]);
+    assert!(
+        p.refusals
+            .iter()
+            .any(|f| matches!(f, Refusal::HideNotWritten { block, .. } if block == B1)),
+        "{:?}",
+        p.refusals
+    );
+}
+
+/// RM-H3: a removed file that reads as missing is not skipped.
+#[test]
+fn a_removed_file_that_reads_as_missing_refuses() {
+    let r = rig();
+    let mut h = history();
+    h[1] = block(
+        B1,
+        2,
+        "a1",
+        &proposal(SUMMARY_B1, P1, (CYD, "Cyd Hidden"), B0),
+        &[("add", "pages/Two.md"), ("delete", "pages/Two.md")],
+    );
+    let stand = Stand::new(Default::default(), h);
+    let act = hide(&r, page(B1), ALL);
+    let p = plain(&r, &stand, &[&act]);
+    assert!(
+        p.refusals
+            .iter()
+            .any(|f| matches!(f, Refusal::RevisionMissing { block, .. } if block == B1)),
+        "{:?}",
+        p.refusals
+    );
+}
+
+/// RM-H14: a parentless block that is not the root refuses (the history before it is in no view).
+#[test]
+fn a_first_block_that_is_not_the_root_refuses() {
+    let r = rig();
+    let mut h = history();
+    h[0].0.kind = "Normal".to_owned();
+    let stand = Stand::new(Default::default(), h).giving(B1, "pages/Two.md", SECRET);
+    let act = hide(&r, page(B1), ALL);
+    let p = plain(&r, &stand, &[&act]);
+    assert_eq!(
+        p.refusals,
+        vec![Refusal::HistoryUnreadable(
+            inklkunn_core::removal::history::Unreadable::Unrooted(B0.to_owned())
+        )]
+    );
+}
+
+/// Ruling 5: a wiki whose view logs cannot be repeated entry for entry is found by the plan, with the hide staying in force.
+#[test]
+fn a_view_log_a_rebuild_could_not_repeat_is_found_by_the_plan() {
+    let r = rig();
+    let act = hide(&r, page(B1), ALL);
+    let mut stand = odd(stand());
+    stand.twice = Some(B2);
+    let p = plain(&r, &stand, &[&act]);
+    assert_eq!(
+        p.refusals,
+        vec![Refusal::ViewLogs(Some("heads/main".to_owned()))]
+    );
+    let said = words(&p);
+    assert!(
+        said.contains("not possible yet") && said.contains("hide stays in force"),
+        "{said}"
+    );
+    assert!(p.rebuild.is_some() && !p.is_runnable());
+}
+
+/// RM-H7: a holder hidden already, but not in a way that settles it, is not told to be hidden.
+#[test]
+fn a_holder_that_is_hidden_already_is_not_told_to_be_hidden() {
+    let r = rig();
+    // B3 holds the removed text whole, and an act that this run does not name hides its summary only.
+    let stand = Stand::new(Default::default(), history())
+        .giving(B1, "pages/Two.md", SECRET)
+        .giving(B3, "pages/Two.md", SECRET);
+    let removed = hide(&r, page(B1), ALL);
+    let _other = hide(
+        &r,
+        page(B3),
+        HiddenParts {
+            content: false,
+            summary: true,
+            author: false,
+        },
+    );
+    let p = plain(&r, &stand, &[&removed]);
+    let holder = p
+        .refusals
+        .iter()
+        .find_map(|f| match f {
+            Refusal::Holder(h) if h.holder.block == B3 => Some(h.clone()),
+            _ => None,
+        })
+        .expect("B3 holds it");
+    assert!(
+        holder.hidden_other && holder.hidden_by.is_none(),
+        "{holder:?}"
+    );
+    let said = Refusal::Holder(holder).sentence();
+    assert!(said.contains("hidden already"), "{said}");
+    assert!(!said.contains("Hide it too"), "{said}");
+}
+
+/// RM-H14: a change's own message is searched for the removed summary and name, and what is found is listed.
+#[test]
+fn a_changes_own_message_is_searched_for_the_removed_summary_and_name() {
+    let r = rig();
+    let mut h = history();
+    // The removed change's own summary says its author's name besides the removed summary's words: what the rebuild takes out of the
+    // message is the summary line and the structured names, and what is left of it is what is found.
+    h[1] = block(
+        B1,
+        2,
+        "a1",
+        &proposal(
+            "Cyd Hidden writes the private remarks",
+            P1,
+            (CYD, "Cyd Hidden"),
+            B0,
+        ),
+        &[("add", "pages/Two.md")],
+    );
+    let stand = Stand::new(Default::default(), h).giving(B1, "pages/Two.md", SECRET);
+    let act = hide(&r, page(B1), ALL);
+    let p = plain(&r, &stand, &[&act]);
+    // The summary line and the author are taken out by structure: nothing of B1's own message is found.
+    assert!(
+        !p.strings.iter().any(|s| matches!(
+            &s.at,
+            inklkunn_core::removal::types::StringPlace::Message(at) if at.block == B1
+        )),
+        "{:?}",
+        p.strings
+    );
+    // A neighbouring change that carries the name in its summary is found.
+    let mut h = history();
+    h[1] = block(
+        B1,
+        2,
+        "a1",
+        &proposal(SUMMARY_B1, P1, (CYD, "Cyd Hidden"), B0),
+        &[("add", "pages/Two.md")],
+    );
+    h[2] = block(
+        B2,
+        3,
+        "a2",
+        &proposal("Thanks to Cyd Hidden for the fix", P2, (ANN, "Ann"), B1),
+        &[("modify", "pages/One.md")],
+    );
+    let stand = Stand::new(Default::default(), h).giving(B1, "pages/Two.md", SECRET);
+    let p = plain(&r, &stand, &[&act]);
+    assert!(
+        p.strings.iter().any(|s| matches!(
+            &s.at,
+            inklkunn_core::removal::types::StringPlace::Message(at) if at.block == B2
+        )),
+        "{:?}",
+        p.strings
+    );
+}
+
+/// RM-H7: `--all` prints every entry, and the plain report says how many it left out.
+#[test]
+fn all_prints_every_entry_and_the_plain_report_says_what_it_left_out() {
+    let r = rig();
+    let act = hide(&r, page(B1), ALL);
+    let mut p = plain(&r, &stand(), &[&act]);
+    for n in 0..120_u32 {
+        p.partial.push(inklkunn_core::removal::types::Partial {
+            removed: p.partial.first().map_or_else(
+                || inklkunn_core::removal::types::Place {
+                    block: B1.to_owned(),
+                    view: "heads/main".to_owned(),
+                    number: 2,
+                },
+                |x| x.removed.clone(),
+            ),
+            holder: inklkunn_core::removal::types::Place {
+                block: format!("{n:064x}"),
+                view: "heads/main".to_owned(),
+                number: u64::from(n),
+            },
+            lines: vec![6],
+            near: false,
+        });
+    }
+    let short = report(&p, "notes", &|t| format!("@{t}"), Some("key.digest"), false).join("\n");
+    let long = report(&p, "notes", &|t| format!("@{t}"), Some("key.digest"), true).join("\n");
+    assert!(
+        short.contains("and 23 more") && short.contains("`--all`"),
+        "{short}"
+    );
+    assert!(!long.contains("more (the digest"), "{long}");
+    assert_eq!(long.matches(" holds lines ").count(), 123);
+    assert_eq!(short.matches(" holds lines ").count(), 100);
 }

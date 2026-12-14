@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use sha2::{Digest, Sha256};
 
+use super::history::Unreadable;
 use super::types::{Holder, Place, Plan, Refusal, StringPlace};
 use inklkunn_store::{HiddenItemKind, HiddenParts};
 
@@ -86,9 +87,41 @@ impl Refusal {
             Refusal::NotSealedHere(block) => format!(
                 "change {block} is not one any record of this service explains (sealed outside inklkunn, or under an adopted key). The rebuild signs everything again with the wiki's key, so it would pass for the wiki's own. Export the wiki and import it as a new wiki (`inklkunn wiki export`, `inklkunn wiki import-bundle`)."
             ),
-            Refusal::HistoryUnreadable(why) => format!(
-                "the history cannot be read whole ({why}); nothing is guessed. Run `inklkunn wiki recover <wiki> --plan` and `inklkunn status`, then plan again."
+            Refusal::HistoryUnreadable(why) => match why {
+                Unreadable::Storage(at) => format!(
+                    "prikk could not answer for {at} (its own words are not printed): nothing is guessed. Run `inklkunn wiki recover <wiki> --plan` and `inklkunn status`, then plan again."
+                ),
+                Unreadable::TooLong(view) => format!(
+                    "view {view} is longer than a removal reads. A removal of this wiki is not possible yet: the hide stays in force."
+                ),
+                Unreadable::Received(view) => Refusal::Received(view.clone()).sentence(),
+                Unreadable::Untraced(block) => format!(
+                    "change {block} made an operation that names no single path, so what it wrote cannot be told and nothing is guessed. Export the wiki and import it as a new wiki (`inklkunn wiki export`, `inklkunn wiki import-bundle`; what moderation hid stays out of an export). Until then the hide stays in force."
+                ),
+                Unreadable::NotATree(block) => format!(
+                    "change {block} stands after two different changes in two views: the views are not one history. A removal of this wiki is not possible yet: the hide stays in force."
+                ),
+                Unreadable::Unrooted(block) => format!(
+                    "change {block} begins a view and no view lists a change before it: the history before it is in no view and would never be read. A removal of this wiki is not possible yet: the hide stays in force."
+                ),
+            },
+            Refusal::OpaqueChange(block) => format!(
+                "change {block} made an operation inklkunn never writes (a permission change, a link), which a rebuild would leave out. Export the wiki and import it as a new wiki (`inklkunn wiki export`, `inklkunn wiki import-bundle`). Until then the hide stays in force."
             ),
+            Refusal::HideNotWritten { act, block } => format!(
+                "act {act} hides a file of change {block} that the change did not write, so the hide names nothing a removal can take out. Unhide it (moderation, in the web), hide the file the change wrote, then plan again."
+            ),
+            Refusal::RevisionMissing { act, block } => format!(
+                "the file act {act} hides in change {block} reads as missing in the repository, so it is not shown to be gone and nothing is guessed. Run `inklkunn wiki recover <wiki> --plan` and plan again. The hide stays in force."
+            ),
+            Refusal::ItemNotFound { act, kind: k, item } => format!(
+                "act {act} hides the {} {item}, of which this store holds no row (a store restored from another one?). There is nothing here to remove for it: leave act {act} out of the run. The hide stays in force.",
+                kind(*k)
+            ),
+            Refusal::ViewLogs(Some(view)) => format!(
+                "the log of view {view} is not one a rebuild can make again entry for entry (it holds ref updates the rebuild would not repeat), and every id that names a state moves by those entries. A removal of this wiki is not possible yet: the hide stays in force."
+            ),
+            Refusal::ViewLogs(None) => "the views are not a set a rebuild can walk (a view made from nothing the others list, or from itself). A removal of this wiki is not possible yet: the hide stays in force.".to_owned(),
             Refusal::Flagged => "the wiki is flagged for recovery. Run `inklkunn wiki recover <wiki>` first, then plan again.".to_owned(),
             Refusal::UnfinishedRetirement => "a key retirement of this wiki is unfinished. Finish it (`inklkunn wiki keys finish-retirement <wiki>`) or abandon it (`inklkunn wiki keys abandon-retirement <wiki> --confirm <slug>`), then plan again.".to_owned(),
             Refusal::UnfinishedRemoval(act) => format!(
@@ -102,11 +135,13 @@ impl Refusal {
                 holder,
                 hidden_by,
                 at_open_tip,
+                hidden_other,
             }) => {
                 let tail = match (hidden_by, at_open_tip) {
                     (Some(act), _) => format!(
                         "It is hidden by act {act}, which this run does not name: name act {act} too (`--act {act}`), then plan again."
                     ),
+                    (None, _) if *hidden_other => "It is hidden already, but not in a way that removes this text (a hide of another file of the change, or of its summary or author only): hide this file's content too (moderation, in the web), or name an act that does, then plan again.".to_owned(),
                     (None, true) => "It is the tip of a page in an open view, and a tip cannot be hidden: a proposal must change the tip first, then hide this revision and plan again.".to_owned(),
                     (None, false) => "Hide it too (moderation, in the web), or name the act that hides it, then plan again.".to_owned(),
                 };
@@ -117,7 +152,7 @@ impl Refusal {
                 )
             }
             Refusal::Unchecked { place: at, why } => format!(
-                "the revision {} could not be checked ({why}); the claim cannot rest on a place that was not checked. Make it readable (`inklkunn wiki recover <wiki> --plan`) or hide it, then plan again.",
+                "the revision {} could not be checked ({why}); the claim cannot rest on a place that was not checked. Make it readable (`inklkunn wiki recover <wiki> --plan`), or hide it and name the act that hides it (`--act`) so that it is removed with this run; then plan again.",
                 place(at)
             ),
             Refusal::OpenProposal { proposal, removed } => format!(
@@ -150,7 +185,7 @@ fn duration(seconds: u64) -> String {
     }
 }
 
-/// The most places one list prints; the digest covers all of them.
+/// The most places one list prints unless `--all` is given; the digest covers all of them.
 const MOST_LISTED: usize = 100;
 
 /// The plan, in D-3's order. `utc` says a moment; `token` is the digest line the run needs (`None` for a plan that refuses).
@@ -159,7 +194,15 @@ pub fn report(
     wiki_name: &str,
     utc: &dyn Fn(i64) -> String,
     token: Option<&str>,
+    all: bool,
 ) -> Vec<String> {
+    // `--all` prints every entry of every list.
+    let most = if all { usize::MAX } else { MOST_LISTED };
+    let more = if all {
+        ""
+    } else {
+        "; `--all` prints every entry"
+    };
     let mut out: Vec<String> = Vec::new();
     out.push(format!("removal plan for wiki {wiki_name} ({})", plan.wiki));
     out.push(String::new());
@@ -213,7 +256,7 @@ pub fn report(
         ("Near copies (a run of eight words)", &near),
     ] {
         out.push(format!("  {title}: {}", list.len()));
-        for p in list.iter().take(MOST_LISTED) {
+        for p in list.iter().take(most) {
             out.push(format!(
                 "    {} holds lines {} of {}",
                 place(&p.holder),
@@ -221,10 +264,10 @@ pub fn report(
                 place(&p.removed)
             ));
         }
-        if list.len() > MOST_LISTED {
+        if list.len() > most {
             out.push(format!(
-                "    ... and {} more (the digest covers them)",
-                list.len() - MOST_LISTED
+                "    ... and {} more (the digest covers them{more})",
+                list.len() - most
             ));
         }
     }
@@ -232,7 +275,7 @@ pub fn report(
         "  Removed summaries and names found as strings: {}",
         plan.strings.len()
     ));
-    for s in plan.strings.iter().take(MOST_LISTED) {
+    for s in plan.strings.iter().take(most) {
         let at = match &s.at {
             StringPlace::Message(p) => format!("in the message of {}", place(p)),
             StringPlace::Tip(p) => format!("in a page at the tip, written by {}", place(p)),
@@ -246,10 +289,10 @@ pub fn report(
             place(&s.of)
         ));
     }
-    if plan.strings.len() > MOST_LISTED {
+    if plan.strings.len() > most {
         out.push(format!(
-            "    ... and {} more (the digest covers them)",
-            plan.strings.len() - MOST_LISTED
+            "    ... and {} more (the digest covers them{more})",
+            plan.strings.len() - most
         ));
     }
     let redacted = plan.cells.iter().filter(|c| c.redacted).count();
@@ -270,7 +313,7 @@ pub fn report(
                 r.changes, r.proposals_touched
             ));
             out.push(format!("  Left with no effect: {} change(s)", r.no_effect.len()));
-            for p in r.no_effect.iter().take(MOST_LISTED) {
+            for p in r.no_effect.iter().take(most) {
                 out.push(format!("    {}", place(p)));
             }
             out.push(format!(

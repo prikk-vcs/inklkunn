@@ -110,7 +110,8 @@ pub struct Whole {
 /// Why the history could not be read whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unreadable {
-    /// prikk could not answer.
+    /// prikk could not answer. **Where it could not** (`views`, a view, a block's id), and never what it said: that is prikk's
+    /// own text, and a removal prints ids only (RM-H6).
     Storage(String),
     /// The repository holds history received from another wiki (`remotes/…`): it is not this wiki's to rebuild.
     Received(String),
@@ -120,10 +121,14 @@ pub enum Unreadable {
     Untraced(String),
     /// A block has two parents in two views: the views are not one tree.
     NotATree(String),
+    /// A block that no view lists after another and that is not the wiki's first: the history before it is in no view, and a
+    /// rebuild would never read it.
+    Unrooted(String),
 }
 
-fn storage_failed(e: &StorageError) -> Unreadable {
-    Unreadable::Storage(e.to_string())
+/// prikk could not answer at `at` (an id or a view's name). What it said is not kept.
+fn storage_failed(_e: &StorageError, at: &str) -> Unreadable {
+    Unreadable::Storage(at.to_owned())
 }
 
 /// What a block's operations were, or the block whose operation names no path.
@@ -162,7 +167,7 @@ fn view_blocks(
     loop {
         let history = storage
             .history(repo, &Point::View(view.to_owned()), Some(limit))
-            .map_err(|e| storage_failed(&e))?;
+            .map_err(|e| storage_failed(&e, view))?;
         if (history.blocks.len() as u64) < limit {
             let mut blocks = history.blocks;
             blocks.reverse();
@@ -182,7 +187,9 @@ fn view_blocks(
 /// each add an entry at the block the view stands on. So **a block's parent is read from the views that list it after another block**
 /// (every view that does must agree), and a block that no view lists after another is the first block of the wiki, or is refused.
 pub fn read_whole(storage: &dyn Storage, repo: &Path) -> Result<Whole, Unreadable> {
-    let listed = storage.all_views(repo).map_err(|e| storage_failed(&e))?;
+    let listed = storage
+        .all_views(repo)
+        .map_err(|e| storage_failed(&e, "the views"))?;
     let mut whole = Whole::default();
     let mut shown: BTreeSet<String> = BTreeSet::new();
     let mut parents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -197,7 +204,9 @@ pub fn read_whole(storage: &dyn Storage, repo: &Path) -> Result<Whole, Unreadabl
         for entry in log {
             let id = entry.block_id.clone();
             if shown.insert(id.clone()) {
-                let change = storage.change(repo, &id).map_err(|e| storage_failed(&e))?;
+                let change = storage
+                    .change(repo, &id)
+                    .map_err(|e| storage_failed(&e, &id))?;
                 let operations: Vec<Operation> = change
                     .patches
                     .iter()
@@ -263,20 +272,18 @@ pub fn read_whole(storage: &dyn Storage, repo: &Path) -> Result<Whole, Unreadabl
             block.parent = Some(parent);
         }
     }
-    // Every block but the first of the wiki has a parent.
-    let orphans = whole.blocks.values().filter(|b| b.parent.is_none()).count();
-    if orphans > 1 {
-        if let Some(b) = whole
-            .blocks
-            .values()
-            .find(|b| b.parent.is_none() && b.kind != "Root")
-        {
-            return Err(Unreadable::NotATree(b.id.clone()));
-        }
-        // More than one root: the views are not one tree.
-        if let Some(b) = whole.blocks.values().filter(|b| b.parent.is_none()).nth(1) {
-            return Err(Unreadable::NotATree(b.id.clone()));
-        }
+    // **Every block but the first of the wiki has a parent**, and the first is prikk's `Root`: a block with none that is not a root
+    // is the start of a view whose earlier history no view lists, which a rebuild would never read (RM-H14).
+    if let Some(b) = whole
+        .blocks
+        .values()
+        .find(|b| b.parent.is_none() && b.kind != "Root")
+    {
+        return Err(Unreadable::Unrooted(b.id.clone()));
+    }
+    // More than one root: the views are not one tree.
+    if let Some(b) = whole.blocks.values().filter(|b| b.parent.is_none()).nth(1) {
+        return Err(Unreadable::NotATree(b.id.clone()));
     }
     Ok(whole)
 }

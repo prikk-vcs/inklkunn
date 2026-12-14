@@ -181,7 +181,7 @@ pub(super) fn run(
 
     let made = world.plan(acts, None)?;
     if !made.is_runnable() {
-        for line in report(&made, &world.record.slug.to_string(), &utc, None) {
+        for line in report(&made, &world.record.slug.to_string(), &utc, None, false) {
             let _ = writeln!(out, "{line}");
         }
         return Err("the removal is refused; the plan says why".to_owned());

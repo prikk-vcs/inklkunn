@@ -1,0 +1,642 @@
+//! The plan of a permanent removal over **the SQLite store** (handoff 013 RM-H1, RM-H2, RM-H3, RM-H4): the store's free text is
+//! what the memory store does not keep, so what the plan says of it is shown here and not on the memory store. The history is the
+//! stand-in repository of `removal_plan.rs`.
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::indexing_slicing)]
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use inklkunn_core::message::{Actor, BlockId, Message, Summary, SystemLabel};
+use inklkunn_core::removal::redact::redact;
+use inklkunn_core::removal::{Plan, PlanInputs, Refusal, plan, report};
+use inklkunn_prikk::Storage;
+use inklkunn_prikk::storage::{Change, HistoryBlock};
+use inklkunn_store::access::Role;
+use inklkunn_store::governance::Actor as GovernanceActor;
+use inklkunn_store::{
+    Account, AccountId, AccountStore, Base, ClaimCommentRecord, ClaimThreadStore, CommentId,
+    CommentRecord, DisplayName, FileChange, GovernanceStore, HiddenItem, HiddenItemKind,
+    HiddenParts, NewWiki, ProposalChange, ProposalId, ProposalOp, ProposalRecord, ProposalState,
+    ProposalStore, ProposalTransition, REMOVED_TEXT, ReasonCategory, RevisionContent,
+    RevisionRecord, Slug, SqliteStore, TombstoneAct, TombstoneActId, TombstoneEvent,
+    TombstoneEventId, WikiRecord, WikiStore,
+};
+
+#[path = "support/stand.rs"]
+mod stand;
+
+use stand::{Stand, block};
+
+const B0: &str = "b10c000000000000000000000000000000000000000000000000000000000000";
+const B1: &str = "b10c000000000000000000000000000000000000000000000000000000000001";
+const B2: &str = "b10c000000000000000000000000000000000000000000000000000000000002";
+const B3: &str = "b10c000000000000000000000000000000000000000000000000000000000003";
+const ANN: &str = "019a0000-0000-7000-8000-0000000000a1";
+const BEN: &str = "019a0000-0000-7000-8000-0000000000a2";
+const KIM: &str = "019a0000-0000-7000-8000-0000000000a3";
+const MONA: &str = "019a0000-0000-7000-8000-0000000000a7";
+const P1: &str = "019a0000-0000-7000-8000-000000000e01";
+const P2: &str = "019a0000-0000-7000-8000-000000000e02";
+const P3: &str = "019a0000-0000-7000-8000-000000000e03";
+const OPEN: &str = "019a0000-0000-7000-8000-000000000e11";
+const CLOSED: &str = "019a0000-0000-7000-8000-000000000e12";
+const DRAFT: &str = "019a0000-0000-7000-8000-000000000e13";
+const HIDDEN: &str = "019a0000-0000-7000-8000-000000000e14";
+
+/// What the removed change wrote: three lines of its own.
+const SECRET: &str = "---\ntitle: Two\nid: p2\n---\n\nKim's private remark about the neighbour at number nine, said twice.\nA second private line that is Kim's own.\nAnd a third one, said in confidence.\n";
+const SUMMARY_B1: &str = "Kim writes the private remarks";
+
+fn account(id: &str, name: &str) -> Actor {
+    Actor::Account {
+        id: AccountId::parse(id).unwrap(),
+        name: DisplayName::new(name).unwrap(),
+    }
+}
+
+fn proposal(summary: &str, p: &str, who: (&str, &str), base: &str) -> Message {
+    Message::proposal(
+        Summary::from_text(summary).unwrap(),
+        ProposalId::parse(p).unwrap(),
+        account(who.0, who.1),
+        account(BEN, "Ben"),
+        BlockId::new(base).unwrap(),
+    )
+    .unwrap()
+}
+
+fn history() -> Vec<(HistoryBlock, Change)> {
+    let b0 = Message::system(
+        Summary::from_text("Create the wiki").unwrap(),
+        SystemLabel::inklkunn(),
+    );
+    vec![
+        block(B0, 1, "a0", &b0, &[("add", "pages/One.md")]),
+        block(
+            B1,
+            2,
+            "a1",
+            &proposal(SUMMARY_B1, P1, (KIM, "Kim"), B0),
+            &[("add", "pages/Two.md")],
+        ),
+        block(
+            B2,
+            3,
+            "a2",
+            &proposal("Ann edits the first page", P2, (ANN, "Ann"), B1),
+            &[("modify", "pages/One.md")],
+        ),
+        block(
+            B3,
+            4,
+            "a3",
+            &proposal("Ann edits the second page", P3, (ANN, "Ann"), B2),
+            &[("modify", "pages/Two.md")],
+        ),
+    ]
+}
+
+fn stand() -> Stand {
+    Stand::new(Default::default(), history())
+        .giving(B1, "pages/Two.md", SECRET)
+        .giving(
+            B3,
+            "pages/Two.md",
+            "---\ntitle: Two\nid: p2\n---\n\nThe harbour opens at six.\n",
+        )
+}
+
+struct Rig {
+    store: SqliteStore,
+    wiki: WikiRecord,
+    sealed: BTreeSet<String>,
+}
+
+fn rig() -> Rig {
+    let store = SqliteStore::open_in_memory().unwrap();
+    let wiki = store
+        .create(NewWiki::new(
+            Slug::new("notes").unwrap(),
+            DisplayName::new("Notes").unwrap(),
+        ))
+        .unwrap();
+    for (id, name) in [(ANN, "Ann"), (BEN, "Ben"), (KIM, "Kim"), (MONA, "Mona")] {
+        store
+            .add_account(&Account {
+                id: AccountId::parse(id).unwrap(),
+                display_name: DisplayName::new(name).unwrap(),
+                local: None,
+                created_at: 1,
+                disabled: false,
+            })
+            .unwrap();
+    }
+    Rig {
+        store,
+        wiki,
+        sealed: [B0, B1, B2, B3].iter().map(|b| (*b).to_owned()).collect(),
+    }
+}
+
+fn hide(r: &Rig, item: HiddenItem, parts: HiddenParts) -> TombstoneActId {
+    let act_id = TombstoneActId::new();
+    r.store
+        .record_tombstone_event(&TombstoneEvent {
+            id: TombstoneEventId::new(),
+            wiki: r.wiki.id.clone(),
+            at: 1_700_000_100,
+            act: TombstoneAct::Hide,
+            act_id: act_id.clone(),
+            item,
+            parts,
+            category: Some(ReasonCategory::PersonalData),
+            note: None,
+            affected: None,
+            by: GovernanceActor {
+                account: AccountId::parse(MONA).unwrap(),
+                rung: Role::Maintainer,
+            },
+            policy_block: None,
+            of_event: None,
+            appeal: None,
+            declined_transition: None,
+        })
+        .unwrap();
+    act_id
+}
+
+fn item(kind: HiddenItemKind, id: &str, reference: Option<&str>) -> HiddenItem {
+    HiddenItem {
+        kind,
+        id: id.to_owned(),
+        reference: reference.map(str::to_owned),
+    }
+}
+
+const CONTENT: HiddenParts = HiddenParts {
+    content: true,
+    summary: false,
+    author: false,
+};
+const ALL: HiddenParts = HiddenParts {
+    content: true,
+    summary: true,
+    author: true,
+};
+
+fn make(r: &Rig, storage: &dyn Storage, acts: &[&TombstoneActId]) -> Plan {
+    let ids: Vec<String> = acts.iter().map(|a| a.to_string()).collect();
+    let repo = PathBuf::from("/nowhere");
+    let inputs = PlanInputs {
+        own_act: None,
+        wiki: &r.wiki,
+        repo: Path::new(&repo),
+        storage,
+        gov: &r.store,
+        proposals: &r.store,
+        removals: &r.store,
+        sealed: &r.sealed,
+        flagged: false,
+        unfinished_retirement: false,
+        prikk: "prikk 0.67.0".to_owned(),
+        repository_format: Some(10),
+        made_format: None,
+    };
+    plan(&inputs, &ids).unwrap()
+}
+
+fn words(p: &Plan) -> String {
+    report(p, "notes", &|t| format!("@{t}"), Some("key.digest"), false).join("\n")
+}
+
+fn content_of(text: &str) -> RevisionContent {
+    RevisionContent {
+        base: Base {
+            state_id: "s".repeat(8),
+            block_id: B3.to_owned(),
+        },
+        files: vec![FileChange {
+            path: "pages/Two.md".to_owned(),
+            text: Some(text.to_owned()),
+        }],
+        renames: Vec::new(),
+        minor: false,
+        automated: false,
+    }
+}
+
+fn record(id: &str, author: &str, summary: &str, state: ProposalState) -> ProposalRecord {
+    ProposalRecord {
+        id: ProposalId::parse(id).unwrap(),
+        wiki: inklkunn_store::WikiId::new(),
+        view: "heads/main".to_owned(),
+        state,
+        author: AccountId::parse(author).unwrap(),
+        summary: summary.to_owned(),
+        sources: Vec::new(),
+        superseded_by: None,
+        created_at: 10,
+        updated_at: 10,
+        submitted_at: None,
+        closed_at: None,
+    }
+}
+
+fn step(
+    id: &str,
+    op: ProposalOp,
+    from: Option<ProposalState>,
+    to: ProposalState,
+) -> ProposalTransition {
+    ProposalTransition {
+        proposal: ProposalId::parse(id).unwrap(),
+        op,
+        from,
+        to,
+        actor: AccountId::parse(ANN).unwrap(),
+        reason: matches!(to, ProposalState::Declined).then(|| "no".to_owned()),
+        at: 11,
+    }
+}
+
+/// A proposal in `state` whose revision 1 says `text`; a draft stays one.
+fn propose(r: &Rig, id: &str, summary: &str, text: &str, state: ProposalState) {
+    let mut rec = record(id, ANN, summary, ProposalState::Draft);
+    rec.wiki = r.wiki.id.clone();
+    r.store
+        .create_proposal(
+            &rec,
+            &content_of(text),
+            &step(id, ProposalOp::Create, None, ProposalState::Draft),
+        )
+        .unwrap();
+    if state == ProposalState::Draft {
+        return;
+    }
+    let held = ProposalState::HeldForReview;
+    r.store
+        .change_proposal(&ProposalChange {
+            transition: step(id, ProposalOp::Submit, Some(ProposalState::Draft), held),
+            text: None,
+            revision: Some(RevisionRecord {
+                proposal: ProposalId::parse(id).unwrap(),
+                seq: 1,
+                content: content_of(text),
+                created_at: 11,
+            }),
+            superseded_by: None,
+        })
+        .unwrap();
+    if state != held {
+        r.store
+            .change_proposal(&ProposalChange {
+                transition: step(id, ProposalOp::Decline, Some(held), state),
+                text: None,
+                revision: None,
+                superseded_by: None,
+            })
+            .unwrap();
+    }
+}
+
+fn comment(r: &Rig, id: &str, proposal: &str, body: &str) -> CommentId {
+    let cid = CommentId::parse(id).unwrap();
+    r.store
+        .add_comment(
+            &CommentRecord {
+                id: cid.clone(),
+                proposal: ProposalId::parse(proposal).unwrap(),
+                revision: 1,
+                author: AccountId::parse(ANN).unwrap(),
+                parent: None,
+                body: body.to_owned(),
+                anchor: None,
+                created_at: 12,
+            },
+            &[
+                ProposalState::HeldForReview,
+                ProposalState::Declined,
+                ProposalState::NeedsRevision,
+            ],
+        )
+        .unwrap();
+    cid
+}
+
+fn cell<'a>(
+    p: &'a Plan,
+    table: &str,
+    column: &str,
+) -> Option<&'a inklkunn_core::removal::types::CellHit> {
+    p.cells
+        .iter()
+        .find(|c| c.table == table && c.column == column)
+}
+
+/// **RM-H4: the store measure, on the real store.** An open proposal that holds the removed text refuses and is named; a draft and a
+/// closed proposal that hold it are redacted; a near copy is listed with the removed revision's line numbers and redacted by nothing.
+#[test]
+fn an_open_proposal_holding_the_text_refuses_a_draft_and_a_closed_one_are_redacted_and_a_near_copy_is_listed()
+ {
+    let r = rig();
+    propose(
+        &r,
+        OPEN,
+        "an open one",
+        SECRET,
+        ProposalState::HeldForReview,
+    );
+    propose(&r, CLOSED, "a closed one", SECRET, ProposalState::Declined);
+    propose(&r, DRAFT, "a draft", SECRET, ProposalState::Draft);
+    // A near copy: a run of eight words of one removed line, in a closed proposal's comment.
+    comment(
+        &r,
+        "019a0000-0000-7000-8000-0000000000c2",
+        CLOSED,
+        "Someone said: private remark about the neighbour at number nine, said twice - overheard.",
+    );
+    let act = hide(&r, item(HiddenItemKind::PageRevision, B1, None), CONTENT);
+    let p = make(&r, &stand(), &[&act]);
+    assert!(
+        p.refusals
+            .iter()
+            .any(|f| matches!(f, Refusal::OpenProposal { proposal, .. } if proposal == OPEN)),
+        "{:?}",
+        p.refusals
+    );
+    assert!(
+        !p.refusals
+            .iter()
+            .any(|f| matches!(f, Refusal::OpenProposal { proposal, .. } if proposal != OPEN)),
+        "only the open proposal refuses: {:?}",
+        p.refusals
+    );
+    let revision = |id: &str| {
+        p.cells.iter().find(|c| {
+            c.table == "proposal_revisions" && c.key.first().map(String::as_str) == Some(id)
+        })
+    };
+    assert!(revision(CLOSED).is_some_and(|c| c.redacted));
+    assert!(
+        revision(OPEN).is_some_and(|c| !c.redacted),
+        "listed, not redacted"
+    );
+    let draft = p
+        .cells
+        .iter()
+        .find(|c| c.table == "proposal_drafts" && c.key.first().map(String::as_str) == Some(DRAFT));
+    assert!(draft.is_some_and(|c| c.redacted));
+    // The near copy is listed with line numbers of the removed revision (the first removed line is line 6) and not redacted.
+    let near = cell(&p, "proposal_comments", "body").expect("the comment is listed");
+    assert!(!near.redacted && near.lines.contains(&6), "{near:?}");
+    // Nothing of any of it is in the report.
+    let said = words(&p);
+    for never in ["private remark", "overheard", "second private line"] {
+        assert!(!said.contains(never), "{never}");
+    }
+}
+
+/// **RM-H1: the act's own items are redacted cells**, by the part the act hid, one for each kind of item.
+#[test]
+fn the_cells_of_the_items_an_act_hides_are_redacted_whole_for_each_part_it_hid() {
+    let r = rig();
+    propose(
+        &r,
+        HIDDEN,
+        "the summary that goes",
+        "A revision that says what no page does.\n",
+        ProposalState::Declined,
+    );
+    let said = comment(
+        &r,
+        "019a0000-0000-7000-8000-0000000000c3",
+        HIDDEN,
+        "Kim's own words, hidden by an act.",
+    );
+    r.store
+        .add_claim_comment(&ClaimCommentRecord {
+            id: CommentId::parse("019a0000-0000-7000-8000-0000000000c4").unwrap(),
+            wiki: r.wiki.id.clone(),
+            claim: "019a0000-0000-7000-8000-000000000c01".to_owned(),
+            author: AccountId::parse(ANN).unwrap(),
+            parent: None,
+            body: "A claim comment that is hidden.".to_owned(),
+            created_at: 1_700_000_000,
+        })
+        .unwrap();
+    let a_comment = hide(
+        &r,
+        item(HiddenItemKind::ProposalComment, &said.to_string(), None),
+        CONTENT,
+    );
+    let a_claim = hide(
+        &r,
+        item(
+            HiddenItemKind::ClaimComment,
+            "019a0000-0000-7000-8000-0000000000c4",
+            None,
+        ),
+        CONTENT,
+    );
+    let a_revision = hide(
+        &r,
+        item(HiddenItemKind::ProposalRevision, HIDDEN, Some("1")),
+        ALL,
+    );
+    let p = make(&r, &stand(), &[&a_comment, &a_claim, &a_revision]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    for (table, column) in [
+        ("proposal_comments", "body"),
+        ("claim_comments", "body"),
+        ("proposal_revisions", "content"),
+        ("proposals", "summary"),
+    ] {
+        let hit = cell(&p, table, column).unwrap_or_else(|| panic!("{table}.{column}"));
+        assert!(hit.redacted && hit.whole, "{table}.{column}: {hit:?}");
+    }
+    let inner = p
+        .inner
+        .as_deref()
+        .expect("the plan keeps what the run builds from");
+    let done = redact(inner, &p.cells, &[]);
+    let value = |table: &str, column: &str| {
+        done.redactions
+            .iter()
+            .find(|c| c.table == table && c.column == column)
+            .map(|c| c.value.clone())
+    };
+    assert_eq!(
+        value("proposal_comments", "body").as_deref(),
+        Some(REMOVED_TEXT)
+    );
+    assert_eq!(
+        value("claim_comments", "body").as_deref(),
+        Some(REMOVED_TEXT)
+    );
+    assert_eq!(value("proposals", "summary").as_deref(), Some(REMOVED_TEXT));
+    let content = done
+        .contents
+        .iter()
+        .find(|c| c.proposal == HIDDEN && c.revision == Some(1))
+        .expect("the revision's content");
+    assert!(
+        content
+            .content
+            .files
+            .iter()
+            .all(|f| f.text.as_deref() == Some(REMOVED_TEXT)),
+        "every page of the revision is taken out and the paths stay: {:?}",
+        content.content.files
+    );
+    assert_eq!(content.content.files.len(), 1);
+    assert_eq!(content.content.files[0].path, "pages/Two.md");
+}
+
+/// **RM-H1: the content part alone** leaves the summary alone, and a hidden item the store has no row of is refused.
+#[test]
+fn only_the_parts_an_act_hid_are_redacted_and_an_item_with_no_row_is_refused() {
+    let r = rig();
+    propose(
+        &r,
+        HIDDEN,
+        "a summary that stays",
+        SECRET,
+        ProposalState::Declined,
+    );
+    let a = hide(
+        &r,
+        item(HiddenItemKind::ProposalRevision, HIDDEN, Some("1")),
+        CONTENT,
+    );
+    let p = make(&r, &stand(), &[&a]);
+    assert!(cell(&p, "proposal_revisions", "content").is_some_and(|c| c.redacted));
+    assert!(cell(&p, "proposals", "summary").is_none_or(|c| !c.whole));
+    // An item of which the store holds nothing.
+    let missing = hide(
+        &r,
+        item(
+            HiddenItemKind::ProposalComment,
+            "019a0000-0000-7000-8000-0000000000cf",
+            None,
+        ),
+        CONTENT,
+    );
+    let p = make(&r, &stand(), &[&missing]);
+    assert!(
+        p.refusals
+            .iter()
+            .any(|f| matches!(f, Refusal::ItemNotFound { .. })),
+        "{:?}",
+        p.refusals
+    );
+    assert!(words(&p).contains("holds no row"), "{}", words(&p));
+}
+
+/// **RM-H1: the latest revision of an open proposal cannot be taken out from under it.**
+#[test]
+fn the_latest_revision_of_an_open_proposal_refuses_to_be_redacted() {
+    let r = rig();
+    propose(
+        &r,
+        OPEN,
+        "an open one",
+        SECRET,
+        ProposalState::HeldForReview,
+    );
+    let a = hide(
+        &r,
+        item(HiddenItemKind::ProposalRevision, OPEN, Some("1")),
+        CONTENT,
+    );
+    let p = make(&r, &stand(), &[&a]);
+    assert!(
+        p.refusals
+            .iter()
+            .any(|f| matches!(f, Refusal::OpenProposal { proposal, .. } if proposal == OPEN)),
+        "{:?}",
+        p.refusals
+    );
+}
+
+/// **RM-H2: a name is a word, and a free text that has it is listed and never changed.**
+#[test]
+fn a_removed_name_is_listed_where_it_is_a_word_and_never_where_it_is_part_of_one_and_no_free_text_is_changed()
+ {
+    let r = rig();
+    propose(
+        &r,
+        CLOSED,
+        "a closed one",
+        "Ann: no change to the page's own words at all.\n",
+        ProposalState::Declined,
+    );
+    comment(
+        &r,
+        "019a0000-0000-7000-8000-0000000000c5",
+        CLOSED,
+        "Thanks, Kim, for the skim of the Kimono page.",
+    );
+    comment(
+        &r,
+        "019a0000-0000-7000-8000-0000000000c6",
+        CLOSED,
+        "A skim of the Kimono page, no name at all.",
+    );
+    let act = hide(&r, item(HiddenItemKind::PageRevision, B1, None), ALL);
+    let p = make(&r, &stand(), &[&act]);
+    let named: Vec<_> = p
+        .strings
+        .iter()
+        .filter_map(|s| match &s.at {
+            inklkunn_core::removal::types::StringPlace::Cell { table, key, .. }
+                if *table == "proposal_comments" =>
+            {
+                Some(key.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        named.len(),
+        1,
+        "only the comment that has Kim as a word: {named:?}"
+    );
+    // Listed, not redacted: no cell is changed because of a name or a summary.
+    assert!(
+        p.cells.iter().all(|c| !c.redacted),
+        "free text is never changed by a name: {:?}",
+        p.cells
+    );
+    let inner = p.inner.as_deref().unwrap();
+    let done = redact(inner, &p.cells, &[]);
+    assert!(done.redactions.is_empty() && done.contents.is_empty());
+}
+
+/// **RM-H2: the acceptor is a needle only where it is the same account.** B1's acceptor is Ben, its author is Kim.
+#[test]
+fn another_accounts_acceptance_is_not_a_name_the_removal_looks_for() {
+    let r = rig();
+    propose(
+        &r,
+        CLOSED,
+        "a closed one",
+        "Nothing.\n",
+        ProposalState::Declined,
+    );
+    comment(
+        &r,
+        "019a0000-0000-7000-8000-0000000000c7",
+        CLOSED,
+        "Ben accepted it, as the message says.",
+    );
+    let act = hide(&r, item(HiddenItemKind::PageRevision, B1, None), ALL);
+    let p = make(&r, &stand(), &[&act]);
+    assert!(
+        !p.strings.iter().any(|s| matches!(
+            &s.at,
+            inklkunn_core::removal::types::StringPlace::Cell { table, .. } if *table == "proposal_comments"
+        )),
+        "Ben is not what is removed: {:?}",
+        p.strings
+    );
+}
