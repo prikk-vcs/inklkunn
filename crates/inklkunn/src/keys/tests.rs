@@ -710,8 +710,9 @@ fn a_wiki_retired_the_old_way_is_rebuilt_on_a_later_prikk_or_refused_in_the_remo
             declined_transition: None,
         })
         .unwrap();
-    let later =
-        std::env::var_os("INKLKUNN_TEST_PRIKK_LATER").unwrap_or_else(|| w.settings.prikk.clone());
+    let later = std::env::var_os("INKLKUNN_TEST_PRIKK_LATER")
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| w.settings.prikk.clone());
     let act = act.to_string();
     let (code, plan, err) =
         w.cli_with_prikk(&format!("wiki remove handbook --plan --act {act}"), &later);
