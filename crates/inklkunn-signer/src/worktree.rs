@@ -45,6 +45,15 @@ const RESERVED: &[&str] = &[
 /// The `/`-separated form of a path a change may write, or the rule it broke. The rule never repeats the
 /// path.
 pub(crate) fn repo_path(p: &Path) -> Result<String, &'static str> {
+    repo_path_for(p, false)
+}
+
+/// The one path outside the four roots a wiki's first change writes by itself (the bundle's `.prikkignore`): a **rebuild** writes it
+/// again, as the history wrote it (RFC 013 D-4); an acceptance never may.
+const IGNORE_FILE: &str = ".prikkignore";
+
+/// [`repo_path`]; `rebuild` also lets through [`IGNORE_FILE`].
+pub(crate) fn repo_path_for(p: &Path, rebuild: bool) -> Result<String, &'static str> {
     let mut parts: Vec<&str> = Vec::new();
     for c in p.components() {
         match c {
@@ -77,7 +86,7 @@ pub(crate) fn repo_path(p: &Path) -> Result<String, &'static str> {
         if part.ends_with([' ', '.']) {
             return Err("a path component does not end in a space or a dot");
         }
-        if part.starts_with('.') && *part != ".keep" {
+        if part.starts_with('.') && *part != ".keep" && !(rebuild && joined == IGNORE_FILE) {
             return Err("a path component does not start with a dot (but `.keep`)");
         }
         let stem = part.split('.').next().unwrap_or(part);
@@ -86,7 +95,9 @@ pub(crate) fn repo_path(p: &Path) -> Result<String, &'static str> {
         }
     }
     let first = parts.first().copied().unwrap_or("");
-    let allowed = (ROOTS.contains(&first) && parts.len() >= 2) || joined == MANIFEST;
+    let allowed = (ROOTS.contains(&first) && parts.len() >= 2)
+        || joined == MANIFEST
+        || (rebuild && joined == IGNORE_FILE);
     if !allowed {
         return Err(
             "a path is under pages/, attachments/, knowledge/ or governance/, or is the manifest",
@@ -117,10 +128,20 @@ impl Plan {
 
     /// Validate `change`'s files and renames. Nothing is read from or written to disk.
     pub(crate) fn new(change: &PreparedChange) -> Result<Plan, &'static str> {
+        Plan::build(change, false)
+    }
+
+    /// [`Plan::new`] for a **rebuild**: a change the history already holds is written again, so what bounds an acceptance (the
+    /// number of files, their bytes) does not bound it, and the first change's `.prikkignore` is allowed (RFC 013 D-4).
+    pub(crate) fn for_rebuild(change: &PreparedChange) -> Result<Plan, &'static str> {
+        Plan::build(change, true)
+    }
+
+    fn build(change: &PreparedChange, rebuild: bool) -> Result<Plan, &'static str> {
         if change.files.is_empty() && change.renames.is_empty() {
             return Err("the change names no file");
         }
-        if change.files.len() > MAX_FILES || change.renames.len() > MAX_FILES {
+        if !rebuild && (change.files.len() > MAX_FILES || change.renames.len() > MAX_FILES) {
             return Err("the change names more files than one acceptance may carry");
         }
         let mut seen: HashSet<String> = HashSet::new();
@@ -128,7 +149,7 @@ impl Plan {
         let mut deletes = Vec::new();
         let mut total: u64 = 0;
         for f in &change.files {
-            let path = repo_path(&f.path)?;
+            let path = repo_path_for(&f.path, rebuild)?;
             if !seen.insert(path.clone()) {
                 return Err("a path appears twice in the change");
             }
@@ -140,14 +161,14 @@ impl Plan {
                 None => deletes.push(path),
             }
         }
-        if total > MAX_TOTAL_BYTES {
+        if !rebuild && total > MAX_TOTAL_BYTES {
             return Err("the change carries more bytes than one acceptance may");
         }
         let mut renames = Vec::new();
         let mut targets: HashSet<String> = HashSet::new();
         let mut sources: HashSet<String> = HashSet::new();
         for (from, to) in &change.renames {
-            let (from, to) = (repo_path(from)?, repo_path(to)?);
+            let (from, to) = (repo_path_for(from, rebuild)?, repo_path_for(to, rebuild)?);
             if from == to {
                 return Err("a rename moves a page to another path");
             }

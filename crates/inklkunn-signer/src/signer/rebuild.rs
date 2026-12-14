@@ -377,7 +377,7 @@ impl Signer {
             w.seal(repo, seeds, view, 1)?;
             return Ok(());
         }
-        let plan = Plan::new(change).map_err(|why| RebuildError::Refused(why.to_owned()))?;
+        let plan = Plan::for_rebuild(change).map_err(|why| RebuildError::Refused(why.to_owned()))?;
         self.apply(repo, &plan, applied, &mut Vec::new())?;
         w.commit(repo, seeds, view, &change.message, plan.change_bytes())?;
         w.seal(repo, seeds, view, plan.change_bytes())?;
