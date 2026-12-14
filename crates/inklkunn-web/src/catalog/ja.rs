@@ -1148,12 +1148,12 @@ pub const CATALOG: &[Entry] = &[
         "Retry-After が示す時間のあとで、もう一度送ってください。",
     ),
     msg(
-        "problem.maintenance.detail",
-        "この Wiki はメンテナンス中です。しばらくしてからもう一度お試しください。何も行われていません。",
-    ),
-    msg(
         "problem.backup.detail",
         "この Wiki はバックアップ中です。しばらくしてからもう一度お試しください。何も行われていません。",
+    ),
+    msg(
+        "problem.maintenance.detail",
+        "この Wiki はメンテナンス中です。しばらくしてからもう一度お試しください。何も行われていません。",
     ),
     msg(
         "problem.keys_missing.detail",
@@ -1448,12 +1448,12 @@ pub const CATALOG: &[Entry] = &[
         "あなたの前に {count} 件の受け入れが待っています。",
     ),
     msg(
-        "outcome_note.maintenance",
-        "何も変更していません。この Wiki を運営している人が内容を完全に削除しています。数分かかります。終わってから、もう一度送信してください。",
-    ),
-    msg(
         "outcome_note.backup",
         "何も変更していません。バックアップは短時間で終わります。終わってから、もう一度送信してください。",
+    ),
+    msg(
+        "outcome_note.maintenance",
+        "何も変更していません。この Wiki を運営している人が内容を完全に削除しています。数分かかります。終わってから、もう一度送信してください。",
     ),
     msg(
         "outcome_note.keys_missing",

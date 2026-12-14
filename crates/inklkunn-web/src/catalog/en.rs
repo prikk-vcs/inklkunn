@@ -1071,12 +1071,12 @@ pub const CATALOG: &[Entry] = &[
         "Send it again after the time Retry-After gives.",
     ),
     msg(
-        "problem.maintenance.detail",
-        "This wiki is under maintenance; try again later. Nothing was done.",
-    ),
-    msg(
         "problem.backup.detail",
         "This wiki is being backed up; try again in a moment. Nothing was done.",
+    ),
+    msg(
+        "problem.maintenance.detail",
+        "This wiki is under maintenance; try again later. Nothing was done.",
     ),
     msg(
         "problem.keys_missing.detail",
@@ -1369,12 +1369,12 @@ pub const CATALOG: &[Entry] = &[
         "{count} acceptances are waiting ahead of yours.",
     ),
     msg(
-        "outcome_note.maintenance",
-        "Nothing was changed. The person who runs this wiki is removing content from it for good, which takes some minutes; send the change again when it is done.",
-    ),
-    msg(
         "outcome_note.backup",
         "Nothing was changed. The backup takes a moment; send the change again when it is done.",
+    ),
+    msg(
+        "outcome_note.maintenance",
+        "Nothing was changed. The person who runs this wiki is removing content from it for good, which takes some minutes; send the change again when it is done.",
     ),
     msg(
         "outcome_note.keys_missing",

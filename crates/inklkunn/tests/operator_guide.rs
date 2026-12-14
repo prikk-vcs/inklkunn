@@ -248,6 +248,7 @@ fn command_sources() -> String {
         "restore.rs",
         "keys.rs",
         "audit.rs",
+        "remove.rs",
     ]
     .iter()
     .map(|f| read(root().join("src").join(f)))

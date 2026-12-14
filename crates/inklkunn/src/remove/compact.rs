@@ -1,7 +1,7 @@
 //! `inklkunn compact`: the store, written again without the free pages that held removed text (RFC 013 D-6, D-10).
 //!
 //! **Offline**: refused while anything has the store open (a running `serve`, a backup, another command). **Audited** like every
-//! operator act. A removal that finishes leaves *compaction due since <the removal>* in a file beside the store; the outcome of the
+//! operator act. A removal that finishes leaves *compaction due since &lt;the removal&gt;* in a file beside the store; the outcome of the
 //! removal and `inklkunn status` name it until `inklkunn compact` has run.
 
 use std::io::Write;

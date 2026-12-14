@@ -30,8 +30,9 @@
 //! **The pages are compared with 0.4.0's own output**, after what differs on every page for no reason of the page's is masked
 //! (`upgrade.rs`'s `masked`: the ports of the two servers, the stylesheet's content-addressed name, a form's per-request token,
 //! the footer's version, and 0.5.0's `service-desc` head line, I-T5, taken out exactly; and 0.4.0's own footer version, which
-//! this tree shares until its version moves). **Three places differ, each a change `CHANGELOG.md`'s `[Unreleased]` declares, each
-//! taken out exactly, once, and on that page only (`undo_what_0_5_0_adds`):** the policy page's section for the interwiki map
+//! this tree shares until its version moves). **Five places differ, each a change `CHANGELOG.md`'s `[Unreleased]` declares, each
+//! taken out exactly and on that page only (`undo_what_0_5_0_adds`); 0.7.0's is the act id the moderation log gives to those who moderate
+//! (two readers), the first three are 0.5.0's:** the policy page's section for the interwiki map
 //! (I-T4, which says *This wiki has no interwiki map.*), the policy form's section for it with the hidden count of its rows (W-6),
 //! and `describedby` in `site.json` (I-T5). The test asserts that these three, for these readers, are the only places, and that
 //! the stylesheet holds every line of 0.4.0's, in order. A page that differed for a reason not declared there would be a defect
@@ -81,6 +82,7 @@ fn say(what: &str) {
 }
 
 const POLICY: &str = "/handbook/-/policy";
+const MODERATION: &str = "/handbook/-/moderation";
 const POLICY_FORM: &str = "/handbook/-/policy/edit";
 const MODERATE: &str = "/handbook/-/moderate";
 const PROTECT: &str = "/handbook/-/protect";
@@ -462,8 +464,32 @@ fn undo_what_0_5_0_adds(path: &str, html: &str) -> (String, bool) {
             assert_eq!(html.matches(SITE_DESCRIBEDBY).count(), 1, "{html}");
             (html.replacen(SITE_DESCRIBEDBY, "", 1), true)
         }
+        MODERATION => without_act_lines(html),
         _ => (html.to_owned(), false),
     }
+}
+
+/// The moderation log without the line 0.7.0 adds to each hide for those who moderate (`Act: <id>`, RFC 013 D-1: the operator's
+/// `--act` takes it): every such line, and whether there was one. A page that shows it to a reader who may not moderate does
+/// not pass: the line is taken out for the readers the declared set names and is found as a difference for any other.
+fn without_act_lines(html: &str) -> (String, bool) {
+    let mut found = false;
+    let kept: Vec<&str> = html
+        .split_inclusive('\n')
+        .filter(|line| {
+            let is_act = line
+                .trim_end()
+                .strip_prefix("<li>Act: ")
+                .is_some_and(|rest| {
+                    rest.strip_suffix("</li>").is_some_and(|id| {
+                        id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+                    })
+                });
+            found |= is_act;
+            !is_act
+        })
+        .collect();
+    (kept.concat(), found)
 }
 
 /// Every path of `before` against the same path of `after`: the status, the `Location` and the body, after the masks and
@@ -1069,14 +1095,16 @@ fn a_directory_made_by_the_0_4_0_binary_is_opened_by_this_tree_and_its_wikis_beh
         "{} pages differ from 0.4.0's",
         differing.len()
     );
-    // The three places this tree's pages are not byte for byte 0.4.0's (after the masks), each a change 0.5.0's CHANGELOG
-    // declares: no other path of the sample differs, for any of the five readers.
+    // The places this tree's pages are not byte for byte 0.4.0's (after the masks), each a change the CHANGELOG
+    // declares (0.5.0's three, and 0.7.0's act id in the moderation log for the two who moderate): no other path of the sample differs, for any of the five readers.
     assert_eq!(
         declared,
         [
             "anonymous /handbook/-/policy",
             "anonymous /handbook/-/site.json",
-            "maya /handbook/-/policy/edit"
+            "maya /handbook/-/moderation",
+            "maya /handbook/-/policy/edit",
+            "ada /handbook/-/moderation"
         ],
         "the pages that differ from 0.4.0's"
     );
@@ -1096,7 +1124,7 @@ fn a_directory_made_by_the_0_4_0_binary_is_opened_by_this_tree_and_its_wikis_beh
         );
     }
     say(&format!(
-        "{paths_asked} pages compared with 0.4.0's own output for five readers: byte for byte after the masks; three places differ, as named"
+        "{paths_asked} pages compared with 0.4.0's own output for five readers: byte for byte after the masks; five places differ, as named"
     ));
     // ---- hidden stays hidden: 0.4.0's own pages say it, and this tree's say the same, for a reader and for the people it concerns
     let mut noor_now = Person {

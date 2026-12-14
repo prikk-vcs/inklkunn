@@ -522,6 +522,7 @@ exact :: log.rs :: category :: a placeholder name of a catalog message
 exact :: log.rs :: role :: a placeholder name of a catalog message
 exact :: log.rs :: date :: a placeholder name of a catalog message
 exact :: log.rs :: note :: a placeholder name of a catalog message
+exact :: log.rs :: act :: a placeholder name of a catalog message (the act id the moderation log gives those who moderate, RFC 013 D-1)
 exact :: log.rs :: wiki :: a placeholder name of a catalog message
 exact :: tombstone.rs :: part :: a placeholder name of a catalog message
 exact :: tombstone.rs :: category :: a placeholder name of a catalog message

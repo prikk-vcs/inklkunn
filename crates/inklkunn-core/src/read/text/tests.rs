@@ -20,6 +20,24 @@ type May = &'static [(&'static str, &'static str, usize, &'static str)];
 /// **write** (what the acceptance and a curation proposal compare, and never serve) or hand the call on.
 const READ_MAY: May = &[
     (
+        "inklkunn/src/serve/removal_gate.rs",
+        "read",
+        1,
+        "the gate hands each call on to the storage it wraps, after refusing a wiki whose removal marker stands (RFC 013 D-11); it reads nothing of its own",
+    ),
+    (
+        "inklkunn-core/src/removal/build.rs",
+        "change",
+        1,
+        "the rebuild reads each file of a change again, to check it against the digest the plan measured before it is written into the new repository; the operator's command only, and nothing it reads is shown",
+    ),
+    (
+        "inklkunn-core/src/removal/plan.rs",
+        "file",
+        1,
+        "the plan measures every revision of every path against the removed text; the report says ids, counts, categories and line numbers and never a content, a path or a name (a test holds it)",
+    ),
+    (
         "inklkunn-core/src/read/text.rs",
         "file_at_checked",
         1,
@@ -96,6 +114,12 @@ const READ_MAY: May = &[
 /// The call sites of `Storage::materialize`, the extract of a block's whole tree.
 const MATERIALIZE_MAY: May = &[
     (
+        "inklkunn/src/serve/removal_gate.rs",
+        "materialize",
+        1,
+        "the gate hands each call on to the storage it wraps, after refusing a wiki whose removal marker stands (RFC 013 D-11); it reads nothing of its own",
+    ),
+    (
         "inklkunn-core/src/read.rs",
         "with_tree",
         1,
@@ -159,6 +183,12 @@ const WITH_BLOCK_TREE_MAY: May = &[(
 
 /// The call sites of `Storage::diff`, whose hunks are the text of both sides.
 const DIFF_MAY: May = &[
+    (
+        "inklkunn/src/serve/removal_gate.rs",
+        "diff",
+        1,
+        "the gate hands each call on to the storage it wraps, after refusing a wiki whose removal marker stands (RFC 013 D-11); it reads nothing of its own",
+    ),
     (
         "inklkunn-core/src/read/history.rs",
         "page_diff",
