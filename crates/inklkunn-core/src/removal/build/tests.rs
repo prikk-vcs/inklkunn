@@ -1,3 +1,5 @@
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::indexing_slicing)]
+
 use std::collections::BTreeMap;
 
 use super::*;
@@ -122,7 +124,7 @@ fn every_close_comes_after_the_last_write_and_the_last_branch_create_of_its_view
                 closes.push(view.as_str());
             }
         }
-        let mut want: Vec<&str> = closed.iter().copied().collect();
+        let mut want: Vec<&str> = closed.to_vec();
         want.sort_unstable();
         closes.sort_unstable();
         assert_eq!(closes, want, "closed as the old ones were");

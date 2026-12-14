@@ -2194,7 +2194,15 @@ fn a_reset_record_is_staged_beside_the_live_one_and_put_in_place_once_and_a_reti
             .all(|s| s.retired && s.views.is_empty() && s.excused.is_empty())
     );
     assert_eq!(staged.rebuilt.len(), 1);
-    assert_eq!(staged.rebuilt[0].key_id, m.maintainer_key_id);
+    assert_eq!(
+        staged
+            .rebuilt
+            .first()
+            .map(|s| &s.key_id)
+            .cloned()
+            .unwrap_or_default(),
+        m.maintainer_key_id
+    );
 
     assert!(store.commit_reset(&wiki).unwrap(), "moved now");
     assert!(!store.reset_staged(&wiki));

@@ -1,7 +1,7 @@
 //! The plan of a permanent removal (RFC 013 D-1 – D-3; handoff 013 RM-T3), over a stand-in repository (files in memory and a
 //! history of blocks with real patch messages) and the memory store, so it runs in both test runs. Each refusal of criterion 2
 //! is held by name; **no sentence of the report is a content, a path or a name**.
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

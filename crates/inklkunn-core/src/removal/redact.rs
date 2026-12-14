@@ -36,8 +36,11 @@ pub fn replace_folded(text: &str, needle: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut done = 0_usize;
     for (start, found) in folded.match_indices(needle) {
-        let (from, _) = origin[start];
-        let (_, to) = origin[start + found.len() - 1];
+        let (Some(&(from, _)), Some(&(_, to))) =
+            (origin.get(start), origin.get(start + found.len() - 1))
+        else {
+            continue;
+        };
         if from < done {
             continue;
         }

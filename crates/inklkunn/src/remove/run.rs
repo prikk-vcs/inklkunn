@@ -28,8 +28,16 @@ use crate::config::Settings;
 /// The operator's trail (RFC 013: every act of a removal is on it, with ids and a few fixed words, never a content, a path or a name).
 const PRINCIPAL: &str = "system:operator-cli";
 
+/// A list of (id, id) pairs: the blocks' moves, the states' moves.
+type Pairs = Vec<(String, String)>;
+
 /// One event of the trail, for this wiki.
-fn event(world: &World, now: i64, outcome: inklkunn_store::AuditOutcome, detail: &str) -> inklkunn_store::AuditEvent {
+fn event(
+    world: &World,
+    now: i64,
+    outcome: inklkunn_store::AuditOutcome,
+    detail: &str,
+) -> inklkunn_store::AuditEvent {
     inklkunn_store::AuditEvent::new(
         now,
         PRINCIPAL,
@@ -45,17 +53,29 @@ fn begin(world: &World, now: i64, detail: &str) -> Result<(), String> {
     use inklkunn_store::AuditSink;
     world
         .store
-        .record(&event(world, now, inklkunn_store::AuditOutcome::Allowed, detail))
+        .record(&event(
+            world,
+            now,
+            inklkunn_store::AuditOutcome::Allowed,
+            detail,
+        ))
         .map_err(|e| format!("the audit trail could not be written ({e}); nothing was done"))
 }
 
 /// Say how an act ended. The act has happened either way: a failure here is not hidden, it is said, and the exit is not 0.
-fn ended(world: &World, now: i64, outcome: inklkunn_store::AuditOutcome, detail: &str) -> Result<(), String> {
+fn ended(
+    world: &World,
+    now: i64,
+    outcome: inklkunn_store::AuditOutcome,
+    detail: &str,
+) -> Result<(), String> {
     use inklkunn_store::AuditSink;
     world
         .store
         .record(&event(world, now, outcome, detail))
-        .map_err(|e| format!("the audit trail could not be written ({e}); the removal is as the report says"))
+        .map_err(|e| {
+            format!("the audit trail could not be written ({e}); the removal is as the report says")
+        })
 }
 
 /// How long the checkpoint waits for readers to let the log go.
@@ -212,7 +232,7 @@ pub(super) fn run(
     if killed("recorded") {
         return Err(kill_words("recorded"));
     }
-    let kept = (|| -> Result<(Vec<(String, String)>, Vec<(String, String)>), String> {
+    let kept = (|| -> Result<(Pairs, Pairs), String> {
         swap::discard_build(&world.env.layout, &world.signer, &id)?;
         let mut ops = build::ops(
             &inner.whole,
@@ -356,10 +376,17 @@ fn abandon_clean(world: &World, act: &str, now: i64, why: &str) -> String {
     if notes.is_empty() {
         match world.store.end_rebuild(act, RebuildEnd::Abandoned, now) {
             Ok(()) => {
-                let said = ended(world, now, inklkunn_store::AuditOutcome::Failed, &format!("removal {act} abandoned"));
+                let said = ended(
+                    world,
+                    now,
+                    inklkunn_store::AuditOutcome::Failed,
+                    &format!("removal {act} abandoned"),
+                );
                 match said {
                     Ok(()) => format!("{why}; the removal was abandoned and the wiki is as it was"),
-                    Err(e) => format!("{why}; the removal was abandoned and the wiki is as it was; {e}"),
+                    Err(e) => {
+                        format!("{why}; the removal was abandoned and the wiki is as it was; {e}")
+                    }
                 }
             }
             Err(e) => open_run(&format!("{why}; the removal could not be ended ({e})"), act),
@@ -442,7 +469,12 @@ fn finish_from_4(
         .store
         .end_rebuild(act, RebuildEnd::Finished, now)
         .map_err(|e| open_run(&format!("the removal could not be ended ({e})"), act))?;
-    ended(world, now, inklkunn_store::AuditOutcome::Allowed, &format!("removal {act} finished"))?;
+    ended(
+        world,
+        now,
+        inklkunn_store::AuditOutcome::Allowed,
+        &format!("removal {act} finished"),
+    )?;
     super::compact::mark_due(&settings.store_path(), act, now);
     let _ = writeln!(
         out,
@@ -469,7 +501,11 @@ pub(super) fn finish(
             entry.act.id
         ));
     }
-    begin(&world, now, &format!("removal {} finish begun", entry.act.id))?;
+    begin(
+        &world,
+        now,
+        &format!("removal {} finish begun", entry.act.id),
+    )?;
     let lease = take_lease(&world)?;
     let _scope = lease.scope();
     finish_from_4(&world, settings, &entry.act.id, now, out)
@@ -491,7 +527,11 @@ pub(super) fn abandon(
             entry.act.id
         ));
     }
-    begin(&world, now, &format!("removal {} abandon begun", entry.act.id))?;
+    begin(
+        &world,
+        now,
+        &format!("removal {} abandon begun", entry.act.id),
+    )?;
     let lease = take_lease(&world)?;
     let _scope = lease.scope();
     swap::discard_build(&world.env.layout, &world.signer, &world.record.id)?;
@@ -500,7 +540,12 @@ pub(super) fn abandon(
         .store
         .end_rebuild(&entry.act.id, RebuildEnd::Abandoned, now)
         .map_err(|e| format!("the removal could not be ended ({e})"))?;
-    ended(&world, now, inklkunn_store::AuditOutcome::Failed, &format!("removal {} abandoned", entry.act.id))?;
+    ended(
+        &world,
+        now,
+        inklkunn_store::AuditOutcome::Failed,
+        &format!("removal {} abandoned", entry.act.id),
+    )?;
     let _ = writeln!(
         out,
         "removal {} abandoned: the wiki is as it was. The store stays at version 20 (the tables of the removal are kept and empty of effect).",

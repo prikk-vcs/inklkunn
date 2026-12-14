@@ -1,3 +1,5 @@
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::indexing_slicing)]
+
 use super::*;
 
 fn layout() -> (crate::read::testing::TempDir, RootLayout, WikiId) {

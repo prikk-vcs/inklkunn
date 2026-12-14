@@ -1,3 +1,5 @@
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::indexing_slicing)]
+
 use super::*;
 
 fn args(s: &[&str]) -> Vec<String> {
@@ -243,11 +245,20 @@ mod real {
         // The trail has the run: begun before its first write, finished at its end, with ids and fixed words and nothing else.
         let (code, trail, err) = w.cli(&["audit", "export"]);
         assert_eq!(code, 0, "{err}");
-        let lines: Vec<&str> = trail.lines().filter(|l| l.contains("wiki-remove")).collect();
+        let lines: Vec<&str> = trail
+            .lines()
+            .filter(|l| l.contains("wiki-remove"))
+            .collect();
         assert_eq!(lines.len(), 2, "{trail}");
-        assert!(lines[0].contains("begun") && lines[1].contains("finished"), "{lines:?}");
+        assert!(
+            lines[0].contains("begun") && lines[1].contains("finished"),
+            "{lines:?}"
+        );
         for never in ["Welcome", "pages/", "Home.md", "Mona"] {
-            assert!(!lines.iter().any(|l| l.contains(never)), "{never}: {lines:?}");
+            assert!(
+                !lines.iter().any(|l| l.contains(never)),
+                "{never}: {lines:?}"
+            );
         }
         // This test holds the store open itself, which is what a running `serve` does: compaction is refused and nothing is done.
         let (code, out, err) = w.cli(&["compact"]);

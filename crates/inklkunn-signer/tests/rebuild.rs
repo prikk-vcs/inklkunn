@@ -1,7 +1,7 @@
 //! The rebuild entry (RFC 013 D-4; handoff 013 RM-T4) against a real prikk: a wiki made through the signer's own entries and given a
 //! few changes by acceptance, then made again beside itself as the act's list says. Self-skips with a visible line when prikk is not
 //! on `PATH`.
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -106,7 +106,7 @@ fn fixture(tag: &str) -> Option<Fixture> {
         &real,
         Sandbox::Unconfined,
         root.clone(),
-        &tmp.0.join("keys"),
+        tmp.0.join("keys"),
         &secret_file,
         &shm.0,
     );
