@@ -1101,8 +1101,11 @@ impl SqliteStore {
     /// trigram kept with its position, so its overlapping trigrams give the folded text back exactly (RM-G2). The segment
     /// rows the merge frees are zeroed by `secure_delete`, set on this connection, and leave the file at the checkpoint.
     /// One write transaction of its own, after the rewrite commits: it holds the store's write lock for as long as the merge
-    /// takes, which grows with **the whole shared index**, not with the wiki (1.25 s for 177 MB; RM-T4 measures a store ten
-    /// times that and, if one merge holds the lock past a second, merges in steps).
+    /// takes, which grows with **the whole shared index**, not with the wiki: **measured (RM-T4, ignored test
+    /// `measure_phase_five_on_a_larger_store`): 1.4 s for a 177 MB store of 5 wikis, 12.3 s for 1.75 GB of 50 wikis** (other
+    /// wikis' writes wait five seconds for the lock). *Merging in steps was measured and is not used:* FTS5's `merge` command in
+    /// steps of 16 to 256 pages, with `usermerge` 2, held the lock for at most 1.2 – 1.6 s at once on the larger store, took
+    /// 63 – 103 s in all, and **left three segments**, which may still hold what the rewrite deleted; one segment needs `optimize`.
     fn optimize_search_index(&self) -> Result<Duration> {
         self.with(|conn| {
             run_pragmas(conn)?;

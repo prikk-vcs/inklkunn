@@ -1962,6 +1962,187 @@ fn measure_the_write_lock_a_removal_holds() {
     println!("the whole rewrite, write lock held: {:?}", t.elapsed());
 }
 
+/// **A measurement, not a test** (RM-T4 phase 5, handoff RM-G2: "on a store ten times RM-F9's"): the clean-up after a removal on a
+/// store of `INKLKUNN_MEASURE_WIKIS` wikis (default 50, ten times RM-F9's five) of 2,000 pages of 300 words, with the real
+/// `clean_up_after_removal`: how long the merge and the checkpoint take, and what the merge costs **in short steps** on a copy
+/// (FTS5's `merge` command, `usermerge` 2): the longest step (the longest the write lock is held at once), the steps, the
+/// segments left. Run with `TMPDIR` on a disk, not a RAM-backed directory: the store is over a gigabyte.
+#[test]
+#[ignore = "a measurement: TMPDIR=<disk dir> cargo test -p inklkunn-store --test removal measure_phase_five -- --ignored --nocapture"]
+fn measure_phase_five_on_a_larger_store() {
+    use std::time::Instant;
+    let wikis: usize = std::env::var("INKLKUNN_MEASURE_WIKIS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(50);
+    let (docs, words) = (2_000_usize, 300_usize);
+    let dir = temp("rm-measure-five");
+    let db = dir.0.join("store.sqlite");
+    let store = SqliteStore::open(&db).unwrap();
+    let ids: Vec<WikiId> = (0..wikis)
+        .map(|n| wiki(&store, &format!("measured-{n}")).id)
+        .collect();
+    let target = ids.first().unwrap().clone();
+    let conn = Connection::open(&db).unwrap();
+    conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;")
+        .unwrap();
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let vocabulary: Vec<String> = (0..5_000)
+        .map(|_| {
+            (0..4 + next() % 7)
+                .map(|_| char::from(b'a' + u8::try_from(next() % 26).unwrap()))
+                .collect()
+        })
+        .collect();
+    let start = Instant::now();
+    conn.execute_batch("BEGIN").unwrap();
+    for wiki in &ids {
+        for d in 0..docs {
+            let body: String = (0..words)
+                .map(|_| {
+                    vocabulary
+                        .get(usize::try_from(next() % 5_000).unwrap())
+                        .unwrap()
+                        .as_str()
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            conn.execute(
+                "INSERT INTO search_docs (wiki_id, tip, path, kind, text) VALUES (?1, ?2, ?3, 'body', ?4)",
+                rusqlite::params![wiki.as_str(), old(1), format!("pages/P{d}.md"), body],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO search_fts (rowid, folded) VALUES (?1, ?2)",
+                rusqlite::params![conn.last_insert_rowid(), body],
+            )
+            .unwrap();
+        }
+    }
+    conn.execute_batch("COMMIT").unwrap();
+    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
+    let size = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
+    println!(
+        "built {wikis} wikis x {docs} documents x {words} words in {:?}; the file is {} MB",
+        start.elapsed(),
+        size(&db) / 1_000_000
+    );
+    let segments = |c: &Connection| -> i64 {
+        c.query_row(
+            "SELECT COUNT(DISTINCT segid) FROM search_fts_idx",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    println!("segments before: {}", segments(&conn));
+    // The same store, merged in short steps, on a copy (before the removal's own rows go: the merge's cost is of the index).
+    let copy = dir.0.join("copy.sqlite");
+    std::fs::copy(&db, &copy).unwrap();
+    // The removal itself, then the real phase 5.
+    let act = RebuildAct {
+        id: "act-measure".to_owned(),
+        wiki: target.clone(),
+        plan_digest: DIGEST.to_owned(),
+        repo_name: "r".to_owned(),
+        keys_name: "k".to_owned(),
+        created_at: 1,
+        blocks: vec![RebuildBlock {
+            old_block: old(1),
+            states: states_at(&old(1)),
+            message: "m".to_owned(),
+            change_digest: DIGEST.to_owned(),
+            no_effect: false,
+        }],
+    };
+    store.record_rebuild(&act).unwrap();
+    store.record_rebuild_phase("act-measure", 1, 1).unwrap();
+    store.record_rebuild_phase("act-measure", 2, 1).unwrap();
+    let rewrite = Rewrite {
+        wiki: target.clone(),
+        act: "act-measure".to_owned(),
+        plan_digest: DIGEST.to_owned(),
+        blocks: vec![(old(1), new(1))],
+        states: vec![
+            (state_of(&old(1)), state_of(&new(1))),
+            (side_state_of(&old(1)), side_state_of(&new(1))),
+        ],
+        redactions: Vec::new(),
+        contents: Vec::new(),
+        at: 2,
+    };
+    let t = Instant::now();
+    store.rewrite_for_removal(&rewrite, &|| true).unwrap();
+    println!("the rewrite, write lock held: {:?}", t.elapsed());
+    store.record_rebuild_phase("act-measure", 4, 3).unwrap();
+    let t = Instant::now();
+    let clean = store
+        .clean_up_after_removal("act-measure", Duration::from_secs(5), 4)
+        .unwrap();
+    println!(
+        "phase 5 as built: the merge {:?} ms, the checkpoint {:?} ms (done {}), {:?} in all",
+        clean.merge_millis,
+        clean.checkpoint_millis,
+        clean.done,
+        t.elapsed()
+    );
+    println!("segments after: {}", segments(&conn));
+    // The merge in short steps, on the copy: the longest the write lock is held at once.
+    let c = Connection::open(&copy).unwrap();
+    c.execute_batch("PRAGMA secure_delete = ON; PRAGMA journal_mode=WAL;")
+        .unwrap();
+    c.execute(
+        "DELETE FROM search_fts WHERE rowid IN (SELECT id FROM search_docs WHERE wiki_id = ?1)",
+        rusqlite::params![target.as_str()],
+    )
+    .unwrap();
+    c.execute(
+        "DELETE FROM search_docs WHERE wiki_id = ?1",
+        rusqlite::params![target.as_str()],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO search_fts (search_fts, rank) VALUES ('usermerge', 2)",
+        [],
+    )
+    .unwrap();
+    for pages in [16_i64, 64, 256] {
+        let steps_db = dir.0.join(format!("steps-{pages}.sqlite"));
+        c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+        std::fs::copy(&copy, &steps_db).unwrap();
+        let s = Connection::open(&steps_db).unwrap();
+        s.execute_batch("PRAGMA journal_mode=WAL;").unwrap();
+        let (mut steps, mut longest, mut total) = (0_u32, Duration::ZERO, Duration::ZERO);
+        loop {
+            let before = s.total_changes();
+            let t = Instant::now();
+            s.execute(
+                "INSERT INTO search_fts (search_fts, rank) VALUES ('merge', ?1)",
+                rusqlite::params![pages],
+            )
+            .unwrap();
+            let took = t.elapsed();
+            steps += 1;
+            total += took;
+            longest = longest.max(took);
+            if s.total_changes() - before < 2 || steps > 200_000 {
+                break;
+            }
+        }
+        println!(
+            "merge in steps of {pages} pages: {steps} steps, the longest {longest:?}, {total:?} in all, {} segment(s) left",
+            segments(&s)
+        );
+    }
+}
+
 /// The digest the store recomputes for a replaced message is the one the acceptance ledger checks (RM-F5): SHA-256 of the
 /// bytes, in lower-case hex, with one definition in the store.
 #[test]
