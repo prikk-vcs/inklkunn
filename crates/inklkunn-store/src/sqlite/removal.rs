@@ -759,7 +759,7 @@ impl SqliteStore {
                     "INSERT INTO rebuild_ends (act_id, outcome, at) SELECT ?1, ?2, ?3 \
                      WHERE CASE WHEN ?2 = 'finished' \
                        THEN EXISTS (SELECT 1 FROM rebuild_phases WHERE act_id = ?1 AND phase = 5) \
-                        AND (SELECT COUNT(*) FROM rebuild_cleanup WHERE act_id = ?1) = 2 \
+                        AND EXISTS (SELECT 1 FROM rebuild_cleanup WHERE act_id = ?1 AND step = 'checkpoint') \
                        ELSE NOT EXISTS (SELECT 1 FROM rebuild_phases WHERE act_id = ?1 AND phase = 3) END",
                     params![act, how.as_str(), at],
                 )
@@ -1243,34 +1243,14 @@ impl SqliteStore {
         })
     }
 
-    /// **Merge the search index into one segment**, which drops what the rewrite deleted from it. Until it has run, the
-    /// old segments of the index still hold the removed titles and aliases: `search_fts` is a trigram index with every
-    /// trigram kept with its position, so its overlapping trigrams give the folded text back exactly (RM-G2). The segment
-    /// rows the merge frees are zeroed by `secure_delete`, set on this connection, and leave the file at the checkpoint.
-    /// One write transaction of its own, after the rewrite commits: it holds the store's write lock for as long as the merge
-    /// takes, which grows with **the whole shared index**, not with the wiki: **measured (RM-T4, ignored test
-    /// `measure_phase_five_on_a_larger_store`): 1.4 s for a 177 MB store of 5 wikis, 12.3 s for 1.75 GB of 50 wikis** (other
-    /// wikis' writes wait five seconds for the lock). *Merging in steps was measured and is not used:* FTS5's `merge` command in
-    /// steps of 16 to 256 pages, with `usermerge` 2, held the lock for at most 1.2 – 1.6 s at once on the larger store, took
-    /// 63 – 103 s in all, and **left three segments**, which may still hold what the rewrite deleted; one segment needs `optimize`.
-    fn optimize_search_index(&self) -> Result<Duration> {
-        self.with(|conn| {
-            run_pragmas(conn)?;
-            let start = Instant::now();
-            conn.execute(
-                "INSERT INTO search_fts (search_fts) VALUES ('optimize')",
-                [],
-            )
-            .map_err(backend)?;
-            Ok(start.elapsed())
-        })
-    }
-
-    /// **Phase 5, the store's part: the merge of the search index, the checkpoint, and the record of both with their times**
-    /// (RFC 013 D-6, D-11; RM-G2). Needs phase 4 and no end ([`StoreError::StateChanged`] otherwise). A step already
-    /// recorded is not run again, so a run whose checkpoint could not finish (a reader held the log for the whole `wait`) is
-    /// asked again later and only the checkpoint is tried. **Phase 5 is recorded when both steps are**, and
-    /// [`SqliteStore::end_rebuild`] finishes the act only then: a backup taken before the merge would carry the removed titles.
+    /// **Phase 5, the store's part: the checkpoint, and the record of it with its time** (RFC 013 D-6, D-11; RM-H10). Needs phase 4
+    /// and no end ([`StoreError::StateChanged`] otherwise). A checkpoint already recorded is not run again, so a run whose
+    /// checkpoint could not finish (a reader held the log for the whole `wait`) is asked again later. **Phase 5 is recorded when
+    /// the checkpoint is**, and [`SqliteStore::end_rebuild`] finishes the act only then.
+    ///
+    /// **The merge of the search index is not here**: it holds the store's write lock for as long as it takes (12.3 s on a
+    /// 1.75 GB store), which no online run may do. It is `inklkunn compact`'s (offline), and a backup taken while a compaction is due
+    /// runs it on its private copy ([`crate::backup::snapshot`]).
     pub fn clean_up_after_removal(&self, act: &str, wait: Duration, at: i64) -> Result<CleanUp> {
         let has_phase = |n: i64| -> Result<bool> {
             self.with(|conn| {
@@ -1308,12 +1288,6 @@ impl SqliteStore {
                 .map_err(super::proposal::write_refusal)
             })
         };
-        let mut merge = step("merge")?;
-        if merge.is_none() {
-            let took = self.optimize_search_index()?;
-            record("merge", took)?;
-            merge = step("merge")?;
-        }
         let mut checkpoint = step("checkpoint")?;
         if checkpoint.is_none() {
             let start = Instant::now();
@@ -1322,7 +1296,7 @@ impl SqliteStore {
                 checkpoint = step("checkpoint")?;
             }
         }
-        let done = merge.is_some() && checkpoint.is_some();
+        let done = checkpoint.is_some();
         if done && !has_phase(5)? {
             self.with(|conn| {
                 conn.execute(
@@ -1334,7 +1308,6 @@ impl SqliteStore {
             })?;
         }
         Ok(CleanUp {
-            merge_millis: merge,
             checkpoint_millis: checkpoint,
             done,
         })
@@ -1537,14 +1510,79 @@ impl std::fmt::Display for CompactError {
 
 impl std::error::Error for CompactError {}
 
-/// **Compact the store offline** (RFC 013 D-6, D-10): `VACUUM`, which writes every live page into a new file and so leaves no free
-/// page that held removed text, and a truncating checkpoint. The store is taken **exclusively** (no other connection may have it
-/// open, and a refusal to take it is [`CompactError::Held`]); it is never compacted under a running server. Returns the size in bytes
-/// before and after (the database and its log).
+/// **Merge the search index into one segment**, which drops what a removal's rewrite deleted from it. Until it has run, the old
+/// segments of the index still hold the removed titles and aliases: `search_fts` is a trigram index with every trigram kept with its
+/// position, so its overlapping trigrams give the folded text back exactly (RM-G2). The segment rows the merge frees are zeroed
+/// where the connection has `secure_delete` set.
+///
+/// **It is not part of the online run** (RM-H10, the architect's ruling): it holds the store's write lock for as long as it takes,
+/// which grows with **the whole shared index**, not with the wiki: **measured (RM-T4, ignored test
+/// `measure_phase_five_on_a_larger_store`): 1.4 s for a 177 MB store of 5 wikis, 12.3 s for 1.75 GB of 50 wikis** (other wikis' writes
+/// wait five seconds for the lock). It is the cost of `inklkunn compact` (offline, nothing else writes), and of a backup's private copy.
+/// *Merging in steps was measured and is not used:* FTS5's `merge` command in steps of 16 to 256 pages, with `usermerge` 2, held the
+/// lock for at most 1.2 – 1.6 s at once on the larger store, took 63 – 103 s in all, and **left three segments**, which may still hold
+/// what the rewrite deleted; one segment needs `optimize`. `None` where the store has no search index.
+pub(crate) fn optimize_search_index(conn: &Connection) -> Result<Option<Duration>> {
+    if !has(conn, "search_fts")? {
+        return Ok(None);
+    }
+    let start = Instant::now();
+    conn.execute(
+        "INSERT INTO search_fts (search_fts) VALUES ('optimize')",
+        [],
+    )
+    .map_err(backend)?;
+    Ok(Some(start.elapsed()))
+}
+
+/// **Is a compaction due?** (RM-H10) When a removal finished and no compaction has run since: the time of the first such end, and its
+/// act. Read from the store's own rows, which the end of the removal wrote in its own transaction: nothing here can be lost with a file.
+pub(crate) fn compaction_due_in(conn: &Connection) -> Result<Option<(i64, String)>> {
+    if !has(conn, "rebuild_ends")? || !has(conn, "compactions")? {
+        return Ok(None);
+    }
+    conn.query_row(
+        "SELECT at, act_id FROM rebuild_ends WHERE outcome = 'finished' \
+         AND rowid > COALESCE((SELECT MAX(covers) FROM compactions), 0) ORDER BY rowid LIMIT 1",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+    .map_err(backend)
+}
+
+impl SqliteStore {
+    /// When the store became due for compaction, and by which removal, if it is (RM-H10).
+    pub fn compaction_due(&self) -> Result<Option<(i64, String)>> {
+        self.with(|conn| compaction_due_in(conn))
+    }
+}
+
+/// What an offline compaction did, and what it cost.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Compacted {
+    /// The size in bytes before (the database and its log).
+    pub before: u64,
+    /// The size in bytes after.
+    pub after: u64,
+    /// The merge of the search index, in milliseconds; `None` where the store has no index.
+    pub optimize_millis: Option<u64>,
+    /// `VACUUM`, in milliseconds.
+    pub vacuum_millis: u64,
+}
+
+/// **Compact the store offline** (RFC 013 D-6, D-10; RM-H10): **the search index is merged first** (`optimize`, which drops what a
+/// removal deleted from the index's old segments), **then `VACUUM`**, which writes every live page into a new file and so leaves no free
+/// page that held removed text, and a truncating checkpoint. Both are timed and recorded in the store (`compactions`), which is also
+/// what ends *compaction due*; the record is written in a transaction of its own after the work succeeded. The store is taken **exclusively** (no other connection may have it
+/// open, and a refusal to take it is [`CompactError::Held`]); it is never compacted under a running server. `at` is the time recorded.
 ///
 /// # Errors
 /// [`CompactError`].
-pub fn compact_offline(path: &std::path::Path) -> std::result::Result<(u64, u64), CompactError> {
+pub fn compact_offline(
+    path: &std::path::Path,
+    at: i64,
+) -> std::result::Result<Compacted, CompactError> {
     let failed = |e: rusqlite::Error| CompactError::Failed(e.to_string());
     let size = || -> u64 {
         let of = |suffix: &str| {
@@ -1585,6 +1623,13 @@ pub fn compact_offline(path: &std::path::Path) -> std::result::Result<(u64, u64)
                 failed(e)
             }
         })?;
+    // Zero what the merge frees, and what nothing else would.
+    conn.execute_batch("PRAGMA secure_delete = ON;")
+        .map_err(failed)?;
+    let optimize_millis = optimize_search_index(&conn)
+        .map_err(|e| CompactError::Failed(e.to_string()))
+        .map(|took| took.map(|t| u64::try_from(t.as_millis()).unwrap_or(u64::MAX)))?;
+    let started = Instant::now();
     conn.execute_batch("VACUUM").map_err(|e| {
         if held(&e) {
             CompactError::Held
@@ -1592,6 +1637,7 @@ pub fn compact_offline(path: &std::path::Path) -> std::result::Result<(u64, u64)
             failed(e)
         }
     })?;
+    let vacuum_millis = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
         .map_err(|e| {
             if held(&e) {
@@ -1600,6 +1646,29 @@ pub fn compact_offline(path: &std::path::Path) -> std::result::Result<(u64, u64)
                 failed(e)
             }
         })?;
+    // **The record that ends *compaction due*, in a transaction of its own, after the work succeeded** (RM-H10).
+    if has(&conn, "compactions").map_err(|e| CompactError::Failed(e.to_string()))? {
+        let after = size();
+        conn.execute(
+            "INSERT INTO compactions (at, covers, optimize_millis, vacuum_millis, bytes_before, bytes_after) \
+             SELECT ?1, COALESCE(MAX(rowid), 0), ?2, ?3, ?4, ?5 FROM rebuild_ends",
+            params![
+                at,
+                optimize_millis.map(|m| i64::try_from(m).unwrap_or(i64::MAX)),
+                i64::try_from(vacuum_millis).unwrap_or(i64::MAX),
+                i64::try_from(before).unwrap_or(i64::MAX),
+                i64::try_from(after).unwrap_or(i64::MAX),
+            ],
+        )
+        .map_err(failed)?;
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .map_err(failed)?;
+    }
     drop(conn);
-    Ok((before, size()))
+    Ok(Compacted {
+        before,
+        after: size(),
+        optimize_millis,
+        vacuum_millis,
+    })
 }

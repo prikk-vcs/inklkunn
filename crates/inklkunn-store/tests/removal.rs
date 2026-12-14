@@ -749,6 +749,7 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         appeals: id seq wiki_id at action_kind action_id action_actor appellant status decided_at decided_by overturn_id decided_rung
         audit_log: seq at principal action resource outcome
         block_moves: wiki_id act_id
+        compactions: seq at covers optimize_millis vacuum_millis bytes_before bytes_after
         removal_bypass: wiki_id
         state_moves: wiki_id act_id
         block_seen: wiki_id seen_at
@@ -2175,8 +2176,7 @@ fn measure_phase_five_on_a_larger_store() {
         .clean_up_after_removal("act-measure", Duration::from_secs(5), 4)
         .unwrap();
     println!(
-        "phase 5 as built: the merge {:?} ms, the checkpoint {:?} ms (done {}), {:?} in all",
-        clean.merge_millis,
+        "phase 5 as built (the checkpoint only; the merge is `compact`'s): the checkpoint {:?} ms (done {}), {:?} in all",
         clean.checkpoint_millis,
         clean.done,
         t.elapsed()
@@ -2245,11 +2245,11 @@ fn the_message_digest_is_sha256_in_lower_hex() {
     );
 }
 
-/// **Phase 5 is the store's** (RM-G2): the merge of the search index and the checkpoint are run and recorded with their
-/// times, and an act is finished only after both; a checkpoint that readers hold back leaves the act unfinished and is tried
-/// again, the merge not run twice.
+/// **Phase 5 is the checkpoint, and the store's** (RM-H10): it is run and recorded with its time, and an act is finished only after
+/// it; a checkpoint that readers hold back leaves the act unfinished and is tried again. **The merge of the search index is not
+/// part of it** (it holds the write lock for as long as the whole store's index is long): it is `compact`'s.
 #[test]
-fn phase_five_runs_the_merge_and_the_checkpoint_and_finished_needs_both() {
+fn phase_five_is_the_checkpoint_and_finished_needs_it_and_makes_the_store_due_for_compaction() {
     let world = World::new("rm-cleanup");
     world.record("act-1");
     let wait = Duration::ZERO;
@@ -2268,7 +2268,7 @@ fn phase_five_runs_the_merge_and_the_checkpoint_and_finished_needs_both() {
         "phase 4 first"
     );
     world.store.record_rebuild_phase("act-1", 4, 6).unwrap();
-    // A reader that began before the merge holds the log: the checkpoint cannot finish, and the act cannot end.
+    // A reader that began before the checkpoint holds the log: the checkpoint cannot finish, and the act cannot end.
     let reader = world.raw();
     reader
         .execute_batch("BEGIN; SELECT COUNT(*) FROM wikis;")
@@ -2277,7 +2277,6 @@ fn phase_five_runs_the_merge_and_the_checkpoint_and_finished_needs_both() {
         .store
         .clean_up_after_removal("act-1", wait, 7)
         .unwrap();
-    assert!(held.merge_millis.is_some(), "{held:?}");
     assert_eq!(held.checkpoint_millis, None);
     assert!(!held.done);
     assert_eq!(
@@ -2285,14 +2284,18 @@ fn phase_five_runs_the_merge_and_the_checkpoint_and_finished_needs_both() {
         Err(StoreError::StateChanged),
         "finished needs the clean-up"
     );
-    // The reader lets go: the checkpoint is run, the merge is not run again, and phase 5 is recorded.
+    assert_eq!(
+        world.store.compaction_due().unwrap(),
+        None,
+        "nothing is due before an act is finished"
+    );
+    // The reader lets go: the checkpoint is run and phase 5 is recorded.
     reader.execute_batch("COMMIT").unwrap();
     let done = world
         .store
         .clean_up_after_removal("act-1", Duration::from_secs(10), 9)
         .unwrap();
     assert!(done.done, "{done:?}");
-    assert_eq!(done.merge_millis, held.merge_millis, "the merge ran once");
     let conn = world.raw();
     let steps: Vec<(String, i64)> = conn
         .prepare("SELECT step, at FROM rebuild_cleanup ORDER BY step")
@@ -2301,10 +2304,7 @@ fn phase_five_runs_the_merge_and_the_checkpoint_and_finished_needs_both() {
         .unwrap()
         .collect::<rusqlite::Result<_>>()
         .unwrap();
-    assert_eq!(
-        steps,
-        vec![("checkpoint".to_owned(), 9), ("merge".to_owned(), 7)]
-    );
+    assert_eq!(steps, vec![("checkpoint".to_owned(), 9)], "no merge here");
     let again = world
         .store
         .clean_up_after_removal("act-1", Duration::from_secs(10), 10)
@@ -2314,6 +2314,11 @@ fn phase_five_runs_the_merge_and_the_checkpoint_and_finished_needs_both() {
         .store
         .end_rebuild("act-1", RebuildEnd::Finished, 10)
         .unwrap();
+    // **The end is the due record** (RM-H10): one row, written by the same statement, so a notice cannot be lost with a file.
+    assert_eq!(
+        world.store.compaction_due().unwrap(),
+        Some((10, "act-1".to_owned()))
+    );
     // An ended act takes no clean-up.
     assert_eq!(
         world.store.clean_up_after_removal("act-1", wait, 11),
@@ -2321,8 +2326,9 @@ fn phase_five_runs_the_merge_and_the_checkpoint_and_finished_needs_both() {
     );
 }
 
-/// **The merge is shown** (RM-G2): the index is a trigram index that keeps every trigram with its position, so a removed
-/// title is in the index's old segments after the rewrite deleted its rows, and not after the merge.
+/// **The merge is shown** (RM-G2; RM-H10): the index is a trigram index that keeps every trigram with its position, so a removed
+/// title is in the index's old segments after the rewrite deleted its rows, **still after the online run's phase 5**, and not after
+/// `compact` (which merges, then compacts the file, and records both).
 #[test]
 fn the_merge_takes_the_removed_titles_out_of_the_indexs_segments() {
     const TITLE: &str = "qzjxvwkpt";
@@ -2377,10 +2383,86 @@ fn the_merge_takes_the_removed_titles_out_of_the_indexs_segments() {
     world.store.record_rebuild_phase("act-1", 4, 7).unwrap();
     world.clean_up("act-1", 8);
     assert!(
+        segments_hold("qzj"),
+        "**phase 5 does not merge** (RM-H10): the removed title's trigrams are still in the old segments until `compact`"
+    );
+    world
+        .store
+        .end_rebuild("act-1", RebuildEnd::Finished, 9)
+        .unwrap();
+    assert!(world.store.compaction_due().unwrap().is_some());
+    // **A backup taken while a compaction is due carries a merged index** (RM-H10): its private copy is merged before it is sealed,
+    // and the store itself is not touched.
+    {
+        let copy = world.db().with_extension("copy");
+        std::fs::write(&copy, b"").unwrap();
+        inklkunn_store::backup::snapshot(&world.db(), &copy).unwrap();
+        let held_by = |path: &Path| -> bool {
+            let c = Connection::open(path).unwrap();
+            let blocks: Vec<Vec<u8>> = c
+                .prepare("SELECT block FROM search_fts_data")
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            blocks.iter().any(|b| b.windows(3).any(|w| w == b"qzj"))
+        };
+        assert!(
+            !held_by(&copy),
+            "the copy holds no trigram of the removed title"
+        );
+        assert!(!holds(&copy, TITLE), "nor the title, anywhere in the file");
+        assert!(
+            segments_hold("qzj"),
+            "the store itself was not merged by the backup"
+        );
+        assert!(
+            !copy.with_extension("copy-wal").exists()
+                && !copy.with_extension("copy-journal").exists(),
+            "the copy is one file"
+        );
+    }
+    drop(conn);
+    let (db, store) = (world.db(), world);
+    let path = db.clone();
+    let world = store;
+    drop(world.store);
+    let done = inklkunn_store::compact_offline(&path, 12).unwrap();
+    assert!(
+        done.optimize_millis.is_some(),
+        "the index was merged: {done:?}"
+    );
+    let conn = Connection::open(&path).unwrap();
+    let segments_hold = |term: &str| -> bool {
+        let mut statement = conn.prepare("SELECT block FROM search_fts_data").unwrap();
+        let blocks: Vec<Vec<u8>> = statement
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        blocks
+            .iter()
+            .any(|b| b.windows(term.len()).any(|w| w == term.as_bytes()))
+    };
+    assert!(
         !segments_hold("qzj") && !segments_hold("zjx") && !segments_hold("jxv"),
         "the merge leaves none of the removed title's trigrams"
     );
-    let db = world.db();
+    // The compaction is recorded, and ends *due*.
+    let recorded: (i64, i64) = conn
+        .query_row(
+            "SELECT COUNT(*), COALESCE(MAX(optimize_millis), -1) FROM compactions",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(recorded.0, 1);
+    assert!(recorded.1 >= 0);
+    assert_eq!(
+        SqliteStore::open(&path).unwrap().compaction_due().unwrap(),
+        None
+    );
     for needle in [TITLE, "qzj"] {
         assert!(!holds(&db, needle), "{needle} in the file");
         assert!(
@@ -2779,13 +2861,13 @@ fn compaction_writes_the_store_again_without_its_free_pages_and_is_refused_while
     assert!(holds(&path), "the free pages hold the deleted text");
     // The store's own connection is open: refused, nothing done.
     assert_eq!(
-        inklkunn_store::compact_offline(&path),
+        inklkunn_store::compact_offline(&path, 1),
         Err(inklkunn_store::CompactError::Held)
     );
     assert!(holds(&path));
     drop(store);
-    let (before, after) = inklkunn_store::compact_offline(&path).unwrap();
-    assert!(after < before, "{before} -> {after}");
+    let done = inklkunn_store::compact_offline(&path, 2).unwrap();
+    assert!(done.after < done.before, "{done:?}");
     assert!(!holds(&path), "no free page holds the text any more");
     // Compaction never changes what the store says.
     let again = SqliteStore::open(&path).unwrap();

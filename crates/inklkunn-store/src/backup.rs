@@ -242,6 +242,17 @@ pub fn snapshot(source: &Path, destination: &Path) -> Result<i64> {
         .ok_or_else(|| StoreError::Backend("the snapshot's path is not UTF-8".to_owned()))?;
     conn.execute("VACUUM INTO ?1", params![to])
         .map_err(backend)?;
+    drop(conn);
+    // **While a compaction is due, the copy is merged before it is sealed** (RM-H10, the architect's ruling): the store's search index
+    // still holds, in its old segments, what a removal deleted from it, and a backup must not carry it. The merge is of the copy, on a
+    // connection that zeroes what it frees and then writes every live page again; the store itself is not touched and is not locked.
+    let copy = Connection::open(destination).map_err(backend)?;
+    if crate::sqlite::compaction_due_in(&copy)?.is_some() {
+        copy.execute_batch("PRAGMA journal_mode = DELETE; PRAGMA secure_delete = ON;")
+            .map_err(backend)?;
+        crate::sqlite::optimize_search_index(&copy)?;
+        copy.execute_batch("VACUUM").map_err(backend)?;
+    }
     Ok(schema_version)
 }
 

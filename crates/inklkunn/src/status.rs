@@ -154,7 +154,7 @@ pub(crate) fn report(settings: &Settings, now: i64, out: &mut dyn Write) -> Resu
         ),
     )?;
     // A removal that finished leaves the store due for compaction until `inklkunn compact` has run (RFC 013 D-10).
-    if let Some((since, act)) = crate::remove::compact::due_since(&settings.store_path()) {
+    if let Some((since, act)) = crate::remove::compact::due(settings) {
         write(
             out,
             format!(

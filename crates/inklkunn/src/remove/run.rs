@@ -367,7 +367,7 @@ pub(super) fn run(
     }
 
     // ---- phase 4: the swap ----
-    finish_from_4(&world, settings, &act, now, out)
+    finish_from_4(&world, &act, now, out)
 }
 
 /// A run that stopped before the store's rewrite ends itself, so that the wiki is as it was and a new plan can be made.
@@ -414,13 +414,7 @@ pub(super) fn abandon_clean(world: &World, act: &str, now: i64, why: &str) -> St
 }
 
 /// Phases 4 and 5, from where the run, `--finish` or `serve` found them.
-fn finish_from_4(
-    world: &World,
-    settings: &Settings,
-    act: &str,
-    now: i64,
-    out: &mut dyn Write,
-) -> Result<(), String> {
+fn finish_from_4(world: &World, act: &str, now: i64, out: &mut dyn Write) -> Result<(), String> {
     let id = &world.record.id;
     let entry = unfinished(world)?.ok_or("no removal of this wiki is open")?;
     if entry.act.id != act {
@@ -493,10 +487,7 @@ fn finish_from_4(
         .map_err(|e| open_run(&format!("the store's clean-up stopped ({e})"), act))?;
     let _ = writeln!(
         out,
-        "removal {act}: phase 5 of 5, the search index was merged ({}) and the log checkpointed ({})",
-        clean
-            .merge_millis
-            .map_or("not yet".to_owned(), |ms| format!("{ms} ms")),
+        "removal {act}: phase 5 of 5, the log was checkpointed ({})",
         clean
             .checkpoint_millis
             .map_or("not yet".to_owned(), |ms| format!("{ms} ms")),
@@ -527,10 +518,16 @@ fn finish_from_4(
         inklkunn_store::AuditOutcome::Allowed,
         &format!("removal {act} finished"),
     )?;
-    super::compact::mark_due(&settings.store_path(), act, now);
+    // What makes the store due is the end just written, in the store's own rows; the sentence is read back from there.
+    let due = world.store.compaction_due().ok().flatten();
     let _ = writeln!(
         out,
-        "removal {act}: finished. The store's free pages may still hold removed text until it is compacted: stop `serve` and run `inklkunn compact`."
+        "removal {act}: finished. {}",
+        due.map_or_else(
+            || "The store is due for compaction: stop `serve` and run `inklkunn compact`."
+                .to_owned(),
+            |(since, by)| super::compact::due_sentence(since, &by)
+        )
     );
     Ok(())
 }
@@ -562,7 +559,7 @@ pub(super) fn finish(
         now,
         &format!("removal {} finish begun", entry.act.id),
     )?;
-    finish_from_4(&world, settings, &entry.act.id, now, out)
+    finish_from_4(&world, &entry.act.id, now, out)
 }
 
 /// `--abandon`.
@@ -666,7 +663,7 @@ pub(crate) fn settle_on_start(settings: &Settings, now: i64) -> Vec<(String, Set
             }
             let lease = take_lease(&world)?;
             let _scope = lease.scope();
-            finish_from_4(&world, settings, &entry.act.id, now, &mut sink)
+            finish_from_4(&world, &entry.act.id, now, &mut sink)
         });
         out.push((
             slug,

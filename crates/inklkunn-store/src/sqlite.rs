@@ -24,7 +24,8 @@ mod inbox;
 mod invitation;
 mod proposal;
 mod removal;
-pub use removal::{CompactError, compact_offline};
+pub use removal::{CompactError, Compacted, compact_offline};
+pub(crate) use removal::{compaction_due_in, optimize_search_index};
 mod review;
 mod view_acts;
 
@@ -1432,6 +1433,19 @@ BEGIN SELECT RAISE(ABORT, 'rebuild ends are append-only'); END;
 CREATE TRIGGER rebuild_ends_no_replace BEFORE INSERT ON rebuild_ends
 WHEN EXISTS (SELECT 1 FROM rebuild_ends WHERE act_id = NEW.act_id)
 BEGIN SELECT RAISE(ABORT, 'rebuild ends are append-only'); END;
+CREATE TABLE compactions (
+    seq             INTEGER PRIMARY KEY AUTOINCREMENT,
+    at              INTEGER NOT NULL,
+    covers          INTEGER NOT NULL CHECK (covers >= 0),
+    optimize_millis INTEGER CHECK (optimize_millis IS NULL OR optimize_millis >= 0),
+    vacuum_millis   INTEGER NOT NULL CHECK (vacuum_millis >= 0),
+    bytes_before    INTEGER NOT NULL CHECK (bytes_before >= 0),
+    bytes_after     INTEGER NOT NULL CHECK (bytes_after >= 0)
+);
+CREATE TRIGGER compactions_no_update BEFORE UPDATE ON compactions
+BEGIN SELECT RAISE(ABORT, 'compactions are append-only'); END;
+CREATE TRIGGER compactions_no_delete BEFORE DELETE ON compactions
+BEGIN SELECT RAISE(ABORT, 'compactions are append-only'); END;
 CREATE TABLE rebuild_cleanup (
     act_id TEXT NOT NULL REFERENCES rebuild_acts(id),
     step   TEXT NOT NULL CHECK (step IN ('merge', 'checkpoint')),

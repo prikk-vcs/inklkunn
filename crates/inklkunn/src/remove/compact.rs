@@ -1,11 +1,12 @@
 //! `inklkunn compact`: the store, written again without the free pages that held removed text (RFC 013 D-6, D-10).
 //!
 //! **Offline**: refused while anything has the store open (a running `serve`, a backup, another command). **Audited** like every
-//! operator act. A removal that finishes leaves *compaction due since &lt;the removal&gt;* in a file beside the store; the outcome of the
-//! removal and `inklkunn status` name it until `inklkunn compact` has run.
+//! operator act. **It merges the search index, then compacts the file**, and says what each took (RM-H10: the merge of the index holds
+//! the write lock for as long as it takes, which grows with the whole store, so it is not part of the online removal). A removal that
+//! finishes makes the store *due for compaction since &lt;the removal&gt;*, which is a fact of the store's own rows; the outcome of
+//! the removal and `inklkunn status` name it until `inklkunn compact` has run, and `backup` merges its copy while it is due.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
 
 use inklkunn_store::{AuditEvent, AuditOutcome, AuditSink, compact_offline};
 
@@ -13,36 +14,16 @@ use crate::admin::existing_store;
 use crate::config::Settings;
 
 const PRINCIPAL: &str = "system:operator-cli";
-const DUE_FORMAT: &str = "inklkunn-compaction-due/1";
 
-/// The file that says the store is due for compaction.
-pub(crate) fn due_path(store: &Path) -> PathBuf {
-    let mut name = store.as_os_str().to_owned();
-    name.push(".compaction-due");
-    PathBuf::from(name)
-}
-
-/// Record that a removal (the act) finished at `at` and the store is due. Written once: the first removal since the last compaction
-/// is the one named. A failure is not the removal's (the removal is finished): it is said in the log of the run by the caller's next
-/// `status`, which reads the store's own tables as well.
-pub(crate) fn mark_due(store: &Path, act: &str, at: i64) {
-    let path = due_path(store);
-    if path.exists() {
-        return;
-    }
-    let _ = std::fs::write(&path, format!("{DUE_FORMAT}\nsince {at}\nact {act}\n"));
-}
-
-/// When the store became due for compaction, and by which removal.
-pub(crate) fn due_since(store: &Path) -> Option<(i64, String)> {
-    let text = std::fs::read_to_string(due_path(store)).ok()?;
-    let mut lines = text.lines();
-    if lines.next()? != DUE_FORMAT {
-        return None;
-    }
-    let since = lines.next()?.strip_prefix("since ")?.parse().ok()?;
-    let act = lines.next()?.strip_prefix("act ")?.to_owned();
-    Some((since, act))
+/// When the store became due for compaction, and by which removal: **read from the store's own rows** (RM-H10). The end of a removal
+/// is written in one transaction with the fact that makes the store due, so the notice cannot be lost with a file, and `backup`
+/// reads the same fact from its copy. `None` where no removal has finished since the last compaction, or the store cannot be read.
+pub(crate) fn due(settings: &Settings) -> Option<(i64, String)> {
+    existing_store(settings)
+        .ok()?
+        .compaction_due()
+        .ok()
+        .flatten()
 }
 
 /// The sentence `status` and the outcome of a removal say while compaction is due.
@@ -81,15 +62,18 @@ pub(crate) fn command(
     }
     // The connection above is closed before the store is taken exclusively.
     drop(store);
-    match compact_offline(&path) {
-        Ok((before, after)) => {
+    match compact_offline(&path, now) {
+        Ok(done) => {
             if let Ok(store) = existing_store(settings) {
                 let _ = store.record(&event(AuditOutcome::Allowed, "done"));
             }
-            let _ = std::fs::remove_file(due_path(&path));
+            let merged = done
+                .optimize_millis
+                .map_or("no search index".to_owned(), |ms| format!("{ms} ms"));
             let _ = writeln!(
                 out,
-                "compacted the store: {before} bytes before, {after} bytes after; no free page of it holds what it held"
+                "compacted the store: the search index was merged ({merged}), the file was written again ({} ms); {} bytes before, {} bytes after; no free page of it holds what it held",
+                done.vacuum_millis, done.before, done.after
             );
             0
         }

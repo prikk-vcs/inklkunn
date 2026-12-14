@@ -111,7 +111,7 @@ pub use removal::{
 pub use review::{ClaimHow, ClaimOutcome, ClaimReview};
 pub use root::RootLayout;
 pub use sqlite::SqliteStore;
-pub use sqlite::{CompactError, compact_offline};
+pub use sqlite::{CompactError, Compacted, compact_offline};
 pub use views::{ViewActEnd, ViewActEntry, ViewActOutcome, ViewActRecord, ViewKind};
 
 /// Why a store call failed. Every variant is one plain fact; a backend's own text appears only in

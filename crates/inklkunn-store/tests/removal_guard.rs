@@ -7,8 +7,8 @@ mod support;
 
 use inklkunn_store::{
     AccountId, ClaimCommentRecord, ClaimThreadStore, CommentId, CommentRecord, DerivedStore,
-    ProposalOp, ProposalState, ProposalStore, RebuildAct, RebuildBlock, RebuildEnd, RemovalStore,
-    Role, RoleGrant, RoleStore, SqliteStore, StoreError, WikiId,
+    ProposalOp, ProposalState, ProposalStore, RebuildAct, RebuildBlock, RebuildEnd, Role,
+    RoleGrant, RoleStore, SqliteStore, StoreError, WikiId,
 };
 use rusqlite::Connection;
 use support::{TempDir, account, content, open_draft, step, temp, wiki};
