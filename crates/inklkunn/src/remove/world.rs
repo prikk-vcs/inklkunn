@@ -23,6 +23,15 @@ pub(super) fn made_format(version: (u64, u64, u64)) -> Option<u64> {
     }
 }
 
+/// The format a new repository is asked for: the live one's, unless the running prikk makes one format only (before 0.62.0), whose
+/// `init` takes no such argument.
+pub(super) fn format_to_ask(version: Option<(u64, u64, u64)>, live: Option<u64>) -> Option<u64> {
+    if version.and_then(made_format).is_some() {
+        return None;
+    }
+    live
+}
+
 /// The repository's format as its marker says.
 pub(super) fn format_of(repo: &std::path::Path) -> Option<u64> {
     std::fs::read_to_string(repo.join(".prikk/FORMAT"))
@@ -75,6 +84,17 @@ impl World {
         })
     }
 
+    /// The format the new repository is asked for (`init --repository-format`): the live one's, where the running prikk can be asked
+    /// for a format (0.62.0 on). Before that `init` takes no such argument, makes the one format it makes, and the plan has already
+    /// refused a wiki whose format is another.
+    pub(super) fn format_to_ask(&self) -> Option<u64> {
+        let version = inklkunn_prikk::parse_version(self.env.storage.version());
+        format_to_ask(
+            version,
+            format_of(&self.env.layout.repo_dir(&self.record.id)),
+        )
+    }
+
     /// The plan of removing `acts`; `own` is the rebuild act of the run that reads it again (its own unfinished act does not refuse it).
     pub(super) fn plan(&self, acts: &[String], own: Option<&str>) -> Result<Plan, String> {
         let repo = self.env.layout.repo_dir(&self.record.id);
@@ -105,5 +125,29 @@ impl World {
             made_format: version.and_then(made_format),
         };
         plan(&inputs, acts).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Found by the runs on older prikk versions: before 0.62.0 `init` knows no `--repository-format`, so a rebuild there asks for
+    /// none (and the plan has refused a wiki whose format is not the one that prikk makes).
+    #[test]
+    fn a_format_is_asked_for_only_where_prikk_can_be_asked() {
+        for (version, live, asked) in [
+            ((0, 54, 0), Some(7), None),
+            ((0, 55, 0), Some(7), None),
+            ((0, 57, 0), Some(8), None),
+            ((0, 61, 0), Some(9), None),
+            ((0, 62, 0), Some(10), Some(10)),
+            ((0, 67, 0), Some(10), Some(10)),
+            ((0, 67, 0), None, None),
+        ] {
+            assert_eq!(format_to_ask(Some(version), live), asked, "{version:?}");
+        }
+        // A version that cannot be read is asked as the newest are.
+        assert_eq!(format_to_ask(None, Some(10)), Some(10));
     }
 }

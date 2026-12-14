@@ -209,7 +209,8 @@ pub(super) fn run(
         &source,
     )
     .map_err(|e| e.to_string())?;
-    let spec = build::spec(&inner.whole, &blocks, made.format).map_err(|e| e.to_string())?;
+    let spec =
+        build::spec(&inner.whole, &blocks, world.format_to_ask()).map_err(|e| e.to_string())?;
     let act = inklkunn_store::record::uuid_v7();
     let record = RebuildAct {
         id: act.clone(),
