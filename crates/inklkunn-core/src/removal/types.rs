@@ -212,6 +212,26 @@ pub struct Plan {
     pub prikk: String,
     /// Every fact the digest covers, in a fixed order.
     pub facts: Vec<String>,
+    /// What the run builds from, which no report prints: the history as read, what is removed, and the texts the store's cells
+    /// are redacted against.
+    pub inner: Option<Box<Inner>>,
+}
+
+/// What a plan keeps for the run (never printed).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inner {
+    /// The history, read whole.
+    pub whole: super::history::Whole,
+    /// What is removed of it.
+    pub removal: super::rebuilt::Removal,
+    /// What each change wrote, by digest.
+    pub digests: super::rebuilt::Digests,
+    /// The lines each removed text added (a page's, a comment's).
+    pub removed: Vec<super::measure::RemovedLines>,
+    /// The removed summaries and names, folded.
+    pub needles: Vec<String>,
+    /// The store's cells, as read.
+    pub cells: Vec<inklkunn_store::TextCell>,
 }
 
 impl Plan {

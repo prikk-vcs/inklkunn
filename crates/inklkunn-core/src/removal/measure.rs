@@ -77,6 +77,11 @@ impl RemovedLines {
         out
     }
 
+    /// Is `line` (trimmed) one of the lines the change added?
+    pub fn has_line(&self, line: &str) -> bool {
+        self.lines.contains_key(line)
+    }
+
     /// Did the change add no line at all?
     pub fn is_empty(&self) -> bool {
         self.lines.is_empty()

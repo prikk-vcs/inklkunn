@@ -147,6 +147,8 @@ pub struct TextCell {
     pub key: Vec<String>,
     /// The proposal the row belongs to (its own id for a row of `proposals`); `None` for a row of no proposal.
     pub proposal: Option<String>,
+    /// The column's own text, as stored: what a redaction of it starts from.
+    pub raw: String,
     /// The strings in the cell: the text itself, or for a column that holds JSON every string the JSON holds (a content's
     /// files' texts, a summary, an anchor's quote), so that a quotation mark or a line feed in a text is read as what the
     /// person wrote.

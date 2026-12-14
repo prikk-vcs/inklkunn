@@ -5,6 +5,7 @@
 //! name**: ids, counts, categories, dates and line numbers only.
 
 pub mod acts;
+pub mod build;
 pub mod history;
 pub mod measure;
 pub mod plan;

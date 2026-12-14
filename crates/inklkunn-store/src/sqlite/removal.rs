@@ -1272,7 +1272,8 @@ impl RemovalStore for SqliteStore {
                         column,
                         key,
                         proposal,
-                        texts: cell_texts(table, column, text),
+                        texts: cell_texts(table, column, text.clone()),
+                        raw: text,
                     });
                 }
             }

@@ -20,7 +20,7 @@ use super::history::{Unreadable, Whole, read_whole};
 use super::measure::{Probe, Removed, RemovedLines, digest_of, fold, has_folded};
 use super::rebuilt::{Digests, NO_EFFECT_PATH, Removal, order, rebuilt};
 use super::types::{
-    ActPlan, CellHit, Holder, Partial, Place, Plan, RebuildPlan, Refusal, StringHit, StringPlace,
+    ActPlan, CellHit, Holder, Inner, Partial, Place, Plan, RebuildPlan, Refusal, StringHit, StringPlace,
     ViewPlan,
 };
 use crate::message::Actor;
@@ -307,7 +307,7 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
         p.refusals.push(Refusal::Format { old, made });
     }
     if acts.is_empty() {
-        return Ok(finish(inputs, act_plans, p, None, facts));
+        return Ok(finish(inputs, act_plans, p, None, facts, None));
     }
 
     // 3. The history, whole.
@@ -315,12 +315,12 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
         Ok(w) => w,
         Err(Unreadable::Received(view)) => {
             p.refusals.push(Refusal::Received(view));
-            return Ok(finish(inputs, act_plans, p, None, facts));
+            return Ok(finish(inputs, act_plans, p, None, facts, None));
         }
         Err(e) => {
             p.refusals
                 .push(Refusal::HistoryUnreadable(format!("{e:?}")));
-            return Ok(finish(inputs, act_plans, p, None, facts));
+            return Ok(finish(inputs, act_plans, p, None, facts, None));
         }
     };
     for view in &whole.views {
@@ -524,9 +524,11 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
                 if of.block != id && has_folded(raw, needle) {
                     // A rollback made before H-7 quotes the summary it undid: the rebuild takes that out with the summary.
                     let quoted = *what == "summary"
-                        && messages.get(&id).is_some_and(|m| {
-                            crate::read::quoted_summary(m.summary().as_str(), needle)
-                        });
+                        && messages.get(&id).zip(messages.get(&of.block)).is_some_and(
+                            |(m, removed)| {
+                                crate::read::quoted_summary(m.summary().as_str(), removed.summary().as_str())
+                            },
+                        );
                     if !quoted {
                         p.strings.push(StringHit {
                             what,
@@ -688,7 +690,21 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
                 .join(",")
         ));
     }
-    Ok(finish(inputs, act_plans, p, rebuild, facts))
+    let inner = Some(Box::new(Inner {
+        whole,
+        removal,
+        digests,
+        removed: texts
+            .iter()
+            .filter_map(|t| match &t.what {
+                Removed::Text(l) => Some(l.clone()),
+                Removed::File(_) => None,
+            })
+            .collect(),
+        needles: needles.iter().map(|(_, _, n)| n.clone()).collect(),
+        cells,
+    }));
+    Ok(finish(inputs, act_plans, p, rebuild, facts, inner))
 }
 
 /// The store's cells, measured against the removed texts and the strings.
@@ -830,6 +846,7 @@ fn finish(
     mut p: Planner<'_>,
     rebuild: Option<RebuildPlan>,
     mut facts: Vec<String>,
+    inner: Option<Box<Inner>>,
 ) -> Plan {
     p.refusals.sort_by_key(|r| format!("{r:?}"));
     p.refusals.dedup();
@@ -856,5 +873,6 @@ fn finish(
         format: inputs.repository_format,
         prikk: inputs.prikk.clone(),
         facts,
+        inner,
     }
 }
