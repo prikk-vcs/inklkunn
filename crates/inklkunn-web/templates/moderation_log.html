@@ -14,6 +14,7 @@
 {% if let Some(text) = row.declined %}<li>{{ text }}</li>
 {% endif %}{% if let Some(text) = row.appeal %}<li>{{ text }}</li>
 {% endif %}{% if let Some(text) = row.note %}<li>{{ text }}</li>
+{% endif %}{% if let Some(text) = row.act %}<li>{{ text }}</li>
 {% endif %}</ul>
 {% if let Some(form) = row.restore %}<form method="post" action="{{ form.action }}" class="inline-form">
 {% include "csrf.html" %}<input type="hidden" name="{{ form.field }}" value="{{ form.id }}">

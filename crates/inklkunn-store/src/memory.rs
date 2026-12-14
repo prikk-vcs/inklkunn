@@ -219,3 +219,15 @@ impl RoleStore for MemoryStore {
         Ok(grants.iter().filter(|g| g.wiki == *wiki).cloned().collect())
     }
 }
+
+/// A store that never had a removal: it has no version 20 and holds no free text to search (the plan's reads answer for what
+/// the memory store keeps, which has no rebuild acts).
+impl crate::RemovalStore for MemoryStore {
+    fn no_effect_since(
+        &self,
+        _wiki: &crate::WikiId,
+        _blocks: &[String],
+    ) -> crate::Result<std::collections::BTreeMap<String, i64>> {
+        Ok(std::collections::BTreeMap::new())
+    }
+}

@@ -2016,6 +2016,7 @@ keys! {
     LogRestored => "log.restored",
     LogDeclined => "log.declined",
     LogNote => "log.note",
+    LogActId => "log.act_id",
     LogOlder => "log.older",
     TitleModerationShow => "title.moderation_show",
     ShowHeading => "show.heading",

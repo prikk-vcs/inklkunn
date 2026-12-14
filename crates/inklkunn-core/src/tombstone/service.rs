@@ -227,6 +227,9 @@ pub struct UnhideMade {
 pub struct LogRow {
     /// The record.
     pub id: TombstoneEventId,
+    /// The act it belongs to (RFC 013 D-1): what `inklkunn wiki remove --list` prints and `--act` takes. An id, nothing of
+    /// the content; the log shows it to those who moderate.
+    pub act_id: String,
     /// Unix seconds.
     pub at: i64,
     /// A hide, or an unhide.
@@ -1444,6 +1447,7 @@ impl ModerationService {
             };
             rows.push(LogRow {
                 id: e.id.clone(),
+                act_id: e.act_id.to_string(),
                 at: e.at,
                 act: e.act,
                 item: e.item.clone(),

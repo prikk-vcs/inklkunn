@@ -4157,6 +4157,7 @@ pub const CATALOG: &[Entry] = &[
     msg("log.restored", "元に戻した項目: {item}"),
     msg("log.declined", "同じ操作で、提案も見送られました。"),
     msg("log.note", "メモ: {note}"),
+    msg("log.act_id", "操作ID: {act}"),
     msg("log.older", "さらに前の記録"),
     msg("title.moderation_show", "非表示の内容 · {wiki} · {product}"),
     msg("show.heading", "非表示の内容"),

@@ -326,6 +326,38 @@ async fn the_note_is_for_the_moderate_rung_and_no_name_is_in_a_tombstone() {
 }
 
 #[tokio::test]
+async fn the_log_shows_each_hide_its_act_id_to_those_who_moderate_and_to_no_one_else() {
+    let e = env().await;
+    let item = page_item(2);
+    let mut fields = borrowed(&item);
+    for p in ALL {
+        fields.push((p, "1"));
+    }
+    fields.push(("category", "spam"));
+    fields.push(("note", ""));
+    let a = post_form(&e.w, "/handbook/-/moderate", Some(&e.maintainer), &fields).await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body());
+    let act =
+        e.w.store
+            .tombstone_log(&e.w.wiki.id, None, 50)
+            .unwrap()
+            .remove(0)
+            .act_id
+            .to_string();
+    let as_moderator = read(&e, "/handbook/-/moderation", Some(&e.maintainer))
+        .await
+        .body();
+    assert!(
+        as_moderator.contains(&format!("Act: {act}")),
+        "{as_moderator}"
+    );
+    for who in [None, Some(&e.reader), Some(&e.author)] {
+        let page = read(&e, "/handbook/-/moderation", who).await.body();
+        assert!(!page.contains(&act), "the act id is shown to {who:?}");
+    }
+}
+
+#[tokio::test]
 async fn only_the_moderate_rung_hides_and_a_refusal_changes_nothing() {
     let e = env().await;
     let item = page_item(2);

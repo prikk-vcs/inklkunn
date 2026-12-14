@@ -105,11 +105,11 @@ pub use record::{
 };
 pub use removal::{
     AccountDeletion, CleanUp, ContentRedaction, REMOVED_TEXT, RebuildAct, RebuildBlock, RebuildEnd,
-    RebuildState, Redaction, RemovalStore, Rewrite, message_digest,
+    RebuildEntry, RebuildState, Redaction, RemovalStore, Rewrite, TextCell, message_digest,
 };
 pub use review::{ClaimHow, ClaimOutcome, ClaimReview};
 pub use root::RootLayout;
-pub use sqlite::{RebuildEntry, SqliteStore};
+pub use sqlite::SqliteStore;
 pub use views::{ViewActEnd, ViewActEntry, ViewActOutcome, ViewActRecord, ViewKind};
 
 /// Why a store call failed. Every variant is one plain fact; a backend's own text appears only in

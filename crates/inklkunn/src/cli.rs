@@ -8,7 +8,7 @@ use inklkunn_prikk::sandbox::Sandbox;
 use inklkunn_prikk::{Admission, MIN_PRIKK_VERSION, PrikkCli};
 
 use crate::config::{self, Settings, WebSettings};
-use crate::{account, admin, audit, backup, keys, restore, serve, status};
+use crate::{account, admin, audit, backup, keys, remove, restore, serve, status};
 
 /// The commit the release workflow built from (`INKLKUNN_COMMIT` at build time), or `unknown`.
 const COMMIT: &str = match option_env!("INKLKUNN_COMMIT") {
@@ -142,6 +142,9 @@ pub(crate) fn run_attached(
             }
             keys::execute(&command, &settings, now, out, err)
         }
+        ["wiki", "remove", rest @ ..] => {
+            remove_command(rest, get_env, dev_unconfined, now, out, err)
+        }
         [
             "wiki",
             "create" | "import-folder" | "import-bundle" | "discard-unfinished" | "export"
@@ -185,19 +188,51 @@ pub(crate) fn run_attached(
         other => {
             let _ = writeln!(
                 err,
-                "inklkunn: unknown command `{}`; there are `--version`, `serve`, `backup`, `restore`, `status`, `audit export`, `account`, `wiki keys`, `wiki create`, `wiki import-folder`, `wiki import-bundle`, `wiki export`, `wiki recover` and `wiki metrics`\n{}\n{}\n{}\n{}\n{}\n{}",
+                "inklkunn: unknown command `{}`; there are `--version`, `serve`, `backup`, `restore`, `status`, `audit export`, `account`, `wiki keys`, `wiki remove`, `wiki create`, `wiki import-folder`, `wiki import-bundle`, `wiki export`, `wiki recover` and `wiki metrics`\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
                 other.join(" "),
                 SERVE_USAGE,
                 backup::USAGE,
                 restore::USAGE,
                 status::USAGE,
                 keys::USAGE,
+                remove::USAGE,
                 admin::USAGE
             );
             let _ = writeln!(err, "{}", account::USAGE);
             2
         }
     }
+}
+
+/// `wiki remove`: the operator's permanent removal (RFC 013). Like `wiki keys`, never over a restore that did not finish.
+fn remove_command(
+    rest: &[&str],
+    get_env: &dyn Fn(&str) -> Option<OsString>,
+    dev_unconfined: bool,
+    now: i64,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    let rest: Vec<String> = rest.iter().map(|s| (*s).to_owned()).collect();
+    let command = match remove::parse(&rest) {
+        Ok(c) => c,
+        Err(remove::Usage(why)) => {
+            let _ = writeln!(err, "inklkunn: {why}");
+            return 2;
+        }
+    };
+    let settings = match Settings::load(get_env, dev_unconfined) {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = writeln!(err, "inklkunn: {e}");
+            return 1;
+        }
+    };
+    if let Err(why) = crate::restore::refuse_unfinished(&settings.data_dir) {
+        let _ = writeln!(err, "inklkunn: {why}");
+        return 1;
+    }
+    remove::execute(&command, &settings, now, out, err)
 }
 
 const SERVE_USAGE: &str = "usage: inklkunn [--dev-unconfined] serve [--config FILE]";

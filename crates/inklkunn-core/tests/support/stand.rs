@@ -147,8 +147,8 @@ impl Storage for Stand {
             }],
         })
     }
-    fn all_views(&self, _: &Path) -> Result<Views, StorageError> {
-        unsupported()
+    fn all_views(&self, repo: &Path) -> Result<Views, StorageError> {
+        self.views(repo)
     }
     fn tree(&self, _: &Path, point: &Point, _: Option<&str>) -> Result<Tree, StorageError> {
         Ok(Tree {

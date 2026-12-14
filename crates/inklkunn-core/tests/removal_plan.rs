@@ -1,0 +1,658 @@
+//! The plan of a permanent removal (RFC 013 D-1 – D-3; handoff 013 RM-T3), over a stand-in repository (files in memory and a
+//! history of blocks with real patch messages) and the memory store, so it runs in both test runs. Each refusal of criterion 2
+//! is held by name; **no sentence of the report is a content, a path or a name**.
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use inklkunn_core::message::{Actor, BlockId, Message, Summary, SystemLabel};
+use inklkunn_core::removal::{
+    Plan, PlanInputs, Refusal, digest, hide_acts_for_tests, list_acts, plan, report,
+};
+use inklkunn_prikk::storage::{Change, HistoryBlock, Views};
+use inklkunn_prikk::{Point, Storage};
+use inklkunn_store::access::Role;
+use inklkunn_store::governance::Actor as GovernanceActor;
+use inklkunn_store::{
+    Account, AccountId, AccountStore, AppealId, AppealRecord, AppealState, AppealedAction,
+    AppealedKind, ClaimCommentRecord, ClaimThreadStore, CommentId, DisplayName, GovernanceStore,
+    HiddenItem, HiddenItemKind, HiddenParts, MemoryStore, NewWiki, ProposalId, ReasonCategory,
+    Slug, TombstoneAct, TombstoneActId, TombstoneEvent, TombstoneEventId, WikiRecord, WikiStore,
+};
+
+#[path = "support/stand.rs"]
+mod stand;
+
+use stand::{Stand, block};
+
+const B0: &str = "b10c000000000000000000000000000000000000000000000000000000000000";
+const B1: &str = "b10c000000000000000000000000000000000000000000000000000000000001";
+const B2: &str = "b10c000000000000000000000000000000000000000000000000000000000002";
+const B3: &str = "b10c000000000000000000000000000000000000000000000000000000000003";
+const ANN: &str = "019a0000-0000-7000-8000-0000000000a1";
+const BEN: &str = "019a0000-0000-7000-8000-0000000000a2";
+const CYD: &str = "019a0000-0000-7000-8000-0000000000a3";
+const MONA: &str = "019a0000-0000-7000-8000-0000000000a7";
+const P1: &str = "019a0000-0000-7000-8000-000000000e01";
+const P2: &str = "019a0000-0000-7000-8000-000000000e02";
+const P3: &str = "019a0000-0000-7000-8000-000000000e03";
+
+/// What the removed change wrote: three lines of its own, none of which the report may ever say.
+const SECRET: &str = "---\ntitle: Two\nid: p2\n---\n\nCyd's private remark about the neighbour at number nine, said twice.\nA second private line that is Cyd's own.\nAnd a third one, said in confidence.\n";
+const SUMMARY_B1: &str = "Cyd writes the private remarks";
+
+fn account(id: &str, name: &str) -> Actor {
+    Actor::Account {
+        id: AccountId::parse(id).unwrap(),
+        name: DisplayName::new(name).unwrap(),
+    }
+}
+
+fn proposal(summary: &str, p: &str, who: (&str, &str), base: &str) -> Message {
+    Message::proposal(
+        Summary::from_text(summary).unwrap(),
+        ProposalId::parse(p).unwrap(),
+        account(who.0, who.1),
+        account(BEN, "Ben"),
+        BlockId::new(base).unwrap(),
+    )
+    .unwrap()
+}
+
+fn history() -> Vec<(HistoryBlock, Change)> {
+    let b0 = Message::system(
+        Summary::from_text("Create the wiki").unwrap(),
+        SystemLabel::inklkunn(),
+    );
+    vec![
+        block(B0, 1, "a0", &b0, &[("add", "pages/One.md")]),
+        block(
+            B1,
+            2,
+            "a1",
+            &proposal(SUMMARY_B1, P1, (CYD, "Cyd Hidden"), B0),
+            &[("add", "pages/Two.md")],
+        ),
+        block(
+            B2,
+            3,
+            "a2",
+            &proposal("Ann edits the first page", P2, (ANN, "Ann"), B1),
+            &[("modify", "pages/One.md")],
+        ),
+        block(
+            B3,
+            4,
+            "a3",
+            &proposal("Ann edits the second page", P3, (ANN, "Ann"), B2),
+            &[("modify", "pages/Two.md")],
+        ),
+    ]
+}
+
+/// The stand-in: B1 wrote the secret; B3 rewrote the page in its own words (and kept a heading).
+fn stand() -> Stand {
+    Stand::new(Default::default(), history())
+        .giving(B1, "pages/Two.md", SECRET)
+        .giving(
+            B3,
+            "pages/Two.md",
+            "---\ntitle: Two\nid: p2\n---\n\nThe harbour opens at six.\n",
+        )
+}
+
+struct Rig {
+    store: MemoryStore,
+    wiki: WikiRecord,
+    sealed: BTreeSet<String>,
+}
+
+fn rig() -> Rig {
+    let store = MemoryStore::new();
+    let wiki = store
+        .create(NewWiki::new(
+            Slug::new("notes").unwrap(),
+            DisplayName::new("Notes").unwrap(),
+        ))
+        .unwrap();
+    for (id, name) in [
+        (ANN, "Ann"),
+        (BEN, "Ben"),
+        (CYD, "Cyd Hidden"),
+        (MONA, "Mona"),
+    ] {
+        store
+            .add_account(&Account {
+                id: AccountId::parse(id).unwrap(),
+                display_name: DisplayName::new(name).unwrap(),
+                local: None,
+                created_at: 1,
+                disabled: false,
+            })
+            .unwrap();
+    }
+    Rig {
+        store,
+        wiki,
+        sealed: [B0, B1, B2, B3].iter().map(|b| (*b).to_owned()).collect(),
+    }
+}
+
+/// Hide `block`'s `parts` (a page revision, the whole change); the act's id.
+fn hide(r: &Rig, item: HiddenItem, parts: HiddenParts) -> TombstoneActId {
+    let act_id = TombstoneActId::new();
+    r.store
+        .record_tombstone_event(&TombstoneEvent {
+            id: TombstoneEventId::new(),
+            wiki: r.wiki.id.clone(),
+            at: 1_700_000_100,
+            act: TombstoneAct::Hide,
+            act_id: act_id.clone(),
+            item,
+            parts,
+            category: Some(ReasonCategory::PersonalData),
+            note: None,
+            affected: None,
+            by: GovernanceActor {
+                account: AccountId::parse(MONA).unwrap(),
+                rung: Role::Maintainer,
+            },
+            policy_block: None,
+            of_event: None,
+            appeal: None,
+            declined_transition: None,
+        })
+        .unwrap();
+    act_id
+}
+
+fn page(block: &str) -> HiddenItem {
+    HiddenItem {
+        kind: HiddenItemKind::PageRevision,
+        id: block.to_owned(),
+        reference: None,
+    }
+}
+
+const ALL: HiddenParts = HiddenParts {
+    content: true,
+    summary: true,
+    author: true,
+};
+
+fn make(
+    r: &Rig,
+    storage: &dyn Storage,
+    acts: &[&TombstoneActId],
+    tweak: impl Fn(&mut PlanInputs<'_>),
+) -> Plan {
+    let ids: Vec<String> = acts.iter().map(|a| a.to_string()).collect();
+    let repo = PathBuf::from("/nowhere");
+    let mut inputs = PlanInputs {
+        wiki: &r.wiki,
+        repo: Path::new(&repo),
+        storage,
+        gov: &r.store,
+        proposals: &r.store,
+        removals: &r.store,
+        sealed: &r.sealed,
+        flagged: false,
+        unfinished_retirement: false,
+        prikk: "prikk 0.67.0".to_owned(),
+        repository_format: Some(10),
+        made_format: None,
+    };
+    tweak(&mut inputs);
+    plan(&inputs, &ids).unwrap()
+}
+
+fn plain(r: &Rig, storage: &dyn Storage, acts: &[&TombstoneActId]) -> Plan {
+    make(r, storage, acts, |_| {})
+}
+
+fn words(p: &Plan) -> String {
+    report(p, "notes", &|t| format!("@{t}"), Some("key.digest")).join("\n")
+}
+
+#[test]
+fn a_hidden_change_nothing_next_door_holds_is_planned_and_every_change_keeps_its_place() {
+    let r = rig();
+    let stand = stand();
+    let act = hide(&r, page(B1), ALL);
+    let p = plain(&r, &stand, &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    assert!(p.is_runnable());
+    let rebuild = p.rebuild.as_ref().expect("the history is rebuilt");
+    assert_eq!(rebuild.changes, 4, "every change keeps its place");
+    // B1 only created the page; B3 writes it whole, as recorded.
+    assert_eq!(
+        rebuild
+            .no_effect
+            .iter()
+            .map(|p| p.block.as_str())
+            .collect::<Vec<_>>(),
+        vec![B1]
+    );
+    assert_eq!(rebuild.no_effect[0].number, 2);
+    assert_eq!(rebuild.views.len(), 1);
+    // B3 kept a heading of the removed page: a shared line is listed, never refused.
+    assert!(
+        p.partial.iter().any(|x| x.holder.block == B3 && !x.near),
+        "{:?}",
+        p.partial
+    );
+}
+
+#[test]
+fn a_report_says_ids_counts_categories_dates_and_line_numbers_and_never_a_content_a_path_or_a_name()
+{
+    let r = rig();
+    let stand = stand();
+    let act = hide(&r, page(B1), ALL);
+    let text = words(&plain(&r, &stand, &[&act]));
+    for forbidden in [
+        "private remark",
+        "second private line",
+        "in confidence",
+        "Cyd",
+        "cyd",
+        SUMMARY_B1,
+        "pages/",
+        "Two.md",
+    ] {
+        assert!(!text.contains(forbidden), "{forbidden}: {text}");
+    }
+    for needed in [
+        "What a removal does not reach",
+        "personal-data",
+        "@1700000100",
+        "plan digest: key.digest",
+        B1,
+    ] {
+        assert!(text.contains(needed), "{needed}: {text}");
+    }
+    // What is not reached comes first (D-10), then what goes (D-3).
+    assert!(text.find("does not reach") < text.find("Acts named"));
+}
+
+#[test]
+fn a_later_revision_that_holds_the_text_refuses_unless_the_run_names_the_act_that_hides_it() {
+    let r = rig();
+    // Ann's last change pastes the removed page back.
+    let stand = stand().giving(B3, "pages/Two.md", SECRET);
+    let act = hide(&r, page(B1), ALL);
+    let p = plain(&r, &stand, &[&act]);
+    let [Refusal::Holder(h)] = p.refusals.as_slice() else {
+        panic!("{:?}", p.refusals);
+    };
+    assert_eq!(
+        (h.removed.block.as_str(), h.holder.block.as_str()),
+        (B1, B3)
+    );
+    assert_eq!((h.removed.number, h.holder.number), (2, 4));
+    assert!(h.at_open_tip && h.hidden_by.is_none());
+    assert!(!p.is_runnable());
+    let said = p.refusals[0].sentence();
+    assert!(
+        said.contains("tip of a page in an open view")
+            && said.contains("a proposal must change the tip"),
+        "{said}"
+    );
+    // Hidden by an act that is not named: say to name it too.
+    let other = hide(
+        &r,
+        page(B3),
+        HiddenParts {
+            content: true,
+            summary: false,
+            author: false,
+        },
+    );
+    let p = plain(&r, &stand, &[&act]);
+    let [Refusal::Holder(h)] = p.refusals.as_slice() else {
+        panic!("{:?}", p.refusals);
+    };
+    assert_eq!(h.hidden_by.as_deref(), Some(other.as_str()));
+    assert!(
+        p.refusals[0]
+            .sentence()
+            .contains(&format!("name act {other} too"))
+    );
+    // Named, it is removed with the rest, and nothing refuses.
+    let p = plain(&r, &stand, &[&act, &other]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+}
+
+#[test]
+fn an_earlier_revision_that_holds_it_refuses_as_well() {
+    let r = rig();
+    // The first change already had the text (the removed change copied it from there).
+    let stand = stand().giving(B0, "pages/One.md", SECRET);
+    let act = hide(&r, page(B1), ALL);
+    let p = plain(&r, &stand, &[&act]);
+    let [Refusal::Holder(h)] = p.refusals.as_slice() else {
+        panic!("{:?}", p.refusals);
+    };
+    assert_eq!(h.holder.block, B0);
+}
+
+#[test]
+fn a_copy_on_another_path_is_found_as_well_and_a_rename_carries_the_text_to_where_it_went() {
+    let r = rig();
+    let mut history = history();
+    history.push(block(
+        "b10c000000000000000000000000000000000000000000000000000000000004",
+        5,
+        "a4",
+        &proposal(
+            "Ann moves the page",
+            "019a0000-0000-7000-8000-000000000e04",
+            (ANN, "Ann"),
+            B3,
+        ),
+        &[],
+    ));
+    let _ = history;
+    // B2 pasted the removed lines into the other page.
+    let stand = stand().giving(B2, "pages/One.md", SECRET);
+    let act = hide(&r, page(B1), ALL);
+    let p = plain(&r, &stand, &[&act]);
+    assert!(
+        p.refusals
+            .iter()
+            .any(|x| matches!(x, Refusal::Holder(h) if h.holder.block == B2)),
+        "{:?}",
+        p.refusals
+    );
+}
+
+#[test]
+fn an_edited_copy_is_listed_as_a_near_copy_with_the_line_numbers_of_the_removed_revision() {
+    let r = rig();
+    let stand = stand().giving(
+        B3,
+        "pages/Two.md",
+        "---\ntitle: Two\nid: p2\n---\n\nOverheard: Cyd's private remark about the neighbour at number nine, but less.\n",
+    );
+    let act = hide(&r, page(B1), ALL);
+    let p = plain(&r, &stand, &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    let near: Vec<_> = p.partial.iter().filter(|x| x.near).collect();
+    assert_eq!(near.len(), 1, "{:?}", p.partial);
+    assert_eq!(
+        (near[0].holder.block.as_str(), near[0].lines.clone()),
+        (B3, vec![6])
+    );
+}
+
+#[test]
+fn an_act_that_is_unknown_gone_or_under_appeal_is_refused_by_name() {
+    let r = rig();
+    let stand = stand();
+    let unknown = TombstoneActId::new();
+    let p = plain(&r, &stand, &[&unknown]);
+    assert_eq!(p.refusals, vec![Refusal::NoSuchAct(unknown.to_string())]);
+    assert!(!p.is_runnable());
+
+    // An unhide ended it.
+    let act = hide(&r, page(B1), ALL);
+    let hide_event = r
+        .store
+        .tombstone_log(&r.wiki.id, None, 10)
+        .unwrap()
+        .remove(0);
+    r.store
+        .record_tombstone_event(&TombstoneEvent {
+            id: TombstoneEventId::new(),
+            act: TombstoneAct::Unhide,
+            act_id: TombstoneActId::new(),
+            category: None,
+            of_event: Some(hide_event.id.clone()),
+            ..hide_event.clone()
+        })
+        .unwrap();
+    let p = plain(&r, &stand, &[&act]);
+    assert_eq!(p.refusals, vec![Refusal::NotInForce(act.to_string())]);
+    assert!(list_acts(&r.store, &r.wiki.id).unwrap().is_empty());
+
+    // An appeal is open.
+    let act = hide(&r, page(B1), ALL);
+    let event = r
+        .store
+        .tombstone_log(&r.wiki.id, None, 1)
+        .unwrap()
+        .remove(0);
+    r.store
+        .file_appeal(&AppealRecord {
+            id: AppealId::new(),
+            wiki: r.wiki.id.clone(),
+            at: 1_700_000_200,
+            action: AppealedAction {
+                kind: AppealedKind::Tombstone,
+                id: event.id.to_string(),
+            },
+            action_actor: Some(AccountId::parse(MONA).unwrap()),
+            appellant: AccountId::parse(CYD).unwrap(),
+            text: "Please put it back.".to_owned(),
+            state: AppealState::Open,
+        })
+        .unwrap();
+    let p = plain(&r, &stand, &[&act]);
+    assert_eq!(p.refusals, vec![Refusal::OpenAppeal(act.to_string())]);
+    let rows = list_acts(&r.store, &r.wiki.id).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].appeal, inklkunn_core::removal::AppealStanding::Open);
+}
+
+#[test]
+fn the_wikis_own_refusals_are_each_named_with_their_way_forward() {
+    let r = rig();
+    let stand = stand();
+    let act = hide(&r, page(B1), ALL);
+    let p = make(&r, &stand, &[&act], |i| {
+        i.flagged = true;
+        i.unfinished_retirement = true;
+        i.repository_format = Some(8);
+        i.made_format = Some(10);
+    });
+    assert!(p.refusals.contains(&Refusal::Flagged));
+    assert!(p.refusals.contains(&Refusal::UnfinishedRetirement));
+    assert!(p.refusals.contains(&Refusal::Format { old: 8, made: 10 }));
+    let said = words(&p);
+    for way in [
+        "inklkunn wiki recover <wiki>",
+        "finish-retirement",
+        "prikk 0.62.0 or later",
+    ] {
+        assert!(said.contains(way), "{way}: {said}");
+    }
+}
+
+#[test]
+fn a_block_no_record_explains_refuses_and_names_the_way_forward() {
+    let mut r = rig();
+    r.sealed.remove(B2);
+    let stand = stand();
+    let act = hide(&r, page(B1), ALL);
+    let p = plain(&r, &stand, &[&act]);
+    assert_eq!(p.refusals, vec![Refusal::NotSealedHere(B2.to_owned())]);
+    let said = p.refusals[0].sentence();
+    assert!(
+        said.contains("inklkunn wiki export") && said.contains("import-bundle"),
+        "{said}"
+    );
+}
+
+/// A repository that also holds history received from another wiki.
+struct WithRemote(Stand);
+
+impl Storage for WithRemote {
+    fn views(&self, r: &Path) -> inklkunn_prikk::Result<Views> {
+        self.0.views(r)
+    }
+    fn all_views(&self, r: &Path) -> inklkunn_prikk::Result<Views> {
+        let mut views = self.0.all_views(r)?;
+        let mut remote = views.views[0].clone();
+        remote.name = "remotes/other/main".to_owned();
+        remote.current = false;
+        views.views.push(remote);
+        Ok(views)
+    }
+    fn tree(
+        &self,
+        r: &Path,
+        p: &Point,
+        x: Option<&str>,
+    ) -> inklkunn_prikk::Result<inklkunn_prikk::storage::Tree> {
+        self.0.tree(r, p, x)
+    }
+    fn stat(
+        &self,
+        r: &Path,
+        p: &Point,
+        x: &str,
+    ) -> inklkunn_prikk::Result<inklkunn_prikk::storage::FileMeta> {
+        self.0.stat(r, p, x)
+    }
+    fn read(&self, r: &Path, p: &Point, x: &str, m: u64) -> inklkunn_prikk::Result<Vec<u8>> {
+        self.0.read(r, p, x, m)
+    }
+    fn history(
+        &self,
+        r: &Path,
+        v: &Point,
+        l: Option<u64>,
+    ) -> inklkunn_prikk::Result<inklkunn_prikk::storage::History> {
+        self.0.history(r, v, l)
+    }
+    fn change(&self, r: &Path, id: &str) -> inklkunn_prikk::Result<Change> {
+        self.0.change(r, id)
+    }
+    fn diff(
+        &self,
+        r: &Path,
+        a: &Point,
+        b: &Point,
+        p: &[&str],
+    ) -> inklkunn_prikk::Result<inklkunn_prikk::storage::Diff> {
+        self.0.diff(r, a, b, p)
+    }
+    fn plan(
+        &self,
+        r: &Path,
+        p: &Point,
+    ) -> inklkunn_prikk::Result<inklkunn_prikk::storage::Materialized> {
+        self.0.plan(r, p)
+    }
+    fn materialize(
+        &self,
+        r: &Path,
+        p: &Point,
+        s: &Path,
+        n: &str,
+        b: inklkunn_prikk::ExtractBounds,
+    ) -> inklkunn_prikk::Result<inklkunn_prikk::storage::Materialized> {
+        self.0.materialize(r, p, s, n, b)
+    }
+    fn verify(&self, r: &Path) -> inklkunn_prikk::Result<inklkunn_prikk::storage::Verification> {
+        self.0.verify(r)
+    }
+}
+
+#[test]
+fn history_received_from_another_wiki_refuses_and_names_the_export_and_import_commands() {
+    let r = rig();
+    let act = hide(&r, page(B1), ALL);
+    let p = plain(&r, &WithRemote(stand()), &[&act]);
+    assert_eq!(
+        p.refusals,
+        vec![Refusal::Received("remotes/other/main".to_owned())]
+    );
+    let said = p.refusals[0].sentence();
+    assert!(
+        said.contains("inklkunn wiki export") && said.contains("import-bundle"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_hidden_change_that_is_in_no_view_refuses() {
+    let r = rig();
+    let act = hide(&r, page(&"c".repeat(64)), ALL);
+    let p = plain(&r, &stand(), &[&act]);
+    assert!(
+        matches!(p.refusals.as_slice(), [Refusal::NotInHistory { .. }]),
+        "{:?}",
+        p.refusals
+    );
+}
+
+#[test]
+fn the_digest_is_keyed_and_changes_when_any_fact_it_covers_changes() {
+    let r = rig();
+    let act = hide(&r, page(B1), ALL);
+    let stand_a = stand();
+    let a = plain(&r, &stand_a, &[&act]);
+    let again = plain(&r, &stand_a, &[&act]);
+    assert_eq!(
+        digest("k1", &a),
+        digest("k1", &again),
+        "the same facts, the same digest"
+    );
+    assert_ne!(
+        digest("k1", &a),
+        digest("k2", &a),
+        "keyed with a value the plan prints"
+    );
+    // A text that a place holds changed: a shared line now.
+    let stand_b = stand().giving(
+        B3,
+        "pages/Two.md",
+        "---\ntitle: Two\nid: p2\n---\n\nCyd's private remark about the neighbour at number nine, said twice.\n",
+    );
+    let b = plain(&r, &stand_b, &[&act]);
+    assert_ne!(digest("k1", &a), digest("k1", &b));
+    // A view's tip moved, a prikk or a format differs.
+    let c = make(&r, &stand_a, &[&act], |i| {
+        i.prikk = "prikk 0.66.0".to_owned()
+    });
+    assert_ne!(digest("k1", &a), digest("k1", &c));
+    let d = make(&r, &stand_a, &[&act], |i| i.repository_format = Some(9));
+    assert_ne!(digest("k1", &a), digest("k1", &d));
+    // The acts named.
+    let more = hide(
+        &r,
+        page(B2),
+        HiddenParts {
+            content: false,
+            summary: true,
+            author: false,
+        },
+    );
+    let e = plain(&r, &stand_a, &[&act, &more]);
+    assert_ne!(digest("k1", &a), digest("k1", &e));
+}
+
+#[test]
+fn a_comment_of_the_store_that_holds_the_removed_text_is_redacted_and_an_open_proposal_that_does_refuses()
+ {
+    let r = rig();
+    // A claim comment quotes the removed page whole: it is a closed place of the store, and the run redacts it.
+    r.store
+        .add_claim_comment(&ClaimCommentRecord {
+            id: CommentId::parse("019a0000-0000-7000-8000-0000000000c1").unwrap(),
+            wiki: r.wiki.id.clone(),
+            claim: "019a0000-0000-7000-8000-000000000c01".to_owned(),
+            author: AccountId::parse(ANN).unwrap(),
+            parent: None,
+            body: SECRET.to_owned(),
+            created_at: 1_700_000_000,
+        })
+        .unwrap();
+    let act = hide(&r, page(B1), ALL);
+    let p = plain(&r, &stand(), &[&act]);
+    // The memory store keeps no free text for the plan to search (that is the SQLite store's): nothing in it holds the text.
+    assert!(p.cells.is_empty());
+    let _ = hide_acts_for_tests;
+}

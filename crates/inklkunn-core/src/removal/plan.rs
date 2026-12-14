@@ -1,0 +1,856 @@
+//! **The plan** (RFC 013 D-3): everything is read, nothing is written, nothing is applied. What it says is ids, counts, categories,
+//! dates and line numbers; what it cannot say, it refuses.
+//!
+//! The order of the work is the order of the report: the acts named, the wiki's own refusals, the history read whole, the removed
+//! text, **every revision of every path in every view** (earlier and later, the tip, moves followed because every write and
+//! every rename destination is a revision) measured against it, the store's free-text cells measured the same way, and the
+//! rebuild's shape.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
+
+use inklkunn_prikk::{Point, Storage};
+use inklkunn_store::{
+    GovernanceStore, HiddenItemKind, ProposalId, ProposalState, ProposalStore, RemovalStore,
+    StoreError, TombstoneEvent, WikiRecord,
+};
+
+use super::acts::{AppealStanding, HideAct, appeal_standing, hide_acts};
+use super::history::{Unreadable, Whole, read_whole};
+use super::measure::{Probe, Removed, RemovedLines, digest_of, fold, has_folded};
+use super::rebuilt::{Digests, NO_EFFECT_PATH, Removal, order, rebuilt};
+use super::types::{
+    ActPlan, CellHit, Holder, Partial, Place, Plan, RebuildPlan, Refusal, StringHit, StringPlace,
+    ViewPlan,
+};
+use crate::message::Actor;
+use crate::reconcile::RecordedActs;
+
+/// The largest file the plan reads. A larger one is a revision that could not be checked, and refuses.
+pub const MAX_FILE: u64 = 256 << 20;
+
+/// What the plan reads from.
+pub struct PlanInputs<'a> {
+    /// The wiki.
+    pub wiki: &'a WikiRecord,
+    /// Its repository.
+    pub repo: &'a Path,
+    /// prikk.
+    pub storage: &'a dyn Storage,
+    /// The moderation records and the appeals.
+    pub gov: &'a dyn GovernanceStore,
+    /// The proposals.
+    pub proposals: &'a dyn ProposalStore,
+    /// The removals and the store's free text.
+    pub removals: &'a dyn RemovalStore,
+    /// The blocks this service's records say it sealed ([`sealed_blocks`]).
+    pub sealed: &'a BTreeSet<String>,
+    /// The wiki is flagged for recovery.
+    pub flagged: bool,
+    /// A key retirement of the wiki is unfinished.
+    pub unfinished_retirement: bool,
+    /// The running prikk's version, as text.
+    pub prikk: String,
+    /// The repository's format, as its marker says.
+    pub repository_format: Option<u64>,
+    /// The format the running prikk would make a new repository in, when it makes one only (before 0.62.0); `None` where it makes
+    /// the one it is asked for.
+    pub made_format: Option<u64>,
+}
+
+/// Why a plan could not be made at all (as against refusing).
+#[derive(Debug)]
+pub enum PlanError {
+    /// The store.
+    Store(StoreError),
+    /// The records of what was sealed.
+    Records(String),
+}
+
+impl std::fmt::Display for PlanError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PlanError::Store(e) => write!(f, "the store could not be read ({e})"),
+            PlanError::Records(e) => {
+                write!(f, "the records of what was sealed could not be read ({e})")
+            }
+        }
+    }
+}
+
+impl std::error::Error for PlanError {}
+
+impl From<StoreError> for PlanError {
+    fn from(e: StoreError) -> Self {
+        PlanError::Store(e)
+    }
+}
+
+/// The blocks the records of the service say it sealed: every accepted change and every system act's.
+pub fn sealed_blocks(
+    records: &dyn RecordedActs,
+    wiki: &inklkunn_store::WikiId,
+) -> Result<BTreeSet<String>, PlanError> {
+    let mut out: BTreeSet<String> = records
+        .accepted(wiki)
+        .map_err(|e| PlanError::Records(e.0))?
+        .into_iter()
+        .map(|r| r.block_id)
+        .collect();
+    out.extend(
+        records
+            .system_acts(wiki)
+            .map_err(|e| PlanError::Records(e.0))?
+            .into_iter()
+            .filter_map(|r| r.block_id),
+    );
+    Ok(out)
+}
+
+/// What reading a file gave.
+enum File {
+    Bytes(Vec<u8>),
+    Missing,
+    Unchecked,
+}
+
+/// A removed text, with where it is of.
+struct RemovedText {
+    of: Place,
+    what: Removed,
+}
+
+/// The plan's working state.
+struct Planner<'a> {
+    inputs: &'a PlanInputs<'a>,
+    refusals: Vec<Refusal>,
+    partial: Vec<Partial>,
+    strings: Vec<StringHit>,
+    cells: BTreeMap<(&'static str, &'static str, Vec<String>), CellHit>,
+}
+
+impl Planner<'_> {
+    fn file(&self, block: &str, path: &str) -> File {
+        match self.inputs.storage.read(
+            self.inputs.repo,
+            &Point::Block(block.to_owned()),
+            path,
+            MAX_FILE,
+        ) {
+            Ok(bytes) => File::Bytes(bytes),
+            Err(e) if crate::read::is_no_such_path(&e, path) => File::Missing,
+            Err(_) => File::Unchecked,
+        }
+    }
+}
+
+/// A change as the plan names it.
+fn place_of(whole: &Whole, block: &str) -> Place {
+    let (view, number) = whole
+        .blocks
+        .get(block)
+        .and_then(|b| b.numbers.iter().next())
+        .map_or((String::new(), 0), |(v, n)| (v.clone(), *n));
+    Place {
+        block: block.to_owned(),
+        view,
+        number,
+    }
+}
+
+/// The text of bytes, when they are text.
+fn text_of(bytes: &[u8]) -> Option<&str> {
+    std::str::from_utf8(bytes)
+        .ok()
+        .filter(|t| !t.contains('\0'))
+}
+
+/// What each page is at each view's tip: `(block, path)` → the views, from the operations alone.
+fn tips(whole: &Whole) -> HashMap<(String, String), Vec<String>> {
+    let mut out: HashMap<(String, String), Vec<String>> = HashMap::new();
+    for view in &whole.views {
+        let mut last: HashMap<&str, &str> = HashMap::new();
+        for id in &view.blocks {
+            let Some(block) = whole.blocks.get(id) else {
+                continue;
+            };
+            for op in &block.ops {
+                match op {
+                    super::history::Op::Write(p) => {
+                        last.insert(p, id);
+                    }
+                    super::history::Op::Delete(p) => {
+                        last.remove(p.as_str());
+                    }
+                    super::history::Op::Rename { from, to } => {
+                        last.remove(from.as_str());
+                        last.insert(to, id);
+                    }
+                    super::history::Op::Other(_) => {}
+                }
+            }
+        }
+        for (path, id) in last {
+            out.entry(((*id).to_owned(), path.to_owned()))
+                .or_default()
+                .push(view.name.clone());
+        }
+    }
+    out
+}
+
+/// The names a change carries, folded: who proposed it and, for an import, the source's author.
+fn names_of(message: &crate::message::Message) -> Vec<String> {
+    let mut out = Vec::new();
+    for actor in [message.proposed_by(), message.accepted_by()] {
+        if let Actor::Account { name, .. } = actor {
+            out.push(fold(name.as_str()));
+        }
+    }
+    if let Some(name) = message
+        .source()
+        .and_then(|s| s.author())
+        .and_then(|a| a.name())
+    {
+        out.push(fold(name));
+    }
+    out.retain(|n| !n.is_empty());
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Make the plan of removing the acts `named`.
+#[allow(clippy::too_many_lines)]
+pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError> {
+    let wiki = &inputs.wiki.id;
+    let mut p = Planner {
+        inputs,
+        refusals: Vec::new(),
+        partial: Vec::new(),
+        strings: Vec::new(),
+        cells: BTreeMap::new(),
+    };
+    let mut facts: Vec<String> = vec![
+        format!("wiki {wiki}"),
+        format!(
+            "prikk {} format {:?}",
+            inputs.prikk, inputs.repository_format
+        ),
+    ];
+
+    // 1. The acts.
+    let all = hide_acts(inputs.gov, wiki)?;
+    let mut acts: Vec<&HideAct> = Vec::new();
+    for id in named {
+        match all.iter().find(|a| a.id.as_str() == id) {
+            None => p.refusals.push(Refusal::NoSuchAct(id.clone())),
+            Some(a) if !a.is_in_force() => p.refusals.push(Refusal::NotInForce(id.clone())),
+            Some(a) => {
+                if acts.iter().any(|x| x.id == a.id) {
+                    continue;
+                }
+                match appeal_standing(inputs.gov, wiki, a)? {
+                    AppealStanding::Open => p.refusals.push(Refusal::OpenAppeal(id.clone())),
+                    standing => {
+                        facts.push(format!(
+                            "act {} events {} appeal {}",
+                            a.id,
+                            a.in_force()
+                                .map(|e| e.id.as_str())
+                                .collect::<Vec<_>>()
+                                .join(","),
+                            standing.word()
+                        ));
+                        acts.push(a);
+                    }
+                }
+            }
+        }
+    }
+    let mut act_plans = Vec::new();
+    for a in &acts {
+        if let Some(first) = a.in_force().next() {
+            act_plans.push(ActPlan {
+                act: a.id.as_str().to_owned(),
+                kind: first.item.kind,
+                item: first.item.id.clone(),
+                parts: a.parts(),
+                category: first
+                    .category
+                    .unwrap_or(inklkunn_store::ReasonCategory::Other),
+                at: a.at(),
+                hides: a.in_force().count(),
+            });
+        }
+    }
+
+    // 2. The wiki's own refusals.
+    if inputs.flagged {
+        p.refusals.push(Refusal::Flagged);
+    }
+    if inputs.unfinished_retirement {
+        p.refusals.push(Refusal::UnfinishedRetirement);
+    }
+    for entry in inputs.removals.rebuild_acts_of(wiki)? {
+        if entry.end.is_none() {
+            p.refusals.push(Refusal::UnfinishedRemoval(entry.act.id));
+        }
+    }
+    if let (Some(old), Some(made)) = (inputs.repository_format, inputs.made_format)
+        && old != made
+    {
+        p.refusals.push(Refusal::Format { old, made });
+    }
+    if acts.is_empty() {
+        return Ok(finish(inputs, act_plans, p, None, facts));
+    }
+
+    // 3. The history, whole.
+    let whole = match read_whole(inputs.storage, inputs.repo) {
+        Ok(w) => w,
+        Err(Unreadable::Received(view)) => {
+            p.refusals.push(Refusal::Received(view));
+            return Ok(finish(inputs, act_plans, p, None, facts));
+        }
+        Err(e) => {
+            p.refusals
+                .push(Refusal::HistoryUnreadable(format!("{e:?}")));
+            return Ok(finish(inputs, act_plans, p, None, facts));
+        }
+    };
+    for view in &whole.views {
+        facts.push(format!(
+            "view {} {} closed {} current {}",
+            view.name, view.state, view.closed, view.current
+        ));
+    }
+    let accepted = inputs.sealed;
+    let mut messages = BTreeMap::new();
+    for (id, block) in &whole.blocks {
+        match block.message() {
+            None => p.refusals.push(Refusal::UnreadableMessage(id.clone())),
+            Some(m) => {
+                if !accepted.contains(id) && block.parent.is_some() {
+                    p.refusals.push(Refusal::NotSealedHere(id.clone()));
+                }
+                messages.insert(id.clone(), m);
+            }
+        }
+    }
+
+    // 4. What is removed.
+    let mut removal = Removal::default();
+    let mut whole_changes: BTreeSet<String> = BTreeSet::new();
+    let mut store_items: Vec<&TombstoneEvent> = Vec::new();
+    for act in &acts {
+        for e in act.in_force() {
+            match e.item.kind {
+                HiddenItemKind::PageRevision => {
+                    let block = e.item.id.as_str();
+                    if !whole.blocks.contains_key(block) {
+                        p.refusals.push(Refusal::NotInHistory {
+                            act: act.id.as_str().to_owned(),
+                            block: block.to_owned(),
+                        });
+                        continue;
+                    }
+                    if e.parts.content {
+                        match &e.item.reference {
+                            Some(path) => removal.add_content(block, path),
+                            None => {
+                                whole_changes.insert(block.to_owned());
+                            }
+                        }
+                    }
+                    if e.parts.summary {
+                        removal.summary.insert(block.to_owned());
+                    }
+                    if e.parts.author {
+                        removal.author.insert(block.to_owned());
+                    }
+                }
+                _ => store_items.push(e),
+            }
+        }
+    }
+    for block in &whole_changes {
+        if let Some(b) = whole.blocks.get(block) {
+            for path in b.written() {
+                removal.add_content(block, path);
+            }
+        }
+    }
+    // A path the change did not write is not a removal of anything.
+    removal.content.retain(|(b, p)| {
+        whole
+            .blocks
+            .get(b)
+            .is_some_and(|block| block.written().contains(&p.as_str()))
+    });
+
+    // 5. The removed text: what each removed revision added, by line number.
+    let mut texts: Vec<RemovedText> = Vec::new();
+    for (block, path) in &removal.content {
+        let Some(b) = whole.blocks.get(block) else {
+            continue;
+        };
+        let of = place_of(&whole, block);
+        let bytes = match p.file(block, path) {
+            File::Bytes(b) => b,
+            File::Missing => continue,
+            File::Unchecked => {
+                p.refusals.push(Refusal::Unchecked {
+                    place: of,
+                    why: "the removed revision could not be read",
+                });
+                continue;
+            }
+        };
+        let what = match text_of(&bytes) {
+            Some(text) => {
+                let from = b
+                    .ops
+                    .iter()
+                    .find_map(|op| match op {
+                        super::history::Op::Rename { from, to } if to == path => {
+                            Some(from.as_str())
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or(path);
+                let parent = b
+                    .parent
+                    .as_deref()
+                    .and_then(|parent| match p.file(parent, from) {
+                        File::Bytes(old) => String::from_utf8(old).ok(),
+                        _ => None,
+                    });
+                Removed::Text(RemovedLines::added(text, parent.as_deref()))
+            }
+            None => Removed::File(digest_of(&bytes)),
+        };
+        facts.push(format!(
+            "removed {block} {} {}",
+            digest_of(path.as_bytes()),
+            match &what {
+                Removed::Text(t) => format!("lines {}", t.count()),
+                Removed::File(d) => format!("file {d}"),
+            }
+        ));
+        texts.push(RemovedText { of, what });
+    }
+
+    // What the store's items said: a comment's body, a revision's pages. They are removed text like a page's, and a page that holds
+    // it holds it.
+    let cells = inputs.removals.text_cells(wiki)?;
+    for e in &store_items {
+        if !e.parts.content {
+            continue;
+        }
+        let (table, key): (&str, Vec<String>) = match e.item.kind {
+            HiddenItemKind::ProposalComment => ("proposal_comments", vec![e.item.id.clone()]),
+            HiddenItemKind::ClaimComment => ("claim_comments", vec![e.item.id.clone()]),
+            HiddenItemKind::ProposalRevision => (
+                "proposal_revisions",
+                vec![
+                    e.item.id.clone(),
+                    e.item.reference.clone().unwrap_or_default(),
+                ],
+            ),
+            HiddenItemKind::PageRevision => continue,
+        };
+        for cell in cells.iter().filter(|c| c.table == table && c.key == key) {
+            for t in &cell.texts {
+                facts.push(format!(
+                    "removed {table} {} {}",
+                    key.join("/"),
+                    digest_of(t.as_bytes())
+                ));
+                texts.push(RemovedText {
+                    of: Place {
+                        block: format!("{}:{}", e.item.kind.as_str(), e.item.id),
+                        view: String::new(),
+                        number: 0,
+                    },
+                    what: Removed::Text(RemovedLines::added(t, None)),
+                });
+            }
+        }
+    }
+
+    // The strings: a removed summary and the names a change with a removed author carries, folded.
+    let mut needles: Vec<(&'static str, Place, String)> = Vec::new();
+    for block in &removal.summary {
+        if let Some(m) = messages.get(block) {
+            let s = fold(m.summary().as_str());
+            if !s.is_empty() {
+                needles.push(("summary", place_of(&whole, block), s));
+            }
+        }
+    }
+    for block in &removal.author {
+        if let Some(m) = messages.get(block) {
+            for name in names_of(m) {
+                needles.push(("name", place_of(&whole, block), name));
+            }
+        }
+    }
+
+    // 6. Every revision of every path in every view, measured; and every message.
+    let tip_of = tips(&whole);
+    let open_views: BTreeSet<&str> = whole
+        .views
+        .iter()
+        .filter(|v| !v.closed)
+        .map(|v| v.name.as_str())
+        .collect();
+    let mut digests = Digests::new();
+    let mut checked_bad: BTreeSet<String> = BTreeSet::new();
+    let mut holders: Vec<Holder> = Vec::new();
+    let mut partial: BTreeMap<(String, String, bool), BTreeSet<u32>> = BTreeMap::new();
+    for id in order(&whole) {
+        let Some(block) = whole.blocks.get(&id) else {
+            continue;
+        };
+        let here = place_of(&whole, &id);
+        // The message, as a string place.
+        if let Some(raw) = block.messages.first() {
+            for (what, of, needle) in &needles {
+                if of.block != id && has_folded(raw, needle) {
+                    // A rollback made before H-7 quotes the summary it undid: the rebuild takes that out with the summary.
+                    let quoted = *what == "summary"
+                        && messages.get(&id).is_some_and(|m| {
+                            crate::read::quoted_summary(m.summary().as_str(), needle)
+                        });
+                    if !quoted {
+                        p.strings.push(StringHit {
+                            what,
+                            of: of.clone(),
+                            at: StringPlace::Message(here.clone()),
+                        });
+                    }
+                }
+            }
+        }
+        for path in block.written() {
+            if path == NO_EFFECT_PATH || removal.removes(&id, path) {
+                continue;
+            }
+            let bytes = match p.file(&id, path) {
+                File::Bytes(b) => b,
+                File::Missing => {
+                    digests.insert((id.clone(), path.to_owned()), None);
+                    continue;
+                }
+                File::Unchecked => {
+                    if checked_bad.insert(id.clone()) {
+                        p.refusals.push(Refusal::Unchecked {
+                            place: here.clone(),
+                            why: "a revision that cannot be read or is too large",
+                        });
+                    }
+                    continue;
+                }
+            };
+            let digest = digest_of(&bytes);
+            digests.insert((id.clone(), path.to_owned()), Some(digest.clone()));
+            let text = text_of(&bytes);
+            let probe = text.map(Probe::new);
+            for removed in &texts {
+                let found = match (&removed.what, &probe) {
+                    (Removed::Text(lines), Some(probe)) => probe.compare(lines),
+                    (Removed::File(d), _) if *d == digest => super::measure::Found {
+                        holds: true,
+                        present: 1,
+                        shared: Vec::new(),
+                        near: Vec::new(),
+                    },
+                    _ => continue,
+                };
+                if found.holds {
+                    holders.push(Holder {
+                        removed: removed.of.clone(),
+                        holder: here.clone(),
+                        hidden_by: None,
+                        at_open_tip: tip_of
+                            .get(&(id.clone(), path.to_owned()))
+                            .is_some_and(|v| v.iter().any(|v| open_views.contains(v.as_str()))),
+                    });
+                } else if found.is_any() {
+                    if !found.shared.is_empty() {
+                        partial
+                            .entry((removed.of.block.clone(), id.clone(), false))
+                            .or_default()
+                            .extend(found.shared.iter().copied());
+                    }
+                    if !found.near.is_empty() {
+                        partial
+                            .entry((removed.of.block.clone(), id.clone(), true))
+                            .or_default()
+                            .extend(found.near.iter().copied());
+                    }
+                }
+            }
+            // The strings, in a page at a view's tip.
+            if let (Some(text), true) = (text, tip_of.contains_key(&(id.clone(), path.to_owned())))
+            {
+                for (what, of, needle) in &needles {
+                    if has_folded(text, needle) {
+                        p.strings.push(StringHit {
+                            what,
+                            of: of.clone(),
+                            at: StringPlace::Tip(here.clone()),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    // A holder hidden by an act this run does not name says so.
+    for mut h in holders {
+        let events = inputs.gov.tombstone_events_of_id(
+            wiki,
+            HiddenItemKind::PageRevision,
+            &h.holder.block,
+        )?;
+        let ended: BTreeSet<&str> = events
+            .iter()
+            .filter_map(|e| e.of_event.as_ref().map(|i| i.as_str()))
+            .collect();
+        h.hidden_by = events
+            .iter()
+            .find(|e| {
+                e.act == inklkunn_store::TombstoneAct::Hide
+                    && e.parts.content
+                    && !ended.contains(e.id.as_str())
+                    && !acts.iter().any(|a| a.id == e.act_id)
+            })
+            .map(|e| e.act_id.as_str().to_owned());
+        p.refusals.push(Refusal::Holder(h));
+    }
+    for ((removed, holder, near), lines) in partial {
+        p.partial.push(Partial {
+            removed: place_of(&whole, &removed),
+            holder: place_of(&whole, &holder),
+            lines: lines.into_iter().collect(),
+            near,
+        });
+    }
+
+    // 7. The store's free text, measured the same way.
+    store_measure(&mut p, &cells, &store_items, &texts, &needles, &mut facts)?;
+
+    // 8. The rebuild's shape.
+    let touches_history =
+        !removal.content.is_empty() || !removal.summary.is_empty() || !removal.author.is_empty();
+    let rebuild = touches_history.then(|| {
+        let changes = rebuilt(&whole, &removal, &digests);
+        let no_effect: Vec<Place> = changes
+            .iter()
+            .filter(|c| c.no_effect)
+            .map(|c| place_of(&whole, &c.old))
+            .collect();
+        let n = u64::try_from(changes.len()).unwrap_or(u64::MAX);
+        // About 0.3 s a change, 0.04 s a change per 1,000 blocks, and one `verify` (about 2 s for 10,000 blocks), with a second's
+        // work besides (RFC 013 D-3; handoff M0-6).
+        let seconds = n.saturating_mul(3) / 10 + n.saturating_mul(n) * 4 / 100_000 + n / 5_000 + 1;
+        RebuildPlan {
+            changes: changes.len(),
+            no_effect,
+            views: whole
+                .views
+                .iter()
+                .map(|v| ViewPlan {
+                    name: v.name.clone(),
+                    closed: v.closed,
+                    current: v.current,
+                    changes: v.blocks.len(),
+                })
+                .collect(),
+            proposals_touched: accepted.len(),
+            seconds,
+            bytes: dir_bytes(inputs.repo),
+        }
+    });
+    if let Some(r) = &rebuild {
+        facts.push(format!(
+            "rebuild changes {} no-effect {}",
+            r.changes,
+            r.no_effect
+                .iter()
+                .map(|p| p.block.as_str())
+                .collect::<Vec<_>>()
+                .join(",")
+        ));
+    }
+    Ok(finish(inputs, act_plans, p, rebuild, facts))
+}
+
+/// The store's cells, measured against the removed texts and the strings.
+fn store_measure(
+    p: &mut Planner<'_>,
+    cells: &[inklkunn_store::TextCell],
+    items: &[&TombstoneEvent],
+    texts: &[RemovedText],
+    needles: &[(&'static str, Place, String)],
+    facts: &mut Vec<String>,
+) -> Result<(), PlanError> {
+    // The items' own cells are the removal, not what it measures.
+    let own = |table: &str, key: &[String]| -> bool {
+        items.iter().any(|e| match (e.item.kind, table) {
+            (HiddenItemKind::ProposalComment, "proposal_comments")
+            | (HiddenItemKind::ClaimComment, "claim_comments") => key == [e.item.id.clone()],
+            (HiddenItemKind::ProposalRevision, "proposal_revisions") => {
+                key == [
+                    e.item.id.clone(),
+                    e.item.reference.clone().unwrap_or_default(),
+                ]
+            }
+            _ => false,
+        })
+    };
+    let removed: Vec<(&Place, &RemovedLines)> = texts
+        .iter()
+        .filter_map(|t| match &t.what {
+            Removed::Text(l) => Some((&t.of, l)),
+            Removed::File(_) => None,
+        })
+        .collect();
+    let open = |proposal: &Option<String>| -> Result<bool, PlanError> {
+        let Some(id) = proposal.as_deref().and_then(ProposalId::parse) else {
+            return Ok(false);
+        };
+        Ok(matches!(
+            p.inputs.proposals.proposal(&id, None)?.map(|r| r.state),
+            Some(ProposalState::HeldForReview | ProposalState::NeedsRevision)
+        ))
+    };
+    for cell in cells {
+        if own(cell.table, &cell.key) {
+            continue;
+        }
+        let is_draft = cell.table == "proposal_drafts";
+        let open_proposal = !is_draft && open(&cell.proposal)?;
+        let mut lines: BTreeSet<u32> = BTreeSet::new();
+        let mut holds = false;
+        let mut any = false;
+        let mut refused: BTreeSet<String> = BTreeSet::new();
+        for text in &cell.texts {
+            let probe = Probe::new(text);
+            for (of, r) in &removed {
+                let found = probe.compare(r);
+                if found.holds {
+                    holds = true;
+                    if open_proposal {
+                        refused.insert(of.block.clone());
+                    }
+                }
+                if found.is_any() {
+                    any = true;
+                    lines.extend(found.shared.iter().chain(&found.near).copied());
+                }
+            }
+            for (what, of, needle) in needles {
+                if has_folded(text, needle) {
+                    p.strings.push(StringHit {
+                        what,
+                        of: of.clone(),
+                        at: StringPlace::Cell {
+                            table: cell.table,
+                            column: cell.column,
+                            key: cell.key.clone(),
+                        },
+                    });
+                    any = true;
+                    if !open_proposal {
+                        holds = true;
+                    }
+                }
+            }
+        }
+        for removed in refused {
+            p.refusals.push(Refusal::OpenProposal {
+                proposal: cell.proposal.clone().unwrap_or_default(),
+                removed,
+            });
+        }
+        if any {
+            let redacted = holds && !open_proposal;
+            facts.push(format!(
+                "cell {} {} {} {} {redacted}",
+                cell.table,
+                cell.column,
+                cell.key.join("/"),
+                digest_of(cell.texts.join("\u{1f}").as_bytes())
+            ));
+            p.cells.insert(
+                (cell.table, cell.column, cell.key.clone()),
+                CellHit {
+                    table: cell.table,
+                    column: cell.column,
+                    key: cell.key.clone(),
+                    redacted,
+                    lines: lines.into_iter().collect(),
+                },
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The bytes of the files under a directory.
+fn dir_bytes(dir: &Path) -> u64 {
+    let mut total = 0_u64;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let Ok(t) = e.file_type() else { continue };
+            if t.is_dir() {
+                stack.push(e.path());
+            } else if let Ok(m) = e.metadata() {
+                total = total.saturating_add(m.len());
+            }
+        }
+    }
+    total
+}
+
+/// Put the plan together: the order of every list is fixed, so the digest is a function of the facts.
+fn finish(
+    inputs: &PlanInputs<'_>,
+    acts: Vec<ActPlan>,
+    mut p: Planner<'_>,
+    rebuild: Option<RebuildPlan>,
+    mut facts: Vec<String>,
+) -> Plan {
+    p.refusals.sort_by_key(|r| format!("{r:?}"));
+    p.refusals.dedup();
+    p.strings.sort_by_key(|s| format!("{s:?}"));
+    p.strings.dedup();
+    p.partial.sort_by_key(|s| format!("{s:?}"));
+    for r in &p.refusals {
+        facts.push(format!("refusal {r:?}"));
+    }
+    for s in &p.partial {
+        facts.push(format!("partial {s:?}"));
+    }
+    for s in &p.strings {
+        facts.push(format!("string {s:?}"));
+    }
+    Plan {
+        wiki: inputs.wiki.id.clone(),
+        acts,
+        refusals: p.refusals,
+        partial: p.partial,
+        strings: p.strings,
+        cells: p.cells.into_values().collect(),
+        rebuild,
+        format: inputs.repository_format,
+        prikk: inputs.prikk.clone(),
+        facts,
+    }
+}

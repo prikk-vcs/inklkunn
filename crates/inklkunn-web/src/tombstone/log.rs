@@ -53,6 +53,8 @@ struct RowView {
     /// restoring that an appeal's overturn made: that it was.
     appeal: Option<String>,
     note: Option<String>,
+    /// The act's id, for those who moderate (RFC 013 D-1): the operator's `--act` takes it.
+    act: Option<String>,
     restore: Option<Restore>,
 }
 
@@ -174,6 +176,8 @@ fn row_view(t: T, slug: &str, row: &LogRow, may_restore: bool) -> RowView {
             .note
             .as_ref()
             .map(|n| t.msg(Key::LogNote).with("note", n).text()),
+        act: (may_restore && row.act == TombstoneAct::Hide)
+            .then(|| t.msg(Key::LogActId).with("act", &row.act_id).text()),
         restore: (may_restore && row.act == TombstoneAct::Hide && row.in_force).then(|| Restore {
             action: paths::unhide(slug),
             field: fields::HIDE,

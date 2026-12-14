@@ -1791,6 +1791,7 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `log.restored` | the head of a row of the log for a restoring; `{item}` is what was restored | "Restored: {item}" | "元に戻した項目: {item}" |
 | `log.declined` | in a row of the log: the hiding also declined a proposal | "The proposal was declined in the same act." | "同じ操作で、提案も見送られました。" |
 | `log.note` | in a row of the log, for those who moderate; `{note}` is the moderator's note | "Note: {note}" | "メモ: {note}" |
+| `log.act_id` | in a row of the log for a hiding, for those who moderate: the act's id, which the operator's `inklkunn wiki remove --act` takes (RFC 013 D-1); `{act}` is an opaque id | "Act: {act}" | "操作ID: {act}" |
 | `log.older` | the link to older rows of the log | "Older entries" | "さらに前の記録" |
 | `title.moderation_show` | the title of the page that shows hidden content | "Hidden content · {wiki} · {product}" | "非表示の内容 · {wiki} · {product}" |
 | `show.heading` | the heading of that page | "Hidden content" | "非表示の内容" |

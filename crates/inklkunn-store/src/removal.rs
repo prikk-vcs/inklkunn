@@ -106,8 +106,49 @@ pub fn message_digest(message: &str) -> String {
         .collect()
 }
 
+/// One cell of the store that holds text a person wrote, or a copy of one (RFC 013 D-2): what the plan searches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextCell {
+    /// The table, one of [`TEXT_COLUMNS`] or [`CONTENT_COLUMNS`].
+    pub table: &'static str,
+    /// The column.
+    pub column: &'static str,
+    /// The row's primary key, in the key's column order (as a [`Redaction`] names it).
+    pub key: Vec<String>,
+    /// The proposal the row belongs to (its own id for a row of `proposals`); `None` for a row of no proposal.
+    pub proposal: Option<String>,
+    /// The strings in the cell: the text itself, or for a column that holds JSON every string the JSON holds (a content's
+    /// files' texts, a summary, an anchor's quote), so that a quotation mark or a line feed in a text is read as what the
+    /// person wrote.
+    pub texts: Vec<String>,
+}
+
+/// A rebuild act as the store has it: the record, the furthest phase it reached and how it ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RebuildEntry {
+    /// The record.
+    pub act: RebuildAct,
+    /// The last phase recorded, if any (RFC 013 D-11).
+    pub phase: Option<u8>,
+    /// How it ended, and when.
+    pub end: Option<(RebuildEnd, i64)>,
+}
+
 /// What a reader of a wiki asks of its removals.
 pub trait RemovalStore: Send + Sync {
+    /// Every cell of the wiki that holds free text ([`TEXT_COLUMNS`] and [`CONTENT_COLUMNS`]), with the strings in it. A store
+    /// that has none of version 20's tables answers for the tables it has.
+    fn text_cells(&self, wiki: &WikiId) -> Result<Vec<TextCell>> {
+        let _ = wiki;
+        Ok(Vec::new())
+    }
+
+    /// The wiki's rebuild acts, oldest first, each with its phase and end; none for a store that never had a removal.
+    fn rebuild_acts_of(&self, wiki: &WikiId) -> Result<Vec<RebuildEntry>> {
+        let _ = wiki;
+        Ok(Vec::new())
+    }
+
     /// For each of `blocks` (their ids now) of `wiki` that **lost every effect** in a removal, **the earliest** removal's
     /// time (its phase 3): a change that had nothing left to write when the history was rebuilt (RFC 013 D-4). A block that
     /// did something, or that no removal rebuilt, is not in the answer.

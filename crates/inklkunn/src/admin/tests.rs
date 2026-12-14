@@ -228,7 +228,7 @@ fn the_binary_never_enables_the_bootstrap_signer_or_a_test_knob() {
 
 // ---- the commands against a real prikk, a real key store and a real SQLite store, in this process ----
 
-mod world {
+pub(crate) mod world {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
 
     use std::collections::HashMap;

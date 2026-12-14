@@ -477,7 +477,7 @@ impl Trail<'_> {
     }
 }
 
-fn wiki_resource(record: &WikiRecord) -> String {
+pub(crate) fn wiki_resource(record: &WikiRecord) -> String {
     format!("wiki:{}", record.id)
 }
 
@@ -487,13 +487,13 @@ fn admission() -> Admission {
 }
 
 /// What a command needs once the settings are read: the sandbox, the layout and the driver.
-struct Env {
-    sandbox: Sandbox,
-    layout: RootLayout,
-    storage: PrikkCli,
+pub(crate) struct Env {
+    pub(crate) sandbox: Sandbox,
+    pub(crate) layout: RootLayout,
+    pub(crate) storage: PrikkCli,
 }
 
-fn environment(settings: &Settings, err: &mut dyn Write) -> Result<Env, String> {
+pub(crate) fn environment(settings: &Settings, err: &mut dyn Write) -> Result<Env, String> {
     let sandbox = settings.sandbox().map_err(|e| e.to_string())?;
     if settings.dev_unconfined {
         let _ = writeln!(err, "{UNCONFINED_BANNER}");
@@ -522,7 +522,7 @@ fn signer_config(settings: &Settings, env: &Env) -> SignerConfig {
     )
 }
 
-fn existing_store(settings: &Settings) -> Result<SqliteStore, String> {
+pub(crate) fn existing_store(settings: &Settings) -> Result<SqliteStore, String> {
     let path = settings.store_path();
     if !path.is_file() {
         return Err(format!(
@@ -2259,7 +2259,7 @@ pub(crate) fn start_up(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 mod bundle_tests;

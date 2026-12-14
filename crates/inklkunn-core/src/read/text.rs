@@ -77,7 +77,7 @@ pub(super) enum FileAt {
 /// every version it admits: `path P does not exist at REF` (0.54.0 – 0.58.0), the refusal `path-not-found` where it reports one (0.57.0
 /// and later, under `--format json`), and the test double's `path P not found`. A refusal that is none of them (an unknown block, a
 /// bound, a damaged store) says nothing of the file.
-pub(super) fn is_no_such_path(e: &StorageError, path: &str) -> bool {
+pub(crate) fn is_no_such_path(e: &StorageError, path: &str) -> bool {
     let StorageError::Refused {
         kind,
         reason: None,

@@ -1,0 +1,222 @@
+//! What a plan holds: the refusals, the lists, the counts. **Ids, counts, categories, dates and line numbers only**: no value of
+//! this module is a content, a path or a name.
+
+use inklkunn_store::{HiddenItemKind, HiddenParts, ReasonCategory, WikiId};
+
+/// A change as the plan names it: where it is and its number there (kept by the rebuild).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Place {
+    /// The change's block id now.
+    pub block: String,
+    /// A view that holds it (the first, by name).
+    pub view: String,
+    /// Its number in that view.
+    pub number: u64,
+}
+
+/// A later (or earlier) revision that holds the removed text: it refuses the run unless hidden by an act the run names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Holder {
+    /// The removed change whose text it holds.
+    pub removed: Place,
+    /// The revision that holds it.
+    pub holder: Place,
+    /// The act that hides the holder, when another act than those named does.
+    pub hidden_by: Option<String>,
+    /// The holder is the tip of a page in an open view: it cannot be hidden until a proposal changes the tip (RFC 006 D-8).
+    pub at_open_tip: bool,
+}
+
+/// Why a plan refuses, each with the way forward. **The sentence names an id, a number or a category, never a text.**
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// An act id the wiki's moderation log does not have.
+    NoSuchAct(String),
+    /// An act that no longer stands.
+    NotInForce(String),
+    /// An act with an appeal open on one of its hides.
+    OpenAppeal(String),
+    /// The repository holds history received from another wiki (`remotes/…`).
+    Received(String),
+    /// A hidden change that is in no view.
+    NotInHistory {
+        /// The act.
+        act: String,
+        /// The change.
+        block: String,
+    },
+    /// A block whose message the strict parser refuses.
+    UnreadableMessage(String),
+    /// A block no record of this service explains.
+    NotSealedHere(String),
+    /// The history cannot be read whole.
+    HistoryUnreadable(String),
+    /// The wiki is flagged for recovery.
+    Flagged,
+    /// A key retirement is unfinished.
+    UnfinishedRetirement,
+    /// A removal of this wiki is unfinished (its act id).
+    UnfinishedRemoval(String),
+    /// The repository format this prikk makes is not the repository's.
+    Format {
+        /// The repository's format.
+        old: u64,
+        /// The format the running prikk makes.
+        made: u64,
+    },
+    /// A revision holds the removed text.
+    Holder(Holder),
+    /// A revision that cannot be traced or checked: the claim cannot rest on an unchecked place.
+    Unchecked {
+        /// The change.
+        place: Place,
+        /// In a few fixed words.
+        why: &'static str,
+    },
+    /// An open proposal holds the removed text.
+    OpenProposal {
+        /// The proposal.
+        proposal: String,
+        /// The removed change or item whose text it holds.
+        removed: String,
+    },
+}
+
+/// Where a string was found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StringPlace {
+    /// The message of a change.
+    Message(Place),
+    /// A page at a view's tip.
+    Tip(Place),
+    /// A cell of the store.
+    Cell {
+        /// The table.
+        table: &'static str,
+        /// The column.
+        column: &'static str,
+        /// The row's key.
+        key: Vec<String>,
+    },
+}
+
+/// A removed summary or name found as a string.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StringHit {
+    /// `summary` or `name`.
+    pub what: &'static str,
+    /// The removed change it is of.
+    pub of: Place,
+    /// Where it was found.
+    pub at: StringPlace,
+}
+
+/// A change that holds part of a removed text, listed for the operator to judge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Partial {
+    /// The removed change.
+    pub removed: Place,
+    /// The change that holds a part of it.
+    pub holder: Place,
+    /// The numbers of the lines, in the removed revision, that it holds whole (`near` false) or a run of words of (`near`).
+    pub lines: Vec<u32>,
+    /// A run of words, not the whole line.
+    pub near: bool,
+}
+
+/// A cell of the store that holds removed text, and what the run does with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CellHit {
+    /// The table.
+    pub table: &'static str,
+    /// The column.
+    pub column: &'static str,
+    /// The row's key.
+    pub key: Vec<String>,
+    /// The run redacts it (a holder in a closed proposal, a draft or any row that is no proposal's, or a string); otherwise it is
+    /// listed only (a part of the removed text, or a string in an open proposal's words).
+    pub redacted: bool,
+    /// The removed line numbers it holds, when it holds lines.
+    pub lines: Vec<u32>,
+}
+
+/// One act of the plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActPlan {
+    /// The act's id.
+    pub act: String,
+    /// What kind of item.
+    pub kind: HiddenItemKind,
+    /// The item's id.
+    pub item: String,
+    /// The parts removed.
+    pub parts: HiddenParts,
+    /// Why it was hidden.
+    pub category: ReasonCategory,
+    /// When (Unix seconds).
+    pub at: i64,
+    /// How many standing hides it has.
+    pub hides: usize,
+}
+
+/// A view the rebuild will make again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ViewPlan {
+    /// The view.
+    pub name: String,
+    /// It is closed and will be closed again, after its own replay and every `branch create` from it.
+    pub closed: bool,
+    /// It is the repository's current branch.
+    pub current: bool,
+    /// Its changes.
+    pub changes: usize,
+}
+
+/// What the rebuild would do.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RebuildPlan {
+    /// How many changes are rebuilt (every one: each gets a new id).
+    pub changes: usize,
+    /// The changes the removal leaves with no effect, by place.
+    pub no_effect: Vec<Place>,
+    /// The views.
+    pub views: Vec<ViewPlan>,
+    /// Proposals, claims and permalinks whose ids move: the store rows that name a block.
+    pub proposals_touched: usize,
+    /// About how many seconds the wiki takes no changes.
+    pub seconds: u64,
+    /// The size of the repository now, in bytes: what the new one needs beside it.
+    pub bytes: u64,
+}
+
+/// The plan of a removal: what it refuses, what it lists, what it would do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    /// The wiki.
+    pub wiki: WikiId,
+    /// The acts named, in the order named.
+    pub acts: Vec<ActPlan>,
+    /// Everything that refuses the run, each with its way forward.
+    pub refusals: Vec<Refusal>,
+    /// Changes (and cells) that hold part of the removed text.
+    pub partial: Vec<Partial>,
+    /// The removed summaries and names found as strings.
+    pub strings: Vec<StringHit>,
+    /// The store's cells that hold removed text.
+    pub cells: Vec<CellHit>,
+    /// The rebuild, when a change is rebuilt at all; a removal of the store's items alone rebuilds nothing and changes no id.
+    pub rebuild: Option<RebuildPlan>,
+    /// The repository's format and the prikk that builds the new one.
+    pub format: Option<u64>,
+    /// The prikk's version.
+    pub prikk: String,
+    /// Every fact the digest covers, in a fixed order.
+    pub facts: Vec<String>,
+}
+
+impl Plan {
+    /// May the run go ahead on this plan? Nothing refuses it.
+    pub fn is_runnable(&self) -> bool {
+        self.refusals.is_empty() && !self.acts.is_empty()
+    }
+}

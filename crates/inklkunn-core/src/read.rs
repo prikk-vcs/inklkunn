@@ -75,6 +75,7 @@ mod sanitize;
 pub mod scratch;
 mod search;
 mod text;
+pub(crate) use text::is_no_such_path;
 mod tip;
 mod tipcheck;
 mod why;

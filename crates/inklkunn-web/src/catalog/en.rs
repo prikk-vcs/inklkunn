@@ -4131,6 +4131,7 @@ pub const CATALOG: &[Entry] = &[
     msg("log.restored", "Restored: {item}"),
     msg("log.declined", "The proposal was declined in the same act."),
     msg("log.note", "Note: {note}"),
+    msg("log.act_id", "Act: {act}"),
     msg("log.older", "Older entries"),
     msg(
         "title.moderation_show",

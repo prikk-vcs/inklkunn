@@ -20,6 +20,8 @@ mod keys;
 mod hardening;
 // Outbound HTTPS for OpenID Connect (handoff 002 C8): the provider `serve` builds when one is configured.
 mod outbound;
+// Permanent removal of what moderation hid, and account deletion (RFC 013).
+mod remove;
 mod restore;
 mod serve;
 // `inklkunn status` and the status file the running server writes (RFC 012 D-6, D-8).

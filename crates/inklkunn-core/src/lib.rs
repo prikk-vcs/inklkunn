@@ -65,6 +65,7 @@ pub mod protection;
 pub mod read;
 pub mod reconcile;
 pub mod recovery;
+pub mod removal;
 pub mod routes;
 pub mod tombstone;
 pub mod views;

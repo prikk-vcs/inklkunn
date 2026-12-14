@@ -26,8 +26,6 @@ mod removal;
 mod review;
 mod view_acts;
 
-pub use removal::RebuildEntry;
-
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 

@@ -15,7 +15,8 @@ use super::{
 };
 use crate::removal::{
     AccountDeletion, BLOCK_COLUMNS, CONTENT_COLUMNS, CleanUp, DIGEST_COLUMNS, RebuildAct,
-    RebuildBlock, RebuildEnd, RebuildState, Rewrite, TEXT_COLUMNS, message_digest,
+    RebuildBlock, RebuildEnd, RebuildEntry, RebuildState, Rewrite, TEXT_COLUMNS, TextCell,
+    message_digest,
 };
 use crate::{
     AccountId, Anchor, OverlapText, RemovalStore, Result, RevisionContent, StoreError, WikiId,
@@ -23,17 +24,6 @@ use crate::{
 
 /// How long one try of the closing checkpoint may hold the write lock while it waits for readers.
 const CHECKPOINT_TRY: Duration = Duration::from_millis(100);
-
-/// A rebuild act as the store has it: the record, the furthest phase it reached and how it ended.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RebuildEntry {
-    /// The record.
-    pub act: RebuildAct,
-    /// The last phase recorded, if any (RFC 013 D-11).
-    pub phase: Option<u8>,
-    /// How it ended, and when.
-    pub end: Option<(RebuildEnd, i64)>,
-}
 
 /// The table's primary key, in order: how a rewritten row is named in the record, and how a redaction names it.
 fn key_columns(table: &str) -> &'static [&'static str] {
@@ -1176,7 +1166,106 @@ impl SqliteStore {
     }
 }
 
+/// The expression that names the proposal a row of `table` belongs to, when it belongs to one.
+fn proposal_of(table: &str) -> Option<&'static str> {
+    match table {
+        "proposals" => Some("id"),
+        "proposal_comments"
+        | "proposal_decisions"
+        | "proposal_drafts"
+        | "proposal_overlaps"
+        | "proposal_revisions"
+        | "proposal_rollbacks"
+        | "proposal_transitions" => Some("proposal_id"),
+        _ => None,
+    }
+}
+
+/// Every string a JSON value holds (its keys are the schema's, never a person's).
+fn strings_of(value: &serde_json::Value, out: &mut Vec<String>) {
+    match value {
+        serde_json::Value::String(s) => out.push(s.clone()),
+        serde_json::Value::Array(items) => items.iter().for_each(|v| strings_of(v, out)),
+        serde_json::Value::Object(map) => map.values().for_each(|v| strings_of(v, out)),
+        _ => {}
+    }
+}
+
+/// The strings a cell holds: for a JSON column, those the JSON holds; for any other, the text.
+fn cell_texts(table: &str, column: &str, text: String) -> Vec<String> {
+    // A content holds its pages' texts, and a base, paths and flags that are no one's words.
+    if CONTENT_COLUMNS.contains(&(table, column))
+        && let Ok(content) = serde_json::from_str::<RevisionContent>(&text)
+    {
+        return content.files.into_iter().filter_map(|f| f.text).collect();
+    }
+    let json = CONTENT_COLUMNS.contains(&(table, column))
+        || matches!(
+            (table, column),
+            ("proposals", "sources")
+                | ("proposal_comments", "anchor")
+                | ("proposal_overlaps", "texts")
+        );
+    if json && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+        let mut out = Vec::new();
+        strings_of(&value, &mut out);
+        return out;
+    }
+    vec![text]
+}
+
 impl RemovalStore for SqliteStore {
+    fn rebuild_acts_of(&self, wiki: &WikiId) -> Result<Vec<RebuildEntry>> {
+        self.rebuild_acts(wiki)
+    }
+
+    fn text_cells(&self, wiki: &WikiId) -> Result<Vec<TextCell>> {
+        self.with(|conn| {
+            let mut cells = Vec::new();
+            for (table, column) in TEXT_COLUMNS.iter().chain(CONTENT_COLUMNS) {
+                if !has(conn, table)? {
+                    continue;
+                }
+                let keys = key_columns(table);
+                let proposal = proposal_of(table).unwrap_or("NULL");
+                let sql = format!(
+                    "SELECT {}, {column}, {proposal} FROM {table} WHERE {} ORDER BY {}",
+                    keys.join(", "),
+                    scope(table),
+                    keys.join(", ")
+                );
+                let mut statement = conn.prepare(&sql).map_err(backend)?;
+                let rows = statement
+                    .query_map(params![wiki.as_str()], |r| {
+                        let mut key = Vec::with_capacity(keys.len());
+                        for at in 0..keys.len() {
+                            key.push(r.get::<_, rusqlite::types::Value>(at).map(|v| match v {
+                                rusqlite::types::Value::Integer(n) => n.to_string(),
+                                rusqlite::types::Value::Text(t) => t,
+                                _ => String::new(),
+                            })?);
+                        }
+                        let text: Option<String> = r.get(keys.len())?;
+                        let proposal: Option<String> = r.get(keys.len() + 1)?;
+                        Ok((key, text, proposal))
+                    })
+                    .map_err(backend)?;
+                for row in rows {
+                    let (key, text, proposal) = row.map_err(backend)?;
+                    let Some(text) = text else { continue };
+                    cells.push(TextCell {
+                        table,
+                        column,
+                        key,
+                        proposal,
+                        texts: cell_texts(table, column, text),
+                    });
+                }
+            }
+            Ok(cells)
+        })
+    }
+
     fn no_effect_since(&self, wiki: &WikiId, blocks: &[String]) -> Result<BTreeMap<String, i64>> {
         self.with(|conn| {
             if !has(conn, "block_moves")? {
