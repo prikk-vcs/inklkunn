@@ -31,6 +31,8 @@ pub const MAX_FILE: u64 = 256 << 20;
 
 /// What the plan reads from.
 pub struct PlanInputs<'a> {
+    /// The rebuild act of this very run, when the plan is read again by it (its own unfinished act does not refuse it).
+    pub own_act: Option<&'a str>,
     /// The wiki.
     pub wiki: &'a WikiRecord,
     /// Its repository.
@@ -297,7 +299,7 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
         p.refusals.push(Refusal::UnfinishedRetirement);
     }
     for entry in inputs.removals.rebuild_acts_of(wiki)? {
-        if entry.end.is_none() {
+        if entry.end.is_none() && inputs.own_act != Some(entry.act.id.as_str()) {
             p.refusals.push(Refusal::UnfinishedRemoval(entry.act.id));
         }
     }

@@ -88,6 +88,15 @@ impl WriteLeases {
         self.acquire_labelled(wiki, Some(flock::BACKUP_LABEL))
     }
 
+    /// [`WriteLeases::try_acquire`] for **a permanent removal** (RFC 013 D-11): the same lock, held for the whole run, its record
+    /// saying so ([`flock::REMOVAL_LABEL`]).
+    pub fn try_acquire_for_removal(
+        self: &Arc<Self>,
+        wiki: &WikiId,
+    ) -> Result<WriteLease, LeaseRefusal> {
+        self.acquire_labelled(wiki, Some(flock::REMOVAL_LABEL))
+    }
+
     fn acquire_labelled(
         self: &Arc<Self>,
         wiki: &WikiId,

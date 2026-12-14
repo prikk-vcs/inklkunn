@@ -334,6 +334,48 @@ pub fn act_blocks(
     Ok(out)
 }
 
+/// Every old state id with the new one: each view's log, entry by entry, against the new view's. A view whose log the new
+/// repository does not repeat entry for entry (or at the block the old one stood at) cannot be mapped, and the run stops before the
+/// swap (RFC 013 D-4, RM-G3).
+///
+/// `blocks` are the old blocks with the new ones; `built` are the new views, each newest first.
+///
+/// # Errors
+/// [`BuildError::Views`] naming the view.
+pub fn state_map(
+    whole: &Whole,
+    blocks: &[(String, String)],
+    built: &[(String, Vec<(String, String)>)],
+) -> Result<Vec<(String, String)>, BuildError> {
+    let moved: BTreeMap<&str, &str> = blocks.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let mut out = Vec::new();
+    for view in &whole.views {
+        let new = built
+            .iter()
+            .find(|(name, _)| *name == view.name)
+            .map(|(_, list)| list)
+            .ok_or_else(|| BuildError::Views(format!("view {} is not in the new repository", view.name)))?;
+        if new.len() != view.entries.len() {
+            return Err(BuildError::Views(format!(
+                "view {} has {} log entries and the new one {}",
+                view.name,
+                view.entries.len(),
+                new.len()
+            )));
+        }
+        for ((old_block, old_state), (new_block, new_state)) in view.entries.iter().zip(new.iter().rev()) {
+            if moved.get(old_block.as_str()) != Some(&new_block.as_str()) {
+                return Err(BuildError::Views(format!(
+                    "view {} stands at another block in the new repository",
+                    view.name
+                )));
+            }
+            out.push((old_state.clone(), new_state.clone()));
+        }
+    }
+    Ok(out)
+}
+
 /// What the signer is asked to make: the act's list, the views as they were, and the format.
 pub fn spec(whole: &Whole, blocks: &[RebuildBlock], format: Option<u64>) -> Result<RebuildSpec, BuildError> {
     let mut bound = Vec::with_capacity(blocks.len());

@@ -181,6 +181,13 @@ pub trait RemovalStore: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// The acceptances of the wiki that sealed nothing (they failed, or were never finished): each one's id, its proposal and its
+    /// revision. A removal that redacts the revision gives each its digest again, since the digest commits to the text.
+    fn unsealed_acceptances(&self, wiki: &WikiId) -> Result<Vec<(String, String, u32)>> {
+        let _ = wiki;
+        Ok(Vec::new())
+    }
+
     /// For each of `blocks` (their ids now) of `wiki` that **lost every effect** in a removal, **the earliest** removal's
     /// time (its phase 3): a change that had nothing left to write when the history was rebuilt (RFC 013 D-4). A block that
     /// did something, or that no removal rebuilt, is not in the answer.

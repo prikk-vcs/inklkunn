@@ -75,8 +75,31 @@ fn is_json(cell: &TextCell) -> bool {
     )
 }
 
+/// The digest of what a revision's content is now: its files and renames, as a change.
+pub fn content_digest(content: &RevisionContent) -> String {
+    use inklkunn_signer::{PreparedChange, PreparedFile};
+    PreparedChange {
+        files: content
+            .files
+            .iter()
+            .map(|f| PreparedFile {
+                path: std::path::PathBuf::from(&f.path),
+                content: f.text.as_ref().map(|t| t.clone().into_bytes()),
+            })
+            .collect(),
+        renames: content
+            .renames
+            .iter()
+            .map(|r| (std::path::PathBuf::from(&r.from), std::path::PathBuf::from(&r.to)))
+            .collect(),
+        message: String::new(),
+    }
+    .digest()
+    .to_hex()
+}
+
 /// The redactions of every cell the plan marks redacted.
-pub fn redact(inner: &Inner, hits: &[CellHit]) -> Redacted {
+pub fn redact(inner: &Inner, hits: &[CellHit], unsealed: &[(String, String, u32)]) -> Redacted {
     let mut out = Redacted::default();
     for hit in hits.iter().filter(|h| h.redacted) {
         let Some(cell) = inner
@@ -93,6 +116,21 @@ pub fn redact(inner: &Inner, hits: &[CellHit]) -> Redacted {
             for file in &mut content.files {
                 if let Some(text) = &file.text {
                     file.text = Some(scrub(text, &inner.removed, &inner.needles, true));
+                }
+            }
+            // An acceptance that sealed nothing keeps no digest of the text it was to seal (RM-G4): the digest of what the content
+            // is now.
+            if let Some(revision) = cell.key.get(1).and_then(|n| n.parse::<u32>().ok()) {
+                let proposal = cell.proposal.clone().unwrap_or_default();
+                for (id, p, r) in unsealed {
+                    if *p == proposal && *r == revision {
+                        out.redactions.push(Redaction {
+                            table: "acceptances",
+                            column: "digest",
+                            key: vec![id.clone()],
+                            value: content_digest(&content),
+                        });
+                    }
                 }
             }
             out.contents.push(ContentRedaction {

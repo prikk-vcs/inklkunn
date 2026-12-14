@@ -13,17 +13,14 @@
 
 use std::io::Write;
 
-use std::sync::Arc;
+mod world;
 
-use inklkunn_core::recovery::needs_recovery;
-use inklkunn_core::removal::{
-    ActRow, AppealStanding, PlanInputs, digest, list_acts, plan, report, sealed_blocks,
-};
-use inklkunn_core::{Signer, SignerConfig, StoreActs};
+use inklkunn_core::removal::{ActRow, AppealStanding, digest, list_acts, report};
 use inklkunn_prikk::{Point, Storage};
 use inklkunn_store::{HiddenItemKind, HiddenParts, WikiRecord};
 
 use crate::admin::{environment, existing_store};
+use world::World;
 use crate::backup::archive::utc;
 use crate::config::Settings;
 use crate::keys::find_wiki;
@@ -244,25 +241,6 @@ fn list(
     Ok(())
 }
 
-/// The format a prikk makes a new repository in when it makes one only (before 0.62.0, which can be asked for another).
-fn made_format(version: (u64, u64, u64)) -> Option<u64> {
-    match version {
-        v if v < (0, 57, 0) => Some(7),
-        v if v < (0, 61, 0) => Some(8),
-        v if v < (0, 62, 0) => Some(9),
-        _ => None,
-    }
-}
-
-/// The repository's format as its marker says.
-fn format_of(repo: &std::path::Path) -> Option<u64> {
-    std::fs::read_to_string(repo.join(".prikk/FORMAT"))
-        .ok()?
-        .trim()
-        .parse()
-        .ok()
-}
-
 /// A random key for a plan's digest: 16 bytes of the system's, in hex.
 fn random_key() -> Result<String, String> {
     use std::io::Read;
@@ -281,51 +259,8 @@ fn plan_command(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), String> {
-    let store = Arc::new(existing_store(settings)?);
-    let record = find_wiki(&store, wiki)?;
-    let env = environment(settings, err)?;
-    let repo = env.layout.repo_dir(&record.id);
-    let ledger = Arc::new(inklkunn_core::StoreLedger::new(
-        store.clone(),
-        store.clone(),
-    ));
-    let signer = Signer::open(
-        SignerConfig::new(
-            settings.prikk.clone(),
-            env.sandbox.clone(),
-            env.layout.clone(),
-            &settings.key_dir,
-            &settings.secret_file,
-            &settings.seed_dir,
-        ),
-        ledger,
-    )
-    .map_err(|e| format!("the signer could not be opened: {e}"))?;
-    let unfinished_retirement = signer
-        .unfinished_retirement(&record.id)
-        .map_err(|e| format!("the key record could not be read: {e}"))?
-        .is_some();
-    let flagged = !needs_recovery(&*store, &*store, &record.id, None)
-        .map_err(|e| format!("whether the wiki needs recovery could not be read ({e})"))?
-        .is_empty();
-    let version = inklkunn_prikk::parse_version(env.storage.version());
-    let records = StoreActs::new(store.clone(), store.clone());
-    let sealed = sealed_blocks(&records, &record.id).map_err(|e| e.to_string())?;
-    let inputs = PlanInputs {
-        wiki: &record,
-        repo: &repo,
-        storage: &env.storage,
-        gov: &*store,
-        proposals: &*store,
-        removals: &*store,
-        sealed: &sealed,
-        flagged,
-        unfinished_retirement,
-        prikk: env.storage.version().to_owned(),
-        repository_format: format_of(&repo),
-        made_format: version.and_then(made_format),
-    };
-    let made = plan(&inputs, acts).map_err(|e| e.to_string())?;
+    let world = World::open(settings, wiki, err)?;
+    let made = world.plan(acts, None)?;
     let token = if made.is_runnable() {
         let key = random_key()?;
         let mac = digest(&key, &made);
@@ -333,7 +268,7 @@ fn plan_command(
     } else {
         None
     };
-    for line in report(&made, &record.slug.to_string(), &utc, token.as_deref()) {
+    for line in report(&made, &world.record.slug.to_string(), &utc, token.as_deref()) {
         let _ = writeln!(out, "{line}");
     }
     // A plan that refuses is an answer, and the exit says so.

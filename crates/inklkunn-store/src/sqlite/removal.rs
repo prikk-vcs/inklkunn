@@ -943,6 +943,38 @@ impl SqliteStore {
                 return Err(refused("the state ids are not those the act records"));
             }
 
+            // **No digest of removed text is left** (RM-G4): every acceptance that sealed nothing, of a revision this rewrite
+            // redacts, is given a digest again; a missing one refuses the rewrite.
+            {
+                let mut statement = tx
+                    .prepare(
+                        "SELECT a.id FROM acceptances a \
+                         LEFT JOIN acceptance_results r ON r.acceptance_id = a.id \
+                         WHERE a.proposal_id = ?1 AND a.revision = ?2 AND (r.outcome IS NULL OR r.outcome <> 'sealed')",
+                    )
+                    .map_err(backend)?;
+                for content in &rewrite.contents {
+                    let Some(revision) = content.revision else {
+                        continue;
+                    };
+                    let ids: Vec<String> = statement
+                        .query_map(params![content.proposal, revision], |r| r.get(0))
+                        .map_err(backend)?
+                        .collect::<rusqlite::Result<_>>()
+                        .map_err(backend)?;
+                    for id in ids {
+                        let given = rewrite.redactions.iter().any(|r| {
+                            r.table == "acceptances" && r.column == "digest" && r.key == [id.clone()]
+                        });
+                        if !given {
+                            return Err(refused(
+                                "an acceptance of a redacted revision that sealed nothing keeps its digest",
+                            ));
+                        }
+                    }
+                }
+            }
+
             // The triggers of the tables about to be rewritten go, and come back as the migrations write them.
             let tables: BTreeSet<&str> = BLOCK_COLUMNS
                 .iter()
@@ -1229,6 +1261,24 @@ fn cell_texts(table: &str, column: &str, text: String) -> Vec<String> {
 }
 
 impl RemovalStore for SqliteStore {
+    fn unsealed_acceptances(&self, wiki: &WikiId) -> Result<Vec<(String, String, u32)>> {
+        self.with(|conn| {
+            let mut statement = conn
+                .prepare(
+                    "SELECT a.id, a.proposal_id, a.revision FROM acceptances a \
+                     LEFT JOIN acceptance_results r ON r.acceptance_id = a.id \
+                     WHERE a.wiki_id = ?1 AND (r.outcome IS NULL OR r.outcome <> 'sealed') ORDER BY a.seq",
+                )
+                .map_err(backend)?;
+            let rows = statement
+                .query_map(params![wiki.as_str()], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })
+                .map_err(backend)?;
+            rows.collect::<rusqlite::Result<_>>().map_err(backend)
+        })
+    }
+
     fn rebuild_acts_of(&self, wiki: &WikiId) -> Result<Vec<RebuildEntry>> {
         self.rebuild_acts(wiki)
     }

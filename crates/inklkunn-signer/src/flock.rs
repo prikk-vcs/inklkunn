@@ -28,6 +28,10 @@ use rustix::io::Errno;
 /// refused the lock says so.
 pub const BACKUP_LABEL: &str = "backup";
 
+/// The word a permanent removal writes after its process id (RFC 013 D-11): the holder is rebuilding the wiki, and the lock is held from
+/// the run's first step to the end of its phase 5.
+pub const REMOVAL_LABEL: &str = "removal";
+
 /// A held exclusive lock. Dropping it (or the process dying) releases it.
 #[derive(Debug)]
 pub struct FileLock {

@@ -190,6 +190,7 @@ fn make(
     let ids: Vec<String> = acts.iter().map(|a| a.to_string()).collect();
     let repo = PathBuf::from("/nowhere");
     let mut inputs = PlanInputs {
+        own_act: None,
         wiki: &r.wiki,
         repo: Path::new(&repo),
         storage,
