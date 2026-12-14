@@ -724,6 +724,14 @@ fn a_wiki_with_nested_views_is_read_whole_scheduled_and_rebuilt_without_the_remo
         .unwrap();
     let records = StoreActs::new(w.store.clone(), w.store.clone());
     let sealed = sealed_blocks(&records, &w.wiki.id).unwrap();
+    // The format a prikk makes a new repository in when it makes one only (before 0.62.0): as the product knows it.
+    let version = inklkunn_prikk::parse_version(w.storage.version());
+    let made_format = match version {
+        Some(v) if v < (0, 57, 0) => Some(7),
+        Some(v) if v < (0, 61, 0) => Some(8),
+        Some(v) if v < (0, 62, 0) => Some(9),
+        _ => None,
+    };
     let inputs = PlanInputs {
         own_act: None,
         wiki: &w.wiki,
@@ -740,7 +748,7 @@ fn a_wiki_with_nested_views_is_read_whole_scheduled_and_rebuilt_without_the_remo
         repository_format: std::fs::read_to_string(w.repo.join(".prikk/FORMAT"))
             .ok()
             .and_then(|t| t.trim().parse().ok()),
-        made_format: None,
+        made_format,
     };
     let made = plan(&inputs, &[act.to_string()]).unwrap_or_else(|e| panic!("{e}"));
     assert!(made.is_runnable(), "{:?}", made.refusals);
@@ -778,7 +786,16 @@ fn a_wiki_with_nested_views_is_read_whole_scheduled_and_rebuilt_without_the_remo
         blocks.iter().all(|b| !b.message.contains("private page")),
         "the removed summary is in no message of the list"
     );
-    let spec = build::spec(&inner.whole, &blocks, made.format).unwrap_or_else(|e| panic!("{e}"));
+    let spec = build::spec(
+        &inner.whole,
+        &blocks,
+        if made_format.is_some() {
+            None
+        } else {
+            made.format
+        },
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
     let mut ops = build::ops(
         &inner.whole,
         &inner.removal,
