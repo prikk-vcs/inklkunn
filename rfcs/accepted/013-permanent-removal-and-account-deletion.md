@@ -1,6 +1,6 @@
 # RFC 013 — Permanent removal and account deletion: a wiki that can forget, and says what it cannot
 
-**Status.** **Accepted by the owner 2026-12-08** (R-2: Q-1 – Q-6 as recommended, after the re-check at the owner's request). **Corrected by the owner's ruling of 2026-12-13** (D-6, D-10: the store file's free pages; one offline step, `inklkunn compact`). Proposed the same day as 0.7.0's R-1 (`docs/releases/0.7.0-plan.md`,
+**Status.** **Accepted by the owner 2026-12-08** (R-2: Q-1 – Q-6 as recommended, after the re-check at the owner's request). **Corrected by the owner's ruling of 2026-12-13** (D-6, D-10: the store file's free pages; one offline step, `inklkunn compact`), **and by the architect's corrections of 2026-12-13 and 12-14** (D-6: the search index's merge, and where a summary or a name is redacted; D-11: when reads pause), each with the claim unchanged. Proposed the same day as 0.7.0's R-1 (`docs/releases/0.7.0-plan.md`,
 authorized 2026-12-04 with P-1 – P-4). Checked against the owner's philosophy three times: by the architect against the
 code; by an independent, code-grounded review (15 points, all taken); and, at the owner's request (*"almost accepted;
 verify carefully"*), each question again, by the architect and a second independent reviewer (the review record is at
@@ -226,8 +226,12 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
     revisions' and drafts' content, and `block_seen` (with the old first-seen times). Every change keeps its place
     (D-4), so every old id has exactly one new id. **A schema test fails when a column that holds a block id is not in
     this list.**
-  - **Redaction:** the removed text, summary or name in every free-text column (D-2's list; a schema test holds it), the
-    names in `intents.message` and `system_acts.message`, the digests that commit to removed text
+  - **Redaction:** the removed text in every free-text column that holds it (D-2's list; a schema test holds it); the
+    removed items' own cells, every part the act hid; **a removed summary or name only in structured places** (those
+    cells, and the store's copies of the rebuilt messages). In free text a summary or a name is **listed, never
+    redacted** (D-2, D-9): a moderator hides a listed place as text, and the claim excludes it by name (architect's
+    correction, 2026-12-14: a substring rule spliced *removed* into ordinary words). Also redacted: the digests that
+    commit to removed text
     (`acceptances.digest`, `intents.message_digest`), and, for each removed act, **its tombstone notes, its appeals' texts
     and decisions' reasons**, which are about the content. What stays: every row, every reason category and date, and the
     audit log, which holds ids and fixed words only.
@@ -242,19 +246,21 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
   - **A clean file without stopping other wikis:**
     - the run's connection sets `secure_delete`, so every row it rewrites, redacts or drops is overwritten in place;
     - the wiki's derived rows (pages, titles, search, knowledge, governance, the write index) are dropped and rebuilt;
-      the wiki's rows of the shared search table are deleted, and **after the commit the index is merged into one
-      segment** on a `secure_delete` connection, so no deleted trigram (the index keeps their positions, so they spell the
-      text) stays in its segments. The store records the merge and the checkpoint, and *finished* needs both. FTS5's own
-      `secure-delete` setting is **not** used: measured in RM-F9, it held the write lock for 106 s on a 177 MB index and
-      changes the index's format for good. If one merge would hold the lock past a second, it runs in short incremental
-      steps (architect's correction, 2026-12-13; the claim is unchanged);
+      the wiki's rows of the shared search table are deleted. Searches no longer find them, but the index's old segments
+      still hold their trigrams, with positions that spell the text, until the index is merged. **The merge runs in
+      `inklkunn compact`** (`optimize`, then `VACUUM`), **and in a backup's own copy while a compaction is due**, never
+      in the run. Measured in RM-T4, one merge holds the write lock for about 7 s per GB of the whole shared index, every
+      wiki's. FTS5's own `secure-delete` setting is not used either: in RM-F9 it held the lock for 106 s and changes the
+      index's format for good (architect's corrections, 2026-12-13 and 12-14);
     - `wal_checkpoint(TRUNCATE)` runs, retried for 60 seconds. **No `VACUUM` in the run:** it would lock the whole
-      store, and other wikis' writes would fail after the 5-second busy timeout.
+      store, and other wikis' writes would fail after the 5-second busy timeout. Phase 5 is this checkpoint, recorded;
+      *finished* needs it.
     - **`secure_delete` reaches only what the run itself rewrites, redacts or drops.** Text freed before the run (an
       earlier draft, copies left by page rebalancing) stays in the store file's free pages: measured in RM-T1, and only
       `VACUUM` cleared it. So **one offline step finishes the claim** (the owner's ruling, 2026-12-13): `inklkunn
-      compact` runs `VACUUM`, refused while `serve` or anything else holds the store. The run's outcome and
-      `inklkunn status` name it until it has run.
+      compact` merges the search index and runs `VACUUM`, refused while `serve` or anything else holds the store. A
+      store row, written with the act's end, says a compaction is due. The run's outcome, `inklkunn status` and
+      `backup` name it until it has run.
     - If `serve`'s readers keep the checkpoint from completing, **the marker stays in its last phase**, the outcome says
       so, and `inklkunn wiki remove <wiki> --finish` completes it; if `serve` never lets it, *stop `serve`, then run
       `--finish`*. The claim of D-10 is made only when the checkpoint has completed, and **its claim about the store file
@@ -337,7 +343,8 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
       maintenance by its operator, and to try later (a new message; the lease's *being backed up* sentence is its model).
       The run also holds the wiki's write lease for its whole length;
     - recovery and backup refuse that wiki, naming the marker;
-    - reads go on, except from phase 2 to the end of phase 4, when they answer the same maintenance sentence.
+    - reads go on, except from phase 2 to the end of phase 5, while the marker stands, when they answer the same
+      maintenance sentence; phase 5 is a checkpoint, so it adds milliseconds.
   - **The phases:**
     1. **build** the new repository and the reset key record beside the live ones; check D-2 again; verify once. A kill:
        the run again discards the sibling and starts over.
@@ -450,8 +457,8 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
   - **C-20e:** five phases with a per-wiki marker; a kill leaves the wiki as it was or finishes on a run again;
     `--abandon` until the store commits; the store names the repository and key record it describes.
   - **C-20f:** the store's ids are rewritten and its text redacted in one recorded transaction, with triggers restored
-    from the migrations; `secure_delete`, the search index merged after the commit, and a truncated write-ahead log; the
-    claim waits for the merge and the checkpoint, and its claim about the store file for `inklkunn compact`.
+    from the migrations; `secure_delete` and a truncated write-ahead log; the claim waits for the checkpoint, and its
+    claim about the store file (free pages, the search index's segments) for `inklkunn compact`.
   - **C-20g:** the id map holds ids only; an old id answers `308`, never a dead end.
   - **C-20h:** account deletion clears private data first and refuses to remove a wiki's last administrator; a former
     member is a typed actor shown through the catalog; an imported name is read from standard input and stored nowhere.

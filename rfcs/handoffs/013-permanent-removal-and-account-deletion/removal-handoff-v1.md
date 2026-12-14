@@ -152,7 +152,7 @@ prikk's words quoted, (e) and (f) as commits.
   marked retired; the *rebuilt on* entry. Refused during an unfinished retirement.
 - **The marker `<wiki id>.removing`** (durable, as restore's): every write to that wiki answers the maintenance sentence
   (a new message, modelled on the lease's *being backed up*); recovery and backup refuse the wiki; reads pause from
-  phase 2 to the end of phase 4. The run holds the wiki's write lease throughout.
+  phase 2 to the end of phase 5 (the marker; phase 5 is a checkpoint). The run holds the wiki's write lease throughout.
 - **The five phases** exactly as D-11 lists them; `serve` drops its memory of the wiki when it sees the raised
   generation; `serve`'s start completes an interrupted swap or refuses the wiki until it is done.
 - **`--abandon`** until phase 3 commits (it says the store stays at version 20); after, it refuses and says to finish.
@@ -163,12 +163,11 @@ prikk's words quoted, (e) and (f) as commits.
   - for every failed acceptance whose revision the act redacts, it supplies the digest of the redacted revision's
     change against its moved base. The rewrite refuses if one is missing and lists each in `redactions`.
   - Test: no failed acceptance of a redacted revision keeps its digest.
-- **Phase 5 is `clean_up_after_removal`** (RM-G2, in the store since `424fa45d`); the run reports the merge's and the
-  checkpoint's times.
-- **Phase 5's measurement** (RM-G2): on a store ten times RM-F9's. If one merge holds the write lock past a second,
-  the merge runs as incremental FTS5 `merge` steps in short transactions until the index is one segment.
+- **Phase 5 is the checkpoint, recorded** (RM-T3 – RM-T4 review, ruling 1; replaces RM-G2's merge in the run). The
+  search index's merge moves to `inklkunn compact` and to backup's staging copy while a compaction is due. RM-T4
+  measured one merge at 12.3 s on a 1.7 GB store, and steps left three segments.
 - **`inklkunn compact`** (the owner's ruling 2026-12-13; RFC 013 D-6): a top-level command beside `backup` and
-  `restore`. It runs `VACUUM` on the store, refused while `serve` or anything else holds the store (the same check
+  `restore`. It merges the search index (`optimize`), then runs `VACUUM` on the store, refused while `serve` or anything else holds the store (the same check
   `restore` makes), and audited. A store-wide record says *compaction due since <removal>*. The run's outcome and
   `inklkunn status` name the command until a compaction after the last removal has completed, and only then is the
   store file said to be clean. **Tests:** text freed before a run is in the file after the run and gone after

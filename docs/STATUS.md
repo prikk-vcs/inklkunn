@@ -1376,6 +1376,13 @@
   - Two older defects fixed: an import no longer stops on two equal texts in a row; a hidden author's accepter is
     hidden by account id, not by name (in the history and in the list of changes).
   - Next: RM-T1 – RM-T2 by 2026-12-13.
+- **2026-12-14 — RM-T3 – RM-T4 reviewed: changes requested, RM-H1 – RM-H17, due 12-17** (two independent security
+  reads).
+  - Most serious: a narrow race or power loss could leave the store rewritten and the old repository live; hidden
+    comments themselves were not redacted; a removed name was spliced out of ordinary words.
+  - The search index's merge moves from the run to `inklkunn compact` and backup's copy (12 s of every wiki's write
+    lock at 1.7 GB).
+  - RFC 013 D-6 and D-11 are corrected.
 - **2026-12-14 — RM-T1 – RM-T2 approved** after RM-F and RM-G, and pushed with P67 (CI's test prikk is 0.67.0).
   - Removal's store and grammar are on `main`.
   - A failed acceptance of a redacted revision gets the redacted digest (RM-T4).

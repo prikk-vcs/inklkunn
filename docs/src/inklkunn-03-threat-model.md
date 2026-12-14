@@ -527,7 +527,7 @@ A-PEOPLE, A-KEYS, A-AVAILABILITY).
   finishes on a run again; `--abandon` until the store commits; the store names the repository and key record it
   describes, and nothing reads the wiki between the swap's start and end.
 - **C-20f** The store's block ids are rewritten and its copies of the text redacted in one recorded transaction, with
-  triggers recreated from the migrations' text; `secure_delete`, the search index merged after the commit, and a truncated
+  triggers recreated from the migrations' text; `secure_delete`, the search index merged by `inklkunn compact`, and a truncated
   write-ahead log (no `VACUUM` in the run); the claim waits for the checkpoint. **Text freed before the run stays in the
   store file's free pages until `inklkunn compact` (`VACUUM`, offline) has run**; the outcome and `inklkunn status` name
   that step until then (owner's ruling 2026-12-13).
