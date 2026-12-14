@@ -1376,6 +1376,14 @@
   - Two older defects fixed: an import no longer stops on two equal texts in a row; a hidden author's accepter is
     hidden by account id, not by name (in the history and in the list of changes).
   - Next: RM-T1 – RM-T2 by 2026-12-13.
+- **2026-12-14 — RM-H1 – RM-H17 reviewed (second independent read): changes requested, RM-I1 – RM-I14, due 12-17.**
+  Most of H is closed (the store guard, no prikk under the write lock, phase 5 as the checkpoint, `compact`). Still open:
+  - JSON cells counted as redacted but unchanged;
+  - a hidden summary's redaction undone by a second act;
+  - two kills that strand a wiki (after an abandoned end; at `unmarked`);
+  - re-wrapped copies, and copies in scripts without spaces.
+
+  **Schedule:** RM-T5 – RM-T8 are due 12-19 – 12-21, and the cut is 12-28. RM-T5 – RM-T6 may start in parallel.
 - **2026-12-14 — RM-T3 – RM-T4 reviewed: changes requested, RM-H1 – RM-H17, due 12-17** (two independent security
   reads).
   - Most serious: a narrow race or power loss could leave the store rewritten and the old repository live; hidden
