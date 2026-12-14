@@ -363,7 +363,7 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `change.did_hidden_moved` | as above, moved; `{from}` and `{to}` are each one of the three file words above | "Moved {from} to {to}" | "{from} を {to} へ移動しました" |
 | `change.did_more` | under the list when the change did more than is listed; `{count}` is how many more | "{count} more item is not listed." / "{count} more items are not listed." | "ほかに {count} 件は一覧に含まれていません。" |
 | `change.too_large` | in place of the list when the change is too large to describe | "This change is too large to list what it did." | "この変更は大きすぎて、内容を一覧できません。" |
-| `change.no_effect` | on a change's page, where nothing of the change is left since a permanent removal rebuilt the history; `{date}` is a date and time in UTC | "This change has no effect since the history was rebuilt on {date}." | "{date} に履歴が再構築されてから、この変更には何の効果もありません。" |
+| `change.no_effect` | on a change's page, where nothing of the change is left since a permanent removal rebuilt the history; `{date}` is a date and time in UTC | "This change has no effect since the history was rebuilt on {date}." | "{date} に履歴が再構築されてから、この変更が影響を与える内容はありません。" |
 | `change.link_diff` | beside an edited page in a change: a link to what the change did to that page; `{title}` is its title | "What this change did to {title}" | "この変更で {title} がどう変わったか" |
 | `change_none.heading` | the heading of the page for a change, a difference or a permalink that this wiki does not have | "There is no such change" | "そのような変更はありません" |
 | `change_none.body` | its sentence | "This wiki has no change at this address. Check the address, or open the history of a page and follow a link from there." | "このアドレスに対応する変更は、この Wiki にはありません。アドレスを確認するか、ページの履歴を開いてリンクをたどってください。" |
@@ -658,7 +658,7 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `changes.active_minor_hide` | in the list of filters in use, on the recent changes | "Minor changes are hidden" | "軽微な変更は表示していません" |
 | `changes.active_minor_only` | in the list of filters in use, on the recent changes | "Only minor changes" | "軽微な変更のみ" |
 | `changes.minor_label` | a mark on a change that was proposed as minor | "Minor change" | "軽微な変更" |
-| `changes.no_effect_label` | a mark in the list of changes on a change a permanent removal left with nothing to do | "No effect since the history was rebuilt" | "履歴の再構築以降、効果なし" |
+| `changes.no_effect_label` | a mark in the list of changes on a change a permanent removal left with nothing to do | "No effect since the history was rebuilt" | "履歴の再構築以降、影響なし" |
 | `changes.machine_assisted` | a mark on a change that was proposed as machine-assisted; `{person}` is who accepted it and answers for it | "Machine-assisted content, accepted by {person}" | "自動化ツールの補助によるコンテンツ（受け入れた人: {person}）" |
 | `changes.machine_assisted_only` | the same mark, when nobody who accepted it is known | "Machine-assisted content" | "自動化ツールの補助によるコンテンツ" |
 | `wiki.nav_proposals` | in the wiki's navigation: the link to its proposals | "Proposals" | "提案" |

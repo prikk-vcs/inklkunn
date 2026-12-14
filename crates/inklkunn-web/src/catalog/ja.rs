@@ -589,7 +589,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "change.no_effect",
-        "{date} に履歴が再構築されてから、この変更には何の効果もありません。",
+        "{date} に履歴が再構築されてから、この変更が影響を与える内容はありません。",
     ),
     msg("change.link_diff", "この変更で {title} がどう変わったか"),
     msg("change_none.heading", "そのような変更はありません"),
@@ -1342,7 +1342,7 @@ pub const CATALOG: &[Entry] = &[
     msg("changes.active_minor_hide", "軽微な変更は表示していません"),
     msg("changes.active_minor_only", "軽微な変更のみ"),
     msg("changes.minor_label", "軽微な変更"),
-    msg("changes.no_effect_label", "履歴の再構築以降、効果なし"),
+    msg("changes.no_effect_label", "履歴の再構築以降、影響なし"),
     msg(
         "changes.machine_assisted",
         "自動化ツールの補助によるコンテンツ（受け入れた人: {person}）",
