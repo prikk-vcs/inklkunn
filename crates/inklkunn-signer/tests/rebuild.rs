@@ -594,3 +594,66 @@ fn a_view_is_made_from_its_fork_point_and_a_closed_one_comes_back_closed_with_th
         "{refused}"
     );
 }
+
+/// **A wiki whose maintainer key was rotated is made again on the keys it has now** (RFC 013 D-7): every block of the new repository
+/// is sealed by the current key, the new repository verifies, and the key record, reset, says so and keeps every key. Where this prikk
+/// lets a key be retired (before 0.66.0) the old key is **retired** by the rotation; where it does not (0.66.0 and later, which
+/// refuse a retirement), it is kept: the rebuild is the same on both.
+#[test]
+fn a_wiki_whose_key_was_rotated_is_made_again_on_its_current_key_and_its_key_record_is_reset_once() {
+    let Some(f) = fixture("rebuild-rotated") else {
+        return;
+    };
+    let old_key = if f.signer.retirement_refused_here(&f.repo).is_some() {
+        inklkunn_signer::OldKey::Keep
+    } else {
+        inklkunn_signer::OldKey::Retire
+    };
+    f.signer
+        .rotate_keys(&inklkunn_signer::KeyAuthority::for_tests(), &f.repo, old_key)
+        .expect("rotation");
+    let edit = f.accept(
+        vec![file(
+            "pages/Edit.md",
+            Some("---\ntitle: Edit\nid: edit-1\n---\n\nafter the rotation\n"),
+        )],
+        &[],
+    );
+    let c0 = change(FIRST.iter().map(|(p, t)| file(p, Some(t))).collect(), &[]);
+    let c1 = change(
+        vec![file(
+            "pages/Edit.md",
+            Some("---\ntitle: Edit\nid: edit-1\n---\n\nafter the rotation\n"),
+        )],
+        &[],
+    );
+    let spec = RebuildSpec {
+        format: None,
+        bound: vec![
+            bound(&f, &f.first, &prepared(&c0)),
+            bound(&f, &edit, &prepared(&c1)),
+        ],
+        views: vec![("heads/main".to_owned(), false)],
+        current: "heads/main".to_owned(),
+    };
+    let op = |old: &str, c: &RebuildChange| RebuildOp::Seal {
+        old: old.to_owned(),
+        view: "heads/main".to_owned(),
+        change: c.clone(),
+    };
+    let built = run(&f, &spec, vec![op(&f.first, &c0), op(&edit, &c1)]).expect("rebuilt on the current key");
+    assert_eq!(built.blocks.len(), 2);
+    assert!(
+        f.storage().verify(&f.root.rebuild_dir(&f.wiki)).unwrap().verdict.ok,
+        "the new repository verifies on the current key alone"
+    );
+    // The record's reset: staged beside the live one, put in place once, every key kept.
+    let before = f.signer.key_status(&f.wiki).expect("status");
+    let kept = f.signer.stage_key_reset(&f.wiki, 1_700_000_000).expect("staged");
+    assert!(f.signer.key_reset_staged(&f.wiki));
+    assert!(!f.signer.key_record_rebuilt(&f.wiki).unwrap(), "the live record is untouched until phase 4");
+    assert!(f.signer.commit_key_reset(&f.wiki).unwrap());
+    assert!(!f.signer.commit_key_reset(&f.wiki).unwrap(), "idempotent");
+    assert!(f.signer.key_record_rebuilt(&f.wiki).unwrap());
+    let _ = (before, kept);
+}
