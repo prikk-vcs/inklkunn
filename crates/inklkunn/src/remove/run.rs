@@ -373,3 +373,43 @@ pub(super) fn abandon(
     );
     Ok(())
 }
+
+/// What a start found of a wiki whose removal's marker stands.
+pub(crate) enum Settled {
+    /// The removal stopped after the store's rewrite, and this start completed it (the swap, the clean-up).
+    Finished,
+    /// The start did not complete it: the wiki takes no reads and no changes until `--finish` or `--abandon`.
+    Held,
+}
+
+/// **At the server's start** (RFC 013 D-11): every wiki whose marker stands is looked at **before anything is read**. A removal whose
+/// store rewrite was committed is completed (the swap, the clean-up: the server has no readers yet to hold the log); any other is
+/// left alone, and the gate keeps the wiki paused and its writes refused.
+pub(crate) fn settle_on_start(settings: &Settings, now: i64) -> Vec<(String, Settled)> {
+    let Ok(store) = inklkunn_store::SqliteStore::open(&settings.store_path()) else {
+        return Vec::new();
+    };
+    let layout = inklkunn_store::RootLayout::new(settings.wikis_root());
+    let Ok(wikis) = inklkunn_store::WikiStore::list(&store) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for record in wikis {
+        if !swap::marker_stands(&layout, &record.id) {
+            continue;
+        }
+        let slug = record.slug.to_string();
+        let mut sink = std::io::sink();
+        let done = World::open(settings, record.id.as_str(), &mut sink).and_then(|world| {
+            let entry = unfinished(&world)?.ok_or("no removal of this wiki is open")?;
+            if entry.phase.unwrap_or(0) < 3 {
+                return Err("the store was not rewritten".to_owned());
+            }
+            let lease = take_lease(&world)?;
+            let _scope = lease.scope();
+            finish_from_4(&world, settings, &entry.act.id, now, &mut sink)
+        });
+        out.push((slug, if done.is_ok() { Settled::Finished } else { Settled::Held }));
+    }
+    out
+}

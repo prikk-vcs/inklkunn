@@ -61,6 +61,10 @@ pub mod event {
     pub const KEYS_MISSING: &str = "keys.missing";
     /// `backup.staging_removed`.
     pub const BACKUP_STAGING_REMOVED: &str = "backup.staging_removed";
+    /// `removal.finished_at_start`.
+    pub const REMOVAL_FINISHED_AT_START: &str = "removal.finished_at_start";
+    /// `removal.wiki_held`.
+    pub const REMOVAL_WIKI_HELD: &str = "removal.wiki_held";
     /// `followup.title_index_not_warmed`.
     pub const FOLLOWUP_TITLE_INDEX_NOT_WARMED: &str = "followup.title_index_not_warmed";
     /// `followup.verification_not_completed`.
@@ -275,6 +279,11 @@ pub mod sentence {
         "restore the key directory from a backup (KEYS.md); re-keying is not available yet";
     /// The same, as a log line says it: the wiki is the line's `wiki`.
     pub const KEYS_MISSING: &str = "the key records of this wiki are missing: restore the key directory from a backup (KEYS.md); re-keying is not available yet";
+    /// A removal that stopped after the store's rewrite was completed by the start.
+    pub const REMOVAL_FINISHED_AT_START: &str =
+        "a permanent removal that stopped after the store was rewritten was completed by this start (the swap, the clean-up)";
+    /// A removal's marker stands and the start did not complete it.
+    pub const REMOVAL_WIKI_HELD: &str = "a permanent removal of a wiki was not finished and cannot be completed by a start: the wiki takes no reads and no changes until `inklkunn wiki remove <wiki> --finish` or `--abandon`";
     /// A backup that was killed left a staging directory, and the start removed it.
     pub const STAGING_REMOVED: &str =
         "removed a staging directory a backup that was killed left behind";

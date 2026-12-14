@@ -781,6 +781,16 @@ impl ReadService {
             .retain(|(w, _)| *w != wiki.id);
     }
 
+    /// A permanent removal moved every block id of the wiki (RFC 013 D-11, phase 5): drop **everything** held of it in memory, the
+    /// pages of old blocks included. The rows in the store are the rewrite's.
+    pub fn forget_after_removal(&self, wiki: &WikiRecord) {
+        let _ = self.clear_derived(wiki);
+        self.block_pages
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(w, _), _| *w != wiki.id);
+    }
+
     /// Clear everything derived for a wiki, in the store and in memory (ENF-5: the next reads rebuild it).
     pub fn clear_derived(&self, wiki: &WikiRecord) -> Result<u64, ReadError> {
         self.forget_wiki(wiki);

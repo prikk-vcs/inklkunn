@@ -15,6 +15,7 @@ use std::io::Write;
 
 pub(crate) mod compact;
 mod run;
+pub(crate) use run::{Settled, settle_on_start};
 mod world;
 
 use inklkunn_core::removal::{ActRow, AppealStanding, digest, list_acts, report};

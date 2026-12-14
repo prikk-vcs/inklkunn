@@ -28,6 +28,7 @@ mod acceptor;
 mod counted;
 mod follow_up;
 mod index_warm;
+mod removal_gate;
 #[cfg(test)]
 mod test_ports;
 #[cfg(test)]
@@ -174,9 +175,14 @@ fn prepare_probing(
         store_is_new,
         inklkunn_store::record::now_secs(),
     );
+    // A removal that stopped after the store was rewritten is completed before anything is read; any other is held (RFC 013 D-11).
+    let removal_notes = crate::remove::settle_on_start(settings, inklkunn_store::record::now_secs());
     let version = storage.version().to_owned();
     let layout = RootLayout::new(settings.wikis_root());
     let storage: Arc<dyn Storage> = Arc::new(storage);
+    // A wiki under a permanent removal is not read (its marker), and a wiki whose ids moved is forgotten (RFC 013 D-11).
+    let gate = removal_gate::RemovalGate::new(storage, store.clone());
+    let storage: Arc<dyn Storage> = gate.clone();
     let verifier = Arc::new(Verifier::new(
         storage.clone(),
         store.clone(),
@@ -223,6 +229,15 @@ fn prepare_probing(
         .with_content_origin(&config.content_origin.to_string())
         .with_file_share((web.admission_budget_mib << 20) / 4),
     );
+    {
+        let weak = Arc::downgrade(&read);
+        let wikis = store.clone();
+        gate.on_raised(Box::new(move |id| {
+            if let (Some(read), Ok(record)) = (weak.upgrade(), wikis.get(id)) {
+                read.forget_after_removal(&record);
+            }
+        }));
+    }
     let weak_read = Arc::downgrade(&read);
     let builder: std::sync::Weak<dyn index_warm::Build> = weak_read;
     index_warmer.bind(builder);
@@ -339,6 +354,15 @@ fn prepare_probing(
         log: log.clone(),
     });
     let mut notes = notes;
+    for (_wiki, settled) in removal_notes {
+        notes.push(match settled {
+            crate::remove::Settled::Finished => Line::warn(event::REMOVAL_FINISHED_AT_START)
+                .says(sentence::REMOVAL_FINISHED_AT_START),
+            crate::remove::Settled::Held => {
+                Line::warn(event::REMOVAL_WIKI_HELD).says(sentence::REMOVAL_WIKI_HELD)
+            }
+        });
+    }
     notes.extend(signing.notes);
     // The key of the content origin's signed addresses (RFC 011 D-4): derived from the same secret, with a label of its own, once, here.
     // Without it a restricted wiki's images and page sources are not served on the content origin (the pages still read).

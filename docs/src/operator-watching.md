@@ -130,5 +130,8 @@ never the text of an error. A line at `level=warn` is one to read:
 | `start.writes_index_resumed`, `start.writes_index_not_resumed` | a wiki's background build of who wrote each page |
 | `start.provider_on`, `start.provider_missing` | provider sign-in, and joining through one that is not configured |
 
+A permanent removal that stopped after the store was rewritten and that this start completed is `event=removal.finished_at_start`;
+a wiki whose removal the start could not complete (it stopped before the rewrite, or a step failed) is `event=removal.wiki_held`: it takes
+no reads and no changes until `inklkunn wiki remove <wiki> --finish` or `--abandon`.
 A staging directory a killed backup left is `event=backup.staging_removed`. A start that cannot go on says why on the
 terminal, in words that name the setting; that is a refusal and not a log line.
