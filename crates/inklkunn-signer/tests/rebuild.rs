@@ -438,6 +438,51 @@ fn a_step_that_is_not_what_the_act_recorded_is_refused_before_a_byte_is_written(
     );
 }
 
+/// The one `verify` at the end must pass, and a rebuild that does not pass it is **not** a rebuild (the live repository is untouched):
+/// the sibling is damaged just before the end (a byte in the middle of each of its blob, patch and block containers is changed, as a disk
+/// fault would), and the rebuild says that prikk's verify reported failed conditions. A rebuild that skipped its verify would end well.
+#[test]
+fn a_new_repository_that_does_not_verify_is_not_a_rebuild() {
+    let Some(f) = fixture("rebuild-verify-fails") else {
+        return;
+    };
+    let c0 = change(FIRST.iter().map(|(p, t)| file(p, Some(t))).collect(), &[]);
+    let spec = RebuildSpec {
+        format: None,
+        bound: vec![bound(&f, &f.first, &prepared(&c0))],
+        views: vec![("heads/main".to_owned(), false)],
+        current: "heads/main".to_owned(),
+    };
+    let sibling = f.root.rebuild_dir(&f.wiki);
+    let mut steps = vec![RebuildOp::Seal {
+        old: f.first.clone(),
+        view: "heads/main".to_owned(),
+        change: c0,
+    }]
+    .into_iter();
+    let mut ops = std::iter::from_fn(|| match steps.next() {
+        Some(op) => Some(Ok(op)),
+        None => {
+            // The end of the list: damage what was written, then let the rebuild go on to its verify.
+            for kind in ["blob", "patch", "block"] {
+                let file = sibling
+                    .join(".prikk/containers")
+                    .join(kind)
+                    .join("a.container");
+                let mut bytes = std::fs::read(&file).unwrap();
+                let middle = bytes.len() / 2;
+                if let Some(byte) = bytes.get_mut(middle) {
+                    *byte ^= 0xff;
+                }
+                std::fs::write(&file, bytes).unwrap();
+            }
+            None
+        }
+    });
+    let said = f.signer.rebuild(&f.wiki, &spec, &mut ops);
+    assert!(matches!(said, Err(RebuildError::VerifyFailed)), "{said:?}");
+}
+
 #[test]
 fn a_change_with_nothing_left_keeps_its_place_as_two_patches_and_verify_passes() {
     let Some(f) = fixture("rebuild-no-effect") else {
