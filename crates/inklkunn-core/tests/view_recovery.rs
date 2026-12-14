@@ -725,20 +725,12 @@ fn a_real_sigkill_during_branch_create_leaves_a_state_recovery_finishes_or_ends_
     assert!(w.verifies());
 }
 
-/// `prikk doctor` in the wiki's repository, its whole text (stdout and stderr, and the exit status).
+/// What `prikk doctor` says of the wiki's repository, as the signer's strict reader has it (every diagnostic with its code and text), or
+/// the reader's refusal. In the message of whichever assertion fails (RM-H15).
 fn raw_doctor(w: &World) -> String {
-    match std::process::Command::new(&w.standin)
-        .arg("doctor")
-        .current_dir(&w.repo)
-        .output()
-    {
-        Ok(o) => format!(
-            "exit {:?}\n{}{}",
-            o.status.code(),
-            String::from_utf8_lossy(&o.stdout),
-            String::from_utf8_lossy(&o.stderr)
-        ),
-        Err(e) => format!("doctor could not be run: {e}"),
+    match Witnesses::new(&w.standin, Sandbox::Unconfined, w.layout.clone()).doctor(&w.wiki.id) {
+        Ok(report) => format!("{report:#?}"),
+        Err(e) => format!("doctor could not be read: {e:?}"),
     }
 }
 
