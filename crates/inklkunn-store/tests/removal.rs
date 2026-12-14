@@ -14,9 +14,10 @@ use inklkunn_store::removal::{
 };
 use inklkunn_store::sqlite::{MIGRATIONS, REMOVAL_VERSION, SCHEMA_VERSION};
 use inklkunn_store::{
-    AccountId, Base, BaseMove, ContentRedaction, FileChange, GovernanceStore, HiddenItemKind,
-    REMOVED_TEXT, RebuildAct, RebuildBlock, RebuildEnd, RebuildState, Redaction, RemovalStore,
-    RevisionContent, Rewrite, SqliteStore, StoreError, WikiId, hidden_parts,
+    AccountId, Base, BaseMove, CellWas, ContentRedaction, FileChange, GovernanceStore,
+    HiddenItemKind, REMOVED_TEXT, RebuildAct, RebuildBlock, RebuildEnd, RebuildState, Redaction,
+    RemovalStore, RevisionContent, Rewrite, SqliteStore, StoreError, WikiId, hidden_parts,
+    message_digest,
 };
 use rusqlite::Connection;
 use rusqlite::types::Value;
@@ -573,6 +574,8 @@ impl World {
             states: state_map(&old, &new),
             redactions: Vec::new(),
             contents: Vec::new(),
+            was: Vec::new(),
+            hides: Vec::new(),
             at: 6,
         }
     }
@@ -679,7 +682,7 @@ fn a_store_stays_at_19_until_a_run_writes_and_reads_of_version_20_answer_as_for_
     assert_eq!(s.account_deletion(&world.author).unwrap(), None);
     // A rewrite with no act records nothing and leaves the version.
     assert_eq!(
-        s.rewrite_for_removal(&world.rewrite_of("none"), &|| true),
+        s.rewrite_for_removal(&world.rewrite_of("none")),
         Err(StoreError::NotFound)
     );
     assert_eq!(world.version(), "19");
@@ -869,7 +872,7 @@ fn a_rewrite_moves_every_block_id_keeps_the_triggers_and_leaves_an_unnamed_hide_
     let schema_before = schema(&conn);
     let changed = world
         .store
-        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .rewrite_for_removal(&world.rewrite_of("act-1"))
         .unwrap();
     assert!(changed >= 17, "{changed}");
     assert_eq!(
@@ -1025,9 +1028,7 @@ fn a_rewrite_moves_every_block_id_keeps_the_triggers_and_leaves_an_unnamed_hide_
     }
     // A rewrite happens once.
     assert_eq!(
-        world
-            .store
-            .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true),
+        world.store.rewrite_for_removal(&world.rewrite_of("act-1")),
         Err(StoreError::AlreadyRecorded)
     );
 }
@@ -1038,7 +1039,7 @@ fn a_second_removal_moves_the_map_so_a_lookup_is_one_step() {
     world.record("act-1");
     world
         .store
-        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .rewrite_for_removal(&world.rewrite_of("act-1"))
         .unwrap();
     // After the rewrite there is no going back.
     assert_eq!(
@@ -1056,7 +1057,7 @@ fn a_second_removal_moves_the_map_so_a_lookup_is_one_step() {
     let newer = |n: u64| format!("{:064x}", 0x2000 + n);
     second.blocks = (1..=18).map(|n| (new(n), newer(n))).collect();
     second.states = state_map(&new, &newer);
-    world.store.rewrite_for_removal(&second, &|| true).unwrap();
+    world.store.rewrite_for_removal(&second).unwrap();
     assert_eq!(
         world.store.moved_block(&world.wiki, &old(4)).unwrap(),
         Some(newer(4))
@@ -1132,25 +1133,32 @@ fn a_rewrite_that_does_not_commit_leaves_the_store_as_it_was_and_its_triggers_st
         assert_eq!(rows(&conn), cells, "{why}");
         assert_eq!(schema(&conn), objects, "{why}");
     };
-    // The plan no longer holds: asked inside the transaction, with the write lock held.
-    let asked = std::cell::Cell::new(false);
-    let r = world
-        .store
-        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| {
-            asked.set(true);
-            // Nothing can be written meanwhile.
-            let other = Connection::open(world.db()).unwrap();
-            assert!(other.execute("DELETE FROM sessions", []).is_err());
-            false
-        });
-    assert_eq!(r, Err(StoreError::PlanChanged));
-    assert!(asked.get());
-    same("the plan changed");
+    // **The plan no longer holds** (RM-H9): checked in the transaction with SQL alone. A cell that is not as the plan read it, and an
+    // act that has no hide in force any more, each refuse the rewrite and change nothing.
+    let mut stale = world.rewrite_of("act-1");
+    stale.was = vec![CellWas {
+        table: "tombstones",
+        column: "note",
+        key: vec![CLAIM_COMMENT_HIDE.to_owned()],
+        digest: message_digest("not what the cell holds"),
+    }];
+    assert_eq!(
+        world.store.rewrite_for_removal(&stale),
+        Err(StoreError::PlanChanged)
+    );
+    same("a cell the plan read has changed");
+    let mut gone = world.rewrite_of("act-1");
+    gone.hides = vec!["00000000-0000-0000-0000-00000000dead".to_owned()];
+    assert_eq!(
+        world.store.rewrite_for_removal(&gone),
+        Err(StoreError::PlanChanged)
+    );
+    same("an act that has no hide in force");
     // The digest is not the act's.
     let mut wrong = world.rewrite_of("act-1");
     wrong.plan_digest = old(3);
     assert_eq!(
-        world.store.rewrite_for_removal(&wrong, &|| true),
+        world.store.rewrite_for_removal(&wrong),
         Err(StoreError::PlanChanged)
     );
     same("another digest");
@@ -1192,7 +1200,7 @@ fn a_rewrite_that_does_not_commit_leaves_the_store_as_it_was_and_its_triggers_st
             },
             bad,
         ];
-        assert!(world.store.rewrite_for_removal(&rewrite, &|| true).is_err());
+        assert!(world.store.rewrite_for_removal(&rewrite).is_err());
         same("a redaction that names nothing");
     }
     // Another wiki's draft.
@@ -1202,7 +1210,7 @@ fn a_rewrite_that_does_not_commit_leaves_the_store_as_it_was_and_its_triggers_st
         revision: None,
         content: revision(&old(17), REMOVED_TEXT),
     }];
-    assert!(world.store.rewrite_for_removal(&rewrite, &|| true).is_err());
+    assert!(world.store.rewrite_for_removal(&rewrite).is_err());
     same("another wiki's draft");
     // A map that leaves out a block the act records, or names one it does not.
     for blocks in [
@@ -1212,7 +1220,7 @@ fn a_rewrite_that_does_not_commit_leaves_the_store_as_it_was_and_its_triggers_st
     ] {
         let mut rewrite = world.rewrite_of("act-1");
         rewrite.blocks = blocks;
-        assert!(world.store.rewrite_for_removal(&rewrite, &|| true).is_err());
+        assert!(world.store.rewrite_for_removal(&rewrite).is_err());
         same("not the act's blocks");
     }
     // The rewrite's phase is its own, and a run is not finished before it.
@@ -1233,7 +1241,7 @@ fn a_rewrite_that_does_not_commit_leaves_the_store_as_it_was_and_its_triggers_st
     ] {
         let mut rewrite = world.rewrite_of("act-1");
         rewrite.blocks = blocks;
-        assert!(world.store.rewrite_for_removal(&rewrite, &|| true).is_err());
+        assert!(world.store.rewrite_for_removal(&rewrite).is_err());
         same("bad block ids");
     }
     // A store whose triggers are not the migrations' is not rewritten.
@@ -1243,7 +1251,7 @@ fn a_rewrite_that_does_not_commit_leaves_the_store_as_it_was_and_its_triggers_st
     assert!(
         world
             .store
-            .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+            .rewrite_for_removal(&world.rewrite_of("act-1"))
             .is_err()
     );
     assert_eq!(schema(&conn), objects_now);
@@ -1279,7 +1287,7 @@ fn redactions_change_the_named_cells_and_are_listed_without_the_old_text() {
             content: revision(&old(17), REMOVED_TEXT),
         },
     ];
-    world.store.rewrite_for_removal(&rewrite, &|| true).unwrap();
+    world.store.rewrite_for_removal(&rewrite).unwrap();
     let conn = world.raw();
     let one = |sql: &str| -> String { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
     assert_eq!(one("SELECT summary FROM proposals"), REMOVED_TEXT);
@@ -1423,7 +1431,7 @@ fn what_the_run_frees_is_gone_from_the_file_and_the_write_ahead_log_after_the_ch
             content: revision(&base, REMOVED_TEXT),
         })
         .collect();
-    world.store.rewrite_for_removal(&rewrite, &|| true).unwrap();
+    world.store.rewrite_for_removal(&rewrite).unwrap();
     // The index's old segments still hold what the delete left until the merge, which is the store's phase 5 (RM-G2).
     world.store.record_rebuild_phase("act-1", 4, 7).unwrap();
     world
@@ -1460,7 +1468,7 @@ fn the_checkpoint_says_it_did_not_finish_while_a_reader_holds_the_log() {
         .unwrap();
     world
         .store
-        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .rewrite_for_removal(&world.rewrite_of("act-1"))
         .unwrap();
     // While the checkpoint keeps trying, another writer (another wiki's request) is not held up for long.
     let writer = world.raw();
@@ -1537,7 +1545,7 @@ fn a_rebuilt_block_keeps_the_time_it_had() {
     let before: Vec<i64> = times.iter().map(|(n, sql)| time_of(sql, old(*n))).collect();
     world
         .store
-        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .rewrite_for_removal(&world.rewrite_of("act-1"))
         .unwrap();
     let after: Vec<i64> = times.iter().map(|(n, sql)| time_of(sql, new(*n))).collect();
     assert_eq!(after, before);
@@ -1556,7 +1564,7 @@ fn a_change_with_no_effect_is_dated_by_the_first_removal_that_left_it_so() {
     world.store.record_rebuild_phase("act-1", 2, 5).unwrap();
     world
         .store
-        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .rewrite_for_removal(&world.rewrite_of("act-1"))
         .unwrap();
     world.store.record_rebuild_phase("act-1", 4, 7).unwrap();
     world.clean_up("act-1", 7);
@@ -1577,7 +1585,7 @@ fn a_change_with_no_effect_is_dated_by_the_first_removal_that_left_it_so() {
     second.blocks = (1..=18).map(|n| (new(n), newer(n))).collect();
     second.states = state_map(&new, &newer);
     second.at = 9;
-    world.store.rewrite_for_removal(&second, &|| true).unwrap();
+    world.store.rewrite_for_removal(&second).unwrap();
     let found = ask(&world.wiki, &now(&newer));
     assert_eq!(found.len(), 2, "{found:?}");
     assert_eq!(found.get(&newer(3)), Some(&6), "the first removal's date");
@@ -1603,7 +1611,7 @@ fn the_message_a_block_is_rebuilt_with_replaces_the_stored_copy_and_its_digest()
     assert!(before.contains("secret"), "{before}");
     world
         .store
-        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .rewrite_for_removal(&world.rewrite_of("act-1"))
         .unwrap();
     // Block 4 is the acceptance's, block 8 the system act's; the messages are those of the act's blocks 3 and 7 (by number).
     for (sql, block) in [
@@ -1666,18 +1674,14 @@ fn the_phases_are_recorded_in_order_and_the_rewrite_needs_the_pause_of_reads() {
     }
     // The rewrite without the pause: nothing is changed, and it says why.
     assert_eq!(
-        world
-            .store
-            .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true),
+        world.store.rewrite_for_removal(&world.rewrite_of("act-1")),
         Err(StoreError::StateChanged)
     );
     assert_eq!(rows(&conn), cells);
     assert_eq!(schema(&conn), objects);
     phase(1).unwrap();
     assert_eq!(
-        world
-            .store
-            .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true),
+        world.store.rewrite_for_removal(&world.rewrite_of("act-1")),
         Err(StoreError::StateChanged),
         "reads are paused in phase 2, not before"
     );
@@ -1687,7 +1691,7 @@ fn the_phases_are_recorded_in_order_and_the_rewrite_needs_the_pause_of_reads() {
     assert_eq!(phase(4), Err(StoreError::StateChanged), "4 follows 3");
     world
         .store
-        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .rewrite_for_removal(&world.rewrite_of("act-1"))
         .unwrap();
     assert_eq!(phase(5), Err(StoreError::StateChanged), "5 follows 4");
     // It is finished after its last phase, and not before.
@@ -1733,9 +1737,7 @@ fn an_id_the_act_does_not_move_is_refused_and_the_states_are_the_acts_own() {
         let conn = world.raw_planting();
         plant(&world, &conn);
         let (cells, objects) = (rows(&conn), schema(&conn));
-        let e = world
-            .store
-            .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true);
+        let e = world.store.rewrite_for_removal(&world.rewrite_of("act-1"));
         assert!(matches!(e, Err(StoreError::Backend(_))), "{why}: {e:?}");
         assert_eq!(rows(&conn), cells, "{why}: the store changed");
         assert_eq!(schema(&conn), objects, "{why}: the triggers changed");
@@ -1841,7 +1843,7 @@ fn an_id_the_act_does_not_move_is_refused_and_the_states_are_the_acts_own() {
         (extra, "a state the act does not record"),
         (wrong, "a new state that is an old one"),
     ] {
-        let e = world.store.rewrite_for_removal(&rewrite, &|| true);
+        let e = world.store.rewrite_for_removal(&rewrite);
         assert!(matches!(e, Err(StoreError::Backend(_))), "{why}: {e:?}");
         assert_eq!(rows(&conn), cells, "{why}");
         assert_eq!(schema(&conn), objects, "{why}");
@@ -2036,11 +2038,13 @@ fn measure_the_write_lock_a_removal_holds() {
         ],
         redactions: Vec::new(),
         contents: Vec::new(),
+        was: Vec::new(),
+        hides: Vec::new(),
         at: 2,
     };
     let _ = author;
     let t = Instant::now();
-    store.rewrite_for_removal(&rewrite, &|| true).unwrap();
+    store.rewrite_for_removal(&rewrite).unwrap();
     println!("the whole rewrite, write lock held: {:?}", t.elapsed());
 }
 
@@ -2158,10 +2162,12 @@ fn measure_phase_five_on_a_larger_store() {
         ],
         redactions: Vec::new(),
         contents: Vec::new(),
+        was: Vec::new(),
+        hides: Vec::new(),
         at: 2,
     };
     let t = Instant::now();
-    store.rewrite_for_removal(&rewrite, &|| true).unwrap();
+    store.rewrite_for_removal(&rewrite).unwrap();
     println!("the rewrite, write lock held: {:?}", t.elapsed());
     store.record_rebuild_phase("act-measure", 4, 3).unwrap();
     let t = Instant::now();
@@ -2254,7 +2260,7 @@ fn phase_five_runs_the_merge_and_the_checkpoint_and_finished_needs_both() {
     );
     world
         .store
-        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .rewrite_for_removal(&world.rewrite_of("act-1"))
         .unwrap();
     assert_eq!(
         world.store.clean_up_after_removal("act-1", wait, 6),
@@ -2355,7 +2361,7 @@ fn the_merge_takes_the_removed_titles_out_of_the_indexs_segments() {
     world.record("act-1");
     world
         .store
-        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .rewrite_for_removal(&world.rewrite_of("act-1"))
         .unwrap();
     let left = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
     assert_eq!(left("SELECT COUNT(*) FROM search_docs WHERE id = 1"), 0);
@@ -2409,7 +2415,7 @@ fn a_draft_on_a_child_view_based_on_a_shared_block_moves_with_the_state_of_its_o
     drop(conn);
     world
         .store
-        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .rewrite_for_removal(&world.rewrite_of("act-1"))
         .unwrap();
     let stored: String = world
         .raw()
@@ -2432,9 +2438,7 @@ fn a_draft_on_a_child_view_based_on_a_shared_block_moves_with_the_state_of_its_o
     )
     .unwrap();
     let (cells, objects) = (rows(&conn), schema(&conn));
-    let refused = world
-        .store
-        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true);
+    let refused = world.store.rewrite_for_removal(&world.rewrite_of("act-1"));
     assert!(
         matches!(refused, Err(StoreError::Backend(_))),
         "{refused:?}"
@@ -2475,7 +2479,7 @@ fn the_digest_of_a_removed_change_is_replaced_with_the_rebuilt_ones_and_is_nowhe
     );
     world
         .store
-        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .rewrite_for_removal(&world.rewrite_of("act-1"))
         .unwrap();
     // The acceptance sealed block 4 (number 3), the system act block 8 (number 7).
     assert_eq!(
@@ -2599,7 +2603,7 @@ fn a_replacement_content_with_another_base_is_refused() {
         revision: None,
         content: revision(&old(3), REMOVED_TEXT),
     }];
-    let refused = world.store.rewrite_for_removal(&rewrite, &|| true);
+    let refused = world.store.rewrite_for_removal(&rewrite);
     assert!(
         matches!(&refused, Err(StoreError::Backend(why)) if why.contains("base")),
         "{refused:?}"
@@ -2612,7 +2616,7 @@ fn a_replacement_content_with_another_base_is_refused() {
         revision: None,
         content: revision(&old(17), REMOVED_TEXT),
     }];
-    world.store.rewrite_for_removal(&rewrite, &|| true).unwrap();
+    world.store.rewrite_for_removal(&rewrite).unwrap();
 }
 
 /// The composed map names only the blocks the act gave (RM-G5): a step of the wiki's map that points at a block that is neither
@@ -2633,9 +2637,7 @@ fn a_composed_map_that_names_a_block_the_act_did_not_give_is_refused() {
         ],
     );
     let (cells, objects) = (rows(&conn), schema(&conn));
-    let refused = world
-        .store
-        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true);
+    let refused = world.store.rewrite_for_removal(&world.rewrite_of("act-1"));
     assert!(
         matches!(&refused, Err(StoreError::Backend(why)) if why.contains("block_moves.new_block")),
         "{refused:?}"
@@ -2665,7 +2667,7 @@ fn finished_needs_phase_five_and_both_cleanup_steps_each_by_itself() {
     world.record("act-1");
     world
         .store
-        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .rewrite_for_removal(&world.rewrite_of("act-1"))
         .unwrap();
     world.store.record_rebuild_phase("act-1", 4, 6).unwrap();
     let conn = world.raw();
@@ -2681,7 +2683,7 @@ fn finished_needs_phase_five_and_both_cleanup_steps_each_by_itself() {
     world.record("act-1");
     world
         .store
-        .rewrite_for_removal(&world.rewrite_of("act-1"), &|| true)
+        .rewrite_for_removal(&world.rewrite_of("act-1"))
         .unwrap();
     world.store.record_rebuild_phase("act-1", 4, 6).unwrap();
     let conn = world.raw();
@@ -2719,7 +2721,7 @@ fn a_base_line_of_a_rebuilt_message_names_the_new_block_and_one_the_removal_does
     world.store.record_rebuild_phase("act-base", 2, 5).unwrap();
     world
         .store
-        .rewrite_for_removal(&world.rewrite_of("act-base"), &|| true)
+        .rewrite_for_removal(&world.rewrite_of("act-base"))
         .unwrap();
     let conn = world.raw();
     let (message, digest): (String, String) = conn
@@ -2741,7 +2743,7 @@ fn a_base_line_of_a_rebuilt_message_names_the_new_block_and_one_the_removal_does
     world.store.record_rebuild_phase("act-base", 2, 5).unwrap();
     let refused = world
         .store
-        .rewrite_for_removal(&world.rewrite_of("act-base"), &|| true);
+        .rewrite_for_removal(&world.rewrite_of("act-base"));
     assert!(
         matches!(&refused, Err(StoreError::Backend(why)) if why.contains("does not move")),
         "{refused:?}"

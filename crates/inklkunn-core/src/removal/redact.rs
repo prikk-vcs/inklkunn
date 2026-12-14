@@ -3,7 +3,9 @@
 //! name is replaced wherever it stands, compared without case. A cell of a proposal that is still open is **never** redacted (the plan
 //! lists it, and refuses where it holds a removed text).
 
-use inklkunn_store::{ContentRedaction, REMOVED_TEXT, Redaction, RevisionContent, TextCell};
+use inklkunn_store::{
+    CellWas, ContentRedaction, REMOVED_TEXT, Redaction, RevisionContent, TextCell, message_digest,
+};
 
 use super::measure::RemovedLines;
 use super::types::{CellHit, Inner};
@@ -15,6 +17,8 @@ pub struct Redacted {
     pub redactions: Vec<Redaction>,
     /// The drafts and revisions of proposals.
     pub contents: Vec<ContentRedaction>,
+    /// Each cell redacted, with its digest as the plan read it: what the store's transaction checks with SQL alone (RM-H9).
+    pub was: Vec<CellWas>,
 }
 
 /// `text` with every occurrence of `needle` (already folded: trimmed, lower case) replaced, found without regard to case.
@@ -117,6 +121,12 @@ pub fn redact(inner: &Inner, hits: &[CellHit], unsealed: &[(String, String, u32)
         else {
             continue;
         };
+        out.was.push(CellWas {
+            table: cell.table,
+            column: cell.column,
+            key: cell.key.clone(),
+            digest: message_digest(&cell.raw),
+        });
         if matches!(cell.table, "proposal_drafts" | "proposal_revisions") {
             let Ok(mut content) = serde_json::from_str::<RevisionContent>(&cell.raw) else {
                 continue;

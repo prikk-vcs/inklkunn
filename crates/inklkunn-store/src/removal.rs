@@ -297,6 +297,20 @@ pub struct ContentRedaction {
     pub content: RevisionContent,
 }
 
+/// The digest of one cell as the plan read it (RM-H9): the rewrite is made **only if the cell is still so**, which the store checks
+/// with SQL alone, inside its transaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CellWas {
+    /// The table.
+    pub table: &'static str,
+    /// The column.
+    pub column: &'static str,
+    /// The primary key, in the key's column order.
+    pub key: Vec<String>,
+    /// [`message_digest`] of the cell's value as the plan read it.
+    pub digest: String,
+}
+
 /// Everything the one rewrite of a removal does, computed by the run before the transaction begins.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rewrite {
@@ -315,6 +329,13 @@ pub struct Rewrite {
     pub redactions: Vec<Redaction>,
     /// The drafts and revisions to redact.
     pub contents: Vec<ContentRedaction>,
+    /// **What the plan read, checked in the transaction** (RM-H9): every cell the rewrite redacts, with its digest as the plan read it,
+    /// and the acts the removal removes, each of which must still have a hide in force. Checked with SQL alone: the transaction holds
+    /// the store's write lock, and **no call to prikk is made while it does**. The plan is made again, with prikk, before the
+    /// transaction begins.
+    pub was: Vec<CellWas>,
+    /// The hiding acts the removal removes: each must still be in force in the wiki when the transaction runs.
+    pub hides: Vec<String>,
     /// When.
     pub at: i64,
 }

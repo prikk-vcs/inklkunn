@@ -310,6 +310,23 @@ pub(super) fn run(
             .map_err(|e| format!("the acceptances could not be read ({e})"))?
     };
     let redacted = redact(inner, &made.cells, &unsealed);
+    // **The plan is made again before the transaction, with prikk, under the wiki's lease** (RM-H9): the store's write lock is
+    // held by nothing while prikk is asked. Inside the transaction only SQL is read (each redacted cell's digest, each removed
+    // act's hide in force, the open act), and no call to prikk is made while the write lock is held.
+    {
+        let again = world
+            .plan(acts, Some(&act))
+            .ok()
+            .is_some_and(|p| p.is_runnable() && digest(key, &p) == mac);
+        if !again {
+            return Err(abandon_clean(
+                &world,
+                &act,
+                now,
+                "what the plan covered changed while the new repository was built",
+            ));
+        }
+    }
     let rewrite = Rewrite {
         wiki: id.clone(),
         act: act.clone(),
@@ -318,23 +335,11 @@ pub(super) fn run(
         states,
         redactions: redacted.redactions,
         contents: redacted.contents,
+        was: redacted.was,
+        hides: acts.to_vec(),
         at: now,
     };
-    let recheck = {
-        let mut sink = std::io::sink();
-        let again = World::open(settings, wiki, &mut sink);
-        let acts = acts.to_vec();
-        let own = act.clone();
-        let (key, mac) = (key.to_owned(), mac.to_owned());
-        move || {
-            again
-                .as_ref()
-                .ok()
-                .and_then(|w| w.plan(&acts, Some(&own)).ok())
-                .is_some_and(|p| p.is_runnable() && digest(&key, &p) == mac)
-        }
-    };
-    let rows = match world.store.rewrite_for_removal(&rewrite, &recheck) {
+    let rows = match world.store.rewrite_for_removal(&rewrite) {
         Ok(rows) => rows,
         Err(inklkunn_store::StoreError::PlanChanged) => {
             return Err(abandon_clean(

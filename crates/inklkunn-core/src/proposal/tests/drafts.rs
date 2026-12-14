@@ -280,19 +280,18 @@ fn a_base_sent_from_before_a_removal_is_moved_to_the_new_history_or_refused() {
     store.record_rebuild_phase("act-1", 1, 5).unwrap();
     store.record_rebuild_phase("act-1", 2, 5).unwrap();
     store
-        .rewrite_for_removal(
-            &Rewrite {
-                wiki: e.wiki.id.clone(),
-                act: "act-1".to_owned(),
-                plan_digest: act.plan_digest.clone(),
-                blocks: vec![(was.block_id.clone(), new_block.clone())],
-                states: vec![(was.state_id.clone(), new_state.clone())],
-                redactions: Vec::new(),
-                contents: Vec::new(),
-                at: 6,
-            },
-            &|| true,
-        )
+        .rewrite_for_removal(&Rewrite {
+            wiki: e.wiki.id.clone(),
+            act: "act-1".to_owned(),
+            plan_digest: act.plan_digest.clone(),
+            blocks: vec![(was.block_id.clone(), new_block.clone())],
+            states: vec![(was.state_id.clone(), new_state.clone())],
+            redactions: Vec::new(),
+            contents: Vec::new(),
+            was: Vec::new(),
+            hides: Vec::new(),
+            at: 6,
+        })
         .unwrap();
     store.record_rebuild_phase("act-1", 4, 7).unwrap();
     let done = store

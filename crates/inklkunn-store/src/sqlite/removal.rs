@@ -170,6 +170,53 @@ fn row_key(parts: &[String]) -> String {
     parts.join("/")
 }
 
+/// **What the plan read is still so** (RM-H9), by SQL alone: each cell the rewrite redacts is as the plan read it, and each act the
+/// removal removes still has a hide in force. A cell the plan did not read is not redacted either (the redactions are checked
+/// against the digests listed).
+fn check_plan_still_holds(tx: &Transaction<'_>, rewrite: &Rewrite) -> Result<()> {
+    for c in &rewrite.was {
+        let keys = key_columns(c.table);
+        if c.key.len() != keys.len() {
+            return Err(refused("a cell's key is not the table's"));
+        }
+        let condition: Vec<String> = keys
+            .iter()
+            .enumerate()
+            .map(|(i, k)| format!("{k} = ?{}", i + 2))
+            .collect();
+        let sql = format!(
+            "SELECT CAST({} AS TEXT) FROM {} WHERE {} AND {}",
+            c.column,
+            c.table,
+            scope(c.table),
+            condition.join(" AND ")
+        );
+        let mut args: Vec<&str> = vec![rewrite.wiki.as_str()];
+        args.extend(c.key.iter().map(String::as_str));
+        let now: Option<String> = tx
+            .query_row(&sql, rusqlite::params_from_iter(args), |r| r.get(0))
+            .optional()
+            .map_err(backend)?;
+        if now.map(|v| message_digest(&v)).as_deref() != Some(c.digest.as_str()) {
+            return Err(StoreError::PlanChanged);
+        }
+    }
+    for act in &rewrite.hides {
+        let held: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM tombstones h WHERE h.wiki_id = ?1 AND h.act_id = ?2 AND h.event = 'hide' \
+                 AND NOT EXISTS (SELECT 1 FROM tombstones u WHERE u.of_event = h.id)",
+                params![rewrite.wiki.as_str(), act],
+                |r| r.get(0),
+            )
+            .map_err(backend)?;
+        if held == 0 {
+            return Err(StoreError::PlanChanged);
+        }
+    }
+    Ok(())
+}
+
 /// Redact the named cells, each in exactly one row of the wiki.
 fn redact(
     tx: &Transaction<'_>,
@@ -906,11 +953,7 @@ impl SqliteStore {
     /// `unchanged` answers whether what the plan covered is still so. It is asked **with the store's write lock held**,
     /// so what it reads cannot change before the commit; it must read through another connection than this store's.
     /// [`StoreError::PlanChanged`] when it says no, or when the digest is not the act's. Returns how many rows changed.
-    pub fn rewrite_for_removal(
-        &self,
-        rewrite: &Rewrite,
-        unchanged: &dyn Fn() -> bool,
-    ) -> Result<u64> {
+    pub fn rewrite_for_removal(&self, rewrite: &Rewrite) -> Result<u64> {
         let mut moves: BTreeMap<&str, &str> = BTreeMap::new();
         let mut news: BTreeSet<&str> = BTreeSet::new();
         for (old, new) in &rewrite.blocks {
@@ -984,9 +1027,10 @@ impl SqliteStore {
             if paused != 1 {
                 return Err(StoreError::StateChanged);
             }
-            if digest != rewrite.plan_digest || !unchanged() {
+            if digest != rewrite.plan_digest {
                 return Err(StoreError::PlanChanged);
             }
+            check_plan_still_holds(&tx, rewrite)?;
             // Every block the rebuild sealed gets its new id, and no other: a map that leaves one out would leave a hide
             // on an id that is gone.
             let sealed: BTreeSet<String> = {
