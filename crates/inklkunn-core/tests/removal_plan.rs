@@ -325,6 +325,60 @@ fn a_later_revision_that_holds_the_text_refuses_unless_the_run_names_the_act_tha
     assert!(p.refusals.is_empty(), "{:?}", p.refusals);
 }
 
+/// No bound cuts the plan's reading short (the moderation holder measure has one, `MAX_HOLDER_CHECKS`, and a removal must not): sixty
+/// later revisions each paste the removed text back, and **every one** is a holder; the last of them is the sixtieth past the
+/// removed change.
+#[test]
+fn every_holder_is_found_however_many_there_are_and_however_late() {
+    let r = rig();
+    let mut history = history();
+    let mut ids = vec![];
+    for k in 4_u64..64 {
+        let id = format!("b10c{k:060x}");
+        let base = history.last().map(|(b, _)| b.block_id.clone()).unwrap();
+        history.push(block(
+            &id,
+            k + 1,
+            &format!("a{k}"),
+            &proposal("Ann edits the second page again", P3, (ANN, "Ann"), &base),
+            &[("modify", "pages/Two.md")],
+        ));
+        ids.push(id);
+    }
+    let mut r = r;
+    r.sealed.extend(ids.iter().cloned());
+    let mut stand = Stand::new(Default::default(), history)
+        .giving(B1, "pages/Two.md", SECRET)
+        .giving(
+            B3,
+            "pages/Two.md",
+            "---\ntitle: Two\nid: p2\n---\n\nThe harbour opens at six.\n",
+        );
+    for id in &ids {
+        stand = stand.giving(id, "pages/Two.md", SECRET);
+    }
+    let act = hide(&r, page(B1), ALL);
+    let p = plain(&r, &stand, &[&act]);
+    let holders: BTreeSet<&str> = p
+        .refusals
+        .iter()
+        .filter_map(|x| match x {
+            Refusal::Holder(h) => Some(h.holder.block.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        holders.len(),
+        ids.len(),
+        "every revision that holds the text is named"
+    );
+    assert!(
+        holders.contains(ids.last().unwrap().as_str()),
+        "the last one, far past the fiftieth revision, is named"
+    );
+    assert!(!p.is_runnable());
+}
+
 #[test]
 fn an_earlier_revision_that_holds_it_refuses_as_well() {
     let r = rig();
