@@ -1374,7 +1374,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "outcome_note.maintenance",
-        "Nothing was changed. The person who runs this wiki is removing content from it for good, which takes some minutes; send the change again when it is done.",
+        "Nothing was changed. The person who runs this wiki is doing maintenance on it; send the change again later.",
     ),
     msg(
         "outcome_note.keys_missing",

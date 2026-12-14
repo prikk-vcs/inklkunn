@@ -1453,7 +1453,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "outcome_note.maintenance",
-        "何も変更していません。この Wiki を運営している人が内容を完全に削除しています。数分かかります。終わってから、もう一度送信してください。",
+        "何も変更していません。この Wiki を運営している人がメンテナンスを行っています。しばらくしてから、もう一度送信してください。",
     ),
     msg(
         "outcome_note.keys_missing",
