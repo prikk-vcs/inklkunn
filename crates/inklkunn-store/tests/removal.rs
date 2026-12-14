@@ -2443,7 +2443,8 @@ fn finished_needs_phase_five_and_both_cleanup_steps_each_by_itself() {
 /// The act records each message with the **old** id on its `Base:` line (the new ids are not known when it is recorded), and the
 /// copy the store keeps, and its digest, is the message the rebuild sealed: the same with the new id.
 #[test]
-fn a_base_line_of_a_rebuilt_message_names_the_new_block_and_one_the_removal_does_not_move_is_refused() {
+fn a_base_line_of_a_rebuilt_message_names_the_new_block_and_one_the_removal_does_not_move_is_refused()
+ {
     let seal = |base: &str| format!("Summary\n\nProposal: p\nBase: {base}\nKind: proposal\n");
     let world = World::new("rm-base");
     let mut act = world.act_of("act-base", (1..=18).map(old).collect(), &[]);

@@ -82,6 +82,9 @@ pub(crate) enum WriteVerb {
     Seal,
     /// `branch create`.
     BranchCreate,
+    /// `branch close` (a removal's rebuild only, RFC 013 D-4). **Not measured on its own**: a close moves one ref, as `branch
+    /// create` publishes one, so it takes that verb's rule (flat, at the floor).
+    BranchClose,
     /// `branch list`.
     BranchList,
     /// `archive export` (keyless writable mode; handoff 003 T7, IS-8).
@@ -105,7 +108,7 @@ pub(crate) enum WriteVerb {
 impl WriteVerb {
     /// Every verb.
     #[cfg(test)]
-    pub(crate) const ALL: [WriteVerb; 21] = [
+    pub(crate) const ALL: [WriteVerb; 22] = [
         WriteVerb::Init,
         WriteVerb::Trust,
         WriteVerb::KeyGenerate,
@@ -119,6 +122,7 @@ impl WriteVerb {
         WriteVerb::Commit,
         WriteVerb::Seal,
         WriteVerb::BranchCreate,
+        WriteVerb::BranchClose,
         WriteVerb::BranchList,
         WriteVerb::ArchiveExport,
         WriteVerb::Doctor,
@@ -142,6 +146,7 @@ impl WriteVerb {
             ["verify", ..] => WriteVerb::Verify,
             ["branch", "switch", ..] => WriteVerb::Switch,
             ["branch", "create", ..] => WriteVerb::BranchCreate,
+            ["branch", "close", ..] => WriteVerb::BranchClose,
             ["branch", "list", ..] => WriteVerb::BranchList,
             ["archive", "export", ..] => WriteVerb::ArchiveExport,
             ["doctor", ..] => WriteVerb::Doctor,
@@ -169,6 +174,7 @@ impl WriteVerb {
             | WriteVerb::Log
             | WriteVerb::Mv
             | WriteVerb::BranchCreate
+            | WriteVerb::BranchClose
             | WriteVerb::RefComplete
             | WriteVerb::BranchList => (0, 0, 16 * MIB),
             // 28 MiB for 10,000 pages; 5.0 × S where one attachment is most of the store.

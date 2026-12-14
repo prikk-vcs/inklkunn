@@ -96,6 +96,36 @@ pub const DERIVED_TABLES: &[&str] = &[
     "write_state",
 ];
 
+/// A message with each `Base:` line naming what `new` says of the block it named. **One definition**: the rebuild seals the message
+/// this makes (the act could not know the new ids when it was recorded) and the rewrite keeps a copy of exactly it. A base that
+/// `new` does not know is `Err` with that base.
+///
+/// # Errors
+/// The base of a `Base:` line that `new` has no answer for.
+pub fn with_new_bases(
+    message: &str,
+    new: &dyn Fn(&str) -> Option<String>,
+) -> std::result::Result<String, String> {
+    let mut out = String::with_capacity(message.len());
+    for line in message.split_inclusive('\n') {
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        match body.strip_prefix("Base: ") {
+            Some(id) => match new(id.trim()) {
+                Some(new) => {
+                    out.push_str("Base: ");
+                    out.push_str(&new);
+                    if line.ends_with('\n') {
+                        out.push('\n');
+                    }
+                }
+                None => return Err(id.trim().to_owned()),
+            },
+            None => out.push_str(line),
+        }
+    }
+    Ok(out)
+}
+
 /// The SHA-256 of a message in lower-case hex: the digest an intent and a system act keep of the message they sealed. The one
 /// definition: the acceptance's own digest is this, and the rewrite computes it again for the message a rebuild put in its place.
 pub fn message_digest(message: &str) -> String {

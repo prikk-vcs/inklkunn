@@ -20,6 +20,7 @@ fn whole(views: &[(&str, &[&str])], blocks: Vec<Block>) -> Whole {
         views: views
             .iter()
             .map(|(name, ids)| ViewLog {
+                entries: Vec::new(),
                 name: (*name).to_owned(),
                 closed: false,
                 current: false,

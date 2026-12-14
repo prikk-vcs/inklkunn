@@ -165,12 +165,16 @@ fn text_of(bytes: &[u8]) -> Option<&str> {
         .filter(|t| !t.contains('\0'))
 }
 
-/// What each page is at each view's tip: `(block, path)` → the views, from the operations alone.
+/// What each page is at each view's tip: `(block, path)` → the views, from the operations alone, over the history the tip stands
+/// on (a view's own log starts at the block it was made at, so the blocks it inherited are read through their parents).
 fn tips(whole: &Whole) -> HashMap<(String, String), Vec<String>> {
     let mut out: HashMap<(String, String), Vec<String>> = HashMap::new();
     for view in &whole.views {
+        let Some(tip) = view.blocks.last() else {
+            continue;
+        };
         let mut last: HashMap<&str, &str> = HashMap::new();
-        for id in &view.blocks {
+        for id in whole.ancestry(tip) {
             let Some(block) = whole.blocks.get(id) else {
                 continue;
             };

@@ -54,6 +54,29 @@ impl RootLayout {
             .join(format!("{}.creating", id.as_str()))
     }
 
+    /// The sibling a removal builds the wiki's new repository in (RFC 013 D-4), owner-only, never inside the live worktree.
+    pub fn rebuild_dir(&self, id: &WikiId) -> PathBuf {
+        self.root
+            .join(id.shard())
+            .join(format!("{}.rebuild", id.as_str()))
+    }
+
+    /// Where the live repository is put aside while the new one takes its place (RFC 013 D-11, phase 4), deleted after.
+    pub fn removed_dir(&self, id: &WikiId) -> PathBuf {
+        self.root
+            .join(id.shard())
+            .join(format!("{}.removed", id.as_str()))
+    }
+
+    /// The wiki's **removal marker** (RFC 013 D-11), a sibling of the repository: it exists from the start of a removal's run
+    /// to the end of its phase 5. While it does, every write to the wiki answers that the wiki is under maintenance, recovery
+    /// and backup refuse it, and `serve` does not start it.
+    pub fn removal_marker(&self, id: &WikiId) -> PathBuf {
+        self.root
+            .join(id.shard())
+            .join(format!("{}.removing", id.as_str()))
+    }
+
     /// The report of an import of a bundle (RFC 007 D-6), kept beside the repository: what the plan said, as the operator read it
     /// before the run. It is made before the wiki's record is stored, and so is part of what an unfinished creation leaves.
     pub fn import_report(&self, id: &WikiId) -> PathBuf {

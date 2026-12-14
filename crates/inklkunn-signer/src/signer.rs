@@ -908,6 +908,7 @@ impl RepositoryBootstrap for Signer {
 }
 
 pub(crate) mod lifecycle;
+pub mod rebuild;
 mod recover;
 pub(crate) mod retirement;
 pub(crate) mod superseded;

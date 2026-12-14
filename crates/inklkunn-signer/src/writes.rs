@@ -1306,6 +1306,14 @@ impl Writes {
         self.write_keyless(repo, &["init"]).map(|_| ())
     }
 
+    /// `prikk init --repository-format <format>` (prikk 0.62.0 and later): the repository in the format the wiki had, so a removal's
+    /// rebuild is of the format of what it replaces (RFC 013 D-4). Signs nothing.
+    pub(crate) fn init_format(&self, repo: &Path, format: u64) -> Result<(), SignerError> {
+        let format = format.to_string();
+        self.write_keyless(repo, &["init", "--repository-format", &format])
+            .map(|_| ())
+    }
+
     /// `prikk trust maintainer add` for the wiki's maintainer key, **read back** (ledger PK-93, maintenance N-17): prikk
     /// does not check that an id belongs to its public key, and inklkunn chooses the ids, so this is the one place the
     /// pairing is made. After the add it reads `trust maintainer list` and refuses, as a **damaged adoption**
@@ -1892,6 +1900,19 @@ impl Writes {
         Ok(views.views.into_iter().map(|v| v.name).collect())
     }
 
+    /// Every view of the repository, closed ones included, with whether it is closed and whether it is the current branch
+    /// (`branch list --all`). Read-only, no keys.
+    pub(crate) fn view_flags(
+        &self,
+        repo: &Path,
+    ) -> Result<Vec<inklkunn_prikk::storage::View>, SignerError> {
+        let stdout = self.read(repo, &["branch", "list", "--all", "--format", "json"])?;
+        let views: inklkunn_prikk::storage::Views =
+            parse_report("branch list", &stdout, schema::BRANCH_LIST)
+                .map_err(|e| SignerError::Damaged(e.to_string()))?;
+        Ok(views.views)
+    }
+
     /// A view's history, newest first, at most `limit` entries (`log --ref <view> --limit`): each entry's block id and
     /// the id of the ref state after it, which a retirement needs to tell the ref states the service made from the
     /// others (Z1).
@@ -2064,6 +2085,18 @@ impl Writes {
             return outcome(&self.binary, "verify", run, ceiling).map(|_| Vec::new());
         }
         Ok(signers)
+    }
+
+    /// `prikk branch close heads/<name>`, published under the maintainer seed. **Only a removal's rebuild closes a branch**
+    /// (RFC 013 D-4), in its own sibling repository; inklkunn closes none otherwise.
+    pub(crate) fn branch_close(
+        &self,
+        repo: &Path,
+        seeds: &impl SeedAccess,
+        name: &str,
+    ) -> Result<(), SignerError> {
+        self.write_signed(repo, seeds, Role::Maintainer, 0, &["branch", "close", name])
+            .map(|_| ())
     }
 
     /// `prikk branch create heads/<name> --from <ref>`, published under the maintainer seed.

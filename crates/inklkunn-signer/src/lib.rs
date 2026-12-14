@@ -68,6 +68,10 @@ pub use recover::{
     Recover, RecoverError, RecoveryFacts, RecoveryOp, RecoveryToken, Witnesses, WorktreeState,
 };
 pub use signer::lifecycle::{OldKey, OldKeyOutcome, Rotation};
+pub use signer::rebuild::{
+    BoundBlock, Built, BuiltView, RebuildChange, RebuildError, RebuildOp, RebuildSpec,
+    no_effect_digest,
+};
 pub use signer::retirement::{
     ACTION_FINISH_RETIREMENT, ACTION_RETIRE, ACTION_ROTATE, NARROWED_AT_BEGIN_SENTENCE,
     NARROWED_SENTENCE, Narrowing, RetireReport, RetirementAbandoned, RetirementFinished,

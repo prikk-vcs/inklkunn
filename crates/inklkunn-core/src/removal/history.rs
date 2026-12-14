@@ -44,7 +44,7 @@ pub struct Block {
     /// Its update number in each view that holds it: the number of the change, kept by a rebuild.
     pub numbers: BTreeMap<String, u64>,
     /// The view's `RefState` id after it, in each view that holds it (they differ: RM-G3).
-    pub states: BTreeMap<String, String>,
+    pub states: BTreeMap<String, Vec<String>>,
     /// The messages of its patches (one for a change, two for a change a removal left with no effect).
     pub messages: Vec<String>,
     /// What its patches did, in order.
@@ -90,8 +90,12 @@ pub struct ViewLog {
     pub current: bool,
     /// The view's `RefState` id now.
     pub state: String,
-    /// Its blocks, oldest first.
+    /// Its blocks, oldest first, each once.
     pub blocks: Vec<String>,
+    /// Its log entries, oldest first: the block and the view's state after it. **More than one entry may stand at a block** (a
+    /// `branch create` and a `branch close` each add one), and the new repository's log, made the same way, lines up with it entry by
+    /// entry.
+    pub entries: Vec<(String, String)>,
 }
 
 /// Every view and every block.
@@ -172,16 +176,23 @@ fn view_blocks(
 }
 
 /// Read every view and every block (one `log` a view, one `show` a block).
+///
+/// **A view's log is its own ref updates, not the history it inherited** (measured on prikk 0.54.0, 0.55.0 and 0.67.0): a view made
+/// by `branch create` lists its first entry at the block it was made at, and nothing before it; a `branch create` and a `branch close`
+/// each add an entry at the block the view stands on. So **a block's parent is read from the views that list it after another block**
+/// (every view that does must agree), and a block that no view lists after another is the first block of the wiki, or is refused.
 pub fn read_whole(storage: &dyn Storage, repo: &Path) -> Result<Whole, Unreadable> {
     let listed = storage.all_views(repo).map_err(|e| storage_failed(&e))?;
     let mut whole = Whole::default();
     let mut shown: BTreeSet<String> = BTreeSet::new();
+    let mut parents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for view in listed.views {
         if view.name.starts_with("remotes/") {
             return Err(Unreadable::Received(view.name));
         }
         let log = view_blocks(storage, repo, &view.name)?;
         let mut order = Vec::with_capacity(log.len());
+        let mut entries: Vec<(String, String)> = Vec::with_capacity(log.len());
         let mut before: Option<String> = None;
         for entry in log {
             let id = entry.block_id.clone();
@@ -196,7 +207,7 @@ pub fn read_whole(storage: &dyn Storage, repo: &Path) -> Result<Whole, Unreadabl
                     id.clone(),
                     Block {
                         id: id.clone(),
-                        parent: before.clone(),
+                        parent: None,
                         kind: entry.kind.clone(),
                         numbers: BTreeMap::new(),
                         states: BTreeMap::new(),
@@ -209,17 +220,30 @@ pub fn read_whole(storage: &dyn Storage, repo: &Path) -> Result<Whole, Unreadabl
                     },
                 );
             }
+            // **An entry is a ref state, not always a block**: its state is kept beside the block's others, in the view's own
+            // order, and the block keeps its first entry's number in the view.
+            let again = before.as_deref() == Some(id.as_str());
             if let Some(block) = whole.blocks.get_mut(&id) {
-                if block.parent != before {
-                    return Err(Unreadable::NotATree(id));
+                if !again {
+                    block.numbers.insert(view.name.clone(), entry.update_seq);
                 }
-                block.numbers.insert(view.name.clone(), entry.update_seq);
                 block
                     .states
-                    .insert(view.name.clone(), entry.ref_state_id.clone());
+                    .entry(view.name.clone())
+                    .or_default()
+                    .push(entry.ref_state_id.clone());
             }
-            before = Some(id.clone());
-            order.push(id);
+            entries.push((id.clone(), entry.ref_state_id.clone()));
+            if !again {
+                if let Some(parent) = &before {
+                    parents
+                        .entry(id.clone())
+                        .or_default()
+                        .insert(parent.clone());
+                }
+                before = Some(id.clone());
+                order.push(id);
+            }
         }
         whole.views.push(ViewLog {
             name: view.name,
@@ -227,7 +251,46 @@ pub fn read_whole(storage: &dyn Storage, repo: &Path) -> Result<Whole, Unreadabl
             current: view.current,
             state: view.state_id,
             blocks: order,
+            entries,
         });
     }
+    for (id, found) in parents {
+        let mut found = found.into_iter();
+        let (Some(parent), None) = (found.next(), found.next()) else {
+            return Err(Unreadable::NotATree(id));
+        };
+        if let Some(block) = whole.blocks.get_mut(&id) {
+            block.parent = Some(parent);
+        }
+    }
+    // Every block but the first of the wiki has a parent.
+    let orphans = whole.blocks.values().filter(|b| b.parent.is_none()).count();
+    if orphans > 1 {
+        if let Some(b) = whole
+            .blocks
+            .values()
+            .find(|b| b.parent.is_none() && b.kind != "Root")
+        {
+            return Err(Unreadable::NotATree(b.id.clone()));
+        }
+        // More than one root: the views are not one tree.
+        if let Some(b) = whole.blocks.values().filter(|b| b.parent.is_none()).nth(1) {
+            return Err(Unreadable::NotATree(b.id.clone()));
+        }
+    }
     Ok(whole)
+}
+
+impl Whole {
+    /// The blocks from the first of the wiki to `tip`, oldest first: the history a view's tip stands on, inherited blocks included.
+    pub fn ancestry(&self, tip: &str) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        let mut at = self.blocks.get(tip);
+        while let Some(block) = at {
+            out.push(block.id.as_str());
+            at = block.parent.as_deref().and_then(|p| self.blocks.get(p));
+        }
+        out.reverse();
+        out
+    }
 }
