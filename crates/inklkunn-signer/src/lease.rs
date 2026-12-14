@@ -210,4 +210,6 @@ impl Drop for LeaseScope<'_> {
 #[cfg(test)]
 mod backup_tests;
 #[cfg(test)]
+mod removal_tests;
+#[cfg(test)]
 mod tests;
