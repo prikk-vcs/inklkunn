@@ -10,6 +10,7 @@ pub mod history;
 pub mod measure;
 pub mod plan;
 pub mod rebuilt;
+pub mod redact;
 pub mod report;
 pub mod types;
 
