@@ -140,6 +140,21 @@ pub struct Swapped {
 /// # Errors
 /// What was found that no stop of this sequence can leave (both directories gone, a directory that is not one), or could not be done.
 pub fn complete_swap(layout: &RootLayout, signer: &Signer, wiki: &WikiId) -> Result<Swapped, String> {
+    complete_swap_observed(layout, signer, wiki, &mut |_| false)
+}
+
+/// [`complete_swap`], telling `stop` where it is (`aside`, `in-place`, `key`, `deleted`) after each step is done and durable: a `true`
+/// answer stops the swap there, as a kill would (the kill matrix's).
+///
+/// # Errors
+/// As [`complete_swap`]; and `stopped at <step>` when `stop` said so.
+pub fn complete_swap_observed(
+    layout: &RootLayout,
+    signer: &Signer,
+    wiki: &WikiId,
+    stop: &mut dyn FnMut(&'static str) -> bool,
+) -> Result<Swapped, String> {
+    let stopped = |at: &str| format!("stopped at {at}");
     let live = layout.repo_dir(wiki);
     let new = layout.rebuild_dir(wiki);
     let old = layout.removed_dir(wiki);
@@ -153,18 +168,30 @@ pub fn complete_swap(layout: &RootLayout, signer: &Signer, wiki: &WikiId) -> Res
             }
             fs::rename(&live, &old).map_err(|e| io("the live repository could not be set aside", e))?;
             sync_dir(&parent).map_err(|e| io("the move could not be made durable", e))?;
+            if stop("aside") {
+                return Err(stopped("aside"));
+            }
         }
         fs::rename(&new, &live).map_err(|e| io("the new repository could not be put in place", e))?;
         sync_dir(&parent).map_err(|e| io("the move could not be made durable", e))?;
+        if stop("in-place") {
+            return Err(stopped("in-place"));
+        }
     } else if !exists(&live) {
         return Err("neither the live repository nor the new one is there".to_owned());
     }
     signer
         .commit_key_reset(wiki)
         .map_err(|e| format!("the key record's reset could not be put in place ({e})"))?;
+    if stop("key") {
+        return Err(stopped("key"));
+    }
     if exists(&old) {
         fs::remove_dir_all(&old).map_err(|e| io("the old repository could not be deleted", e))?;
         sync_dir(&parent).map_err(|e| io("the deletion could not be made durable", e))?;
+    }
+    if stop("deleted") {
+        return Err(stopped("deleted"));
     }
     Ok(Swapped { in_place: true })
 }

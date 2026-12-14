@@ -14,7 +14,7 @@
 use std::io::Write;
 
 pub(crate) mod compact;
-mod run;
+pub(crate) mod run;
 pub(crate) use run::{Settled, settle_on_start};
 mod world;
 

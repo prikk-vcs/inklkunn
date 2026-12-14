@@ -30,6 +30,30 @@ use crate::config::Settings;
 /// How long the checkpoint waits for readers to let the log go.
 const CHECKPOINT_WAIT: Duration = Duration::from_secs(30);
 
+#[cfg(test)]
+thread_local! {
+    /// The kill matrix's point: the run stops there as a killed process would, doing nothing more and cleaning nothing.
+    pub(crate) static KILL_AT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+/// Does the kill matrix stop the run at `point`? Never in the product.
+fn killed(point: &'static str) -> bool {
+    #[cfg(test)]
+    {
+        KILL_AT.with(|k| k.get() == Some(point))
+    }
+    #[cfg(not(test))]
+    {
+        let _ = point;
+        false
+    }
+}
+
+/// What a killed run says.
+fn kill_words(point: &str) -> String {
+    format!("killed at {point}")
+}
+
 /// A run that stopped: what it says, and whether the removal is still open.
 fn open_run(what: &str, act: &str) -> String {
     format!(
@@ -144,6 +168,9 @@ pub(super) fn run(
         .record_rebuild(&record)
         .map_err(|e| format!("the removal could not be recorded: {e}"))?;
     let _ = writeln!(out, "removal {act}: phase 1 of 5, the new repository is built beside the live one");
+    if killed("recorded") {
+        return Err(kill_words("recorded"));
+    }
     let kept = (|| -> Result<(Vec<(String, String)>, Vec<(String, String)>), String> {
         swap::discard_build(&world.env.layout, &world.signer, &id)?;
         let mut ops = build::ops(&inner.whole, &inner.removal, &inner.digests, &steps, &source);
@@ -171,18 +198,30 @@ pub(super) fn run(
         Ok(kept) => kept,
         Err(why) => return Err(abandon_clean(&world, &act, now, &why)),
     };
+    if killed("built") {
+        return Err(kill_words("built"));
+    }
 
     // ---- phase 2: swap starting ----
     let _ = writeln!(out, "removal {act}: phase 2 of 5, the wiki's reads pause");
     let starting = swap::write_marker(&world.env.layout, &id, &Marker { act: act.clone(), since: now })
         .and_then(|()| {
+            if killed("marked") {
+                return Err(kill_words("marked"));
+            }
             world
                 .store
                 .record_rebuild_phase(&act, 2, now)
                 .map_err(|e| format!("phase 2 could not be recorded: {e}"))
         });
     if let Err(why) = starting {
+        if why == kill_words("marked") {
+            return Err(why);
+        }
         return Err(abandon_clean(&world, &act, now, &why));
+    }
+    if killed("phase2") {
+        return Err(kill_words("phase2"));
     }
 
     // ---- phase 3: the store's transaction ----
@@ -231,6 +270,9 @@ pub(super) fn run(
         Err(e) => return Err(abandon_clean(&world, &act, now, &format!("the store's rewrite was refused ({e})"))),
     };
     let _ = writeln!(out, "removal {act}: phase 3 of 5, the store was rewritten ({rows} rows); from here the run goes forward only");
+    if killed("committed") {
+        return Err(kill_words("committed"));
+    }
 
     // ---- phase 4: the swap ----
     finish_from_4(&world, settings, &act, now, out)
@@ -277,7 +319,7 @@ fn finish_from_4(
         return Err("the store was not rewritten: this removal is `--abandon`ed, not finished".to_owned());
     }
     if phase < 4 {
-        swap::complete_swap(&world.env.layout, &world.signer, id)
+        swap::complete_swap_observed(&world.env.layout, &world.signer, id, &mut |at| killed(at))
             .map_err(|e| open_run(&format!("the swap stopped ({e})"), act))?;
         world
             .store
@@ -285,6 +327,9 @@ fn finish_from_4(
             .map_err(|e| open_run(&format!("phase 4 could not be recorded ({e})"), act))?;
     }
     let _ = writeln!(out, "removal {act}: phase 4 of 5, the new repository is the wiki's");
+    if killed("phase4") {
+        return Err(kill_words("phase4"));
+    }
 
     // ---- phase 5: clean-up ----
     let clean: CleanUp = world
@@ -307,12 +352,20 @@ fn finish_from_4(
             act,
         ));
     }
+    if killed("cleaned") {
+        return Err(kill_words("cleaned"));
+    }
+    // The marker goes **after** the checkpoint and **before** the act ends: a stop between leaves an open act that `--finish` ends,
+    // never a marker no act explains.
+    swap::remove_marker(&world.env.layout, id)
+        .map_err(|e| open_run(&format!("the marker could not be removed ({e})"), act))?;
+    if killed("unmarked") {
+        return Err(kill_words("unmarked"));
+    }
     world
         .store
         .end_rebuild(act, RebuildEnd::Finished, now)
         .map_err(|e| open_run(&format!("the removal could not be ended ({e})"), act))?;
-    swap::remove_marker(&world.env.layout, id)
-        .map_err(|e| open_run(&format!("the marker could not be removed ({e})"), act))?;
     super::compact::mark_due(&settings.store_path(), act, now);
     let _ = writeln!(
         out,
@@ -330,7 +383,9 @@ pub(super) fn finish(
     err: &mut dyn Write,
 ) -> Result<(), String> {
     let world = World::open(settings, wiki, err)?;
-    let entry = unfinished(&world)?.ok_or("no removal of this wiki is open")?;
+    let Some(entry) = unfinished(&world)? else {
+        return Err("no removal of this wiki is open".to_owned());
+    };
     if entry.phase.unwrap_or(0) < 3 {
         return Err(format!(
             "the store was not rewritten by removal {}: nothing is finished, and `--abandon` ends it",

@@ -171,7 +171,7 @@ mod real {
     }
 
     /// The plan's digest token, from the plan's output.
-    fn token(out: &str) -> String {
+    fn token_of(out: &str) -> String {
         out.lines()
             .find_map(|l| l.strip_prefix("plan digest: "))
             .unwrap_or_else(|| panic!("{out}"))
@@ -185,7 +185,7 @@ mod real {
         let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
         let repo = w.layout().repo_dir(&record.id);
         let (_, plan, err) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
-        let token = token(&plan);
+        let token = token_of(&plan);
         let (status, out, err2) = w.cli(&[
             "wiki", "remove", "notes", "--act", &act, "--plan-digest", &token,
         ]);
@@ -228,5 +228,140 @@ mod real {
         // A second run on the same plan is refused: its acts are not in force with the same history.
         let (code, _, _) = w.cli(&["wiki", "remove", "notes", "--act", &act, "--plan-digest", &token]);
         assert_ne!(code, 0);
+    }
+
+    use crate::remove::run::KILL_AT;
+
+    /// What the wiki's directory holds besides the live repository.
+    fn leftovers(w: &World, record: &inklkunn_store::WikiRecord) -> Vec<std::path::PathBuf> {
+        let layout = w.layout();
+        [
+            layout.removal_marker(&record.id),
+            layout.rebuild_dir(&record.id),
+            layout.removed_dir(&record.id),
+        ]
+        .into_iter()
+        .filter(|p| std::fs::symlink_metadata(p).is_ok())
+        .collect()
+    }
+
+    fn root_of(w: &World, record: &inklkunn_store::WikiRecord) -> String {
+        let repo = w.layout().repo_dir(&record.id);
+        w.storage
+            .history(&repo, &Point::View(record.default_view.clone()), None)
+            .unwrap()
+            .blocks
+            .last()
+            .unwrap()
+            .block_id
+            .clone()
+    }
+
+    /// The kill matrix (RFC 013 D-11): the run is stopped as a kill would stop it at each point, **doing nothing more**; then the
+    /// wiki is mended the one way its state allows. Before the store's commit: nothing refuses it but the marker, `--abandon` leaves
+    /// the wiki as it was and a new plan runs. From the commit on: `--finish` completes it, whatever rename it stopped after.
+    #[test]
+    fn a_run_killed_at_each_point_is_abandoned_before_the_commit_and_finished_after_it_and_the_wiki_is_whole() {
+        const POINTS: &[(&str, bool)] = &[
+            ("recorded", false),
+            ("built", false),
+            ("marked", false),
+            ("phase2", false),
+            ("committed", true),
+            ("aside", true),
+            ("in-place", true),
+            ("key", true),
+            ("deleted", true),
+            ("phase4", true),
+            ("cleaned", true),
+            ("unmarked", true),
+        ];
+        for (n, (point, committed)) in POINTS.iter().enumerate() {
+            let Some(w) = world(&format!("rm-kill-{n}")) else { return };
+            let (act, root) = hidden(&w);
+            let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+            let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+            let token = token_of(&plan);
+            let run = ["wiki", "remove", "notes", "--act", act.as_str(), "--plan-digest", token.as_str()];
+            KILL_AT.with(|k| k.set(Some(point)));
+            let (code, out, err) = w.cli(&run);
+            KILL_AT.with(|k| k.set(None));
+            assert_eq!(code, 1, "{point}: {out}{err}");
+            assert!(err.contains(&format!("killed at {point}")) || err.contains(&format!("stopped at {point}")), "{point}: {out}{err}");
+            // The killed run left its mark or nothing: a wiki with a marker takes no write, whoever holds no lock.
+            let has_marker = w.layout().removal_marker(&record.id).exists();
+            if !matches!(*point, "recorded" | "built" | "unmarked") {
+                assert!(has_marker, "{point}: the marker stands");
+                let leases = inklkunn_core::WriteLeases::new(w.layout());
+                assert!(
+                    matches!(leases.try_acquire(&record.id), Err(inklkunn_core::LeaseRefusal::Removing { .. })),
+                    "{point}: a write is refused while the marker stands"
+                );
+            }
+            // A second run is refused while the removal is open.
+            let (again, _, err) = w.cli(&run);
+            assert_ne!(again, 0, "{point}");
+            assert!(err.contains("not finished"), "{point}: {err}");
+            if *committed {
+                let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--abandon"]);
+                if *point != "unmarked" {
+                    assert_ne!(code, 0, "{point}: a rewritten store is not abandoned: {out}");
+                    assert!(err.contains("cannot be abandoned"), "{point}: {err}");
+                }
+                let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--finish"]);
+                assert_eq!(code, 0, "{point}: {out}{err}");
+                assert_ne!(root_of(&w, &record), root, "{point}: the new history");
+            } else {
+                let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--finish"]);
+                assert_ne!(code, 0, "{point}: nothing to finish before the commit: {out}");
+                assert!(err.contains("--abandon"), "{point}: {err}");
+                let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--abandon"]);
+                assert_eq!(code, 0, "{point}: {out}{err}");
+                assert!(out.contains("store stays at version 20"), "{point}: {out}");
+                assert_eq!(root_of(&w, &record), root, "{point}: the wiki is as it was");
+            }
+            assert_eq!(leftovers(&w, &record), Vec::<std::path::PathBuf>::new(), "{point}");
+            assert!(w.storage.verify(&w.layout().repo_dir(&record.id)).unwrap().verdict.ok, "{point}");
+            // Whole: a new plan is made and the removal runs to its end (a finished one has nothing left in force to remove, and a
+            // plan of the same act says so).
+            if !*committed {
+                let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+                let again = token_of(&plan);
+                let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--act", &act, "--plan-digest", &again]);
+                assert_eq!(code, 0, "{point}: {out}{err}");
+                assert_ne!(root_of(&w, &record), root, "{point}");
+                assert_eq!(leftovers(&w, &record), Vec::<std::path::PathBuf>::new(), "{point}");
+            }
+        }
+    }
+
+    /// The start of `serve` completes a removal that stopped after the store's commit, whatever rename it stopped after, and holds the
+    /// wiki of one that stopped before it.
+    #[test]
+    fn the_start_completes_a_removal_stopped_after_the_commit_and_holds_one_stopped_before_it() {
+        use crate::remove::{Settled, settle_on_start};
+        for (point, committed) in [("aside", true), ("in-place", true), ("key", true), ("phase4", true), ("cleaned", true), ("phase2", false)] {
+            let Some(w) = world(&format!("rm-start-{point}")) else { return };
+            let (act, root) = hidden(&w);
+            let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+            let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+            let token = token_of(&plan);
+            KILL_AT.with(|k| k.set(Some(point)));
+            let (code, _, _) = w.cli(&["wiki", "remove", "notes", "--act", &act, "--plan-digest", &token]);
+            KILL_AT.with(|k| k.set(None));
+            assert_eq!(code, 1, "{point}");
+            let settled = settle_on_start(&w.settings, 1_700_000_500);
+            assert_eq!(settled.len(), 1, "{point}");
+            if committed {
+                assert!(matches!(settled[0].1, Settled::Finished), "{point}");
+                assert_ne!(root_of(&w, &record), root, "{point}");
+                assert_eq!(leftovers(&w, &record), Vec::<std::path::PathBuf>::new(), "{point}");
+                assert!(w.storage.verify(&w.layout().repo_dir(&record.id)).unwrap().verdict.ok, "{point}");
+            } else {
+                assert!(matches!(settled[0].1, Settled::Held), "{point}");
+                assert!(w.layout().removal_marker(&record.id).exists(), "{point}: the wiki stays held");
+                assert_eq!(root_of(&w, &record), root, "{point}");
+            }
+        }
     }
 }
