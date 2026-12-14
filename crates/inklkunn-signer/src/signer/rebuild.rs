@@ -396,3 +396,47 @@ fn status_view(
 fn seeds_left(seeds: &super::StoreSeeds<'_>) -> bool {
     seeds.left_over()
 }
+
+impl Signer {
+    /// **Stage the key record's reset** (RFC 013 D-7) beside the live record, at the end of a removal's phase 1. Refused during an
+    /// unfinished key retirement. Returns how many superseded keys are marked retired by it.
+    ///
+    /// # Errors
+    /// [`SignerError`]; the live record is untouched.
+    pub fn stage_key_reset(&self, wiki: &WikiId, at: i64) -> Result<usize, SignerError> {
+        let _held = self.write_lock(wiki)?;
+        let meta = self.store.stage_reset(wiki, at).map_err(super::ks)?;
+        Ok(meta.superseded.len())
+    }
+
+    /// Is a reset record staged beside the wiki's key record?
+    pub fn key_reset_staged(&self, wiki: &WikiId) -> bool {
+        self.store.reset_staged(wiki)
+    }
+
+    /// Put the staged reset record in place (phase 4 of a removal). Idempotent; `true` when it moved the record now.
+    ///
+    /// # Errors
+    /// [`SignerError`] when nothing is staged and the live record was never reset.
+    pub fn commit_key_reset(&self, wiki: &WikiId) -> Result<bool, SignerError> {
+        let _held = self.write_lock(wiki)?;
+        self.store.commit_reset(wiki).map_err(super::ks)
+    }
+
+    /// Remove the staged reset record (an abandoned or restarted removal).
+    ///
+    /// # Errors
+    /// [`SignerError`] when it could not be removed.
+    pub fn discard_key_reset(&self, wiki: &WikiId) -> Result<bool, SignerError> {
+        let _held = self.write_lock(wiki)?;
+        self.store.discard_reset(wiki).map_err(super::ks)
+    }
+
+    /// Is the wiki's key record one a removal has reset (D-7)?
+    ///
+    /// # Errors
+    /// [`SignerError`] when the record cannot be read.
+    pub fn key_record_rebuilt(&self, wiki: &WikiId) -> Result<bool, SignerError> {
+        Ok(!self.store.status(wiki).map_err(super::ks)?.rebuilt.is_empty())
+    }
+}

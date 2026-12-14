@@ -823,6 +823,7 @@ impl Signer {
                 rotated_at: None,
                 superseded: Vec::new(),
                 retiring: None,
+                rebuilt: Vec::new(),
             };
             self.store.create(&meta, &seeds).map_err(ks)?;
             Ok(KeyIds {

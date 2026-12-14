@@ -59,6 +59,9 @@ use super::random::{hex, unhex};
 
 /// The record format name, also the first thing bound into the associated data.
 pub(super) const RECORD_FORMAT: &str = "inklkunn-key-record/5";
+/// The format a record is written in once a removal has rebuilt the wiki's history (RFC 013 D-7): the fifth, and the list of
+/// rebuilds. **Written only then**; a record that was never rebuilt stays in format 5.
+pub(super) const RECORD_FORMAT_V6: &str = "inklkunn-key-record/6";
 /// The format the development tree wrote between `/3` and `/5`. It was never released and is refused (X5).
 const RECORD_FORMAT_NEVER_RELEASED: &str = "inklkunn-key-record/4";
 /// The format before `retiring` existed: still read, never written (nothing is retiring in it).
@@ -115,6 +118,19 @@ pub(crate) struct Meta {
     /// A retirement that was begun and whose findings are not recorded yet (Q1); only ever about the newest
     /// superseded key.
     pub(crate) retiring: Option<Retiring>,
+    /// The removals that rebuilt the wiki's history, oldest first (RFC 013 D-7).
+    pub(crate) rebuilt: Vec<RebuiltOn>,
+}
+
+/// *Rebuilt on `<date>`; every block signed by key `<id>`* (RFC 013 D-7): what a removal's rebuild leaves in the key record, so
+/// that blocks once signed by earlier keys, which no longer exist, are not read as signed by them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RebuiltOn {
+    /// Unix seconds.
+    pub(crate) at: i64,
+    /// The maintainer key that signed every block since.
+    pub(crate) key_id: String,
 }
 
 /// A retirement begun and not recorded (handoff 004, Q1): what the `verify` just before the key left the trust store
@@ -268,7 +284,7 @@ impl Meta {
                     out.push(0);
                     out.extend_from_slice(tip.block_id.as_bytes());
                 }
-                if format == RECORD_FORMAT || format == RECORD_FORMAT_V3 {
+                if format == RECORD_FORMAT || format == RECORD_FORMAT_V6 || format == RECORD_FORMAT_V3 {
                     // The ids are 64 characters each, so counts and bytes are unambiguous.
                     for list in entry.excused.lists() {
                         out.push(0);
@@ -280,7 +296,7 @@ impl Meta {
                 }
             }
         }
-        if format == RECORD_FORMAT {
+        if format == RECORD_FORMAT || format == RECORD_FORMAT_V6 {
             match &self.retiring {
                 None => out.push(0),
                 Some(r) => {
@@ -316,6 +332,15 @@ impl Meta {
                 }
             }
         }
+        if format == RECORD_FORMAT_V6 {
+            out.extend_from_slice(b"\0rebuilt");
+            out.extend_from_slice(&(self.rebuilt.len() as u32).to_be_bytes());
+            for r in &self.rebuilt {
+                out.extend_from_slice(&r.at.to_be_bytes());
+                out.push(0);
+                out.extend_from_slice(r.key_id.as_bytes());
+            }
+        }
         out
     }
 
@@ -331,6 +356,11 @@ impl Meta {
         if self.author_key_id == self.maintainer_key_id {
             return Err(KeyStoreError::Record(
                 "the author and maintainer ids are the same",
+            ));
+        }
+        if self.rebuilt.len() > MAX_SUPERSEDED || self.rebuilt.iter().any(|r| !valid_key_id(&r.key_id)) {
+            return Err(KeyStoreError::Record(
+                "the list of rebuilds has a value prikk would not issue",
             ));
         }
         if self.superseded.len() > MAX_SUPERSEDED {
@@ -479,6 +509,9 @@ struct File {
     /// Absent before format `/5`, and whenever no retirement is unfinished.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     retiring: Option<Retiring>,
+    /// Absent before format `/6`, and whenever the history was never rebuilt.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rebuilt: Vec<RebuiltOn>,
     nonce: String,
     sealed: String,
 }
@@ -516,7 +549,13 @@ pub(super) fn seal(
     meta: &Meta,
     seeds: &Seeds,
 ) -> Result<String, KeyStoreError> {
-    seal_in_format(master, meta, seeds, RECORD_FORMAT)
+    // The sixth format only for a record a removal rebuilt: every other record's bytes are what they were.
+    let format = if meta.rebuilt.is_empty() {
+        RECORD_FORMAT
+    } else {
+        RECORD_FORMAT_V6
+    };
+    seal_in_format(master, meta, seeds, format)
 }
 
 /// A record in the format before `retiring` (tests: it must still open, and nothing is retiring in it).
@@ -556,9 +595,14 @@ fn seal_in_format(
     format: &str,
 ) -> Result<String, KeyStoreError> {
     meta.check()?;
-    if format != RECORD_FORMAT && meta.retiring.is_some() {
+    if format != RECORD_FORMAT && format != RECORD_FORMAT_V6 && meta.retiring.is_some() {
         return Err(KeyStoreError::Record(
             "a record before format 5 cannot carry an unfinished retirement",
+        ));
+    }
+    if format != RECORD_FORMAT_V6 && !meta.rebuilt.is_empty() {
+        return Err(KeyStoreError::Record(
+            "a record before format 6 cannot carry a rebuild",
         ));
     }
     if let Some(r) = &meta.retiring {
@@ -576,6 +620,7 @@ fn seal_in_format(
         rotated_at: meta.rotated_at,
         superseded: meta.superseded.clone(),
         retiring: meta.retiring.clone(),
+        rebuilt: meta.rebuilt.clone(),
         nonce: hex(&nonce),
         sealed: hex(&sealed),
     };
@@ -606,6 +651,7 @@ pub(super) fn open(
         ));
     }
     if file.format != RECORD_FORMAT
+        && file.format != RECORD_FORMAT_V6
         && file.format != RECORD_FORMAT_V3
         && file.format != RECORD_FORMAT_V2
         && file.format != RECORD_FORMAT_V1
@@ -616,6 +662,7 @@ pub(super) fn open(
         return Err(bad("a format 1 record cannot carry superseded keys"));
     }
     if file.format != RECORD_FORMAT
+        && file.format != RECORD_FORMAT_V6
         && file.format != RECORD_FORMAT_V3
         && file.superseded.iter().any(|s| !s.excused.is_empty())
     {
@@ -623,10 +670,13 @@ pub(super) fn open(
             "a record before format 3 cannot carry recorded findings",
         ));
     }
-    if file.format != RECORD_FORMAT && file.retiring.is_some() {
+    if file.format != RECORD_FORMAT && file.format != RECORD_FORMAT_V6 && file.retiring.is_some() {
         return Err(bad(
             "a record before format 5 cannot carry an unfinished retirement",
         ));
+    }
+    if file.format != RECORD_FORMAT_V6 && !file.rebuilt.is_empty() {
+        return Err(bad("a record before format 6 cannot carry a rebuild"));
     }
     if let Some(r) = &file.retiring {
         state_is_complete(r)?;
@@ -643,6 +693,7 @@ pub(super) fn open(
         rotated_at: file.rotated_at,
         superseded: file.superseded,
         retiring: file.retiring,
+        rebuilt: file.rebuilt,
     };
     meta.check()?;
     let nonce: [u8; NONCE_LEN] = unhex(&file.nonce)

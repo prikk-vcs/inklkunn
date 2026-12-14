@@ -206,6 +206,7 @@ impl Signer {
                 rotated_at: Some(now),
                 superseded,
                 retiring: None,
+                rebuilt: Vec::new(),
             };
             self.store.replace(&meta, &seeds).map_err(ks)?;
 
