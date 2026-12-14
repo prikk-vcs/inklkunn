@@ -432,6 +432,9 @@ fn cache_presentation(presentation: &dyn Presentation, interwiki: &Interwiki) ->
 /// megabytes for a large wiki. The derived store holds the rest.
 const MAX_MEMORY_INDEXES: usize = 64;
 
+/// Does a wiki's removal stand (its marker is there)? Asked of the host by the read service.
+pub type Paused = Arc<dyn Fn(&WikiId) -> bool + Send + Sync>;
+
 /// The read service. Cheap to share: every method takes `&self`.
 ///
 /// **Every method blocks the calling thread** (the storage does; see [`Storage`]); an async caller runs it
@@ -470,7 +473,7 @@ pub struct ReadService {
     removals: Option<Arc<dyn RemovalStore>>,
     /// Whether a wiki's reads are paused (a permanent removal's marker stands): **nothing held in memory for a paused wiki is served**
     /// (RFC 013 D-11; RM-H11). `None` until [`ReadService::with_pause`] gives it.
-    paused: Option<Arc<dyn Fn(&WikiId) -> bool + Send + Sync>>,
+    paused: Option<Paused>,
     /// The proposal records, asked for the flags of the accepted revisions that recent changes filter on
     /// (RFC 004 D-10); `None` until [`ReadService::with_revision_flags`] gives them.
     flags: Option<Arc<dyn ProposalStore>>,
@@ -677,7 +680,7 @@ impl ReadService {
     /// holds in memory for the wiki is served** (its tips, its indexes, the pages of its blocks): the gate in front of prikk stops a
     /// read that asks prikk, and this stops one that would not (RM-H11). What was held is dropped the first time it is seen paused.
     #[must_use]
-    pub fn with_pause(mut self, paused: Arc<dyn Fn(&WikiId) -> bool + Send + Sync>) -> Self {
+    pub fn with_pause(mut self, paused: Paused) -> Self {
         self.paused = Some(paused);
         self
     }

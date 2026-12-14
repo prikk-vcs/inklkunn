@@ -634,15 +634,14 @@ mod real {
                 },
             )
         };
-        let results: Arc<Mutex<Vec<(&'static str, Result<(), StoreError>)>>> =
-            Arc::new(Mutex::new(Vec::new()));
-        let threads: Arc<Mutex<Vec<std::thread::JoinHandle<Result<(), StoreError>>>>> =
-            Arc::new(Mutex::new(Vec::new()));
+        type Done = Vec<(&'static str, Result<(), StoreError>)>;
+        type Writers = Vec<std::thread::JoinHandle<Result<(), StoreError>>>;
+        let results: Arc<Mutex<Done>> = Arc::new(Mutex::new(Vec::new()));
+        let threads: Arc<Mutex<Writers>> = Arc::new(Mutex::new(Vec::new()));
         let at = |point: &'static str| {
             let (path, other, notes, author) =
                 (path.clone(), other.clone(), notes.clone(), author.clone());
             let (results, threads) = (results.clone(), threads.clone());
-            let propose = propose;
             (
                 point,
                 Box::new(move || {

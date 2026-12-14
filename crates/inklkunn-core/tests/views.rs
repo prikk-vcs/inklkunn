@@ -736,7 +736,10 @@ fn a_wiki_with_nested_views_is_read_whole_scheduled_and_rebuilt_without_the_remo
         flagged: false,
         unfinished_retirement: false,
         prikk: w.storage.version().to_owned(),
-        repository_format: None,
+        // What the repository says it is, as the product reads it.
+        repository_format: std::fs::read_to_string(w.repo.join(".prikk/FORMAT"))
+            .ok()
+            .and_then(|t| t.trim().parse().ok()),
         made_format: None,
     };
     let made = plan(&inputs, &[act.to_string()]).unwrap_or_else(|e| panic!("{e}"));

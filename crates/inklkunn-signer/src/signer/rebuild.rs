@@ -539,6 +539,7 @@ impl Signer {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod sync_tests {
     use super::sync_tree;
 
