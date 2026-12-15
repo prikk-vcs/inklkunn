@@ -851,6 +851,15 @@ fn a_cell_an_act_hides_whole_stays_whole_when_another_acts_text_is_found_in_it()
         .map(|c| c.value.clone())
         .unwrap();
     assert_eq!(value, REMOVED_TEXT);
+    // And it is not also *found* as a place the second act's summary stands: a cell that is removed whole is not measured.
+    assert!(
+        !p.strings.iter().any(|s| matches!(
+            &s.at,
+            inklkunn_core::removal::types::StringPlace::Cell { table, .. } if *table == "proposals"
+        )),
+        "a cell an act hides is not listed as a place a string was found: {:?}",
+        p.strings
+    );
 }
 
 /// **RM-I5: a proposal's revision is measured by what it edits**, not by the whole page it carries: a hidden revision that is the page
