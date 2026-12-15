@@ -17,7 +17,7 @@ use inklkunn_store::{
 
 use super::acts::{AppealStanding, HideAct, appeal_standing, hide_acts};
 use super::history::{Unreadable, Whole, read_whole};
-use super::measure::{Probe, Removed, RemovedLines, digest_of, fold, has_folded};
+use super::measure::{Probe, Removed, RemovedLines, digest_of, fold_name, has_folded};
 use super::rebuilt::{Digests, NO_EFFECT_PATH, Removal, order, rebuilt};
 use super::types::{
     ActPlan, CellHit, Holder, Inner, Partial, Place, Plan, RebuildPlan, Refusal, StringHit,
@@ -211,11 +211,11 @@ fn tips(whole: &Whole) -> HashMap<(String, String), Vec<String>> {
 fn names_of(message: &crate::message::Message) -> Vec<String> {
     let mut out = Vec::new();
     if let Actor::Account { id, name } = message.proposed_by() {
-        out.push(fold(name.as_str()));
+        out.push(fold_name(name.as_str()));
         if let Actor::Account { id: other, name } = message.accepted_by()
             && other == id
         {
-            out.push(fold(name.as_str()));
+            out.push(fold_name(name.as_str()));
         }
     }
     if let Some(name) = message
@@ -223,7 +223,7 @@ fn names_of(message: &crate::message::Message) -> Vec<String> {
         .and_then(|s| s.author())
         .and_then(|a| a.name())
     {
-        out.push(fold(name));
+        out.push(fold_name(name));
     }
     out.retain(|n| !n.is_empty());
     out.sort();
@@ -480,9 +480,9 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
                 continue;
             }
             File::Unchecked => {
-                p.refusals.push(Refusal::Unchecked {
-                    place: of,
-                    why: "the removed revision could not be read",
+                p.refusals.push(Refusal::RemovedUnreadable {
+                    act: acted_on.get(block).cloned().unwrap_or_default(),
+                    block: block.clone(),
                 });
                 continue;
             }
@@ -522,17 +522,21 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
     }
 
     // What the store's items said: a comment's body, a revision's pages. They are removed text like a page's, and a page that holds
-    // it holds it.
+    // it holds it. **Only the column the hide covers** (never an anchor's path or block id), and **a revision's pages against its
+    // base**, as a page revision's are: a revision that edits one line of a page removes that line (RM-I3, RM-I5).
     let cells = inputs.removals.text_cells(wiki)?;
     for e in &store_items {
         if !e.parts.content {
             continue;
         }
-        let (table, key): (&str, Vec<String>) = match e.item.kind {
-            HiddenItemKind::ProposalComment => ("proposal_comments", vec![e.item.id.clone()]),
-            HiddenItemKind::ClaimComment => ("claim_comments", vec![e.item.id.clone()]),
+        let (table, column, key): (&str, &str, Vec<String>) = match e.item.kind {
+            HiddenItemKind::ProposalComment => {
+                ("proposal_comments", "body", vec![e.item.id.clone()])
+            }
+            HiddenItemKind::ClaimComment => ("claim_comments", "body", vec![e.item.id.clone()]),
             HiddenItemKind::ProposalRevision => (
                 "proposal_revisions",
+                "content",
                 vec![
                     e.item.id.clone(),
                     e.item.reference.clone().unwrap_or_default(),
@@ -540,8 +544,11 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
             ),
             HiddenItemKind::PageRevision => continue,
         };
-        for cell in cells.iter().filter(|c| c.table == table && c.key == key) {
-            for t in &cell.texts {
+        for cell in cells
+            .iter()
+            .filter(|c| c.table == table && c.column == column && c.key == key)
+        {
+            for (t, lines) in revision_lines(&p, cell) {
                 facts.push(format!(
                     "removed {table} {} {}",
                     key.join("/"),
@@ -553,7 +560,7 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
                         view: String::new(),
                         number: 0,
                     },
-                    what: Removed::Text(RemovedLines::added(t, None)),
+                    what: Removed::Text(lines),
                 });
             }
         }
@@ -563,7 +570,7 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
     let mut needles: Vec<(&'static str, Place, String)> = Vec::new();
     for block in &removal.summary {
         if let Some(m) = messages.get(block) {
-            let s = fold(m.summary().as_str());
+            let s = fold_name(m.summary().as_str());
             if !s.is_empty() {
                 needles.push(("summary", place_of(&whole, block), s));
             }
@@ -624,6 +631,18 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
                 File::Bytes(b) => b,
                 File::Missing => {
                     digests.insert((id.clone(), path.to_owned()), None);
+                    // A file the change wrote and then deleted itself is not there; any other that reads as missing is not shown to
+                    // be what the history says, and the claim cannot rest on it (RM-I11).
+                    let deleted_here = block
+                        .ops
+                        .iter()
+                        .any(|op| matches!(op, super::history::Op::Delete(d) if d == path));
+                    if !deleted_here && checked_bad.insert(id.clone()) {
+                        p.refusals.push(Refusal::Unchecked {
+                            place: here.clone(),
+                            why: "a file the change wrote reads as missing",
+                        });
+                    }
                     continue;
                 }
                 File::Unchecked => {
@@ -639,7 +658,17 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
             let digest = digest_of(&bytes);
             digests.insert((id.clone(), path.to_owned()), Some(digest.clone()));
             let text = text_of(&bytes);
-            let probe = text.map(Probe::new);
+            // **A file that is not text is compared as bytes** (RM-I11): read as far as it is text (what is not UTF-8 is lost, a NUL is a
+            // line end), so a removed line that stands in an archive or a page with a stray byte is still found.
+            let lossy;
+            let probe = match text {
+                Some(t) => Some(Probe::new(t)),
+                None if texts.iter().any(|t| matches!(t.what, Removed::Text(_))) => {
+                    lossy = String::from_utf8_lossy(&bytes).replace('\0', "\n");
+                    Some(Probe::new(&lossy))
+                }
+                None => None,
+            };
             for removed in &texts {
                 let found = match (&removed.what, &probe) {
                     (Removed::Text(lines), Some(probe)) => probe.compare(lines),
@@ -796,6 +825,36 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
     Ok(finish(inputs, act_plans, p, rebuild, facts, inner))
 }
 
+/// The texts of a cell an act hides, each with the lines it added. A proposal revision's pages are read against **the base it was
+/// written on** (the page at the base block, at the path it was renamed from where it was), so a revision that edits one line of a
+/// page adds that line; a file the base does not have adds all of it. A comment's body adds all of it.
+fn revision_lines(p: &Planner<'_>, cell: &inklkunn_store::TextCell) -> Vec<(String, RemovedLines)> {
+    if cell.table == "proposal_revisions"
+        && let Ok(content) = serde_json::from_str::<inklkunn_store::RevisionContent>(&cell.raw)
+    {
+        let mut out = Vec::new();
+        for file in &content.files {
+            let Some(text) = &file.text else { continue };
+            let from = content
+                .renames
+                .iter()
+                .find(|r| r.to == file.path)
+                .map_or(file.path.as_str(), |r| r.from.as_str());
+            // A base that cannot be read adds nothing to what is known: the whole page counts as added (more is removed, never less).
+            let parent = match p.file(&content.base.block_id, from) {
+                File::Bytes(old) => String::from_utf8(old).ok(),
+                _ => None,
+            };
+            out.push((text.clone(), RemovedLines::added(text, parent.as_deref())));
+        }
+        return out;
+    }
+    cell.texts
+        .iter()
+        .map(|t| (t.clone(), RemovedLines::added(t, None)))
+        .collect()
+}
+
 /// The store's cells, measured against the removed texts and the strings.
 fn store_measure(
     p: &mut Planner<'_>,
@@ -805,20 +864,9 @@ fn store_measure(
     needles: &[(&'static str, Place, String)],
     facts: &mut Vec<String>,
 ) -> Result<(), PlanError> {
-    // The items' own cells are the removal, not what it measures.
-    let own = |table: &str, key: &[String]| -> bool {
-        items.iter().any(|e| match (e.item.kind, table) {
-            (HiddenItemKind::ProposalComment, "proposal_comments")
-            | (HiddenItemKind::ClaimComment, "claim_comments") => key == [e.item.id.clone()],
-            (HiddenItemKind::ProposalRevision, "proposal_revisions") => {
-                key == [
-                    e.item.id.clone(),
-                    e.item.reference.clone().unwrap_or_default(),
-                ]
-            }
-            _ => false,
-        })
-    };
+    // **The items' own cells are the removal, not what it measures** (RM-I2, RM-I3): exactly the cells a hide's parts cover, no
+    // more: a comment hidden for its author only has its body measured like any other.
+    let mut own_cells: BTreeSet<(&'static str, &'static str, Vec<String>)> = BTreeSet::new();
     let removed: Vec<(&Place, &RemovedLines)> = texts
         .iter()
         .filter_map(|t| match &t.what {
@@ -840,21 +888,25 @@ fn store_measure(
     for e in items {
         let act = e.act_id.as_str().to_owned();
         let id = e.item.id.clone();
-        let mut wanted: Vec<(&'static str, &'static str, Vec<String>)> = Vec::new();
+        // Each cell the hide covers, and whether the store must hold it (an item whose row is not there is refused).
+        let mut wanted: Vec<(&'static str, &'static str, Vec<String>, bool)> = Vec::new();
         let seq = e.item.reference.clone().unwrap_or_default();
         if e.parts.content {
             match e.item.kind {
                 HiddenItemKind::ProposalComment => {
-                    wanted.push(("proposal_comments", "body", vec![id.clone()]));
+                    wanted.push(("proposal_comments", "body", vec![id.clone()], true));
+                    // The quote of the anchor is a piece of the page the comment was on: it goes with the body.
+                    wanted.push(("proposal_comments", "anchor", vec![id.clone()], false));
                 }
                 HiddenItemKind::ClaimComment => {
-                    wanted.push(("claim_comments", "body", vec![id.clone()]));
+                    wanted.push(("claim_comments", "body", vec![id.clone()], true));
                 }
                 HiddenItemKind::ProposalRevision => {
                     wanted.push((
                         "proposal_revisions",
                         "content",
                         vec![id.clone(), seq.clone()],
+                        true,
                     ));
                 }
                 HiddenItemKind::PageRevision => {}
@@ -870,21 +922,24 @@ fn store_measure(
                 .filter_map(|c| c.key.get(1).and_then(|n| n.parse::<u32>().ok()))
                 .max();
             if latest == seq.parse::<u32>().ok() {
-                wanted.push(("proposals", "summary", vec![id.clone()]));
+                wanted.push(("proposals", "summary", vec![id.clone()], true));
             }
         }
-        for (table, column, key) in wanted {
+        for (table, column, key, required) in wanted {
             let Some(cell) = cells
                 .iter()
                 .find(|c| c.table == table && c.column == column && c.key == key)
             else {
-                p.refusals.push(Refusal::ItemNotFound {
-                    act: act.clone(),
-                    kind: e.item.kind,
-                    item: id.clone(),
-                });
+                if required {
+                    p.refusals.push(Refusal::ItemNotFound {
+                        act: act.clone(),
+                        kind: e.item.kind,
+                        item: id.clone(),
+                    });
+                }
                 continue;
             };
+            own_cells.insert((cell.table, cell.column, cell.key.clone()));
             // A revision an open proposal could still be accepted on cannot be taken out from under it.
             if e.item.kind == HiddenItemKind::ProposalRevision
                 && table == "proposal_revisions"
@@ -902,6 +957,15 @@ fn store_measure(
                     });
                     continue;
                 }
+            }
+            // **A cell the run cannot rewrite is refused, never counted** (RM-I1).
+            if !super::redact::can_rewrite(cell) {
+                p.refusals.push(Refusal::CellUnreadable {
+                    table: cell.table,
+                    column: cell.column,
+                    key: cell.key.clone(),
+                });
+                continue;
             }
             facts.push(format!(
                 "own cell {table} {column} {} {}",
@@ -922,7 +986,7 @@ fn store_measure(
         }
     }
     for cell in cells {
-        if own(cell.table, &cell.key) {
+        if own_cells.contains(&(cell.table, cell.column, cell.key.clone())) {
             continue;
         }
         let is_draft = cell.table == "proposal_drafts";
@@ -975,7 +1039,16 @@ fn store_measure(
             });
         }
         if any {
-            let redacted = holds && !open_proposal;
+            let mut redacted = holds && !open_proposal;
+            // **A cell the run cannot rewrite is refused, never counted** (RM-I1, RM-I11).
+            if redacted && !super::redact::can_rewrite(cell) {
+                p.refusals.push(Refusal::CellUnreadable {
+                    table: cell.table,
+                    column: cell.column,
+                    key: cell.key.clone(),
+                });
+                redacted = false;
+            }
             facts.push(format!(
                 "cell {} {} {} {} {redacted}",
                 cell.table,
@@ -983,6 +1056,13 @@ fn store_measure(
                 cell.key.join("/"),
                 digest_of(cell.texts.join("\u{1f}").as_bytes())
             ));
+            // A finding never weakens a cell that is already redacted whole.
+            if p.cells
+                .get(&(cell.table, cell.column, cell.key.clone()))
+                .is_some_and(|c| c.whole && c.redacted)
+            {
+                continue;
+            }
             p.cells.insert(
                 (cell.table, cell.column, cell.key.clone()),
                 CellHit {

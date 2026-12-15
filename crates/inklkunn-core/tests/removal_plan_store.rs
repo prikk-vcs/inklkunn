@@ -640,3 +640,286 @@ fn another_accounts_acceptance_is_not_a_name_the_removal_looks_for() {
         p.strings
     );
 }
+
+/// A closed proposal whose `sources` hold `sources`.
+fn propose_with_sources(r: &Rig, id: &str, sources: &[&str]) {
+    let mut rec = record(id, ANN, "a closed one", ProposalState::Draft);
+    rec.wiki = r.wiki.id.clone();
+    rec.sources = sources.iter().map(|s| (*s).to_owned()).collect();
+    r.store
+        .create_proposal(
+            &rec,
+            &content_of("Nothing of the removed text.\n"),
+            &step(id, ProposalOp::Create, None, ProposalState::Draft),
+        )
+        .unwrap();
+    let held = ProposalState::HeldForReview;
+    r.store
+        .change_proposal(&ProposalChange {
+            transition: step(id, ProposalOp::Submit, Some(ProposalState::Draft), held),
+            text: None,
+            revision: Some(RevisionRecord {
+                proposal: ProposalId::parse(id).unwrap(),
+                seq: 1,
+                content: content_of("Nothing of the removed text.\n"),
+                created_at: 11,
+            }),
+            superseded_by: None,
+        })
+        .unwrap();
+    r.store
+        .change_proposal(&ProposalChange {
+            transition: step(id, ProposalOp::Decline, Some(held), ProposalState::Declined),
+            text: None,
+            revision: None,
+            superseded_by: None,
+        })
+        .unwrap();
+}
+
+/// A comment of a closed proposal with an anchor.
+fn anchored(r: &Rig, id: &str, proposal: &str, body: &str, quote: (&str, &str, &str)) -> CommentId {
+    let cid = CommentId::parse(id).unwrap();
+    r.store
+        .add_comment(
+            &CommentRecord {
+                id: cid.clone(),
+                proposal: ProposalId::parse(proposal).unwrap(),
+                revision: 1,
+                author: AccountId::parse(ANN).unwrap(),
+                parent: None,
+                body: body.to_owned(),
+                anchor: Some(inklkunn_store::Anchor {
+                    page: "pages/Two.md".to_owned(),
+                    block_id: Some("blk-1".to_owned()),
+                    quote: Some(inklkunn_store::Quote {
+                        exact: quote.0.to_owned(),
+                        prefix: quote.1.to_owned(),
+                        suffix: quote.2.to_owned(),
+                    }),
+                    ordinal: 3,
+                }),
+                created_at: 12,
+            },
+            &[
+                ProposalState::HeldForReview,
+                ProposalState::Declined,
+                ProposalState::NeedsRevision,
+            ],
+        )
+        .unwrap();
+    cid
+}
+
+/// **RM-I1: a cell of JSON is redacted as what it holds, over the real store**: a closed proposal's sources that hold the removed
+/// text come out with the lines replaced, and the JSON is still the array it was.
+#[test]
+fn the_sources_of_a_closed_proposal_that_hold_the_removed_text_are_redacted_inside_the_json() {
+    let r = rig();
+    propose_with_sources(&r, CLOSED, &[SECRET, "https://example.org/kept"]);
+    let act = hide(&r, item(HiddenItemKind::PageRevision, B1, None), CONTENT);
+    let p = make(&r, &stand(), &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    let hit = cell(&p, "proposals", "sources").expect("the sources are measured");
+    assert!(hit.redacted, "{hit:?}");
+    let inner = p.inner.as_deref().unwrap();
+    let done = redact(inner, &p.cells, &[]);
+    let value = done
+        .redactions
+        .iter()
+        .find(|c| c.table == "proposals" && c.column == "sources")
+        .map(|c| c.value.clone())
+        .expect("a redaction of the sources");
+    let list: Vec<String> = serde_json::from_str(&value).expect("still an array of strings");
+    assert_eq!(list.len(), 2, "{list:?}");
+    assert!(
+        list[0]
+            .lines()
+            .filter(|l| !l.is_empty())
+            .all(|l| l == REMOVED_TEXT),
+        "each removed line is replaced, inside the string: {:?}",
+        list[0]
+    );
+    assert_eq!(list[1], "https://example.org/kept");
+    assert!(!value.contains("private"), "{value}");
+}
+
+/// **RM-I3: the anchor of a comment a hide covers by content goes with its quote, and its page and block are no one's words.**
+#[test]
+fn a_hidden_comments_anchor_quote_is_redacted_and_its_page_and_block_are_not() {
+    let r = rig();
+    propose(
+        &r,
+        CLOSED,
+        "a closed one",
+        "Nothing of the removed text.\n",
+        ProposalState::Declined,
+    );
+    let said = anchored(
+        &r,
+        "019a0000-0000-7000-8000-0000000000c8",
+        CLOSED,
+        "Words that a moderator hid.",
+        ("Kim's own words, quoted", "before it", "after it"),
+    );
+    let act = hide(
+        &r,
+        item(HiddenItemKind::ProposalComment, &said.to_string(), None),
+        CONTENT,
+    );
+    let p = make(&r, &stand(), &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    let anchor = cell(&p, "proposal_comments", "anchor").expect("the anchor is a cell of the hide");
+    assert!(anchor.redacted && anchor.whole, "{anchor:?}");
+    let inner = p.inner.as_deref().unwrap();
+    let done = redact(inner, &p.cells, &[]);
+    let value = done
+        .redactions
+        .iter()
+        .find(|c| c.table == "proposal_comments" && c.column == "anchor")
+        .map(|c| c.value.clone())
+        .expect("a redaction of the anchor");
+    assert!(!value.contains("Kim's own words"), "{value}");
+    assert!(
+        !value.contains("before it") && !value.contains("after it"),
+        "{value}"
+    );
+    assert!(
+        value.contains("pages/Two.md")
+            && value.contains("blk-1")
+            && value.contains("\"ordinal\":3"),
+        "the page, the block and the ordinal are kept: {value}"
+    );
+}
+
+/// **RM-I3: an anchor is not measured as removed text by its page or its block id**, only its quote is a text of a person's.
+#[test]
+fn an_anchors_page_path_is_never_taken_for_removed_text() {
+    let r = rig();
+    propose(
+        &r,
+        CLOSED,
+        "a closed one",
+        "Nothing of the removed text.\n",
+        ProposalState::Declined,
+    );
+    // The page path of the anchor is the removed revision's own path; nothing in the quote is.
+    anchored(
+        &r,
+        "019a0000-0000-7000-8000-0000000000c9",
+        CLOSED,
+        "An ordinary remark.",
+        ("an ordinary quote", "a", "b"),
+    );
+    let act = hide(&r, item(HiddenItemKind::PageRevision, B1, None), CONTENT);
+    let p = make(&r, &stand(), &[&act]);
+    assert!(
+        cell(&p, "proposal_comments", "anchor").is_none(),
+        "{:?}",
+        p.cells
+    );
+}
+
+/// **RM-I2: a summary one act hides, found in another act's hidden summary, is no reason for a part replacement**: the cell the first
+/// act hides stays replaced whole.
+#[test]
+fn a_cell_an_act_hides_whole_stays_whole_when_another_acts_text_is_found_in_it() {
+    let r = rig();
+    propose(
+        &r,
+        HIDDEN,
+        "Ann edits the second page, and says Kim writes the private remarks too",
+        "A revision that says what no page does.\n",
+        ProposalState::Declined,
+    );
+    let first = hide(
+        &r,
+        item(HiddenItemKind::ProposalRevision, HIDDEN, Some("1")),
+        ALL,
+    );
+    let second = hide(&r, item(HiddenItemKind::PageRevision, B1, None), ALL);
+    let p = make(&r, &stand(), &[&first, &second]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    let summary = cell(&p, "proposals", "summary").expect("the summary");
+    assert!(summary.redacted && summary.whole, "{summary:?}");
+    let inner = p.inner.as_deref().unwrap();
+    let done = redact(inner, &p.cells, &[]);
+    let value = done
+        .redactions
+        .iter()
+        .find(|c| c.table == "proposals" && c.column == "summary")
+        .map(|c| c.value.clone())
+        .unwrap();
+    assert_eq!(value, REMOVED_TEXT);
+}
+
+/// **RM-I5: a proposal's revision is measured by what it edits**, not by the whole page it carries: a hidden revision that is the page
+/// as it stands with one line added has that one line as removed text, so another revision that carries the page as it stands (the
+/// lines the two share) is not a holder of it and is not even listed.
+#[test]
+fn a_hidden_revision_that_edits_one_line_of_a_page_has_that_one_line_as_removed_text() {
+    let r = rig();
+    propose(
+        &r,
+        HIDDEN,
+        "the one that edits",
+        "---\ntitle: Two\nid: p2\n---\n\nThe harbour opens at six.\nA fresh private line written by Ann alone.\n",
+        ProposalState::Declined,
+    );
+    propose(
+        &r,
+        CLOSED,
+        "the one that carries the page as it stands",
+        "---\ntitle: Two\nid: p2\n---\n\nThe harbour opens at six.\n",
+        ProposalState::Declined,
+    );
+    comment(
+        &r,
+        "019a0000-0000-7000-8000-0000000000ca",
+        CLOSED,
+        "A fresh private line written by Ann alone.",
+    );
+    let act = hide(
+        &r,
+        item(HiddenItemKind::ProposalRevision, HIDDEN, Some("1")),
+        CONTENT,
+    );
+    let p = make(&r, &stand(), &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    let of_closed = |table: &str| {
+        p.cells
+            .iter()
+            .find(|c| c.table == table && c.key.first().map(String::as_str) == Some(CLOSED))
+    };
+    assert!(
+        of_closed("proposal_revisions").is_none(),
+        "the page as it stands shares only what the edit did not add: {:?}",
+        p.cells
+    );
+    let said = cell(&p, "proposal_comments", "body").expect("the comment that has the edited line");
+    assert!(
+        said.redacted && said.lines == vec![7],
+        "the edited line alone is the removed text, and the comment that is that line holds it: {said:?}"
+    );
+}
+
+/// **RM-I11, RM-I12: the new refusals say what to do, and name no text.**
+#[test]
+fn the_new_refusals_have_sentences_that_name_no_text() {
+    let one = Refusal::RemovedUnreadable {
+        act: "act-1".to_owned(),
+        block: B1.to_owned(),
+    }
+    .sentence();
+    assert!(one.contains("act-1") && !one.contains("Kim"), "{one}");
+    let two = Refusal::CellUnreadable {
+        table: "proposals",
+        column: "sources",
+        key: vec![CLOSED.to_owned()],
+    }
+    .sentence();
+    assert!(
+        two.contains("proposals") && two.contains("sources"),
+        "{two}"
+    );
+}

@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use super::*;
 
 #[test]
@@ -58,4 +60,118 @@ fn lines_are_found_across_line_ends_normal_forms_and_case() {
     let text = "kept\r\n  CAF\u{c9}  owner   said it.  \rkept too";
     let said = scrub(text, &removed, &[], true);
     assert_eq!(said, format!("kept\r\n{REMOVED_TEXT}\rkept too"));
+}
+
+// ---- RM-I1, RM-I3, RM-I13 ----
+
+#[test]
+fn a_cell_of_json_is_read_as_the_shape_it_is_written_in_and_its_texts_are_redacted() {
+    let removed = [RemovedLines::added("Cyd's private remark.\n", None)];
+    // A proposal's sources: an array of strings; the line goes, the rest stays.
+    let sources = rewrite_json(
+        "proposals",
+        "sources",
+        r#"["kept","Cyd's private remark."]"#,
+        &removed,
+        false,
+    )
+    .expect("sources");
+    assert_eq!(sources, format!(r#"["kept","{REMOVED_TEXT}"]"#));
+    // Whole: every text of it goes.
+    let whole = rewrite_json("proposals", "sources", r#"["kept"]"#, &removed, true).unwrap();
+    assert_eq!(whole, format!(r#"["{REMOVED_TEXT}"]"#));
+    // A comment's anchor: the quote only; the page, the block's id and the ordinal are no one's words.
+    let anchor = rewrite_json(
+        "proposal_comments",
+        "anchor",
+        r#"{"page":"notes/cyd","block_id":"ab12","quote":{"exact":"Cyd's private remark.","prefix":"before","suffix":"after"},"ordinal":2}"#,
+        &removed,
+        false,
+    )
+    .expect("anchor");
+    assert!(anchor.contains(REMOVED_TEXT), "{anchor}");
+    assert!(
+        anchor.contains(r#""page":"notes/cyd""#)
+            && anchor.contains(r#""block_id":"ab12""#)
+            && anchor.contains(r#""ordinal":2"#),
+        "{anchor}"
+    );
+    assert!(
+        anchor.contains(r#""prefix":"before""#) && !anchor.contains("private remark"),
+        "{anchor}"
+    );
+    let hidden = rewrite_json(
+        "proposal_comments",
+        "anchor",
+        r#"{"page":"notes/cyd","block_id":"ab12","quote":{"exact":"Cyd","prefix":"p","suffix":"s"},"ordinal":0}"#,
+        &removed,
+        true,
+    )
+    .unwrap();
+    assert!(!hidden.contains(r#""exact":"Cyd""#) && hidden.contains(r#""page":"notes/cyd""#));
+    // An overlap's texts: base, theirs and ours.
+    let overlaps = rewrite_json(
+        "proposal_overlaps",
+        "texts",
+        r#"[{"page":"p","place":"1","base":"Cyd's private remark.","theirs":"x","ours":"Cyd's private remark."}]"#,
+        &removed,
+        false,
+    )
+    .expect("overlaps");
+    assert_eq!(overlaps.matches(REMOVED_TEXT).count(), 2, "{overlaps}");
+    assert!(overlaps.contains(r#""page":"p""#), "{overlaps}");
+    // A shape it does not know is no success: the plan refuses the cell.
+    assert!(rewrite_json("proposals", "sources", r#"{"a":1}"#, &removed, false).is_none());
+    assert!(rewrite_json("proposals", "sources", r#"[1]"#, &removed, false).is_none());
+    assert!(rewrite_json("proposal_comments", "anchor", "not json", &removed, false).is_none());
+    assert!(
+        rewrite_json(
+            "proposal_comments",
+            "anchor",
+            r#"{"quote":{"exact":3}}"#,
+            &removed,
+            false
+        )
+        .is_none()
+    );
+    assert!(rewrite_json("proposal_overlaps", "texts", r#"[3]"#, &removed, false).is_none());
+    assert!(rewrite_json("some_table", "some_column", "[]", &removed, false).is_none());
+}
+
+#[test]
+fn every_line_end_ends_a_line_when_a_text_is_scrubbed_and_a_crlf_is_kept_whole() {
+    let removed = [RemovedLines::added("Cyd's private remark.\n", None)];
+    for end in [
+        "\u{2028}", "\u{2029}", "\u{85}", "\u{0B}", "\u{0C}", "\r\n", "\r", "\n",
+    ] {
+        let text = format!("kept{end}Cyd's private remark.{end}kept too");
+        let said = scrub(&text, &removed, &[], true);
+        assert_eq!(
+            said,
+            format!("kept{end}{REMOVED_TEXT}{end}kept too"),
+            "{end:?}"
+        );
+    }
+}
+
+#[test]
+fn a_name_is_replaced_in_compatibility_form_and_a_hangul_syllable_written_in_jamo_is_one_cluster() {
+    // Full-width Ｋｉｍ is Kim (the needle is the fold of the name).
+    let said = replace_folded("by Ｋｉｍ today", &super::super::measure::fold_name("Kim"));
+    assert!(
+        said.contains(REMOVED_TEXT) && !said.contains('Ｋ'),
+        "{said}"
+    );
+    // Half-width katakana: a name that runs into the words around it.
+    let said = replace_folded(
+        "ﾀﾅｶさんが書いた",
+        &super::super::measure::fold_name("タナカ"),
+    );
+    assert!(said.contains(REMOVED_TEXT) && !said.contains('ﾀ'), "{said}");
+    // The syllable 김 written as jamo (ᄀ ᅵ ᆷ) is the same name.
+    let said = replace_folded(
+        "\u{1100}\u{1175}\u{11B7}가 썼다",
+        &super::super::measure::fold_name("김"),
+    );
+    assert!(said.contains(REMOVED_TEXT), "{said}");
 }

@@ -17,7 +17,8 @@ pub const NOT_REACHED: &[&str] = &[
     "Copies outside this server: clones, archives given away, another wiki that received this one's history.",
     "The disk's freed blocks (the old repository's files, the store's earlier file), filesystem snapshots and host backups.",
     "The store file's free pages, until `inklkunn compact` has run (with `serve` stopped).",
-    "What this plan lists: shared lines, near copies and the strings found, each by place. An edited copy that shares neither a whole line nor eight words in a row is not found.",
+    "What this plan lists: shared lines, near copies and the strings found, each by place. An edited copy that shares neither a whole line nor eight words in a row (twenty letters in a row, in a script written without spaces) is not found.",
+    "The author of a hidden comment or proposal revision: the store keeps the link to the account (an id) until RM-T6 makes it removable. The text of the item is redacted.",
     "An imported change's source: `Imported-From`, `Imported-Rev` and `Imported-At` stay, and the source names its author.",
     "A name written in free text by someone else, and the same person under an imported history: inklkunn cannot tell them apart.",
     "Old block ids stay in `Rebuilt-From:` and the id map. They commit to the old history but say nothing without it.",
@@ -112,7 +113,14 @@ impl Refusal {
                 "act {act} hides a file of change {block} that the change did not write, so the hide names nothing a removal can take out. Unhide it (moderation, in the web), hide the file the change wrote, then plan again."
             ),
             Refusal::RevisionMissing { act, block } => format!(
-                "the file act {act} hides in change {block} reads as missing in the repository, so it is not shown to be gone and nothing is guessed. Run `inklkunn wiki recover <wiki> --plan` and plan again. The hide stays in force."
+                "the file act {act} hides in change {block} reads as missing in the repository, so it is not shown to be gone and nothing is guessed. `inklkunn wiki recover <wiki> --plan` mends an interrupted write and says so when there is nothing for it to mend; it cannot bring a file back. If the file is lost, restore the wiki from a backup that has it (`inklkunn restore`), then plan again. The hide stays in force."
+            ),
+            Refusal::RemovedUnreadable { act, block } => format!(
+                "the file act {act} hides in change {block} could not be read (prikk could not answer, or it is larger than a removal reads), so it is not shown to be gone and nothing is guessed. Run `inklkunn wiki recover <wiki> --plan` and `inklkunn status`, then plan again. The hide stays in force."
+            ),
+            Refusal::CellUnreadable { table, column, key } => format!(
+                "the store's {table}.{column} row {} holds removed text and is not in the shape this service writes it in, so the run cannot take the text out of it and does not count it as redacted. Restore the store from a backup taken before the row was damaged (`inklkunn restore`), then plan again. The hide stays in force.",
+                key.join("/")
             ),
             Refusal::ItemNotFound { act, kind: k, item } => format!(
                 "act {act} hides the {} {item}, of which this store holds no row (a store restored from another one?). There is nothing here to remove for it: leave act {act} out of the run. The hide stays in force.",
@@ -129,10 +137,13 @@ impl Refusal {
             ),
             Refusal::FormatUnknown => "the repository's format marker (`.prikk/FORMAT`) is missing or unreadable, and a new repository is never made in a format nobody told. Restore the wiki from a backup (`inklkunn restore`), or export it and import it as a new wiki (`inklkunn wiki export`, `inklkunn wiki import-bundle`).".to_owned(),
             Refusal::FormatNotMade { old } => format!(
-                "the wiki's repository is in format {old}, which prikk 0.62.0 and later no longer make, so the running prikk cannot build the new repository in it. Run the removal with the prikk the wiki was made under, one before 0.57.0 (INKLKUNN_PRIKK)."
+                "the wiki's repository is in format {old}, which prikk 0.62.0 and later no longer make, so the running prikk cannot build the new repository in it. Run the removal with a prikk before 0.57.0 (INKLKUNN_PRIKK), which makes format 7."
+            ),
+            Refusal::Format { old, made } if *old < 8 => format!(
+                "the running prikk makes repository format {made} and the wiki's is {old}; only a prikk before 0.57.0 makes format {old}, and prikk 0.62.0 and later cannot. Run the removal with a prikk before 0.57.0 (INKLKUNN_PRIKK)."
             ),
             Refusal::Format { old, made } => format!(
-                "the running prikk makes repository format {made} and the wiki's is {old}; a prikk before 0.62.0 cannot make an older one. Run the removal with prikk 0.62.0 or later (INKLKUNN_PRIKK)."
+                "the running prikk makes repository format {made} and the wiki's is {old}; a prikk before 0.62.0 cannot make another one. Run the removal with prikk 0.62.0 or later (INKLKUNN_PRIKK), which is asked for the format."
             ),
             Refusal::Holder(Holder {
                 removed,
@@ -227,6 +238,13 @@ pub fn report(
             a.category.as_str(),
             utc(a.at)
         ));
+        // The author column of a store item is an account id: the text of the item is redacted, the link stays (RM-I4).
+        if a.parts.author && a.kind != HiddenItemKind::PageRevision {
+            out.push(
+                "    author: the account link is kept until RM-T6 (the store's author column is an account id)"
+                    .to_owned(),
+            );
+        }
     }
     let mut by: BTreeMap<(&str, &str), usize> = BTreeMap::new();
     for a in &plan.acts {
@@ -257,7 +275,10 @@ pub fn report(
     let (shared, near): (Vec<_>, Vec<_>) = plan.partial.iter().partition(|p| !p.near);
     for (title, list) in [
         ("Shared whole lines", &shared),
-        ("Near copies (a run of eight words)", &near),
+        (
+            "Near copies (a run of eight words, or of twenty letters in a script without spaces)",
+            &near,
+        ),
     ] {
         out.push(format!("  {title}: {}", list.len()));
         for p in list.iter().take(most) {

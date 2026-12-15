@@ -3,6 +3,9 @@
 //!
 //! - **The cells of the items an act hides are redacted whole** for each part it hid (RM-H1): a comment's body, a revision's pages,
 //!   the summary of a proposal whose latest revision's summary is hidden.
+//! - **A cell that holds JSON** (a proposal's sources, a comment's anchor, an overlap's texts) is read as the shape the store writes
+//!   it in, and the texts in it are redacted as plain cells are (RM-I1); a cell that cannot be read so is **refused by the plan**,
+//!   never counted as redacted. An anchor's page and block id are no one's words and stay; its quote goes with its comment's body.
 //! - **A line that a removed revision added** is replaced by [`REMOVED_TEXT`] where the cell is plain text, read as the measure reads
 //!   it (normal form, line ends, white space, case).
 //! - **A removed summary or name is replaced only where it stands by structure**: in a stored copy of a message, whose summary line
@@ -14,9 +17,9 @@ use inklkunn_store::{
     CellWas, ContentRedaction, REMOVED_TEXT, Redaction, RevisionContent, TextCell, message_digest,
 };
 use unicode_normalization::UnicodeNormalization;
-use unicode_normalization::char::canonical_combining_class;
+use unicode_normalization::char::{canonical_combining_class, compose};
 
-use super::measure::{RemovedLines, is_ignorable, mentions_in};
+use super::measure::{RemovedLines, is_ignorable, is_line_end, mentions_in};
 use super::types::{CellHit, Inner};
 
 /// The columns that hold a copy of a message: a summary line and trailers, where a removed summary or name stands by structure.
@@ -37,8 +40,12 @@ pub struct Redacted {
     pub was: Vec<CellWas>,
 }
 
-/// `text` with every place `needle` (already folded) stands in it, read as the measure reads it, replaced. Whole words where the
-/// needle's edges are of a script with spaces; the rest of the text is kept as it was.
+/// `text` with every place `needle` (already folded: [`super::measure::fold_name`]) stands in it, read as the measure reads it,
+/// replaced. Whole words where the needle's edges are of a script with spaces; the rest of the text is kept as it was.
+///
+/// The text is composed **as the fold composes it** (RM-I13): in compatibility form, across a cluster of a letter and the marks that
+/// attach to it or compose with it (a Hangul syllable written as its jamo is one cluster), so that what the fold finds is what is
+/// replaced.
 pub fn replace_folded(text: &str, needle: &str) -> String {
     if needle.is_empty() {
         return text.to_owned();
@@ -46,15 +53,29 @@ pub fn replace_folded(text: &str, needle: &str) -> String {
     // The text as the measure reads it, each of its bytes with the span of the text it came from.
     let mut folded = String::with_capacity(text.len());
     let mut origin: Vec<(usize, usize)> = Vec::with_capacity(text.len());
-    let mut cluster: Option<(usize, usize, String)> = None;
+    let mut cluster: Option<(usize, usize, String, char)> = None;
     let mut space: Option<(usize, usize)> = None;
-    let flush = |cluster: &mut Option<(usize, usize, String)>,
+    let flush = |cluster: &mut Option<(usize, usize, String, char)>,
+                 space: &mut Option<(usize, usize)>,
                  folded: &mut String,
                  origin: &mut Vec<(usize, usize)>| {
-        if let Some((from, to, raw)) = cluster.take() {
-            for c in raw.nfc().flat_map(char::to_lowercase) {
+        let Some((from, to, raw, _)) = cluster.take() else {
+            return;
+        };
+        for c in raw.nfkc() {
+            if c.is_whitespace() {
+                *space = Some(space.map_or((from, to), |(f, _)| (f, to)));
+                continue;
+            }
+            if let Some(span) = space.take()
+                && !folded.is_empty()
+            {
+                folded.push(' ');
+                origin.push(span);
+            }
+            for lower in c.to_lowercase() {
                 let before = folded.len();
-                folded.push(c);
+                folded.push(lower);
                 origin.extend(std::iter::repeat_n((from, to), folded.len() - before));
             }
         }
@@ -64,26 +85,27 @@ pub fn replace_folded(text: &str, needle: &str) -> String {
         if is_ignorable(c) {
             continue;
         }
-        if c.is_whitespace() {
-            flush(&mut cluster, &mut folded, &mut origin);
-            space = Some(space.map_or((at, end), |(from, _)| (from, end)));
-        } else if canonical_combining_class(c) != 0
-            && let Some((_, to, raw)) = &mut cluster
+        // What the cluster has composed to so far is what the next character composes with: a Hangul syllable written as its jamo
+        // is (leading + vowel) and then (that + trailing), and the second step needs the first one's result.
+        let joined = cluster.as_ref().and_then(|(_, _, _, last)| {
+            if canonical_combining_class(c) != 0 {
+                Some(*last)
+            } else {
+                compose(*last, c)
+            }
+        });
+        if let Some(next) = joined
+            && let Some((_, to, raw, last)) = &mut cluster
         {
             raw.push(c);
             *to = end;
+            *last = next;
         } else {
-            flush(&mut cluster, &mut folded, &mut origin);
-            if let Some(span) = space.take()
-                && !folded.is_empty()
-            {
-                folded.push(' ');
-                origin.push(span);
-            }
-            cluster = Some((at, end, c.to_string()));
+            flush(&mut cluster, &mut space, &mut folded, &mut origin);
+            cluster = Some((at, end, c.to_string(), c));
         }
     }
-    flush(&mut cluster, &mut folded, &mut origin);
+    flush(&mut cluster, &mut space, &mut folded, &mut origin);
     let mut out = String::with_capacity(text.len());
     let mut done = 0_usize;
     for (start, end) in mentions_in(&folded, needle) {
@@ -102,27 +124,104 @@ pub fn replace_folded(text: &str, needle: &str) -> String {
 }
 
 /// A text with the removed lines (and, where `needles` are given, the removed summaries and names) taken out. `lines`: whether a line
-/// a removed revision added is replaced too. Lines end at `\n`, `\r\n` and a lone `\r`, and are compared as the measure reads them.
+/// a removed revision added is replaced too. Lines end at every line end the measure knows ([`is_line_end`]; `\r\n` is one), and are
+/// compared as the measure reads them.
 fn scrub(text: &str, removed: &[RemovedLines], needles: &[String], lines: bool) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while !rest.is_empty() {
-        let end = rest.find(['\n', '\r']).unwrap_or(rest.len());
+        let end = rest.find(is_line_end).unwrap_or(rest.len());
         let (body, after) = rest.split_at(end);
-        let ending = if after.starts_with("\r\n") {
-            "\r\n"
-        } else {
-            after.get(..1).unwrap_or("")
+        let ending_len = match after.chars().next() {
+            None => 0,
+            Some('\r') if after.starts_with("\r\n") => 2,
+            Some(c) => c.len_utf8(),
         };
+        let (ending, tail) = after.split_at(ending_len);
         if lines && removed.iter().any(|r| r.has_line(body)) {
             out.push_str(REMOVED_TEXT);
         } else {
             out.push_str(body);
         }
         out.push_str(ending);
-        rest = after.get(ending.len()..).unwrap_or("");
+        rest = tail;
     }
     needles.iter().fold(out, |t, n| replace_folded(&t, n))
+}
+
+/// A text of a cell that holds JSON, redacted: replaced whole, or by line.
+fn scrub_one(text: &str, removed: &[RemovedLines], whole: bool) -> String {
+    if whole {
+        REMOVED_TEXT.to_owned()
+    } else {
+        scrub(text, removed, &[], true)
+    }
+}
+
+/// The JSON of a cell, read as the shape the store writes it in, with the texts in it redacted (`whole`: every text of it, the
+/// quote of an anchor). `None` where the cell is not that shape: **it cannot be rewritten, and is refused, never counted**.
+fn rewrite_json(
+    table: &str,
+    column: &str,
+    raw: &str,
+    removed: &[RemovedLines],
+    whole: bool,
+) -> Option<String> {
+    use serde_json::Value;
+    let mut value: Value = serde_json::from_str(raw).ok()?;
+    match (table, column) {
+        ("proposals", "sources") => {
+            for item in value.as_array_mut()? {
+                let Value::String(text) = item else {
+                    return None;
+                };
+                *text = scrub_one(text, removed, whole);
+            }
+        }
+        ("proposal_comments", "anchor") => {
+            // The page and the block's id are no one's words; the quote is a piece of the page.
+            let anchor = value.as_object_mut()?;
+            match anchor.get_mut("quote") {
+                None | Some(Value::Null) => {}
+                Some(Value::Object(quote)) => {
+                    for key in ["exact", "prefix", "suffix"] {
+                        match quote.get_mut(key) {
+                            Some(Value::String(text)) => *text = scrub_one(text, removed, whole),
+                            Some(Value::Null) | None => {}
+                            Some(_) => return None,
+                        }
+                    }
+                }
+                Some(_) => return None,
+            }
+        }
+        ("proposal_overlaps", "texts") => {
+            for item in value.as_array_mut()? {
+                let entry = item.as_object_mut()?;
+                for key in ["base", "theirs", "ours"] {
+                    match entry.get_mut(key) {
+                        Some(Value::String(text)) => *text = scrub_one(text, removed, whole),
+                        Some(Value::Null) | None => {}
+                        Some(_) => return None,
+                    }
+                }
+            }
+        }
+        _ => return None,
+    }
+    serde_json::to_string(&value).ok()
+}
+
+/// **Can the run rewrite this cell?** A plain cell always; a JSON cell where it is the shape the store writes it in. The plan asks
+/// before it marks a cell redacted: a cell the run cannot rewrite is refused, never counted (RM-I1, RM-I11).
+pub fn can_rewrite(cell: &TextCell) -> bool {
+    if matches!(cell.table, "proposal_drafts" | "proposal_revisions") {
+        return serde_json::from_str::<RevisionContent>(&cell.raw).is_ok();
+    }
+    if is_json(cell) {
+        return rewrite_json(cell.table, cell.column, &cell.raw, &[], false).is_some();
+    }
+    true
 }
 
 /// Is the column one that holds JSON?
@@ -180,6 +279,7 @@ pub fn redact(inner: &Inner, hits: &[CellHit], unsealed: &[(String, String, u32)
         });
         if matches!(cell.table, "proposal_drafts" | "proposal_revisions") {
             let Ok(mut content) = serde_json::from_str::<RevisionContent>(&cell.raw) else {
+                out.was.pop();
                 continue;
             };
             for file in &mut content.files {
@@ -214,14 +314,28 @@ pub fn redact(inner: &Inner, hits: &[CellHit], unsealed: &[(String, String, u32)
         } else {
             // A removed summary or name goes only where it stands by structure: in the copy of a message.
             let structured = MESSAGE_COPIES.contains(&(cell.table, cell.column));
-            let value = if hit.whole {
+            let value = if is_json(cell) {
+                // The plan refused a cell it could not rewrite; one that still is not (the store changed) is left, and the store's
+                // own check of its digest fails the run.
+                let Some(value) = rewrite_json(
+                    cell.table,
+                    cell.column,
+                    &cell.raw,
+                    &inner.removed,
+                    hit.whole,
+                ) else {
+                    out.was.pop();
+                    continue;
+                };
+                value
+            } else if hit.whole {
                 REMOVED_TEXT.to_owned()
             } else {
                 scrub(
                     &cell.raw,
                     &inner.removed,
                     if structured { &inner.needles } else { &[] },
-                    !is_json(cell),
+                    true,
                 )
             };
             out.redactions.push(Redaction {

@@ -167,3 +167,107 @@ fn bytes_are_matched_by_their_digest() {
     assert_ne!(digest_of(b"x"), digest_of(b"y"));
     assert_eq!(digest_of(b"").len(), 64);
 }
+
+// ---- RM-I6, RM-I13: wrapped again; other line ends; other scripts; names in compatibility form ----
+
+#[test]
+fn a_whole_copy_set_again_at_another_width_is_a_holder_and_not_only_a_near_copy() {
+    let removed = RemovedLines::added(
+        "A private remark about the neighbour at number nine,\nsaid twice over, and then a third time besides.\n",
+        None,
+    );
+    let found = compare(
+        &removed,
+        "Overheard: a private remark about\nthe neighbour at number nine, said\ntwice over, and then a\nthird time besides.\n",
+    );
+    assert!(found.holds, "{found:?}");
+    assert_eq!(found.shared, vec![1, 2]);
+    // Edited at one end: not whole, so listed and not a holder.
+    let edited = compare(
+        &removed,
+        "a private remark about\nthe neighbour at number nine, said\ntwice over, and then a\nfourth time\n",
+    );
+    assert!(!edited.holds && edited.shared.is_empty(), "{edited:?}");
+    assert!(!edited.near.is_empty(), "{edited:?}");
+}
+
+const JA: &str =
+    "田中さんの住所は東京都千代田区一丁目にあります。\nこれは削除される予定の文章です。\n";
+
+#[test]
+fn a_japanese_paragraph_set_again_is_a_holder_and_one_edited_at_an_end_is_listed() {
+    let removed = RemovedLines::added(JA, None);
+    // The same sentences with the breaks elsewhere (and none where a Japanese line has no spaces to break at).
+    let again =
+        "田中さんの住所は東京都千代田\n区一丁目にあります。これは削除される予定の文章です。\n";
+    let found = compare(&removed, again);
+    assert!(found.holds, "{found:?}");
+    assert_eq!(found.shared, vec![1, 2]);
+    // The first sentence whole and the second changed at its end: a run of twenty letters is in it, the whole is not.
+    let edited = compare(
+        &removed,
+        "田中さんの住所は東京都千代田区一丁目にあります。\nこれは別の文章です。\n",
+    );
+    assert!(
+        !edited.shared.is_empty(),
+        "the first line is whole: {edited:?}"
+    );
+    let tail = compare(
+        &removed,
+        "田中さんの住所は東京都千代田区一丁目にあります、とのことです。\n",
+    );
+    assert!(!tail.holds && tail.shared.is_empty(), "{tail:?}");
+    assert_eq!(tail.near, vec![1], "a run of letters, listed: {tail:?}");
+    // Nineteen letters are not a run.
+    assert!(!compare(&removed, "田中さんの住所は東京都千代田区一丁目に\n").is_any());
+}
+
+#[test]
+fn every_line_end_ends_a_line_and_crlf_is_one() {
+    let two = RemovedLines::added("first removed line\nsecond removed line\n", None);
+    for end in [
+        "\u{2028}", "\u{2029}", "\u{85}", "\u{0B}", "\u{0C}", "\r\n", "\r", "\n",
+    ] {
+        let text = format!("first removed line{end}second removed line{end}");
+        let found = compare(&two, &text);
+        assert_eq!(found.shared, vec![1, 2], "{end:?}: {found:?}");
+    }
+    assert_eq!(lines_of("a\r\nb"), vec!["a", "b"]);
+    assert_eq!(lines_of("a\u{2028}\u{2028}b"), vec!["a", "", "b"]);
+}
+
+#[test]
+fn a_name_is_read_in_compatibility_form_and_found_in_half_width_katakana_and_hangul_as_a_substring()
+{
+    assert_eq!(fold_name("Ｋｉｍ"), "kim");
+    assert_eq!(
+        fold("Ｋｉｍ"),
+        "ｋｉｍ",
+        "a text is not read in compatibility form where it is compared by lines"
+    );
+    assert!(has_folded(
+        &fold_name("said by ｋｉｍ today"),
+        &fold_name("Kim")
+    ));
+    // Half-width katakana: ﾀﾅｶ is タナカ in compatibility form, and runs into the words around it.
+    assert!(has_folded(
+        &fold_name("ﾀﾅｶさんが書いた"),
+        &fold_name("タナカ")
+    ));
+    // Hangul runs into its particles: a name is a substring.
+    assert!(has_folded(
+        &fold_name("김철수가 썼다"),
+        &fold_name("김철수")
+    ));
+    // A word of a script with spaces is whole words only.
+    assert!(!has_folded(&fold_name("a skimmer"), &fold_name("Kim")));
+}
+
+#[test]
+fn a_needle_that_stands_twice_overlapping_is_found_and_the_places_are_one_range() {
+    // Han has no word edges, so the second place (it begins inside the first) is found, and the two are one range.
+    assert_eq!(mentions_in("田中田中田", "田中田"), vec![(0, 15)]);
+    // In a script with spaces the whole-word rule holds at both edges.
+    assert!(mentions_in("ababa", "aba").is_empty());
+    assert_eq!(mentions_in("aba aba", "aba"), vec![(0, 3), (4, 7)]);
+}

@@ -106,6 +106,22 @@ pub enum Refusal {
     },
     /// A revision holds the removed text.
     Holder(Holder),
+    /// A file an act hides, which its change wrote, could not be read (prikk could not answer, or it is larger than a removal reads).
+    RemovedUnreadable {
+        /// The act.
+        act: String,
+        /// The change.
+        block: String,
+    },
+    /// A cell of the store that holds removed text, which the run cannot rewrite: it is not in the shape the service writes it in.
+    CellUnreadable {
+        /// The table.
+        table: &'static str,
+        /// The column.
+        column: &'static str,
+        /// The row's key (ids and numbers).
+        key: Vec<String>,
+    },
     /// A revision that cannot be traced or checked: the claim cannot rest on an unchecked place.
     Unchecked {
         /// The change.
