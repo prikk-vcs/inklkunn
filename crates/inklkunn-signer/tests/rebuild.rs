@@ -706,21 +706,21 @@ fn a_wiki_whose_key_was_rotated_is_made_again_on_its_current_key_and_its_key_rec
     let before = f.signer.key_status(&f.wiki).expect("status");
     let kept = f
         .signer
-        .stage_key_reset(&f.wiki, 1_700_000_000)
+        .stage_key_reset(&f.wiki, 1_700_000_000, "act-1")
         .expect("staged");
     assert!(f.signer.key_reset_staged(&f.wiki));
     assert!(
         !f.signer.key_record_rebuilt(&f.wiki).unwrap(),
         "the live record is untouched until phase 4"
     );
-    assert!(f.signer.commit_key_reset(&f.wiki, 1_700_000_000).unwrap());
+    assert!(f.signer.commit_key_reset(&f.wiki, "act-1").unwrap());
     assert!(
-        !f.signer.commit_key_reset(&f.wiki, 1_700_000_000).unwrap(),
+        !f.signer.commit_key_reset(&f.wiki, "act-1").unwrap(),
         "idempotent for the removal that staged it"
     );
     assert!(
-        f.signer.commit_key_reset(&f.wiki, 1_700_000_001).is_err(),
-        "and not for a time that is not the live record's last reset (another removal's, RM-H8)"
+        f.signer.commit_key_reset(&f.wiki, "act-2").is_err(),
+        "and not for an act that is not the live record's last reset (another removal's, RM-H8, RM-I14)"
     );
     assert!(f.signer.key_record_rebuilt(&f.wiki).unwrap());
     let _ = (before, kept);

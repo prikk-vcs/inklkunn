@@ -129,6 +129,9 @@ pub(crate) struct Meta {
 pub(crate) struct RebuiltOn {
     /// Unix seconds.
     pub(crate) at: i64,
+    /// The removal's rebuild act that made the reset: what a step that is done again asks, so that another removal's reset is never
+    /// taken for this one's, whatever the time.
+    pub(crate) act: String,
     /// The maintainer key that signed every block since.
     pub(crate) key_id: String,
 }

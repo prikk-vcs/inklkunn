@@ -2174,7 +2174,8 @@ fn a_reset_record_is_staged_beside_the_live_one_and_put_in_place_once_and_a_reti
     let before = std::fs::read(&live).unwrap();
 
     const STAGED_AT: i64 = 1_800_000_000;
-    let staged = store.stage_reset(&wiki, STAGED_AT).unwrap();
+    const ACT: &str = "act-of-this-removal";
+    let staged = store.stage_reset(&wiki, STAGED_AT, ACT).unwrap();
     // Beside the live record; the live one is not touched; nothing is rebuilt as far as the live one says.
     assert!(store.reset_staged(&wiki));
     assert_eq!(std::fs::read(&live).unwrap(), before);
@@ -2205,7 +2206,11 @@ fn a_reset_record_is_staged_beside_the_live_one_and_put_in_place_once_and_a_reti
         m.maintainer_key_id
     );
 
-    assert!(store.commit_reset(&wiki, STAGED_AT).unwrap(), "moved now");
+    // **Another removal's act is not this one's** (RM-I14), though staged at the same second: nothing is moved.
+    assert!(store.commit_reset(&wiki, "another-act").is_err());
+    assert!(store.reset_staged(&wiki));
+    assert_eq!(std::fs::read(&live).unwrap(), before);
+    assert!(store.commit_reset(&wiki, ACT).unwrap(), "moved now");
     assert!(!store.reset_staged(&wiki));
     let now = std::fs::read_to_string(&live).unwrap();
     assert!(
@@ -2214,9 +2219,9 @@ fn a_reset_record_is_staged_beside_the_live_one_and_put_in_place_once_and_a_reti
     );
     assert_eq!(store.status(&wiki).unwrap(), staged);
     // Idempotent: the interrupted swap run again finds it done.
-    assert!(!store.commit_reset(&wiki, STAGED_AT).unwrap());
-    // **Only for the removal that staged it** (RM-H8): another time is another removal's reset, and is no done step.
-    assert!(store.commit_reset(&wiki, STAGED_AT + 1).is_err());
+    assert!(!store.commit_reset(&wiki, ACT).unwrap());
+    // **Only for the removal that staged it** (RM-H8, RM-I14): another act's reset is no done step, whatever the time.
+    assert!(store.commit_reset(&wiki, "another-act").is_err());
 
     // A record that was never reset stays in format 5, and a reset one cannot be staged during a retirement.
     let other = WikiId::new();
@@ -2227,11 +2232,11 @@ fn a_reset_record_is_staged_beside_the_live_one_and_put_in_place_once_and_a_reti
             .contains("key-record/5")
     );
     assert!(
-        store.commit_reset(&other, STAGED_AT).is_err(),
+        store.commit_reset(&other, ACT).is_err(),
         "nothing staged and never rebuilt"
     );
     let retiring = WikiId::new();
     store.create(&retiring_meta(&retiring), &seeds()).unwrap();
-    assert!(store.stage_reset(&retiring, 1).is_err());
+    assert!(store.stage_reset(&retiring, 1, ACT).is_err());
     assert!(!store.reset_staged(&retiring));
 }

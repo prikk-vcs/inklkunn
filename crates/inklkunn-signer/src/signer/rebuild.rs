@@ -493,9 +493,9 @@ impl Signer {
     ///
     /// # Errors
     /// [`SignerError`]; the live record is untouched.
-    pub fn stage_key_reset(&self, wiki: &WikiId, at: i64) -> Result<usize, SignerError> {
+    pub fn stage_key_reset(&self, wiki: &WikiId, at: i64, act: &str) -> Result<usize, SignerError> {
         let _held = self.write_lock(wiki)?;
-        let meta = self.store.stage_reset(wiki, at).map_err(super::ks)?;
+        let meta = self.store.stage_reset(wiki, at, act).map_err(super::ks)?;
         Ok(meta.superseded.len())
     }
 
@@ -504,15 +504,15 @@ impl Signer {
         self.store.reset_staged(wiki)
     }
 
-    /// Put the staged reset record in place (phase 4 of a removal). Idempotent for **this** removal: `at` is the time it staged the
-    /// reset at (its act's); `true` when it moved the record now.
+    /// Put the staged reset record in place (phase 4 of a removal). Idempotent for **this** removal: `act` is the id of its rebuild
+    /// act, which the reset's entry carries; `true` when it moved the record now.
     ///
     /// # Errors
-    /// [`SignerError`] when nothing is staged and the live record's last reset is not the one made at `at` (none, or another
-    /// removal's).
-    pub fn commit_key_reset(&self, wiki: &WikiId, at: i64) -> Result<bool, SignerError> {
+    /// [`SignerError`] when the staged record is another removal's, or nothing is staged and the live record's last reset is not
+    /// this act's (none, or another removal's).
+    pub fn commit_key_reset(&self, wiki: &WikiId, act: &str) -> Result<bool, SignerError> {
         let _held = self.write_lock(wiki)?;
-        self.store.commit_reset(wiki, at).map_err(super::ks)
+        self.store.commit_reset(wiki, act).map_err(super::ks)
     }
 
     /// Remove the staged reset record (an abandoned or restarted removal).

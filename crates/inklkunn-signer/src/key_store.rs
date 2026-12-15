@@ -705,7 +705,12 @@ impl KeyStore {
     /// every key and its dates kept, the block ids that no longer exist cleared, every superseded key marked retired (none of its
     /// blocks remain), and one entry saying when and by which key everything is signed now. The live record is not touched.
     /// Refused during an unfinished retirement. Returns the facts the record holds.
-    pub(crate) fn stage_reset(&self, wiki: &WikiId, at: i64) -> Result<Meta, KeyStoreError> {
+    pub(crate) fn stage_reset(
+        &self,
+        wiki: &WikiId,
+        at: i64,
+        act: &str,
+    ) -> Result<Meta, KeyStoreError> {
         let text = self.record_text(wiki)?;
         let (mut meta, seeds) = record::open(&self.master, &text, wiki)?;
         if meta.retiring.is_some() {
@@ -720,6 +725,7 @@ impl KeyStore {
         }
         meta.rebuilt.push(record::RebuiltOn {
             at,
+            act: act.to_owned(),
             key_id: meta.maintainer_key_id.clone(),
         });
         let sealed = record::seal(&self.master, &meta, &seeds)?;
@@ -736,30 +742,40 @@ impl KeyStore {
         self.dir.join(Self::staged_name(wiki)).is_file()
     }
 
-    /// Put the staged reset record in the live one's place (one rename, then the directory made durable). **Idempotent for this
-    /// removal only**: with nothing staged, it is done only if the live record's last entry of a reset is the one made at `at`
-    /// (the time the removal staged it, which its act records); a live record whose last reset is **another** removal's (or none)
-    /// is an error and not a done step (RM-H8). Returns whether it moved the record now.
-    pub(crate) fn commit_reset(&self, wiki: &WikiId, at: i64) -> Result<bool, KeyStoreError> {
+    /// Put the staged reset record in the live one's place (one rename, then the directory made durable). **For this removal only**
+    /// (RM-I14): the entry a reset leaves carries the id of the removal's act, and a staged record whose last entry is another act's
+    /// is not put in place. **Idempotent**: with nothing staged, it is done only if the live record's last entry of a reset is this
+    /// act's; a live record whose last reset is **another** removal's (or none) is an error and not a done step (RM-H8). Returns
+    /// whether it moved the record now.
+    pub(crate) fn commit_reset(&self, wiki: &WikiId, act: &str) -> Result<bool, KeyStoreError> {
         let staged = self.dir.join(Self::staged_name(wiki));
         if !staged.is_file() {
             let (meta, _) = record::open(&self.master, &self.record_text(wiki)?, wiki)?;
             return match meta.rebuilt.last() {
                 None => Err(KeyStoreError::Record("no reset record is staged")),
-                Some(last) if last.at == at => Ok(false),
+                Some(last) if last.act == act => Ok(false),
                 Some(_) => Err(KeyStoreError::Record(
                     "no reset record is staged, and the live record's last reset is not this removal's",
                 )),
             };
         }
-        // The staged record is opened first: what is put in place is a record this store can read.
+        // The staged record is opened first: what is put in place is a record this store can read, and this removal's.
         let staged_text = read_small(
             &staged,
             record::MAX_RECORD_BYTES,
             "a key record could not be read",
         )?
         .ok_or(KeyStoreError::NoKeys)?;
-        record::open(&self.master, &staged_text, wiki)?;
+        let (staged_meta, _) = record::open(&self.master, &staged_text, wiki)?;
+        if staged_meta
+            .rebuilt
+            .last()
+            .is_none_or(|last| last.act != act)
+        {
+            return Err(KeyStoreError::Record(
+                "the staged reset record is not this removal's",
+            ));
+        }
         std::fs::rename(&staged, self.dir.join(Self::record_name(wiki)))
             .map_err(io("the reset key record could not be put in place"))?;
         std::fs::File::open(&self.dir)
