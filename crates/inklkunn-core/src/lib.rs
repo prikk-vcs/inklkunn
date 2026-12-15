@@ -105,11 +105,12 @@ pub use inklkunn_signer::{
     BackupAuthenticator, CONTENT_ADDRESS_LIFETIME_SECS, CONTENT_ADDRESS_MOST_AHEAD,
     CONTENT_ADDRESS_ROUND_SECS, ContentAddressKey, ContentRoute, ContentStanding, CreationsPaused,
     KeyAuthority, KeyStatus, LateSeal, LeaseRefusal, Maintenance, NARROWED_AT_BEGIN_SENTENCE,
-    NARROWED_SENTENCE, Narrowing, OldKey, OldKeyOutcome, Recover, RecoverError, RecoveryFacts,
-    RecoveryOp, RecoveryToken, RetireReport, RetirementAbandoned, RetirementFinished, Rotation,
-    Signer, SignerConfig, SignerError, SupersededKey, UNTRACEABLE_SENTENCE, Witnesses,
-    WorktreeState, WriteLease, WriteLeases, abandon_retirement_command, content_address_expiry,
-    finish_retirement_command, recorded_detail, retire_command, retirement_finished_in,
+    NARROWED_SENTENCE, Narrowing, OldKey, OldKeyOutcome, RebuildError, Recover, RecoverError,
+    RecoveryFacts, RecoveryOp, RecoveryToken, RetireReport, RetirementAbandoned,
+    RetirementFinished, Rotation, Signer, SignerConfig, SignerError, SupersededKey,
+    UNTRACEABLE_SENTENCE, Witnesses, WorktreeState, WriteLease, WriteLeases,
+    abandon_retirement_command, content_address_expiry, finish_retirement_command, recorded_detail,
+    retire_command, retirement_finished_in,
 };
 pub use lease::{Busy, BusyWhy, Lease, LeaseConfig, LeaseError, Leased, Purpose, WikiLeases};
 #[cfg(any(test, feature = "measurement-alignment"))]

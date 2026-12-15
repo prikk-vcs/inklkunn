@@ -4,13 +4,17 @@
 //! 1. **Build.** The act is recorded (the run's first write), the new repository is made beside the live one, the key record's reset is
 //!    staged, and the one `verify` passes. The live repository is not touched: a failure here is abandoned by the run itself.
 //! 2. **Swap starting.** The marker is written (durably), then the phase is recorded; reads of the wiki pause.
+//!    Just before phase 2 the plan is made again with prikk (an error there is its own refusal), and the new repository is asked to
+//!    be the one that was built; both under the lease, before reads pause.
 //! 3. **The store's transaction.** The plan digest is read again with the store's write lock held; the block ids move, the cells are
 //!    redacted, the generation is raised. After it the old ids are gone from the store: the run only goes forward.
 //! 4. **The swap.** The live repository is put aside, the new one in its place, the key record in place, the old one deleted.
-//! 5. **Clean-up.** The search index is merged, the log checkpointed, the marker removed.
+//! 5. **Clean-up.** The log is checkpointed and the marker removed. **The search index is not merged here:** the store is *due* for
+//!    `inklkunn compact` from phase 3 on, and a backup merges its own copy meanwhile.
 //!
 //! A run that stops anywhere is mended by running the command again with `--finish` (from phase 3), or ended with `--abandon` (before
-//! it); `serve` completes the swap of a wiki whose marker it finds, or refuses the wiki.
+//! it). `serve` completes every removal whose store was rewritten (with its marker or without it), removes the marker of an abandoned
+//! one, and refuses any other wiki whose marker stands.
 
 use std::io::Write;
 use std::time::Duration;
@@ -138,6 +142,117 @@ fn unfinished(world: &World) -> Result<Option<RebuildEntry>, String> {
         .find(|e| e.end.is_none()))
 }
 
+/// **Is the repository at `path` the one this removal built?** Its views stand at states the removal's rewrite gave (`new_states`),
+/// and it has a view. Asked of the live repository before the swap is taken as done (RM-H8), and (RM-I9) of the new one just before
+/// the store commits.
+fn repository_is_the_built(
+    world: &World,
+    path: &std::path::Path,
+    new_states: &std::collections::BTreeSet<String>,
+) -> Result<(), String> {
+    let views = world
+        .env
+        .storage
+        .all_views(path)
+        .map_err(|_| "its views could not be read".to_owned())?;
+    let tips: Vec<&str> = views
+        .views
+        .iter()
+        .filter(|v| !v.name.starts_with("remotes/"))
+        .map(|v| v.state_id.as_str())
+        .collect();
+    if tips.is_empty() {
+        return Err("it has no view".to_owned());
+    }
+    let foreign = tips.iter().filter(|s| !new_states.contains(**s)).count();
+    if foreign == 0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "{foreign} of its {} view(s) stand at a state the rewrite will not give",
+            tips.len()
+        ))
+    }
+}
+
+/// **The new repository, asked just before the store commits** (RM-I9): it is there, and it is the one that was built.
+fn built_repository_stands(world: &World, states: &Pairs) -> Result<(), String> {
+    let new_states: std::collections::BTreeSet<String> =
+        states.iter().map(|(_, new)| new.clone()).collect();
+    let path = world.env.layout.rebuild_dir(&world.record.id);
+    if !path.is_dir() {
+        return Err("it is not there".to_owned());
+    }
+    repository_is_the_built(world, &path, &new_states)
+}
+
+/// What an abandoned act leaves beside the wiki, cleared (RM-I7): the new repository (and the staged key record), then the marker.
+/// Used by every way an abandon is done, after **the store ended the act abandoned**; a test stops it at each step. What could not be
+/// removed is returned, in words, for the caller to say.
+fn clear_abandoned(world: &World, notes: &mut Vec<String>) -> Result<(), String> {
+    let id = &world.record.id;
+    if killed("abandon-ended") {
+        return Err(kill_words("abandon-ended"));
+    }
+    if let Err(e) = swap::discard_build(&world.env.layout, &world.signer, id) {
+        notes.push(e);
+    }
+    if killed("abandon-discarded") {
+        return Err(kill_words("abandon-discarded"));
+    }
+    if let Err(e) = swap::remove_marker(&world.env.layout, id) {
+        notes.push(e);
+    }
+    if killed("abandon-unmarked") {
+        return Err(kill_words("abandon-unmarked"));
+    }
+    Ok(())
+}
+
+/// **A marker an abandoned act left** (RM-I7). The marker names its act: where the store shows that act ended *abandoned* (the abandon
+/// was stopped after its end and before the marker went), the clean-up is finished here, under the wiki's lease, and the act's id is
+/// returned. A marker of any other act (open, finished, unknown) or one that cannot be read is not touched (`None`).
+fn settle_abandoned(world: &World) -> Result<Option<String>, String> {
+    use inklkunn_store::RemovalStore;
+    let id = &world.record.id;
+    let Ok(Some(marker)) = swap::read_marker(&world.env.layout, id) else {
+        return Ok(None);
+    };
+    let entries = world
+        .store
+        .rebuild_acts_of(id)
+        .map_err(|e| format!("the removal records could not be read ({e})"))?;
+    let abandoned = entries
+        .iter()
+        .any(|e| e.act.id == marker.act && matches!(e.end, Some((RebuildEnd::Abandoned, _))));
+    if !abandoned {
+        return Ok(None);
+    }
+    let mut notes = Vec::new();
+    clear_abandoned(world, &mut notes)?;
+    if !notes.is_empty() {
+        return Err(format!(
+            "removal {} had been abandoned, but what it left beside the wiki could not be removed ({})",
+            marker.act,
+            notes.join("; ")
+        ));
+    }
+    Ok(Some(marker.act))
+}
+
+/// What a failed rebuild says of itself: a fixed word and never prikk's or the disk's text (which can name a path).
+fn rebuild_category(e: &inklkunn_core::RebuildError) -> &'static str {
+    use inklkunn_core::RebuildError::{Failed, Refused, VerifyFailed, ViewsDiffer};
+    match e {
+        Refused(_) => {
+            "it was refused before anything was written, or a step did not match the act's list"
+        }
+        Failed(_) => "a step failed in prikk or on disk",
+        VerifyFailed => "prikk's verify of the new repository reported failed conditions",
+        ViewsDiffer(_) => "the new repository's views are not the old one's",
+    }
+}
+
 /// The lease of the run: the wiki's write lock, with its record saying why.
 fn take_lease(world: &World) -> Result<inklkunn_core::WriteLease, String> {
     world
@@ -186,12 +301,25 @@ pub(super) fn run(
             entry.act.id
         ));
     }
-    if swap::marker_stands(&world.env.layout, &id) {
-        return Err("a removal's marker stands beside this wiki and no act is open: it is not touched; ask for help".to_owned());
-    }
     // The wiki's write lease, for the whole run: from here no write reaches the wiki.
     let lease = take_lease(&world)?;
     let _scope = lease.scope();
+    // **A marker no open act explains** (RM-I7): the marker names its act. Where the store shows that act ended *abandoned* (the
+    // abandon was stopped between its end and the marker's removal), the start says so and finishes the clean-up; any other marker is
+    // not touched.
+    if swap::marker_stands(&world.env.layout, &id) {
+        match settle_abandoned(&world)? {
+            Some(old) => {
+                let _ = writeln!(
+                    out,
+                    "removal {old} had been abandoned and was stopped before its marker was removed: the marker and the new repository are removed now"
+                );
+            }
+            None => {
+                return Err("a removal's marker stands beside this wiki and no act explains it: it is not touched; ask for help".to_owned());
+            }
+        }
+    }
 
     let made = world.plan(acts, None)?;
     if !made.is_runnable() {
@@ -260,10 +388,15 @@ pub(super) fn run(
         let built = world
             .signer
             .rebuild_act(&id, &act, &*world.store, &spec, &mut ops)
-            .map_err(|e| format!("the new repository could not be built ({e:?})"))?;
+            .map_err(|e| {
+                format!(
+                    "the new repository could not be built ({})",
+                    rebuild_category(&e)
+                )
+            })?;
         world
             .signer
-            .stage_key_reset(&id, now)
+            .stage_key_reset(&id, now, &act)
             .map_err(|e| format!("the key record's reset could not be staged ({e})"))?;
         let views: Vec<(String, Vec<(String, String)>)> = built
             .views
@@ -284,6 +417,30 @@ pub(super) fn run(
     };
     if killed("built") {
         return Err(kill_words("built"));
+    }
+    // **The plan is made again with prikk, under the wiki's lease, before reads pause** (RM-H9, RM-I10): the store's write lock is
+    // held by nothing while prikk is asked, and the whole of a plan's reading is not time the wiki's reads wait for. What people write
+    // is refused from the act's first write, and what the rewrite drops (what reads cache) is not measured; inside the transaction only
+    // SQL is read (each redacted cell's digest, each removed act's hide in force, the open act). **An error is an error**: a plan that
+    // could not be made is not "what the plan covered changed".
+    match world.plan(acts, Some(&act)) {
+        Ok(again) if again.is_runnable() && digest(key, &again) == mac => {}
+        Ok(_) => {
+            return Err(abandon_clean(
+                &world,
+                &act,
+                now,
+                "what the plan covered changed while the new repository was built",
+            ));
+        }
+        Err(why) => {
+            return Err(abandon_clean(
+                &world,
+                &act,
+                now,
+                &format!("the plan could not be made again ({why})"),
+            ));
+        }
     }
 
     // ---- phase 2: swap starting ----
@@ -329,22 +486,15 @@ pub(super) fn run(
         })?
     };
     let redacted = redact(inner, &made.cells, &unsealed);
-    // **The plan is made again before the transaction, with prikk, under the wiki's lease** (RM-H9): the store's write lock is
-    // held by nothing while prikk is asked. Inside the transaction only SQL is read (each redacted cell's digest, each removed
-    // act's hide in force, the open act), and no call to prikk is made while the write lock is held.
-    {
-        let again = world
-            .plan(acts, Some(&act))
-            .ok()
-            .is_some_and(|p| p.is_runnable() && digest(key, &p) == mac);
-        if !again {
-            return Err(abandon_clean(
-                &world,
-                &act,
-                now,
-                "what the plan covered changed while the new repository was built",
-            ));
-        }
+    // **The new repository is still there, and is the one that was built**, asked just before the store commits (RM-I9): a repository
+    // lost since phase 1 is found while the run can still be abandoned, not after the store's ids have moved.
+    if let Err(found) = built_repository_stands(&world, &states) {
+        return Err(abandon_clean(
+            &world,
+            &act,
+            now,
+            &format!("the new repository is not the one that was built ({found})"),
+        ));
     }
     let rewrite = Rewrite {
         wiki: id.clone(),
@@ -396,15 +546,11 @@ pub(super) fn run(
 /// transaction was written) may be one where it did. Discarding first would delete the new repository of a wiki whose rows are the
 /// new history's.
 pub(super) fn abandon_clean(world: &World, act: &str, now: i64, why: &str) -> String {
-    let id = &world.record.id;
     match world.store.end_rebuild(act, RebuildEnd::Abandoned, now) {
         Ok(()) => {
             let mut notes = Vec::new();
-            if let Err(e) = swap::discard_build(&world.env.layout, &world.signer, id) {
-                notes.push(e);
-            }
-            if let Err(e) = swap::remove_marker(&world.env.layout, id) {
-                notes.push(e);
+            if let Err(stopped) = clear_abandoned(world, &mut notes) {
+                return stopped;
             }
             let said = ended(
                 world,
@@ -452,36 +598,12 @@ fn finish_from_4(world: &World, act: &str, now: i64, out: &mut dyn Write) -> Res
                 act,
             )
         })?;
-        let evidence = |live: &std::path::Path| -> Result<(), String> {
-            let views = world
-                .env
-                .storage
-                .all_views(live)
-                .map_err(|_| "its views could not be read".to_owned())?;
-            let tips: Vec<&str> = views
-                .views
-                .iter()
-                .filter(|v| !v.name.starts_with("remotes/"))
-                .map(|v| v.state_id.as_str())
-                .collect();
-            if tips.is_empty() {
-                return Err("it has no view".to_owned());
-            }
-            let foreign = tips.iter().filter(|s| !new_states.contains(**s)).count();
-            if foreign == 0 {
-                Ok(())
-            } else {
-                Err(format!(
-                    "{foreign} of its {} view(s) stand at a state the rewrite did not give",
-                    tips.len()
-                ))
-            }
-        };
+        let evidence = |live: &std::path::Path| repository_is_the_built(world, live, &new_states);
         swap::complete_swap_observed(
             &world.env.layout,
             &world.signer,
             id,
-            entry.act.created_at,
+            &entry.act.id,
             &evidence,
             &mut |at| killed(at),
         )
@@ -594,7 +716,19 @@ pub(super) fn abandon(
     // before and the lease: RM-H8); and *begun* is written once the command holds the wiki (RM-H13).
     let lease = take_lease(&world)?;
     let _scope = lease.scope();
-    let entry = unfinished(&world)?.ok_or("no removal of this wiki is open")?;
+    let Some(entry) = unfinished(&world)? else {
+        // **No act is open, and a marker stands** (RM-I7): an abandon that was stopped after the act's end finishes its clean-up here.
+        return match settle_abandoned(&world)? {
+            Some(old) => {
+                let _ = writeln!(
+                    out,
+                    "removal {old} had been abandoned and was stopped before its marker was removed: the marker and the new repository are removed now; the wiki is as it was"
+                );
+                Ok(())
+            }
+            None => Err("no removal of this wiki is open".to_owned()),
+        };
+    };
     if entry.phase.unwrap_or(0) >= 3 {
         return Err(format!(
             "the store was rewritten by removal {}: it cannot be abandoned, and `--finish` completes it",
@@ -622,12 +756,7 @@ pub(super) fn abandon(
         Err(e) => return Err(format!("the removal could not be ended ({e})")),
     }
     let mut notes = Vec::new();
-    if let Err(e) = swap::discard_build(&world.env.layout, &world.signer, &world.record.id) {
-        notes.push(e);
-    }
-    if let Err(e) = swap::remove_marker(&world.env.layout, &world.record.id) {
-        notes.push(e);
-    }
+    clear_abandoned(&world, &mut notes)?;
     ended(
         &world,
         now,
@@ -653,17 +782,22 @@ pub(super) fn abandon(
 pub(crate) enum Settled {
     /// The removal stopped after the store's rewrite, and this start completed it (the swap, the clean-up).
     Finished,
+    /// The removal had been abandoned and was stopped before its marker was removed: the start removed the marker (RM-I7).
+    Abandoned,
     /// The start did not complete it: the wiki takes no reads and no changes until `--finish` or `--abandon`.
     Held,
 }
 
-/// **At the server's start** (RFC 013 D-11): every wiki whose marker stands is looked at **before anything is read**. A removal whose
-/// store rewrite was committed is completed (the swap, the clean-up: the server has no readers yet to hold the log); any other is
-/// left alone, and the gate keeps the wiki paused and its writes refused.
+/// **At the server's start** (RFC 013 D-11, RM-I7, RM-I8): every wiki that a removal may have left behind is looked at **before anything
+/// is read**: a wiki whose marker stands, **and a wiki whose store was rewritten by an act that is still open** whatever the marker
+/// says (a stop after the marker went and before the act ended, RM-I8). A removal whose store rewrite was committed is completed (the
+/// swap, the clean-up: the server has no readers yet to hold the log); an abandoned act's marker is removed; any other marker is left
+/// alone, and the gate keeps the wiki paused and its writes refused.
 pub(crate) fn settle_on_start(
     settings: &Settings,
     now: i64,
 ) -> Vec<(inklkunn_store::WikiId, Settled)> {
+    use inklkunn_store::RemovalStore;
     let Ok(store) = inklkunn_store::SqliteStore::open(&settings.store_path()) else {
         return Vec::new();
     };
@@ -673,27 +807,31 @@ pub(crate) fn settle_on_start(
     };
     let mut out = Vec::new();
     for record in wikis {
-        if !swap::marker_stands(&layout, &record.id) {
+        let marked = swap::marker_stands(&layout, &record.id);
+        let rewritten_open = store.rebuild_acts_of(&record.id).is_ok_and(|entries| {
+            entries
+                .iter()
+                .any(|e| e.end.is_none() && e.phase.unwrap_or(0) >= 3)
+        });
+        if !marked && !rewritten_open {
             continue;
         }
         let mut sink = std::io::sink();
         let done = World::open(settings, record.id.as_str(), &mut sink).and_then(|world| {
-            let entry = unfinished(&world)?.ok_or("no removal of this wiki is open")?;
+            let lease = take_lease(&world)?;
+            let _scope = lease.scope();
+            let Some(entry) = unfinished(&world)? else {
+                return match settle_abandoned(&world)? {
+                    Some(_) => Ok(Settled::Abandoned),
+                    None => Err("no removal of this wiki is open".to_owned()),
+                };
+            };
             if entry.phase.unwrap_or(0) < 3 {
                 return Err("the store was not rewritten".to_owned());
             }
-            let lease = take_lease(&world)?;
-            let _scope = lease.scope();
-            finish_from_4(&world, &entry.act.id, now, &mut sink)
+            finish_from_4(&world, &entry.act.id, now, &mut sink).map(|()| Settled::Finished)
         });
-        out.push((
-            record.id.clone(),
-            if done.is_ok() {
-                Settled::Finished
-            } else {
-                Settled::Held
-            },
-        ));
+        out.push((record.id.clone(), done.unwrap_or(Settled::Held)));
     }
     out
 }

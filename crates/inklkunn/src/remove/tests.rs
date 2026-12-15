@@ -561,6 +561,211 @@ mod real {
         (act, root)
     }
 
+    /// **An abandon that was stopped is finished** (RM-I7): the marker names its act, and where the store shows that act ended
+    /// *abandoned*, `--abandon` again, a run and the start of `serve` each remove what the abandon left (the new repository, the
+    /// marker) and say so; none of them takes the marker for another removal's. A kill at each step of the abandon.
+    #[test]
+    fn an_abandon_stopped_at_each_step_is_finished_by_abandon_a_run_and_the_start() {
+        use crate::remove::{Settled, settle_on_start};
+        for (n, point) in ["abandon-ended", "abandon-discarded", "abandon-unmarked"]
+            .into_iter()
+            .enumerate()
+        {
+            for way in ["abandon", "run", "start"] {
+                let Some(w) = world(&format!("rm-abandon-{n}-{way}")) else {
+                    return;
+                };
+                let (act, root) = hidden(&w);
+                let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+                let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+                let token = token_of(&plan);
+                let run = [
+                    "wiki",
+                    "remove",
+                    "notes",
+                    "--act",
+                    act.as_str(),
+                    "--plan-digest",
+                    token.as_str(),
+                ];
+                KILL_AT.with(|k| k.set(Some("phase2")));
+                let (code, out, err) = w.cli(&run);
+                KILL_AT.with(|k| k.set(None));
+                assert_eq!(code, 1, "{point}/{way}: {out}{err}");
+                // The abandon is killed at `point`: the act is ended, and the rest is what the point left.
+                KILL_AT.with(|k| k.set(Some(point)));
+                let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--abandon"]);
+                KILL_AT.with(|k| k.set(None));
+                assert_eq!(code, 1, "{point}/{way}: {out}{err}");
+                assert!(
+                    err.contains(&format!("killed at {point}")),
+                    "{point}/{way}: {err}"
+                );
+                let marked = w.layout().removal_marker(&record.id).exists();
+                assert_eq!(marked, point != "abandon-unmarked", "{point}/{way}");
+                // No act is open now; what remains is settled by any of the three, and the wiki is as it was.
+                match way {
+                    "abandon" => {
+                        let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--abandon"]);
+                        if marked {
+                            assert_eq!(code, 0, "{point}: {out}{err}");
+                            assert!(out.contains("had been abandoned"), "{point}: {out}");
+                        } else {
+                            assert_ne!(code, 0, "{point}: nothing is open: {out}");
+                        }
+                    }
+                    "run" => {
+                        let (code, out, err) = w.cli(&run);
+                        assert_eq!(code, 0, "{point}: {out}{err}");
+                        if marked {
+                            assert!(out.contains("had been abandoned"), "{point}: {out}");
+                        }
+                        assert_ne!(root_of(&w, &record), root, "{point}: the run finished");
+                    }
+                    _ => {
+                        let settled = settle_on_start(&w.settings, 1_700_000_500);
+                        if marked {
+                            assert_eq!(settled.len(), 1, "{point}");
+                            assert!(matches!(settled[0].1, Settled::Abandoned), "{point}");
+                        } else {
+                            assert!(settled.is_empty(), "{point}");
+                        }
+                    }
+                }
+                assert_eq!(
+                    leftovers(&w, &record),
+                    Vec::<std::path::PathBuf>::new(),
+                    "{point}/{way}"
+                );
+                if way != "run" {
+                    assert_eq!(root_of(&w, &record), root, "{point}/{way}: as it was");
+                }
+                assert!(
+                    w.storage
+                        .verify(&w.layout().repo_dir(&record.id))
+                        .unwrap()
+                        .verdict
+                        .ok,
+                    "{point}/{way}"
+                );
+            }
+        }
+    }
+
+    /// **A marker of any other act is not touched** (RM-I7): a marker no act of the wiki explains, and one an open act explains, are
+    /// left as they are by the run; the start holds the wiki.
+    #[test]
+    fn a_marker_that_no_abandoned_act_explains_is_left_alone() {
+        use inklkunn_core::removal::swap::{Marker, write_marker};
+        let Some(w) = world("rm-marker-unknown") else {
+            return;
+        };
+        let (act, _) = hidden(&w);
+        let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+        let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+        let token = token_of(&plan);
+        write_marker(
+            &w.layout(),
+            &record.id,
+            &Marker {
+                act: "an-act-the-store-never-had".to_owned(),
+                since: 1,
+            },
+        )
+        .unwrap();
+        let (code, out, err) = w.cli(&[
+            "wiki",
+            "remove",
+            "notes",
+            "--act",
+            &act,
+            "--plan-digest",
+            &token,
+        ]);
+        assert_ne!(code, 0, "{out}");
+        assert!(err.contains("no act explains it"), "{err}");
+        assert!(
+            w.layout().removal_marker(&record.id).exists(),
+            "the marker is not touched"
+        );
+    }
+
+    /// **A store rewritten and not finished is finished by the start whether or not the marker stands** (RM-I8). A run stopped after
+    /// the marker went and before the act ended leaves an open act at phase 5 and no marker; the start finishes it, the store is
+    /// *due* from the rewrite, and a backup of the wiki is refused until then.
+    #[test]
+    fn a_run_killed_after_the_marker_went_is_finished_by_the_start_and_a_backup_waits() {
+        use crate::remove::{Settled, settle_on_start};
+        use inklkunn_store::RemovalStore;
+        let Some(w) = world("rm-unmarked") else {
+            return;
+        };
+        let (act, root) = killed_at(&w, "unmarked");
+        let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+        assert!(!w.layout().removal_marker(&record.id).exists());
+        // The store is due from the rewrite, though the act is not finished.
+        assert!(w.store.compaction_due().unwrap().is_some());
+        // A backup is refused: its copy would be half old and half new.
+        let to = w.settings.data_dir.with_file_name("rm-unmarked-half.tar");
+        let (code, out, err) = w.cli(&["backup", "--to", to.to_str().unwrap()]);
+        assert_ne!(code, 0, "{out}");
+        assert!(err.contains("is not finished"), "{err}");
+        assert!(err.contains("--finish"), "{err}");
+        let settled = settle_on_start(&w.settings, 1_700_000_500);
+        assert_eq!(settled.len(), 1);
+        assert!(matches!(settled[0].1, Settled::Finished));
+        assert_ne!(root_of(&w, &record), root, "the new history");
+        let entries = w.store.rebuild_acts_of(&record.id).unwrap();
+        assert!(
+            entries
+                .iter()
+                .all(|e| matches!(e.end, Some((inklkunn_store::RebuildEnd::Finished, _)))),
+            "{entries:?}"
+        );
+        let _ = act;
+    }
+
+    /// **The new repository is asked just before the store commits** (RM-I9): one taken away after the build (a disk repaired by hand,
+    /// a stray `rm`) is found while the run can still be abandoned, and the wiki is as it was.
+    #[test]
+    fn a_new_repository_lost_after_the_build_abandons_the_run_before_the_commit() {
+        use crate::remove::run::HOOK_AT;
+        let Some(w) = world("rm-lost-build") else {
+            return;
+        };
+        let (act, root) = hidden(&w);
+        let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+        let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+        let token = token_of(&plan);
+        let dir = w.layout().rebuild_dir(&record.id);
+        HOOK_AT.with(|h| {
+            h.borrow_mut().push((
+                "phase2",
+                Box::new(move || {
+                    let _ = std::fs::remove_dir_all(&dir);
+                }) as Box<dyn Fn()>,
+            ));
+        });
+        let (code, out, err) = w.cli(&[
+            "wiki",
+            "remove",
+            "notes",
+            "--act",
+            &act,
+            "--plan-digest",
+            &token,
+        ]);
+        HOOK_AT.with(|h| h.borrow_mut().clear());
+        assert_ne!(code, 0, "{out}");
+        assert!(
+            err.contains("the new repository is not the one that was built")
+                && err.contains("the removal was abandoned"),
+            "{err}"
+        );
+        assert_eq!(root_of(&w, &record), root, "the wiki is as it was");
+        assert_eq!(leftovers(&w, &record), Vec::<std::path::PathBuf>::new());
+    }
+
     /// **Another wiki is not stopped by a removal** (RM-H16; RM-H12): during a real run of one wiki, a write to a second wiki goes
     /// through (in phase 1, in the instant before phase 3, and a writer that is waiting while the transaction holds the store), and a
     /// write to the removed wiki is refused with the maintenance refusal from the run's first write until its end, never stored.

@@ -133,5 +133,7 @@ never the text of an error. A line at `level=warn` is one to read:
 A permanent removal that stopped after the store was rewritten and that this start completed is `event=removal.finished_at_start`;
 a wiki whose removal the start could not complete (it stopped before the rewrite, or a step failed) is `event=removal.wiki_held`: it takes
 no reads and no changes until `inklkunn wiki remove <wiki> --finish` or `--abandon`.
+A removal that had been abandoned and was stopped before its marker was removed is `event=removal.abandoned_at_start`: the start removed
+the marker and the new repository, and the wiki is as it was.
 A staging directory a killed backup left is `event=backup.staging_removed`. A start that cannot go on says why on the
 terminal, in words that name the setting; that is a refusal and not a log line.
