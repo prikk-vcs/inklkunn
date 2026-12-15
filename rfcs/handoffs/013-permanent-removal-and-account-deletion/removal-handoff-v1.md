@@ -234,7 +234,9 @@ prikk's words quoted, (e) and (f) as commits.
 
 - **The rehearsal** exactly as criterion 1 lists it, on the floor 0.54.0 and on 0.65.0, as a test; the planted
   markers searched in the repository's objects, the store file and write-ahead log, the search index, the derived
-  tables, a new export and a new backup. **The store file is searched after `inklkunn compact`**, and the run's
+  tables, a new export and a new backup. **The rehearsal's wiki has a forked view and a view closed through the
+  product's own path** (the signer's test support if the product has none). The run is killed at `in-place` and at `key`
+  and resumed, and the evidence check passes on both (RM-J5). **The store file is searched after `inklkunn compact`**, and the run's
   outcome before it is held to say the step is due.
 - **The upgrade:** a 0.6.0 store opens in 0.7.0 and stays at 19; a store after a removal is refused by the 0.6.0
   binary, naming version 20 (run the released 0.6.0 binary in the test, as 0.6.0's upgrade test ran 0.5.0's).
