@@ -1376,6 +1376,14 @@
   - Two older defects fixed: an import no longer stops on two equal texts in a row; a hidden author's accepter is
     hidden by account id, not by name (in the history and in the list of changes).
   - Next: RM-T1 – RM-T2 by 2026-12-13.
+- **2026-12-15 — RM-I1 – RM-I15 reviewed (third independent read): changes requested, RM-J1 – RM-J6, due 12-17.**
+  - Still open:
+    - a cell counted as redacted but unchanged, a third time, so it is now closed by structure (every redacted value
+      measured again, and the store refuses an unchanged redaction);
+    - a hidden revision measured against the one before it;
+    - the staged key record checked before the commit;
+    - a resume test on a real wiki with views.
+  - Rehearsal of the round green; `EXPECTED_SKIPS` 535.
 - **2026-12-14 — RM-H1 – RM-H17 reviewed (second independent read): changes requested, RM-I1 – RM-I14, due 12-17.**
   Most of H is closed (the store guard, no prikk under the write lock, phase 5 as the checkpoint, `compact`). Still open:
   - JSON cells counted as redacted but unchanged;
