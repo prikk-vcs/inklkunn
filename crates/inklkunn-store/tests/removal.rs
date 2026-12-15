@@ -146,9 +146,10 @@ impl World {
     /// the wiki, and deletes only its own row).
     fn raw_planting(&self) -> Connection {
         let conn = self.raw();
+        // The bypass names its wiki (RM-I14): the row lets this wiki's writes through and no other's.
         conn.execute(
-            "INSERT INTO removal_bypass (wiki_id) VALUES ('test-planting')",
-            [],
+            "INSERT INTO removal_bypass (wiki_id) VALUES (?1)",
+            [self.wiki.as_str()],
         )
         .unwrap();
         conn
@@ -779,7 +780,7 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         rebuild_states: act_id number view
         rebuild_cleanup: act_id step millis at
         rebuild_ends: act_id outcome at
-        rebuild_phases: act_id phase at
+        rebuild_phases: seq act_id phase at
         recovery_act_ends: act_id ending at
         recovery_acts: id seq wiki_id created_at
         redactions: seq act_id table_name row_key
@@ -2405,10 +2406,12 @@ fn phase_five_is_the_checkpoint_and_finished_needs_it_and_makes_the_store_due_fo
         Err(StoreError::StateChanged),
         "finished needs the clean-up"
     );
+    // **Due is the rewrite's** (RM-I8): the store was rewritten at phase 3, the act is not finished, and a compaction is due all the
+    // same (an act that is stuck after its rewrite is not silent), by the phase row's own sequence.
     assert_eq!(
         world.store.compaction_due().unwrap(),
-        None,
-        "nothing is due before an act is finished"
+        Some((6, "act-1".to_owned())),
+        "due from the rewrite, finished or not"
     );
     // The reader lets go: the checkpoint is run and phase 5 is recorded.
     reader.execute_batch("COMMIT").unwrap();
@@ -2435,10 +2438,11 @@ fn phase_five_is_the_checkpoint_and_finished_needs_it_and_makes_the_store_due_fo
         .store
         .end_rebuild("act-1", RebuildEnd::Finished, 10)
         .unwrap();
-    // **The end is the due record** (RM-H10): one row, written by the same statement, so a notice cannot be lost with a file.
+    // **The rewrite is the due record** (RM-H10, RM-I8): one row, written by the rewrite's own transaction, so a notice cannot be lost
+    // with a file; the end changes nothing of it.
     assert_eq!(
         world.store.compaction_due().unwrap(),
-        Some((10, "act-1".to_owned()))
+        Some((6, "act-1".to_owned()))
     );
     // An ended act takes no clean-up.
     assert_eq!(
@@ -2993,4 +2997,53 @@ fn compaction_writes_the_store_again_without_its_free_pages_and_is_refused_while
     // Compaction never changes what the store says.
     let again = SqliteStore::open(&path).unwrap();
     drop(again);
+}
+
+/// **A wiki whose store was rewritten and whose act is open is listed for a backup to refuse** (RM-I8), and due is counted from the
+/// rewrite by the phase row's own sequence: a compaction covers the rewrites that came before it and not one after.
+#[test]
+fn an_open_act_after_its_rewrite_is_listed_and_a_compaction_covers_only_the_rewrites_before_it() {
+    let world = World::new("rm-open-rewritten");
+    world.record("act-1");
+    assert_eq!(
+        inklkunn_store::backup::rewritten_and_open(&world.db()).unwrap(),
+        Vec::<WikiId>::new(),
+        "recorded, not rewritten"
+    );
+    assert_eq!(world.store.compaction_due().unwrap(), None);
+    world
+        .store
+        .rewrite_for_removal(&world.rewrite_of("act-1"))
+        .unwrap();
+    assert_eq!(
+        inklkunn_store::backup::rewritten_and_open(&world.db()).unwrap(),
+        vec![world.wiki.clone()],
+        "rewritten and open"
+    );
+    assert_eq!(
+        world.store.compaction_due().unwrap(),
+        Some((6, "act-1".to_owned()))
+    );
+    // The phase rows carry their own sequence.
+    let conn = world.raw();
+    let seqs: Vec<(i64, i64)> = conn
+        .prepare("SELECT seq, phase FROM rebuild_phases ORDER BY seq")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert!(seqs.is_sorted_by(|a, b| a.0 < b.0), "{seqs:?}");
+    // A compaction (offline, over the store file) covers it; the act is still open and a backup still refuses.
+    drop(conn);
+    let path = world.db();
+    drop(world.store);
+    inklkunn_store::compact_offline(&path, 12).unwrap();
+    let after = SqliteStore::open(&path).unwrap();
+    assert_eq!(after.compaction_due().unwrap(), None, "covered");
+    assert_eq!(
+        inklkunn_store::backup::rewritten_and_open(&path).unwrap(),
+        vec![world.wiki.clone()],
+        "a compaction does not finish the act"
+    );
 }

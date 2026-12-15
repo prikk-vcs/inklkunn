@@ -297,3 +297,75 @@ fn the_guard_is_in_the_database_so_another_connection_is_refused_too() {
         assert!(!e.to_string().contains("under a permanent removal"), "{e}");
     }
 }
+
+/// **A bypass names its wiki** (RM-I14): a row of the bypass table lets the writes of **that** wiki's rows through, and a row for
+/// another wiki lets none of this one's.
+#[test]
+fn a_bypass_row_lets_through_the_writes_of_its_own_wiki_and_no_other() {
+    let w = world("bypass-names-wiki");
+    w.store.record_rebuild(&w.act("act-1")).unwrap();
+    let conn = Connection::open(w.dir.0.join("store.sqlite")).unwrap();
+    let insert = |wiki: &WikiId, id: &str| {
+        conn.execute(
+            "INSERT INTO claim_comments (id, wiki_id, claim_id, seq, author, body, created_at) VALUES (?1, ?2, '01939b3e-0000-7000-8000-000000000001', 1, ?3, 'b', 1)",
+            rusqlite::params![id, wiki.as_str(), w.who.as_str()],
+        )
+    };
+    conn.execute(
+        "INSERT INTO removal_bypass (wiki_id) VALUES (?1)",
+        [w.other.as_str()],
+    )
+    .unwrap();
+    let err = insert(&w.wiki, "x").unwrap_err();
+    assert!(
+        err.to_string().contains("under a permanent removal"),
+        "another wiki's bypass row does not let this wiki's write through: {err}"
+    );
+    conn.execute(
+        "INSERT INTO removal_bypass (wiki_id) VALUES (?1)",
+        [w.wiki.as_str()],
+    )
+    .unwrap();
+    // It passes the guard (it may fail on something else: the claim need not exist).
+    if let Err(e) = insert(&w.wiki, "y") {
+        assert!(!e.to_string().contains("under a permanent removal"), "{e}");
+    }
+}
+
+/// **The guard has a version, and a store whose guard is older gets the triggers made again** (RM-I14).
+#[test]
+fn a_store_whose_guard_is_of_another_version_gets_the_triggers_made_again() {
+    let w = world("guard-version");
+    w.store.record_rebuild(&w.act("act-1")).unwrap();
+    let path = w.dir.0.join("store.sqlite");
+    let conn = Connection::open(&path).unwrap();
+    let version = |c: &Connection| -> Option<String> {
+        c.query_row(
+            "SELECT value FROM schema_meta WHERE key = 'removal_guard_version'",
+            [],
+            |r| r.get(0),
+        )
+        .ok()
+    };
+    let before = version(&conn).expect("the guard has a version");
+    // An older guard: one trigger gone and another changed to say nothing, the version older.
+    conn.execute_batch(
+        "DROP TRIGGER removal_guard_insert_claim_comments;
+         UPDATE schema_meta SET value = '1' WHERE key = 'removal_guard_version';",
+    )
+    .unwrap();
+    // The next act made on this store puts the guard right.
+    w.store
+        .end_rebuild("act-1", RebuildEnd::Abandoned, 6)
+        .unwrap();
+    w.store.record_rebuild(&w.act("act-2")).unwrap();
+    assert_eq!(version(&conn), Some(before));
+    let present: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'removal_guard_insert_claim_comments'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(present, 1, "the trigger is made again");
+}

@@ -155,6 +155,38 @@ pub fn read_facts(path: &Path) -> Result<Facts> {
     facts_of(&open(path)?)
 }
 
+/// **The wikis a removal rewrote and did not finish** (RM-I8): an act whose phase 3 is recorded and that has no end. The store's rows
+/// are the new history's and the repository on disk may still be the old one (or the key record not yet reset): a copy of such a
+/// wiki would be a half-old, half-new wiki that no restore could make whole. A backup refuses them, and says which.
+///
+/// # Errors
+/// [`StoreError`] when the store cannot be read.
+pub fn rewritten_and_open(path: &Path) -> Result<Vec<WikiId>> {
+    let conn = open_read_only(path)?;
+    if !has_table(&conn, "rebuild_phases")? {
+        return Ok(Vec::new());
+    }
+    let mut statement = conn
+        .prepare(
+            "SELECT DISTINCT a.wiki_id FROM rebuild_acts a \
+             JOIN rebuild_phases p ON p.act_id = a.id AND p.phase = 3 \
+             WHERE NOT EXISTS (SELECT 1 FROM rebuild_ends e WHERE e.act_id = a.id) ORDER BY a.wiki_id",
+        )
+        .map_err(backend)?;
+    let rows = statement
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(backend)?;
+    let mut out = Vec::new();
+    for row in rows {
+        let id = row.map_err(backend)?;
+        out.push(
+            WikiId::parse(&id)
+                .ok_or_else(|| StoreError::Backend("a wiki's id is not a wiki id".to_owned()))?,
+        );
+    }
+    Ok(out)
+}
+
 /// [`read_facts`] over a connection that cannot write: the facts `inklkunn status` lists, read while a server runs and changed by
 /// nothing the reading does.
 pub fn read_facts_read_only(path: &Path) -> Result<Facts> {
@@ -248,7 +280,7 @@ pub fn snapshot(source: &Path, destination: &Path) -> Result<i64> {
     // connection that zeroes what it frees and then writes every live page again; the store itself is not touched and is not locked.
     let copy = Connection::open(destination).map_err(backend)?;
     if crate::sqlite::compaction_due_in(&copy)?.is_some() {
-        copy.execute_batch("PRAGMA journal_mode = DELETE; PRAGMA secure_delete = ON;")
+        copy.execute_batch("PRAGMA journal_mode = MEMORY; PRAGMA secure_delete = ON;")
             .map_err(backend)?;
         crate::sqlite::optimize_search_index(&copy)?;
         copy.execute_batch("VACUUM").map_err(backend)?;

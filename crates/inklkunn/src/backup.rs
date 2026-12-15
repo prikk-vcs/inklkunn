@@ -851,6 +851,15 @@ fn backup(
         held.insert(wiki.id.clone(), lease);
     }
     observe(Step::LeasesTaken);
+    // **A wiki whose removal rewrote the store and did not finish is not copied** (RM-I8): with every lease held, nothing changes it
+    // while this asks.
+    let half = inklkunn_store::backup::rewritten_and_open(&live).map_err(|e| e.to_string())?;
+    if let Some(wiki) = at_pause.wikis.iter().find(|w| half.contains(&w.id)) {
+        return Err(format!(
+            "a permanent removal of wiki `{}` rewrote the store and is not finished: a copy now would be half old and half new; nothing was backed up. Run `inklkunn wiki remove {} --finish` first",
+            wiki.slug, wiki.slug
+        ));
+    }
 
     // The staging directory, owner-only, in the data directory, removed at the end and on any failure (`Stage`'s drop).
     let mut stage = Stage::create(&settings.data_dir)

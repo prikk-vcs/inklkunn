@@ -1409,10 +1409,11 @@ CREATE TRIGGER rebuild_states_no_replace BEFORE INSERT ON rebuild_states
 WHEN EXISTS (SELECT 1 FROM rebuild_states WHERE act_id = NEW.act_id AND number = NEW.number AND view = NEW.view)
 BEGIN SELECT RAISE(ABORT, 'rebuild states are append-only'); END;
 CREATE TABLE rebuild_phases (
+    seq    INTEGER PRIMARY KEY AUTOINCREMENT,
     act_id TEXT NOT NULL REFERENCES rebuild_acts(id),
     phase  INTEGER NOT NULL CHECK (phase BETWEEN 1 AND 5),
     at     INTEGER NOT NULL,
-    PRIMARY KEY (act_id, phase)
+    UNIQUE (act_id, phase)
 );
 CREATE TRIGGER rebuild_phases_no_update BEFORE UPDATE ON rebuild_phases
 BEGIN SELECT RAISE(ABORT, 'rebuild phases are append-only'); END;

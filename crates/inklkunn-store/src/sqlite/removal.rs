@@ -74,16 +74,37 @@ fn refused(what: &str) -> StoreError {
 fn ensure_version(tx: &Transaction<'_>) -> Result<()> {
     match read_version(tx)? {
         Some(v) if v == REMOVAL_VERSION => {
-            // A store that was made at 20 before the guard existed gets it now (nothing has released one).
-            let guarded: bool = tx
+            // **The guard has a version of its own** (RM-I14): a store whose guard is not this build's gets the triggers made again
+            // (dropped, and written as this build writes them), and its version recorded. Nothing has released a store at 20.
+            let recorded: Option<String> = tx
                 .query_row(
-                    "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?1)",
-                    params![guard::SENTINEL],
+                    "SELECT value FROM schema_meta WHERE key = ?1",
+                    params![guard::VERSION_KEY],
                     |r| r.get(0),
                 )
+                .optional()
                 .map_err(backend)?;
-            if !guarded {
-                tx.execute_batch(&guard::sql()).map_err(backend)?;
+            if recorded.as_deref() != Some(guard::GUARD_VERSION.to_string().as_str()) {
+                let names: Vec<String> = {
+                    let mut statement = tx
+                        .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE ?1 ESCAPE '\\'")
+                        .map_err(backend)?;
+                    let like = format!("{}%", guard::TRIGGER_PREFIX.replace('_', "\\_"));
+                    let rows = statement
+                        .query_map(params![like], |r| r.get(0))
+                        .map_err(backend)?;
+                    rows.collect::<rusqlite::Result<_>>().map_err(backend)?
+                };
+                for name in names {
+                    tx.execute_batch(&format!("DROP TRIGGER \"{name}\""))
+                        .map_err(backend)?;
+                }
+                tx.execute_batch(&guard::triggers_sql()).map_err(backend)?;
+                tx.execute(
+                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                    params![guard::VERSION_KEY, guard::GUARD_VERSION.to_string()],
+                )
+                .map_err(backend)?;
             }
             Ok(())
         }
@@ -1120,7 +1141,7 @@ impl SqliteStore {
             // **The removal's own writes pass the guard** (RM-H12): this transaction lists the wiki, and no other connection sees
             // the row, which is deleted again before the commit.
             tx.execute(
-                &format!("INSERT INTO {} (wiki_id) VALUES (?1)", guard::BYPASS_TABLE),
+                &format!("INSERT OR IGNORE INTO {} (wiki_id) VALUES (?1)", guard::BYPASS_TABLE),
                 params![rewrite.wiki.as_str()],
             )
             .map_err(backend)?;
@@ -1217,8 +1238,8 @@ impl SqliteStore {
             // 106 seconds, where every other wiki's write fails after five, and it would have changed the index's format
             // for good. **The old segments of the index still hold the removed titles after this delete** (a trigram index keeps
             // every trigram with its position, so the text can be read back from them): they go with the merge that
-            // [`SqliteStore::clean_up_after_removal`] runs after this commit, and the file's freed pages are zeroed by
-            // SQLite's own `secure_delete` (set at the top). The act is not finished before the merge is recorded.
+            // `inklkunn compact` runs offline (RM-H10: the store is **due** from this commit, and a backup merges its own copy), and the
+            // file's freed pages are zeroed by SQLite's own `secure_delete` (set at the top). Phase 5 is the checkpoint only.
             derived::drop_wiki(&tx, &rewrite.wiki)?;
 
             tx.execute(
@@ -1364,8 +1385,10 @@ fn strings_of(value: &serde_json::Value, out: &mut Vec<String>) {
     }
 }
 
-/// The strings a cell holds: for a JSON column, those the JSON holds; for any other, the text.
+/// The strings a cell holds: for a JSON column, the texts people wrote that the JSON holds (**not** a page's path, a block's id or a
+/// place: no one's words); for any other, the text.
 fn cell_texts(table: &str, column: &str, text: String) -> Vec<String> {
+    use serde_json::Value;
     // A content holds its pages' texts, and a base, paths and flags that are no one's words.
     if CONTENT_COLUMNS.contains(&(table, column))
         && let Ok(content) = serde_json::from_str::<RevisionContent>(&text)
@@ -1379,8 +1402,32 @@ fn cell_texts(table: &str, column: &str, text: String) -> Vec<String> {
                 | ("proposal_comments", "anchor")
                 | ("proposal_overlaps", "texts")
         );
-    if json && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+    if json && let Ok(value) = serde_json::from_str::<Value>(&text) {
         let mut out = Vec::new();
+        let pick = |v: Option<&Value>, out: &mut Vec<String>| {
+            if let Some(Value::String(t)) = v {
+                out.push(t.clone());
+            }
+        };
+        match (table, column, &value) {
+            ("proposal_comments", "anchor", Value::Object(anchor)) => {
+                if let Some(Value::Object(quote)) = anchor.get("quote") {
+                    for key in ["exact", "prefix", "suffix"] {
+                        pick(quote.get(key), &mut out);
+                    }
+                }
+                return out;
+            }
+            ("proposal_overlaps", "texts", Value::Array(items)) => {
+                for item in items {
+                    for key in ["base", "theirs", "ours"] {
+                        pick(item.get(key), &mut out);
+                    }
+                }
+                return out;
+            }
+            _ => {}
+        }
         strings_of(&value, &mut out);
         return out;
     }
@@ -1535,15 +1582,17 @@ pub(crate) fn optimize_search_index(conn: &Connection) -> Result<Option<Duration
     Ok(Some(start.elapsed()))
 }
 
-/// **Is a compaction due?** (RM-H10) When a removal finished and no compaction has run since: the time of the first such end, and its
-/// act. Read from the store's own rows, which the end of the removal wrote in its own transaction: nothing here can be lost with a file.
+/// **Is a compaction due?** (RM-H10, RM-I8) When a removal's rewrite of the store committed (**phase 3 was recorded**, whether or not the
+/// act ever finished) and no compaction has run since: the time of the first such phase, and its act. The sequence is the phase row's
+/// own (`rebuild_phases.seq`), and a compaction records the largest it covered (RM-I14). Read from the store's own rows, which the
+/// rewrite wrote in its own transaction: nothing here can be lost with a file.
 pub(crate) fn compaction_due_in(conn: &Connection) -> Result<Option<(i64, String)>> {
-    if !has(conn, "rebuild_ends")? || !has(conn, "compactions")? {
+    if !has(conn, "rebuild_phases")? || !has(conn, "compactions")? {
         return Ok(None);
     }
     conn.query_row(
-        "SELECT at, act_id FROM rebuild_ends WHERE outcome = 'finished' \
-         AND rowid > COALESCE((SELECT MAX(covers) FROM compactions), 0) ORDER BY rowid LIMIT 1",
+        "SELECT at, act_id FROM rebuild_phases WHERE phase = 3 \
+         AND seq > COALESCE((SELECT MAX(covers) FROM compactions), 0) ORDER BY seq LIMIT 1",
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )
@@ -1651,7 +1700,7 @@ pub fn compact_offline(
         let after = size();
         conn.execute(
             "INSERT INTO compactions (at, covers, optimize_millis, vacuum_millis, bytes_before, bytes_after) \
-             SELECT ?1, COALESCE(MAX(rowid), 0), ?2, ?3, ?4, ?5 FROM rebuild_ends",
+             SELECT ?1, COALESCE(MAX(seq), 0), ?2, ?3, ?4, ?5 FROM rebuild_phases WHERE phase = 3",
             params![
                 at,
                 optimize_millis.map(|m| i64::try_from(m).unwrap_or(i64::MAX)),

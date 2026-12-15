@@ -23,8 +23,16 @@ pub(crate) const MESSAGE: &str = "inklkunn: the wiki is under a permanent remova
 /// The table the removal's own rewrite lists its wiki in, inside its one transaction.
 pub(crate) const BYPASS_TABLE: &str = "removal_bypass";
 
-/// The name of the trigger a store at version 20 is known to have its guard by (the first one made).
-pub(crate) const SENTINEL: &str = "removal_guard_insert_acceptances";
+/// The guard's version, recorded in the store's own metadata (`schema_meta`, [`VERSION_KEY`]). **A store whose guard is not this
+/// version gets the guard made again** (RM-I14): the triggers are dropped and written as this build writes them, so a change to
+/// them reaches a store that was made before it, which one sentinel trigger could not say.
+pub(crate) const GUARD_VERSION: i64 = 2;
+
+/// The key of the guard's version in `schema_meta`.
+pub(crate) const VERSION_KEY: &str = "removal_guard_version";
+
+/// The prefix of every guard trigger's name.
+pub(crate) const TRIGGER_PREFIX: &str = "removal_guard_";
 
 /// What a guarded table holds, and so from when it is guarded.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -210,10 +218,19 @@ pub(crate) const EXEMPT: &[(&str, &str)] = &[
     ("search_fts_idx", "the full-text index's own"),
 ];
 
-/// The SQL of every guard trigger (three for each table: insert, update, delete), and the table the removal's own writes list
-/// themselves in. Made with version 20.
+/// The SQL of the table the removal's own writes list themselves in, and of the guard's version. Made with version 20.
 pub(crate) fn sql() -> String {
-    let mut out = format!("CREATE TABLE {BYPASS_TABLE} (wiki_id TEXT PRIMARY KEY);\n");
+    format!(
+        "CREATE TABLE {BYPASS_TABLE} (wiki_id TEXT PRIMARY KEY);\n\
+         INSERT INTO schema_meta (key, value) VALUES ('{VERSION_KEY}', '{GUARD_VERSION}');\n{}",
+        triggers_sql()
+    )
+}
+
+/// The SQL of every guard trigger (three for each table: insert, update, delete). **The removal's own bypass names its wiki**
+/// (RM-I14): a row of [`BYPASS_TABLE`] lets the writes of that wiki's rows pass and no other's.
+pub(crate) fn triggers_sql() -> String {
+    let mut out = String::new();
     for (table, expr, class) in GUARDED {
         let phase = match class {
             Class::Content => "",
@@ -225,10 +242,10 @@ pub(crate) fn sql() -> String {
             let wiki = expr.replace("{r}", row);
             let _ = write!(
                 out,
-                "CREATE TRIGGER removal_guard_{event_lower}_{table} BEFORE {event} ON {table}\n\
+                "CREATE TRIGGER {TRIGGER_PREFIX}{event_lower}_{table} BEFORE {event} ON {table}\n\
                  WHEN EXISTS (SELECT 1 FROM rebuild_acts a WHERE a.wiki_id = {wiki} \
-                 AND NOT EXISTS (SELECT 1 FROM rebuild_ends e WHERE e.act_id = a.id){phase}) \
-                 AND NOT EXISTS (SELECT 1 FROM {BYPASS_TABLE})\n\
+                 AND NOT EXISTS (SELECT 1 FROM rebuild_ends e WHERE e.act_id = a.id){phase} \
+                 AND NOT EXISTS (SELECT 1 FROM {BYPASS_TABLE} b WHERE b.wiki_id = a.wiki_id))\n\
                  BEGIN SELECT RAISE(ABORT, '{MESSAGE}'); END;\n",
                 event_lower = event.to_ascii_lowercase(),
             );
@@ -244,7 +261,7 @@ mod tests {
 
     use rusqlite::Connection;
 
-    use super::{BYPASS_TABLE, Class, EXEMPT, GUARDED, SENTINEL};
+    use super::{BYPASS_TABLE, Class, EXEMPT, GUARD_VERSION, GUARDED, VERSION_KEY};
     use crate::sqlite::{MIGRATIONS, v20_sql};
 
     fn fresh() -> Connection {
@@ -319,7 +336,14 @@ mod tests {
                 );
             }
         }
-        assert!(names.contains(SENTINEL));
+        let version: String = conn
+            .query_row(
+                "SELECT value FROM schema_meta WHERE key = ?1",
+                [VERSION_KEY],
+                |r| r.get(0),
+            )
+            .expect("the guard's version");
+        assert_eq!(version, GUARD_VERSION.to_string());
     }
 
     /// A table is guarded **from the first write** when people write it, from the pause of reads when only reads and indexers do.
