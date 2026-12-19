@@ -766,6 +766,118 @@ mod real {
         assert_eq!(leftovers(&w, &record), Vec::<std::path::PathBuf>::new());
     }
 
+    /// **The staged key record is asked before the commit too** (RM-J3): one lost after phase 2 abandons the run cleanly, the wiki as it
+    /// was, rather than committing a store whose key step could never be done.
+    #[test]
+    fn a_staged_key_record_lost_after_the_build_abandons_the_run_before_the_commit() {
+        use crate::remove::run::HOOK_AT;
+        let Some(w) = world("rm-lost-key") else {
+            return;
+        };
+        let (act, root) = hidden(&w);
+        let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+        let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+        let token = token_of(&plan);
+        let staged = w
+            .settings
+            .key_dir
+            .join(format!("{}.key.json.rebuild", record.id));
+        HOOK_AT.with(|h| {
+            h.borrow_mut().push((
+                "phase2",
+                Box::new(move || {
+                    let _ = std::fs::remove_file(&staged);
+                }) as Box<dyn Fn()>,
+            ));
+        });
+        let (code, out, err) = w.cli(&[
+            "wiki",
+            "remove",
+            "notes",
+            "--act",
+            &act,
+            "--plan-digest",
+            &token,
+        ]);
+        HOOK_AT.with(|h| h.borrow_mut().clear());
+        assert_ne!(code, 0, "{out}");
+        assert!(
+            err.contains("staged key record") && err.contains("the removal was abandoned"),
+            "{err}"
+        );
+        assert_eq!(root_of(&w, &record), root, "the wiki is as it was");
+        assert_eq!(leftovers(&w, &record), Vec::<std::path::PathBuf>::new());
+    }
+
+    /// **A marker of a finished act is removed** (RM-J4), by `--finish`, `--abandon`, a run and the start, and the operator is told. The
+    /// state is made by a restore of the marker file beside a wiki whose removal finished.
+    #[test]
+    fn a_marker_of_a_finished_removal_is_removed_by_each_command_and_by_the_start() {
+        use crate::remove::{Settled, settle_on_start};
+        use inklkunn_core::removal::swap::{Marker, write_marker};
+        for way in ["finish", "abandon", "start"] {
+            let Some(w) = world(&format!("rm-finished-marker-{way}")) else {
+                return;
+            };
+            let (act, _) = hidden(&w);
+            let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+            let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+            let token = token_of(&plan);
+            let (code, out, err) = w.cli(&[
+                "wiki",
+                "remove",
+                "notes",
+                "--act",
+                &act,
+                "--plan-digest",
+                &token,
+            ]);
+            assert_eq!(code, 0, "{out}{err}");
+            // A restore (or a hand) brings the marker of the act that finished back.
+            use inklkunn_store::RemovalStore;
+            let finished = w.store.rebuild_acts_of(&record.id).unwrap();
+            let id = finished.first().unwrap().act.id.clone();
+            write_marker(&w.layout(), &record.id, &Marker { act: id, since: 1 }).unwrap();
+            match way {
+                "start" => {
+                    let settled = settle_on_start(&w.settings, 1_700_000_500);
+                    assert_eq!(settled.len(), 1);
+                    assert!(matches!(settled[0].1, Settled::MarkerOfFinished));
+                }
+                other => {
+                    let (code, out, err) =
+                        w.cli(&["wiki", "remove", "notes", &format!("--{other}")]);
+                    assert_eq!(code, 0, "{other}: {out}{err}");
+                    assert!(out.contains("had finished"), "{other}: {out}");
+                }
+            }
+            assert_eq!(
+                leftovers(&w, &record),
+                Vec::<std::path::PathBuf>::new(),
+                "{way}"
+            );
+        }
+    }
+
+    /// **A removal begun and not rewritten, with no marker, is named by the start** (RM-J4), with its way out.
+    #[test]
+    fn the_start_names_a_removal_that_was_begun_and_not_rewritten_and_does_nothing_to_it() {
+        use crate::remove::{Settled, settle_on_start};
+        let Some(w) = world("rm-begun") else {
+            return;
+        };
+        killed_at(&w, "built");
+        let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+        let settled = settle_on_start(&w.settings, 1_700_000_500);
+        assert_eq!(settled.len(), 1);
+        assert!(matches!(settled[0].1, Settled::Begun));
+        // Nothing was done to it: it is still open, and `--abandon` ends it.
+        let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--abandon"]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(settle_on_start(&w.settings, 1_700_000_501).is_empty());
+        assert_eq!(leftovers(&w, &record), Vec::<std::path::PathBuf>::new());
+    }
+
     /// **Another wiki is not stopped by a removal** (RM-H16; RM-H12): during a real run of one wiki, a write to a second wiki goes
     /// through (in phase 1, in the instant before phase 3, and a writer that is waiting while the transaction holds the store), and a
     /// write to the removed wiki is refused with the maintenance refusal from the run's first write until its end, never stored.

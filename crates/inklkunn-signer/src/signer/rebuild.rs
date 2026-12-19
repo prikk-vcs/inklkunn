@@ -504,6 +504,11 @@ impl Signer {
         self.store.reset_staged(wiki)
     }
 
+    /// Is the staged reset record there, readable, and **this act's** (RM-J3)?
+    pub fn key_reset_staged_for(&self, wiki: &WikiId, act: &str) -> bool {
+        self.store.reset_staged_for(wiki, act)
+    }
+
     /// Put the staged reset record in place (phase 4 of a removal). Idempotent for **this** removal: `act` is the id of its rebuild
     /// act, which the reset's entry carries; `true` when it moved the record now.
     ///

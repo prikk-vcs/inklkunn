@@ -176,14 +176,20 @@ fn repository_is_the_built(
 }
 
 /// **The new repository, asked just before the store commits** (RM-I9): it is there, and it is the one that was built.
-fn built_repository_stands(world: &World, states: &Pairs) -> Result<(), String> {
+fn built_repository_stands(world: &World, states: &Pairs, act: &str) -> Result<(), String> {
     let new_states: std::collections::BTreeSet<String> =
         states.iter().map(|(_, new)| new.clone()).collect();
     let path = world.env.layout.rebuild_dir(&world.record.id);
     if !path.is_dir() {
         return Err("it is not there".to_owned());
     }
-    repository_is_the_built(world, &path, &new_states)
+    repository_is_the_built(world, &path, &new_states)?;
+    // **And the key record staged beside the live one is there and is this act's** (RM-J3): the key step of phase 4 has nothing else to
+    // put in place, and a store that committed without it would be held for good.
+    if !world.signer.key_reset_staged_for(&world.record.id, act) {
+        return Err("the staged key record is not there, or is not this removal's".to_owned());
+    }
+    Ok(())
 }
 
 /// What an abandoned act leaves beside the wiki, cleared (RM-I7): the new repository (and the staged key record), then the marker.
@@ -209,10 +215,33 @@ fn clear_abandoned(world: &World, notes: &mut Vec<String>) -> Result<(), String>
     Ok(())
 }
 
-/// **A marker an abandoned act left** (RM-I7). The marker names its act: where the store shows that act ended *abandoned* (the abandon
-/// was stopped after its end and before the marker went), the clean-up is finished here, under the wiki's lease, and the act's id is
-/// returned. A marker of any other act (open, finished, unknown) or one that cannot be read is not touched (`None`).
-fn settle_abandoned(world: &World) -> Result<Option<String>, String> {
+/// What a marker's act had come to.
+enum Ended {
+    /// The act ended *abandoned* and the marker (and the new repository) stayed.
+    Abandoned(String),
+    /// The act ended *finished* and the marker stayed.
+    Finished(String),
+}
+
+impl Ended {
+    /// What the command says of it.
+    fn words(&self) -> String {
+        match self {
+            Ended::Abandoned(act) => format!(
+                "removal {act} had been abandoned and was stopped before its marker was removed: the marker and the new repository are removed now; the wiki is as it was"
+            ),
+            Ended::Finished(act) => format!(
+                "removal {act} had finished and was stopped before its marker was removed: the marker is removed now"
+            ),
+        }
+    }
+}
+
+/// **A marker an ended act left** (RM-I7, RM-J4). The marker names its act: where the store shows that act ended *abandoned* (the
+/// abandon was stopped after its end and before the marker went), the clean-up is finished here, under the wiki's lease; where it
+/// ended *finished* (the run was stopped between the end and the marker's removal, or a restore brought the marker back), the marker
+/// is removed. A marker of any other act (open, unknown) or one that cannot be read is not touched (`None`).
+fn settle_marker(world: &World) -> Result<Option<Ended>, String> {
     use inklkunn_store::RemovalStore;
     let id = &world.record.id;
     let Ok(Some(marker)) = swap::read_marker(&world.env.layout, id) else {
@@ -222,22 +251,34 @@ fn settle_abandoned(world: &World) -> Result<Option<String>, String> {
         .store
         .rebuild_acts_of(id)
         .map_err(|e| format!("the removal records could not be read ({e})"))?;
-    let abandoned = entries
+    let outcome = entries
         .iter()
-        .any(|e| e.act.id == marker.act && matches!(e.end, Some((RebuildEnd::Abandoned, _))));
-    if !abandoned {
-        return Ok(None);
+        .find(|e| e.act.id == marker.act)
+        .and_then(|e| e.end.map(|(how, _)| how));
+    match outcome {
+        Some(RebuildEnd::Abandoned) => {
+            let mut notes = Vec::new();
+            clear_abandoned(world, &mut notes)?;
+            if !notes.is_empty() {
+                return Err(format!(
+                    "removal {} had been abandoned, but what it left beside the wiki could not be removed ({})",
+                    marker.act,
+                    notes.join("; ")
+                ));
+            }
+            Ok(Some(Ended::Abandoned(marker.act)))
+        }
+        Some(RebuildEnd::Finished) => {
+            swap::remove_marker(&world.env.layout, id).map_err(|e| {
+                format!(
+                    "removal {} had finished, but its marker could not be removed ({e})",
+                    marker.act
+                )
+            })?;
+            Ok(Some(Ended::Finished(marker.act)))
+        }
+        None => Ok(None),
     }
-    let mut notes = Vec::new();
-    clear_abandoned(world, &mut notes)?;
-    if !notes.is_empty() {
-        return Err(format!(
-            "removal {} had been abandoned, but what it left beside the wiki could not be removed ({})",
-            marker.act,
-            notes.join("; ")
-        ));
-    }
-    Ok(Some(marker.act))
 }
 
 /// What a failed rebuild says of itself: a fixed word and never prikk's or the disk's text (which can name a path).
@@ -295,25 +336,23 @@ pub(super) fn run(
         .ok_or("the plan digest is not one a plan printed (`<key>.<digest>`)")?;
     let world = World::open(settings, wiki, err)?;
     let id: WikiId = world.record.id.clone();
+    // The wiki's write lease, for the whole run: from here no write reaches the wiki. **The open act is read after it** (RM-J4): what
+    // the store says is read while no other run of this wiki can change it, so the message cannot be a wrong one.
+    let lease = take_lease(&world)?;
+    let _scope = lease.scope();
     if let Some(entry) = unfinished(&world)? {
         return Err(format!(
             "a removal of this wiki is not finished (act {}): `--finish` it (the store was rewritten) or `--abandon` it (it was not)",
             entry.act.id
         ));
     }
-    // The wiki's write lease, for the whole run: from here no write reaches the wiki.
-    let lease = take_lease(&world)?;
-    let _scope = lease.scope();
     // **A marker no open act explains** (RM-I7): the marker names its act. Where the store shows that act ended *abandoned* (the
     // abandon was stopped between its end and the marker's removal), the start says so and finishes the clean-up; any other marker is
     // not touched.
     if swap::marker_stands(&world.env.layout, &id) {
-        match settle_abandoned(&world)? {
-            Some(old) => {
-                let _ = writeln!(
-                    out,
-                    "removal {old} had been abandoned and was stopped before its marker was removed: the marker and the new repository are removed now"
-                );
+        match settle_marker(&world)? {
+            Some(ended) => {
+                let _ = writeln!(out, "{}", ended.words());
             }
             None => {
                 return Err("a removal's marker stands beside this wiki and no act explains it: it is not touched; ask for help".to_owned());
@@ -488,7 +527,7 @@ pub(super) fn run(
     let redacted = redact(inner, &made.cells, &unsealed);
     // **The new repository is still there, and is the one that was built**, asked just before the store commits (RM-I9): a repository
     // lost since phase 1 is found while the run can still be abandoned, not after the store's ids have moved.
-    if let Err(found) = built_repository_stands(&world, &states) {
+    if let Err(found) = built_repository_stands(&world, &states, &act) {
         return Err(abandon_clean(
             &world,
             &act,
@@ -687,7 +726,14 @@ pub(super) fn finish(
     let lease = take_lease(&world)?;
     let _scope = lease.scope();
     let Some(entry) = unfinished(&world)? else {
-        return Err("no removal of this wiki is open".to_owned());
+        // A marker an ended act left is settled here too (RM-J4), whichever way the act ended.
+        return match settle_marker(&world)? {
+            Some(ended) => {
+                let _ = writeln!(out, "{}", ended.words());
+                Ok(())
+            }
+            None => Err("no removal of this wiki is open".to_owned()),
+        };
     };
     if entry.phase.unwrap_or(0) < 3 {
         return Err(format!(
@@ -718,12 +764,9 @@ pub(super) fn abandon(
     let _scope = lease.scope();
     let Some(entry) = unfinished(&world)? else {
         // **No act is open, and a marker stands** (RM-I7): an abandon that was stopped after the act's end finishes its clean-up here.
-        return match settle_abandoned(&world)? {
-            Some(old) => {
-                let _ = writeln!(
-                    out,
-                    "removal {old} had been abandoned and was stopped before its marker was removed: the marker and the new repository are removed now; the wiki is as it was"
-                );
+        return match settle_marker(&world)? {
+            Some(ended) => {
+                let _ = writeln!(out, "{}", ended.words());
                 Ok(())
             }
             None => Err("no removal of this wiki is open".to_owned()),
@@ -784,6 +827,11 @@ pub(crate) enum Settled {
     Finished,
     /// The removal had been abandoned and was stopped before its marker was removed: the start removed the marker (RM-I7).
     Abandoned,
+    /// The removal had finished and its marker had stayed: the start removed the marker (RM-J4).
+    MarkerOfFinished,
+    /// A removal was begun and its store was not rewritten, and no marker stands (it was stopped while it built): the wiki's content
+    /// writes stay refused until `--abandon` (RM-J4). The start did nothing to it.
+    Begun,
     /// The start did not complete it: the wiki takes no reads and no changes until `--finish` or `--abandon`.
     Held,
 }
@@ -808,12 +856,19 @@ pub(crate) fn settle_on_start(
     let mut out = Vec::new();
     for record in wikis {
         let marked = swap::marker_stands(&layout, &record.id);
-        let rewritten_open = store.rebuild_acts_of(&record.id).is_ok_and(|entries| {
-            entries
-                .iter()
-                .any(|e| e.end.is_none() && e.phase.unwrap_or(0) >= 3)
-        });
+        let entries = store.rebuild_acts_of(&record.id).unwrap_or_default();
+        let rewritten_open = entries
+            .iter()
+            .any(|e| e.end.is_none() && e.phase.unwrap_or(0) >= 3);
         if !marked && !rewritten_open {
+            // **An open act that built and did not rewrite, with no marker, keeps the guard on the wiki's content writes** (RM-J4): the
+            // start says so, and names the way out. It does nothing to it (a run that is going holds the wiki's lease).
+            if entries
+                .iter()
+                .any(|e| e.end.is_none() && e.phase.unwrap_or(0) < 3)
+            {
+                out.push((record.id.clone(), Settled::Begun));
+            }
             continue;
         }
         let mut sink = std::io::sink();
@@ -821,8 +876,9 @@ pub(crate) fn settle_on_start(
             let lease = take_lease(&world)?;
             let _scope = lease.scope();
             let Some(entry) = unfinished(&world)? else {
-                return match settle_abandoned(&world)? {
-                    Some(_) => Ok(Settled::Abandoned),
+                return match settle_marker(&world)? {
+                    Some(Ended::Abandoned(_)) => Ok(Settled::Abandoned),
+                    Some(Ended::Finished(_)) => Ok(Settled::MarkerOfFinished),
                     None => Err("no removal of this wiki is open".to_owned()),
                 };
             };

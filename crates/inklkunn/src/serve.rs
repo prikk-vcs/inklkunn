@@ -371,6 +371,14 @@ fn prepare_probing(
             crate::remove::Settled::Abandoned => Line::warn(event::REMOVAL_ABANDONED_AT_START)
                 .wiki(&wiki)
                 .says(sentence::REMOVAL_ABANDONED_AT_START),
+            crate::remove::Settled::MarkerOfFinished => {
+                Line::warn(event::REMOVAL_FINISHED_MARKER_REMOVED)
+                    .wiki(&wiki)
+                    .says(sentence::REMOVAL_FINISHED_MARKER_REMOVED)
+            }
+            crate::remove::Settled::Begun => Line::warn(event::REMOVAL_BEGUN_NOT_REWRITTEN)
+                .wiki(&wiki)
+                .says(sentence::REMOVAL_BEGUN_NOT_REWRITTEN),
             crate::remove::Settled::Held => Line::warn(event::REMOVAL_WIKI_HELD)
                 .wiki(&wiki)
                 .says(sentence::REMOVAL_WIKI_HELD),

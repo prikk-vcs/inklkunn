@@ -65,6 +65,10 @@ pub mod event {
     pub const REMOVAL_FINISHED_AT_START: &str = "removal.finished_at_start";
     /// `removal.wiki_held`.
     pub const REMOVAL_WIKI_HELD: &str = "removal.wiki_held";
+    /// `removal.finished_marker_removed`.
+    pub const REMOVAL_FINISHED_MARKER_REMOVED: &str = "removal.finished_marker_removed";
+    /// `removal.begun_not_rewritten`.
+    pub const REMOVAL_BEGUN_NOT_REWRITTEN: &str = "removal.begun_not_rewritten";
     /// `removal.abandoned_at_start`.
     pub const REMOVAL_ABANDONED_AT_START: &str = "removal.abandoned_at_start";
     /// `followup.title_index_not_warmed`.
@@ -285,6 +289,10 @@ pub mod sentence {
     pub const REMOVAL_FINISHED_AT_START: &str = "a permanent removal that stopped after the store was rewritten was completed by this start (the swap, the clean-up)";
     /// A removal that had been abandoned left its marker (it was killed between its end and the marker's removal), and the start removed it.
     pub const REMOVAL_ABANDONED_AT_START: &str = "a permanent removal that had been abandoned left its marker behind (it was stopped between its end and the marker's removal); this start removed the marker and the new repository, and the wiki is as it was";
+    /// A removal that had finished left its marker (it was stopped between its end and the marker's removal, or a restore brought the marker back), and the start removed it.
+    pub const REMOVAL_FINISHED_MARKER_REMOVED: &str = "the marker of a permanent removal that had finished was still beside the wiki; this start removed it";
+    /// A removal was begun, the store was not rewritten, and nothing marks the wiki: its content writes stay refused.
+    pub const REMOVAL_BEGUN_NOT_REWRITTEN: &str = "a permanent removal of a wiki was begun and stopped before the store was rewritten: the wiki's content writes stay refused until `inklkunn wiki remove <wiki> --abandon`";
     /// A removal's marker stands and the start did not complete it.
     pub const REMOVAL_WIKI_HELD: &str = "a permanent removal of a wiki was not finished and cannot be completed by a start: the wiki takes no reads and no changes until `inklkunn wiki remove <wiki> --finish` or `--abandon`";
     /// A backup that was killed left a staging directory, and the start removed it.

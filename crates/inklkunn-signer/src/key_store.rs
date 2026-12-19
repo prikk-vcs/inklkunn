@@ -742,6 +742,21 @@ impl KeyStore {
         self.dir.join(Self::staged_name(wiki)).is_file()
     }
 
+    /// Is the staged reset record **this act's**: there, readable by this store, and its last reset entry carries `act` (RM-J3)? Asked
+    /// before the store's rewrite commits, so that a record lost since phase 1 is found while the removal can still be abandoned.
+    pub(crate) fn reset_staged_for(&self, wiki: &WikiId, act: &str) -> bool {
+        let staged = self.dir.join(Self::staged_name(wiki));
+        let Ok(Some(text)) = read_small(
+            &staged,
+            record::MAX_RECORD_BYTES,
+            "a key record could not be read",
+        ) else {
+            return false;
+        };
+        record::open(&self.master, &text, wiki)
+            .is_ok_and(|(meta, _)| meta.rebuilt.last().is_some_and(|last| last.act == act))
+    }
+
     /// Put the staged reset record in the live one's place (one rename, then the directory made durable). **For this removal only**
     /// (RM-I14): the entry a reset leaves carries the id of the removal's act, and a staged record whose last entry is another act's
     /// is not put in place. **Idempotent**: with nothing staged, it is done only if the live record's last entry of a reset is this
