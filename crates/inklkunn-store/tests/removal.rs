@@ -1420,6 +1420,24 @@ fn what_the_run_frees_is_gone_from_the_file_and_the_write_ahead_log_after_the_ch
             _ => REMOVED_TEXT.to_owned(),
         };
         for key in listed(table) {
+            // A cell that already holds the value is not redacted by it: the store refuses a redaction that changes nothing (RM-J1).
+            let id = match *table {
+                "proposal_transitions" | "proposal_overlaps" => "seq",
+                _ => "id",
+            };
+            let current: Option<String> = world
+                .raw()
+                .query_row(
+                    &format!(
+                        "SELECT CAST({column} AS TEXT) FROM {table} WHERE CAST({id} AS TEXT) = ?1"
+                    ),
+                    [&key],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            if current.as_deref() == Some(value.as_str()) {
+                continue;
+            }
             let mut r = cells(table, column, &key);
             r.value = value.clone();
             rewrite.redactions.push(r);
@@ -3046,4 +3064,108 @@ fn an_open_act_after_its_rewrite_is_listed_and_a_compaction_covers_only_the_rewr
         vec![world.wiki.clone()],
         "a compaction does not finish the act"
     );
+}
+
+/// **A redaction that changes nothing is refused** (RM-J1): a cell counted as redacted and written back as it was still holds what was
+/// to come out of it. Asked of the stored value, so no plan can get round it; nothing of the rewrite is kept.
+#[test]
+fn a_redaction_that_leaves_the_cell_as_it_was_is_refused_and_nothing_is_kept() {
+    let world = World::new("rm-unchanged");
+    world.record("act-1");
+    let conn = world.raw();
+    let summary: String = conn
+        .query_row(
+            "SELECT summary FROM proposals WHERE id = 'proposal-a'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let before = rows(&conn);
+    // The summary, written back as it is.
+    let mut rewrite = world.rewrite_of("act-1");
+    rewrite.redactions = vec![Redaction {
+        table: "proposals",
+        column: "summary",
+        key: vec!["proposal-a".to_owned()],
+        value: summary,
+    }];
+    let refused = world.store.rewrite_for_removal(&rewrite).unwrap_err();
+    assert!(
+        refused.to_string().contains("already has"),
+        "the refusal says why: {refused}"
+    );
+    // A draft's content, written back as it is.
+    let (proposal, stored): (String, String) = conn
+        .query_row(
+            "SELECT proposal_id, content FROM proposal_drafts WHERE proposal_id IN (SELECT id FROM proposals WHERE wiki_id = ?1) LIMIT 1",
+            [world.wiki.as_str()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let mut rewrite = world.rewrite_of("act-1");
+    rewrite.contents = vec![ContentRedaction {
+        proposal,
+        revision: None,
+        content: serde_json::from_str(&stored).unwrap(),
+    }];
+    let refused = world.store.rewrite_for_removal(&rewrite).unwrap_err();
+    assert!(
+        refused.to_string().contains("already has"),
+        "the refusal says why: {refused}"
+    );
+    assert_eq!(rows(&conn), before, "nothing of either was kept");
+    // The same cell, really redacted, goes through.
+    let mut rewrite = world.rewrite_of("act-1");
+    rewrite.redactions = vec![Redaction {
+        table: "proposals",
+        column: "summary",
+        key: vec!["proposal-a".to_owned()],
+        value: REMOVED_TEXT.to_owned(),
+    }];
+    world.store.rewrite_for_removal(&rewrite).unwrap();
+}
+
+/// **A message copy redacted whole still ends as the rebuilt message** (RM-J1, the architect's point): a copy whose removed text the
+/// plan's re-measure replaced whole is written before the store puts in the message its block was rebuilt with, so the stored copy
+/// and its digest are the sealed message's, the one reconciliation and recovery look for.
+#[test]
+fn a_message_copy_redacted_whole_still_ends_as_the_rebuilt_message_with_its_digest() {
+    let world = World::new("rm-message-whole");
+    world.record("act-1");
+    let mut rewrite = world.rewrite_of("act-1");
+    let conn = world.raw();
+    // The id of the wiki's one intent and one system act, as stored.
+    rewrite.redactions = ["intents", "system_acts"]
+        .into_iter()
+        .map(|table| {
+            let id: String = conn
+                .query_row(
+                    &format!("SELECT id FROM {table} WHERE wiki_id = ?1"),
+                    [world.wiki.as_str()],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            Redaction {
+                table,
+                column: "message",
+                key: vec![id],
+                value: REMOVED_TEXT.to_owned(),
+            }
+        })
+        .collect();
+    world.store.rewrite_for_removal(&rewrite).unwrap();
+    for (sql, block) in [
+        ("SELECT message, message_digest FROM intents", 4),
+        ("SELECT message, message_digest FROM system_acts", 8),
+    ] {
+        let (message, digest): (String, String) = conn
+            .query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap();
+        assert_eq!(
+            message,
+            format!("the rebuilt message of block {}", block - 1),
+            "{sql}"
+        );
+        assert_eq!(digest, inklkunn_store::message_digest(&message), "{sql}");
+    }
 }

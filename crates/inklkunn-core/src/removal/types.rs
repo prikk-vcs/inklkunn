@@ -106,6 +106,14 @@ pub enum Refusal {
     },
     /// A revision holds the removed text.
     Holder(Holder),
+    /// A proposal revision an act hides cannot be measured: what it is measured against (the revision before it, or the page at its
+    /// base) could not be read (RM-J2).
+    RevisionBaseUnreadable {
+        /// The act.
+        act: String,
+        /// The revision, as `<proposal>:<number>`.
+        revision: String,
+    },
     /// A file an act hides, which its change wrote, could not be read (prikk could not answer, or it is larger than a removal reads).
     RemovedUnreadable {
         /// The act.

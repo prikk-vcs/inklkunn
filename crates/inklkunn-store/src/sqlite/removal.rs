@@ -259,6 +259,33 @@ fn redact(
             .enumerate()
             .map(|(i, k)| format!("{k} = ?{}", i + 3))
             .collect();
+        // **A redaction that changes nothing is refused** (RM-J1): a cell counted as redacted and written back as it was is a cell
+        // that still holds the removed text, whatever the plan counted. Asked of the stored value itself, so no plan can get round it.
+        let mut read_args: Vec<&str> = vec![rewrite.wiki.as_str()];
+        read_args.extend(r.key.iter().map(String::as_str));
+        let old: Option<String> = tx
+            .query_row(
+                &format!(
+                    "SELECT CAST({} AS TEXT) FROM {} WHERE {} AND {}",
+                    r.column,
+                    r.table,
+                    scope(r.table),
+                    keys.iter()
+                        .enumerate()
+                        .map(|(i, k)| format!("{k} = ?{}", i + 2))
+                        .collect::<Vec<_>>()
+                        .join(" AND ")
+                ),
+                rusqlite::params_from_iter(read_args),
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(backend)?;
+        if old.as_deref() == Some(r.value.as_str()) {
+            return Err(refused(
+                "a redaction holds the value the cell already has: nothing of it was taken out",
+            ));
+        }
         let sql = format!(
             "UPDATE {} SET {} = ?2 WHERE {} AND {}",
             r.table,
@@ -315,6 +342,14 @@ fn contents(
             let mut content: RevisionContent = match redacted.remove(&(proposal.clone(), number)) {
                 // A replacement carries the base the stored content has, or it is the rewrite's wrong guess (RM-G5): the base
                 // moves with the act's maps, not with whatever a caller wrote.
+                Some(replacement)
+                    if replacement.files == was.files && replacement.renames == was.renames =>
+                {
+                    // **A redaction that changes nothing is refused** (RM-J1).
+                    return Err(refused(
+                        "a replacement content holds the files the content already has: nothing of it was taken out",
+                    ));
+                }
                 Some(replacement) if replacement.base == was.base => replacement.clone(),
                 Some(_) => {
                     return Err(refused(

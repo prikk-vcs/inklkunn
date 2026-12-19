@@ -932,3 +932,305 @@ fn the_new_refusals_have_sentences_that_name_no_text() {
         "{two}"
     );
 }
+
+// ---- RM-J1: the redacted value is measured again; RM-J2: what a revision removes; RM-J6 ----
+
+/// The removed paragraph of `SECRET` on one line, with the front matter lines whole beside it.
+const QUOTED: &str = "---\ntitle: Two\nid: p2\n---\n\nKim's private remark about the neighbour at number nine, said twice. A second private line that is Kim's own. And a third one, said in confidence.\n";
+/// The same paragraph set at another width.
+const WRAPPED: &str = "---\ntitle: Two\nid: p2\n---\n\nKim's private remark about the neighbour at number\nnine, said twice. A second private line that is\nKim's own. And a third one, said in confidence.\n";
+
+fn value_of(p: &Plan, table: &str, column: &str) -> Option<String> {
+    let inner = p.inner.as_deref()?;
+    redact(inner, &p.cells, &[])
+        .redactions
+        .iter()
+        .find(|c| c.table == table && c.column == column)
+        .map(|c| c.value.clone())
+}
+
+#[test]
+fn a_comment_that_quotes_the_removed_paragraph_on_one_line_or_set_again_is_replaced_whole() {
+    for (n, body) in [QUOTED, WRAPPED].into_iter().enumerate() {
+        let r = rig();
+        propose(
+            &r,
+            CLOSED,
+            "a closed one",
+            "Nothing.\n",
+            ProposalState::Declined,
+        );
+        comment(
+            &r,
+            &format!("019a0000-0000-7000-8000-0000000000d{n}"),
+            CLOSED,
+            body,
+        );
+        let act = hide(&r, item(HiddenItemKind::PageRevision, B1, None), CONTENT);
+        let p = make(&r, &stand(), &[&act]);
+        assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+        let hit = cell(&p, "proposal_comments", "body").expect("the comment is measured");
+        assert!(hit.redacted, "{n}: it holds the removed text: {hit:?}");
+        let value = value_of(&p, "proposal_comments", "body").expect("a redaction of the body");
+        assert!(
+            !value.contains("private remark") && !value.contains("private line"),
+            "{n}: counted as redacted and not written back as it was: {value:?}"
+        );
+        assert_ne!(value, body, "{n}");
+        assert_eq!(
+            value, REMOVED_TEXT,
+            "{n}: what the measure still found goes whole"
+        );
+    }
+}
+
+#[test]
+fn an_overlaps_theirs_and_an_anchors_exact_that_hold_the_removed_paragraph_come_out_whole() {
+    use inklkunn_store::{ActStore, OverlapRecord, OverlapText};
+    let r = rig();
+    propose(
+        &r,
+        CLOSED,
+        "a closed one",
+        "Nothing.\n",
+        ProposalState::Declined,
+    );
+    r.store
+        .record_overlap(&OverlapRecord {
+            proposal: ProposalId::parse(CLOSED).unwrap(),
+            revision: 1,
+            tip_block: B3.to_owned(),
+            texts: vec![OverlapText {
+                page: "pages/Two.md".to_owned(),
+                place: "page".to_owned(),
+                base: None,
+                theirs: Some(QUOTED.to_owned()),
+                ours: Some("an ordinary text".to_owned()),
+            }],
+            created_at: 13,
+        })
+        .unwrap();
+    anchored(
+        &r,
+        "019a0000-0000-7000-8000-0000000000e0",
+        CLOSED,
+        "An ordinary remark.",
+        (QUOTED, "before", "after"),
+    );
+    let act = hide(&r, item(HiddenItemKind::PageRevision, B1, None), CONTENT);
+    let p = make(&r, &stand(), &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    let overlaps = value_of(&p, "proposal_overlaps", "texts").expect("the overlap is redacted");
+    assert!(!overlaps.contains("private remark"), "{overlaps}");
+    assert!(
+        overlaps.contains("pages/Two.md") && overlaps.contains("an ordinary text"),
+        "the page and the other texts are kept: {overlaps}"
+    );
+    let anchor = value_of(&p, "proposal_comments", "anchor").expect("the anchor is redacted");
+    assert!(!anchor.contains("private remark"), "{anchor}");
+    assert!(
+        anchor.contains("pages/Two.md")
+            && anchor.contains("blk-1")
+            && anchor.contains("\"ordinal\":3"),
+        "{anchor}"
+    );
+}
+
+/// **RM-J2: revision N is measured against revision N−1** of its proposal: revision 2 is revision 1 and one line, and hiding revision 2
+/// removes that line; revision 1's lines are not removed text.
+#[test]
+fn a_hidden_second_revision_removes_the_line_it_added_to_the_first_and_not_the_first() {
+    let r = rig();
+    let first = "---\ntitle: Two\nid: p2\n---\n\nThe harbour opens at six.\nAnn's ordinary line.\n";
+    let second = format!("{first}A line only the second revision wrote, in confidence.\n");
+    propose(
+        &r,
+        HIDDEN,
+        "two revisions",
+        first,
+        ProposalState::HeldForReview,
+    );
+    // The comment that is revision 2's added line holds it; the comment that is revision 1's own line holds nothing of it.
+    comment(
+        &r,
+        "019a0000-0000-7000-8000-0000000000f0",
+        HIDDEN,
+        "A line only the second revision wrote, in confidence.",
+    );
+    comment(
+        &r,
+        "019a0000-0000-7000-8000-0000000000f1",
+        HIDDEN,
+        "Ann's ordinary line.",
+    );
+    // A second revision (the proposal goes back and forward).
+    r.store
+        .change_proposal(&ProposalChange {
+            transition: step(
+                HIDDEN,
+                ProposalOp::Decline,
+                Some(ProposalState::HeldForReview),
+                ProposalState::Declined,
+            ),
+            text: None,
+            revision: None,
+            superseded_by: None,
+        })
+        .unwrap();
+    r.store
+        .change_proposal(&ProposalChange {
+            transition: step(
+                HIDDEN,
+                ProposalOp::Submit,
+                Some(ProposalState::Declined),
+                ProposalState::HeldForReview,
+            ),
+            text: None,
+            revision: Some(RevisionRecord {
+                proposal: ProposalId::parse(HIDDEN).unwrap(),
+                seq: 2,
+                content: content_of(&second),
+                created_at: 14,
+            }),
+            superseded_by: None,
+        })
+        .unwrap();
+    r.store
+        .change_proposal(&ProposalChange {
+            transition: step(
+                HIDDEN,
+                ProposalOp::Decline,
+                Some(ProposalState::HeldForReview),
+                ProposalState::Declined,
+            ),
+            text: None,
+            revision: None,
+            superseded_by: None,
+        })
+        .unwrap();
+    let act = hide(
+        &r,
+        item(HiddenItemKind::ProposalRevision, HIDDEN, Some("2")),
+        CONTENT,
+    );
+    let p = make(&r, &stand(), &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    let listed: Vec<_> = p
+        .cells
+        .iter()
+        .filter(|c| c.table == "proposal_comments" && c.column == "body")
+        .collect();
+    assert_eq!(
+        listed.len(),
+        1,
+        "only the comment that is the line revision 2 added: {listed:?}"
+    );
+    assert!(listed[0].redacted, "{listed:?}");
+    // Revision 1 is not removed text and is not touched.
+    assert!(
+        !p.cells
+            .iter()
+            .any(|c| c.table == "proposal_revisions"
+                && c.key.get(1).map(String::as_str) == Some("1")),
+        "{:?}",
+        p.cells
+    );
+}
+
+/// **RM-J2: what a revision is measured against that cannot be read refuses, naming the revision.** A revision whose base page prikk
+/// cannot answer for (here: a base block the stand does not hold) is no longer counted as all added.
+#[test]
+fn a_hidden_revision_whose_base_cannot_be_read_refuses_and_names_the_revision() {
+    let r = rig();
+    let mut content = content_of("---\ntitle: Two\nid: p2\n---\n\nA line in confidence.\n");
+    content.base.block_id =
+        "b10c00000000000000000000000000000000000000000000000000000000dead".to_owned();
+    let mut rec = record(HIDDEN, ANN, "a closed one", ProposalState::Draft);
+    rec.wiki = r.wiki.id.clone();
+    r.store
+        .create_proposal(
+            &rec,
+            &content,
+            &step(HIDDEN, ProposalOp::Create, None, ProposalState::Draft),
+        )
+        .unwrap();
+    let held = ProposalState::HeldForReview;
+    r.store
+        .change_proposal(&ProposalChange {
+            transition: step(HIDDEN, ProposalOp::Submit, Some(ProposalState::Draft), held),
+            text: None,
+            revision: Some(RevisionRecord {
+                proposal: ProposalId::parse(HIDDEN).unwrap(),
+                seq: 1,
+                content,
+                created_at: 11,
+            }),
+            superseded_by: None,
+        })
+        .unwrap();
+    r.store
+        .change_proposal(&ProposalChange {
+            transition: step(
+                HIDDEN,
+                ProposalOp::Decline,
+                Some(held),
+                ProposalState::Declined,
+            ),
+            text: None,
+            revision: None,
+            superseded_by: None,
+        })
+        .unwrap();
+    let act = hide(
+        &r,
+        item(HiddenItemKind::ProposalRevision, HIDDEN, Some("1")),
+        CONTENT,
+    );
+    let p = make(
+        &r,
+        &stand().unreadable_at("b10c00000000000000000000000000000000000000000000000000000000dead"),
+        &[&act],
+    );
+    assert!(
+        p.refusals.iter().any(|f| matches!(
+            f,
+            Refusal::RevisionBaseUnreadable { revision, .. } if revision == &format!("{HIDDEN}:1")
+        )),
+        "{:?}",
+        p.refusals
+    );
+    assert!(
+        words(&p).contains("could not be read"),
+        "the refusal has its sentence"
+    );
+}
+
+/// **RM-J6: a comment hidden for its author only is measured like any other cell**, and its body is not the removal.
+#[test]
+fn a_comment_hidden_for_its_author_only_has_its_body_measured_like_any_other() {
+    let r = rig();
+    propose(
+        &r,
+        CLOSED,
+        "a closed one",
+        "Nothing.\n",
+        ProposalState::Declined,
+    );
+    let said = comment(&r, "019a0000-0000-7000-8000-0000000000f2", CLOSED, QUOTED);
+    let by_author = hide(
+        &r,
+        item(HiddenItemKind::ProposalComment, &said.to_string(), None),
+        HiddenParts {
+            content: false,
+            summary: false,
+            author: true,
+        },
+    );
+    let page = hide(&r, item(HiddenItemKind::PageRevision, B1, None), CONTENT);
+    let p = make(&r, &stand(), &[&by_author, &page]);
+    let body = cell(&p, "proposal_comments", "body").expect("the body is measured");
+    assert!(
+        body.redacted && !body.whole,
+        "measured against the removed page, not removed whole for the author's hide: {body:?}"
+    );
+}

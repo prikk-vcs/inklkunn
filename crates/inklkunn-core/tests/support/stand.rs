@@ -28,6 +28,8 @@ pub struct Stand {
     pub texts: BTreeMap<(String, String), String>,
     /// The id each page has when no text says it, by path.
     pub ids: BTreeMap<String, String>,
+    /// The blocks whose files the stand-in cannot read (an answer that is not "no such path").
+    pub unreadable: Vec<String>,
 }
 
 impl Stand {
@@ -38,7 +40,15 @@ impl Stand {
             blocks,
             texts: BTreeMap::new(),
             ids: BTreeMap::new(),
+            unreadable: Vec::new(),
         }
+    }
+
+    /// The same, where reading any file of `block` fails with an answer that says nothing about a path.
+    #[must_use]
+    pub fn unreadable_at(mut self, block: &str) -> Self {
+        self.unreadable.push(block.to_owned());
+        self
     }
 
     /// The same, with `text` as what `block` gave `path`.
@@ -199,6 +209,14 @@ impl Storage for Stand {
         let Point::Block(block) = point else {
             return unsupported();
         };
+        if self.unreadable.contains(block) {
+            return Err(StorageError::Refused {
+                verb: "cat",
+                message: "the block cannot be read".to_owned(),
+                kind: None,
+                reason: None,
+            });
+        }
         let text = self
             .place_of(block)
             .and_then(|place| self.text_after(place, path));

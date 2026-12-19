@@ -548,7 +548,14 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
             .iter()
             .filter(|c| c.table == table && c.column == column && c.key == key)
         {
-            for (t, lines) in revision_lines(&p, cell) {
+            let Ok(of_cell) = revision_lines(&p, &cells, cell) else {
+                p.refusals.push(Refusal::RevisionBaseUnreadable {
+                    act: e.act_id.as_str().to_owned(),
+                    revision: key.join(":"),
+                });
+                continue;
+            };
+            for (t, lines) in of_cell {
                 facts.push(format!(
                     "removed {table} {} {}",
                     key.join("/"),
@@ -825,34 +832,71 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
     Ok(finish(inputs, act_plans, p, rebuild, facts, inner))
 }
 
-/// The texts of a cell an act hides, each with the lines it added. A proposal revision's pages are read against **the base it was
-/// written on** (the page at the base block, at the path it was renamed from where it was), so a revision that edits one line of a
-/// page adds that line; a file the base does not have adds all of it. A comment's body adds all of it.
-fn revision_lines(p: &Planner<'_>, cell: &inklkunn_store::TextCell) -> Vec<(String, RemovedLines)> {
+/// The texts of a cell an act hides, each with the lines it added. **A proposal revision's pages are read against what came before
+/// them** (RM-J2): revision N against revision N−1 of the same proposal where that has the page, and otherwise (and for the first
+/// revision) against the page at the base block it was written on (at the path it was renamed from, where it was). The lines a
+/// hidden revision added are the removed text; what an earlier revision said is not. A file the base does not have adds all of it. A
+/// comment's body adds all of it. `Err` when what it is measured against **cannot be read**: the plan refuses, naming the revision,
+/// and never counts the whole page as added.
+fn revision_lines(
+    p: &Planner<'_>,
+    cells: &[inklkunn_store::TextCell],
+    cell: &inklkunn_store::TextCell,
+) -> Result<Vec<(String, RemovedLines)>, ()> {
     if cell.table == "proposal_revisions"
         && let Ok(content) = serde_json::from_str::<inklkunn_store::RevisionContent>(&cell.raw)
     {
+        // The revision before this one, of the same proposal.
+        let previous = match cell.key.as_slice() {
+            [proposal, seq] => match seq.parse::<u32>() {
+                Ok(n) if n > 1 => {
+                    let before = vec![proposal.clone(), (n - 1).to_string()];
+                    let found = cells.iter().find(|c| {
+                        c.table == "proposal_revisions" && c.column == "content" && c.key == before
+                    });
+                    match found {
+                        Some(c) => Some(
+                            serde_json::from_str::<inklkunn_store::RevisionContent>(&c.raw)
+                                .map_err(|_| ())?,
+                        ),
+                        None => return Err(()),
+                    }
+                }
+                _ => None,
+            },
+            _ => None,
+        };
         let mut out = Vec::new();
         for file in &content.files {
             let Some(text) = &file.text else { continue };
-            let from = content
-                .renames
-                .iter()
-                .find(|r| r.to == file.path)
-                .map_or(file.path.as_str(), |r| r.from.as_str());
-            // A base that cannot be read adds nothing to what is known: the whole page counts as added (more is removed, never less).
-            let parent = match p.file(&content.base.block_id, from) {
-                File::Bytes(old) => String::from_utf8(old).ok(),
-                _ => None,
+            let earlier = previous
+                .as_ref()
+                .and_then(|r| r.files.iter().find(|f| f.path == file.path))
+                .and_then(|f| f.text.clone());
+            let parent = match earlier {
+                Some(t) => Some(t),
+                None => {
+                    let from = content
+                        .renames
+                        .iter()
+                        .find(|r| r.to == file.path)
+                        .map_or(file.path.as_str(), |r| r.from.as_str());
+                    match p.file(&content.base.block_id, from) {
+                        File::Bytes(old) => Some(String::from_utf8(old).map_err(|_| ())?),
+                        File::Missing => None,
+                        File::Unchecked => return Err(()),
+                    }
+                }
             };
             out.push((text.clone(), RemovedLines::added(text, parent.as_deref())));
         }
-        return out;
+        return Ok(out);
     }
-    cell.texts
+    Ok(cell
+        .texts
         .iter()
         .map(|t| (t.clone(), RemovedLines::added(t, None)))
-        .collect()
+        .collect())
 }
 
 /// The store's cells, measured against the removed texts and the strings.

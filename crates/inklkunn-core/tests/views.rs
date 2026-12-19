@@ -814,6 +814,23 @@ fn a_wiki_with_nested_views_is_read_whole_scheduled_and_rebuilt_without_the_remo
         f
     };
     assert_eq!(flags(&new_views), flags(&old_views));
+    // **The evidence the run asks of the new repository (RM-I9, RM-J5)**: every view that is not a remote one stands at a state the
+    // rewrite gives (the new side of the state map), asked of prikk's own listing of a real repository with forked and nested views.
+    let given: std::collections::BTreeSet<&str> =
+        states.iter().map(|(_, new)| new.as_str()).collect();
+    let tips: Vec<(&str, &str)> = new_views
+        .views
+        .iter()
+        .filter(|v| !v.name.starts_with("remotes/"))
+        .map(|v| (v.name.as_str(), v.state_id.as_str()))
+        .collect();
+    assert_eq!(tips.len(), 3, "{tips:?}");
+    for (name, state) in &tips {
+        assert!(
+            given.contains(state),
+            "{name} stands at {state}, which the state map does not give"
+        );
+    }
     for view in &old_views.views {
         let at = |repo: &Path| {
             w.storage

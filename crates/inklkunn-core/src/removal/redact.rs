@@ -19,7 +19,7 @@ use inklkunn_store::{
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::{canonical_combining_class, compose};
 
-use super::measure::{RemovedLines, is_ignorable, is_line_end, mentions_in};
+use super::measure::{Probe, RemovedLines, is_ignorable, is_line_end, mentions_in};
 use super::types::{CellHit, Inner};
 
 /// The columns that hold a copy of a message: a summary line and trailers, where a removed summary or name stands by structure.
@@ -154,7 +154,26 @@ fn scrub_one(text: &str, removed: &[RemovedLines], whole: bool) -> String {
     if whole {
         REMOVED_TEXT.to_owned()
     } else {
-        scrub(text, removed, &[], true)
+        cleaned(text, removed, &[])
+    }
+}
+
+/// Is anything of the removed text still in `text`: a line whole, a run of words or letters of one, a paragraph set again?
+fn still_found(text: &str, removed: &[RemovedLines]) -> bool {
+    let probe = Probe::new(text);
+    removed.iter().any(|r| probe.compare(r).is_any())
+}
+
+/// **A text redacted, and measured again** (RM-J1): [`scrub`] replaces the removed lines it finds whole, and a text that has the
+/// removed text in another shape (a paragraph quoted on one line or set at another width, a near copy) comes out of it as it was.
+/// Whatever of the removed text the scrubbed text still has, **the text is replaced whole**: what is written is never a value the
+/// measure still finds the removed text in, whatever the plan counted.
+fn cleaned(text: &str, removed: &[RemovedLines], needles: &[String]) -> String {
+    let out = scrub(text, removed, needles, true);
+    if still_found(&out, removed) {
+        REMOVED_TEXT.to_owned()
+    } else {
+        out
     }
 }
 
@@ -287,7 +306,7 @@ pub fn redact(inner: &Inner, hits: &[CellHit], unsealed: &[(String, String, u32)
                     file.text = Some(if hit.whole {
                         REMOVED_TEXT.to_owned()
                     } else {
-                        scrub(text, &inner.removed, &[], true)
+                        cleaned(text, &inner.removed, &[])
                     });
                 }
             }
@@ -315,8 +334,9 @@ pub fn redact(inner: &Inner, hits: &[CellHit], unsealed: &[(String, String, u32)
             // A removed summary or name goes only where it stands by structure: in the copy of a message.
             let structured = MESSAGE_COPIES.contains(&(cell.table, cell.column));
             let value = if is_json(cell) {
-                // The plan refused a cell it could not rewrite; one that still is not (the store changed) is left, and the store's
-                // own check of its digest fails the run.
+                // The plan refused a cell it could not rewrite (`CellUnreadable`), and the run makes the plan again, with the same digest,
+                // before it begins to rewrite: a cell that still cannot be read here is not one the plan read. It is left, with no
+                // `was` entry and no redaction, so that nothing counts it as redacted.
                 let Some(value) = rewrite_json(
                     cell.table,
                     cell.column,
@@ -331,11 +351,10 @@ pub fn redact(inner: &Inner, hits: &[CellHit], unsealed: &[(String, String, u32)
             } else if hit.whole {
                 REMOVED_TEXT.to_owned()
             } else {
-                scrub(
+                cleaned(
                     &cell.raw,
                     &inner.removed,
                     if structured { &inner.needles } else { &[] },
-                    true,
                 )
             };
             out.redactions.push(Redaction {

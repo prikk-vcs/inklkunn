@@ -115,6 +115,9 @@ impl Refusal {
             Refusal::RevisionMissing { act, block } => format!(
                 "the file act {act} hides in change {block} reads as missing in the repository, so it is not shown to be gone and nothing is guessed. `inklkunn wiki recover <wiki> --plan` mends an interrupted write and says so when there is nothing for it to mend; it cannot bring a file back. If the file is lost, restore the wiki from a backup that has it (`inklkunn restore`), then plan again. The hide stays in force."
             ),
+            Refusal::RevisionBaseUnreadable { act, revision } => format!(
+                "the proposal revision {revision} that act {act} hides is measured against the revision before it, or against the page it was written on, and that could not be read (prikk could not answer, a revision is missing from the store, or the page is not text), so what it added is not known and nothing is guessed. Run `inklkunn wiki recover <wiki> --plan` and `inklkunn status`, then plan again. The hide stays in force."
+            ),
             Refusal::RemovedUnreadable { act, block } => format!(
                 "the file act {act} hides in change {block} could not be read (prikk could not answer, or it is larger than a removal reads), so it is not shown to be gone and nothing is guessed. Run `inklkunn wiki recover <wiki> --plan` and `inklkunn status`, then plan again. The hide stays in force."
             ),
