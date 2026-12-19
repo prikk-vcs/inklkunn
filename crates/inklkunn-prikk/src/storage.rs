@@ -872,10 +872,12 @@ pub fn unsupported_format_version(message: &str) -> Option<u64> {
 ///   The signer sets the wait to zero on every call and the read driver's verbs never wait, so this is for the day a line
 ///   comes all the same;
 /// * the **judgement note** prikk 0.66.0 prints before a write that judges the whole history it builds on (ledger PK-59
-///   (b); maintenance P66-0): `note: judging the whole history this write builds on (<why>); this takes about 2 seconds
-///   for each 10,000 blocks`, `<why>` one of prikk's four reasons ([`JUDGEMENT_REASONS`]). Measured on the published
-///   0.66.0: one line, before the write's refusal **or its success**, the first time after a change of the trusted keys
-///   or an upgrade, and again before every write that was refused (a refused write keeps no judgement).
+///   (b); maintenance P66-0): `note: judging the whole history this write builds on (<why>); <ending>`, `<why>` one of
+///   prikk's four reasons ([`JUDGEMENT_REASONS`]), `<ending>` one of the two measured wordings ([`JUDGEMENT_ENDINGS`]: 0.66.0
+///   – 0.67.0 say `this takes about 2 seconds for each 10,000 blocks`; 0.68.0 (PK-62; P68-1) says `the time grows with the
+///   number of blocks and with the number of key retirements`). Measured on the published 0.66.0: one line, before the
+///   write's refusal **or its success**, the first time after a change of the trusted keys or an upgrade, and again before
+///   every write that was refused (a refused write keeps no judgement).
 ///
 /// The two suffixes a lock refusal may carry after the wait, `(waited 5 s: pid <N> still appears to be running)` and `(not
 /// waited: PRIKK_LOCK_WAIT_SECONDS must be a whole number of seconds from 0 to 300, got "<value>")`, are part of the
@@ -906,12 +908,31 @@ pub const JUDGEMENT_REASONS: [&str; 4] = [
     "prikk was upgraded since the last judgement",
 ];
 
+/// The second half of the judgement note, word for word, with the prikk versions that print it (P68-1): the part after the reason's
+/// closing parenthesis. **Each half is matched whole**: a future rewording is a test failure, never a wrong reading.
+pub const JUDGEMENT_ENDINGS: [(&str, &str); 2] = [
+    (
+        "this takes about 2 seconds for each 10,000 blocks",
+        "0.66.0 – 0.67.0",
+    ),
+    (
+        "the time grows with the number of blocks and with the number of key retirements",
+        "0.68.0",
+    ),
+];
+
 /// One judgement note, whole (see [`without_leading_notices`]).
 fn is_judgement_note(line: &str) -> bool {
-    line.trim_end()
+    let Some(rest) = line
+        .trim_end()
         .strip_prefix("note: judging the whole history this write builds on (")
-        .and_then(|rest| rest.strip_suffix("); this takes about 2 seconds for each 10,000 blocks"))
-        .is_some_and(|why| JUDGEMENT_REASONS.contains(&why))
+    else {
+        return false;
+    };
+    JUDGEMENT_ENDINGS.iter().any(|(ending, _)| {
+        rest.strip_suffix(&format!("); {ending}"))
+            .is_some_and(|why| JUDGEMENT_REASONS.contains(&why))
+    })
 }
 
 /// One waiting line, whole (see [`without_leading_notices`]).

@@ -1180,6 +1180,59 @@ fn a_mix_of_the_two_advices_or_a_changed_one_is_not_a_marker_error() {
 /// prikk 0.66.0's judgement note, as the published binary printed it before a write (maintenance P66-0).
 const NOTE: &str = "note: judging the whole history this write builds on (the trusted keys changed since the last judgement); this takes about 2 seconds for each 10,000 blocks";
 
+/// prikk 0.68.0's note (PK-62): the second half reworded, the four reasons the same (maintenance P68-1).
+const NOTE_0_68: &str = "note: judging the whole history this write builds on (the trusted keys changed since the last judgement); the time grows with the number of blocks and with the number of key retirements";
+
+#[test]
+fn prikk_0_68_0s_judgement_note_is_taken_out_with_each_reason_and_no_other_wording_is() {
+    use crate::without_leading_notices as strip;
+    let refusal = "error: precondition not met: x";
+    for why in crate::storage::JUDGEMENT_REASONS {
+        let note = NOTE_0_68.replace("the trusted keys changed since the last judgement", why);
+        assert_eq!(strip(&format!("{note}\n{refusal}")), refusal, "{why}");
+        assert_eq!(strip(&format!("{note}\r\n{refusal}")), refusal, "{why}");
+    }
+    // Either wording, in either order, and both halves are listed with their versions.
+    assert_eq!(strip(&format!("{NOTE}\n{NOTE_0_68}\n{refusal}")), refusal);
+    assert_eq!(strip(&format!("{NOTE_0_68}\n{NOTE}\n{refusal}")), refusal);
+    assert_eq!(strip(NOTE_0_68), "");
+    assert_eq!(crate::storage::JUDGEMENT_ENDINGS.len(), 2);
+    // An unknown reason with the 0.68.0 half, a line with neither half, a half run into the other, a prefix of the half: all stay.
+    for (what, line) in [
+        (
+            "an unknown reason",
+            NOTE_0_68.replace(
+                "the trusted keys changed since the last judgement",
+                "a page said so",
+            ),
+        ),
+        (
+            "no reason",
+            NOTE_0_68.replace("the trusted keys changed since the last judgement", ""),
+        ),
+        (
+            "neither half",
+            NOTE_0_68.replace(
+                "the time grows with the number of blocks and with the number of key retirements",
+                "this takes a while",
+            ),
+        ),
+        (
+            "a prefix of the half",
+            NOTE_0_68.replace(" and with the number of key retirements", ""),
+        ),
+        ("a trailing word", format!("{NOTE_0_68} and more")),
+        ("a longer line", format!("x {NOTE_0_68}")),
+        (
+            "both halves",
+            format!("{NOTE_0_68}; this takes about 2 seconds for each 10,000 blocks"),
+        ),
+    ] {
+        let said = format!("{line}\n{refusal}");
+        assert_eq!(strip(&said), said, "{what}");
+    }
+}
+
 #[test]
 fn prikk_0_66_0s_judgement_note_is_taken_out_only_where_it_leads_and_only_in_its_measured_shape() {
     use crate::without_leading_notices as strip;
