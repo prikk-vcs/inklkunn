@@ -29,6 +29,12 @@ use crate::reconcile::RecordedActs;
 /// The largest file the plan reads. A larger one is a revision that could not be checked, and refuses.
 pub const MAX_FILE: u64 = 256 << 20;
 
+/// The repository formats `prikk init --repository-format` takes from 0.62.0 on: **the one place they are named** (P69-3). Measured on
+/// 0.62.0 to 0.69.0: 8, 9 and 10; below 8 only a prikk before 0.57.0 makes one, and 11 (prikk 0.69.0's) is refused by `init` and
+/// comes only from `format upgrade --to 11`. A removal builds the new repository in the old one's format, so a wiki outside this
+/// range cannot be removed from.
+pub const MADE_FORMATS: std::ops::RangeInclusive<u64> = 8..=10;
+
 /// What the plan reads from.
 pub struct PlanInputs<'a> {
     /// The rebuild act of this very run, when the plan is read again by it (its own unfinished act does not refuse it).
@@ -312,19 +318,23 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
     if inputs.repository_format.is_none() {
         p.refusals.push(Refusal::FormatUnknown);
     }
-    // A prikk from 0.62.0 is asked for the format (`init --repository-format`) and makes 8, 9 or 10 only: an older repository cannot be
-    // made again by it, and the plan says so now and not in phase 1.
-    if let (Some(old), None, Some(version)) = (
-        inputs.repository_format,
-        inputs.made_format,
-        inklkunn_prikk::parse_version(&inputs.prikk),
-    ) && old < 8
-        && version >= (0, 62, 0)
+    // A prikk from 0.62.0 is asked for the format (`init --repository-format`) and makes 8, 9 or 10 only ([`MADE_FORMATS`]): an older
+    // repository cannot be made again by it, and a newer one (11, which only `format upgrade --to 11` makes, P69-3) cannot be made by
+    // any prikk; the plan says so now and not in phase 1.
+    let not_made = inputs
+        .repository_format
+        .filter(|old| !MADE_FORMATS.contains(old));
+    if let Some(old) = not_made
+        && (old > *MADE_FORMATS.end()
+            || (inputs.made_format.is_none()
+                && inklkunn_prikk::parse_version(&inputs.prikk)
+                    .is_some_and(|version| version >= (0, 62, 0))))
     {
         p.refusals.push(Refusal::FormatNotMade { old });
     }
     if let (Some(old), Some(made)) = (inputs.repository_format, inputs.made_format)
         && old != made
+        && !not_made.is_some_and(|old| old > *MADE_FORMATS.end())
     {
         p.refusals.push(Refusal::Format { old, made });
     }
