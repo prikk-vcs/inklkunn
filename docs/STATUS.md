@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-19 — **RM-J reviewed: changes requested RM-K1–K6, due 12-21; rehearsal of d6598619 green**; 2026-12-16 — **prikk 0.68.0 measured (PK-62): handoff P68 with the RM-T3/T4 push; RM-J (due 12-17) slot granted**; 2026-12-13 — **P66 approved and on `main` (9d4dc0d5); RM-T1–T2: changes requested (RM-F1–RM-F9, due 12-15); prikk 0.67.0 measured (PK-61); store compaction ruled A (`inklkunn compact`)**; **prikk 0.66.0 ruled D by the owner (2026-12-11; maintenance P66-0 – P66-4 due 12-15)**; **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 done 2026-12-07; prikk 0.65.0 measured 2026-12-08; M0-27 – M0-30 done 2026-12-08, the chain after R-0 closed; the prikk letter sent and answered; RFC 013 accepted 2026-12-08 and handed off the same day (R-2, R-3); RM-T0 approved 2026-12-10; prikk 0.66.0 measured: retirement needs the owner's ruling** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-20 — **RM-K approved on condition RM-L1; prikk 0.69.0 measured (PK-63), handoff P69**; 2026-12-19 — **RM-J reviewed: changes requested RM-K1–K6, due 12-21; rehearsal of d6598619 green**; 2026-12-16 — **prikk 0.68.0 measured (PK-62): handoff P68 with the RM-T3/T4 push; RM-J (due 12-17) slot granted**; 2026-12-13 — **P66 approved and on `main` (9d4dc0d5); RM-T1–T2: changes requested (RM-F1–RM-F9, due 12-15); prikk 0.67.0 measured (PK-61); store compaction ruled A (`inklkunn compact`)**; **prikk 0.66.0 ruled D by the owner (2026-12-11; maintenance P66-0 – P66-4 due 12-15)**; **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 done 2026-12-07; prikk 0.65.0 measured 2026-12-08; M0-27 – M0-30 done 2026-12-08, the chain after R-0 closed; the prikk letter sent and answered; RFC 013 accepted 2026-12-08 and handed off the same day (R-2, R-3); RM-T0 approved 2026-12-10; prikk 0.66.0 measured: retirement needs the owner's ruling** (permanent removal and account deletion; cut target 2026-12-28). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1376,6 +1376,14 @@
   - Two older defects fixed: an import no longer stops on two equal texts in a row; a hidden author's accepter is
     hidden by account id, not by name (in the history and in the list of changes).
   - Next: RM-T1 – RM-T2 by 2026-12-13.
+- **2026-12-20 — RM-K1 – RM-K6 reviewed: approved on one condition (RM-L1, a test and a mutation for the message-copy
+  guard), due 12-21.** The rehearsal of `74d34da4` (`EXPECTED_SKIPS` 541) is running. RM-T3/T4 is pushed with P68
+  once RM-L1 is approved.
+- **2026-12-20 — prikk 0.69.0 measured (PK-63): 7 tests fail, all one thing.** The format refusals are reworded, which
+  the letter does not say, so a damaged marker reads as a plain refusal.
+  - Format 11 now exists on demand, and inklkunn's format table, removal plan and retired-key sentence do not know it.
+  - Maintenance handoff `maintenance-2026-12-prikk-0.69.0-handoff-v1.md` (P69-1 – P69-5) is a push of its own, after
+    RM-T3/T4.
 - **2026-12-19 — RM-J1 – RM-J6 and P68 reviewed (fourth independent read): changes requested, RM-K1 – RM-K6, due
   12-21.**
   - P68 is right. The rehearsal of the round's tree (`d6598619`, test prikk 0.68.0, `EXPECTED_SKIPS` 538) is green.
