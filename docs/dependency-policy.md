@@ -84,7 +84,7 @@
 
 ## Runtime prerequisites (not crates, but part of the supply chain)
 
-prikk ≥ 0.54.0 (the floor; checksum-verified release asset in the image; CI and the release gates add the test-only 0.68.0 beside it, checksum-verified too, never shipped; tested up to 0.68.0, where, from 0.66.0, a key retirement is refused and a wiki that already retired a key needs a prikk below 0.66.0 until inklkunn 0.8.0: docs/KEYS.md), bubblewrap, prlimit (util-linux), curl (outbound HTTPS for OpenID Connect, run only by `inklkunn-fetch`, in its own bubblewrap under `prlimit`; needed when OpenID Connect is configured, `INKLKUNN_OIDC_ISSUER`; in the image) and a system CA bundle.
+prikk ≥ 0.54.0 (the floor; checksum-verified release asset in the image; CI and the release gates add the test-only 0.69.0 beside it, checksum-verified too, never shipped; tested up to 0.69.0, where, from 0.66.0, a key retirement is refused and a wiki that already retired a key needs a prikk below 0.66.0 until inklkunn 0.8.0: docs/KEYS.md), bubblewrap, prlimit (util-linux), curl (outbound HTTPS for OpenID Connect, run only by `inklkunn-fetch`, in its own bubblewrap under `prlimit`; needed when OpenID Connect is configured, `INKLKUNN_OIDC_ISSUER`; in the image) and a system CA bundle.
 
 ## Appendix — lock inventory
 
