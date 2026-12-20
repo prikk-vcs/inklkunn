@@ -281,6 +281,12 @@ pub fn history_not_trusted_sentence(branch: &str, format: Option<u64>) -> String
 /// The way out for a wiki that prikk 0.66.0 and later no longer write (P66-2), said the same wherever it is said: the
 /// prikk to run, until inklkunn 0.8.0 converts the wiki. **Transitional, deleted by 0.8.0's floor move (P-3).**
 pub fn history_way_out(format: Option<u64>) -> String {
+    // A format only a prikk that refuses reads (11): there is no prikk to run (P69-4).
+    if let Some(none) = inklkunn_prikk::history_trust::no_prikk_writes(format) {
+        return format!(
+            "Until inklkunn 0.8.0 converts the wiki it takes no change, and there is no prikk to run for it: {none} (docs/KEYS.md, the retirement section)"
+        );
+    }
     format!(
         "To go on, run {} for this server until inklkunn 0.8.0 converts the wiki (docs/KEYS.md, the retirement section)",
         inklkunn_prikk::history_trust::writing_prikk(format)

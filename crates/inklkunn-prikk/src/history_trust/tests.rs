@@ -22,7 +22,7 @@ fn the_working_range_starts_at_the_first_prikk_that_reads_the_format_and_ends_be
     assert_eq!(writing_prikk(Some(9)), "prikk 0.61.0 to 0.65.x");
     assert_eq!(writing_prikk(Some(10)), "prikk 0.63.0 to 0.65.x");
     // A format no table here knows, and a marker that could not be read: no range is guessed, and the words say so.
-    for unknown in [Some(5), Some(11), Some(99), None] {
+    for unknown in [Some(5), Some(12), Some(99), None] {
         let said = writing_prikk(unknown);
         assert!(writing_range(unknown).is_none(), "{unknown:?}");
         assert!(
@@ -30,6 +30,29 @@ fn the_working_range_starts_at_the_first_prikk_that_reads_the_format_and_ends_be
             "{said}"
         );
         assert!(said.contains("no range is named"), "{said}");
+    }
+}
+
+/// P69-4: format 11 is read only by prikk 0.69.0 and later, and every prikk from 0.66.0 refuses a wiki that retired a key, so no
+/// prikk writes it; a range names the prikk that does for the formats that have one.
+#[test]
+fn a_format_only_a_prikk_that_refuses_reads_has_no_prikk_that_writes_it_and_the_sentence_names_both_versions()
+ {
+    // 10 has a range; 11 has none.
+    assert_eq!(writing_prikk(Some(10)), "prikk 0.63.0 to 0.65.x");
+    assert_eq!(no_prikk_writes(Some(10)), None);
+    assert!(writing_range(Some(11)).is_none());
+    let said = no_prikk_writes(Some(11)).unwrap();
+    assert!(
+        said.starts_with("no prikk writes this wiki")
+            && said.contains("format 11")
+            && said.contains("0.69.0")
+            && said.contains("0.66.0"),
+        "{said}"
+    );
+    // A format this build does not know, or none: no claim.
+    for other in [Some(5), Some(12), Some(99), None] {
+        assert_eq!(no_prikk_writes(other), None, "{other:?}");
     }
 }
 

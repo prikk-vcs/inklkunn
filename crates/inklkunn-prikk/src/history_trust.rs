@@ -50,6 +50,19 @@ pub fn writing_prikk(format: Option<u64>) -> String {
     }
 }
 
+/// Why **no prikk writes** a wiki in `format` whose history a removed key signed (P69-4), when that is so: the format is read only
+/// from a prikk at or above [`REFUSES_REMOVED_KEY_HISTORY`] (format 11: prikk 0.69.0), and every such prikk refuses to write on
+/// that history, so there is no range to name and none to run. `None` for a format with a range ([`writing_prikk`]) and for one
+/// this build does not know (no claim is made of it). The words name both versions, and are a clause, not a sentence.
+pub fn no_prikk_writes(format: Option<u64>) -> Option<String> {
+    let format = format?;
+    let (a, b, c) = first_reader(format).filter(|first| *first >= REFUSES_REMOVED_KEY_HISTORY)?;
+    let (major, minor, patch) = REFUSES_REMOVED_KEY_HISTORY;
+    Some(format!(
+        "no prikk writes this wiki: its repository is in format {format}, which prikk reads only from {a}.{b}.{c} on, and every prikk from {major}.{minor}.{patch} on refuses to write on history a removed key signed"
+    ))
+}
+
 /// The format number in `repo`'s marker, `.prikk/FORMAT`, read whole and bounded, as the operator's commands read it: a
 /// short run of decimal digits, or `None`. Nothing else of the repository is read, and no lock is taken.
 pub fn format_of(repo: &Path) -> Option<u64> {

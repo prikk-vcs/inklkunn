@@ -2328,3 +2328,37 @@ fn every_first_line_classifier_reads_its_sentence_behind_prikk_0_66_0s_leading_n
         "{e:?}"
     );
 }
+
+/// **P69-4:** the way out for a wiki that prikk 0.66.0 and later no longer write names the prikk that does for the formats that have
+/// one (10: a range), and for 11 (read only from prikk 0.69.0, which refuses) says that none does, naming both versions; the
+/// refusal of a retirement says the same.
+#[test]
+fn the_way_out_names_a_range_for_format_10_and_no_prikk_for_format_11() {
+    let ten = history_way_out(Some(10));
+    assert!(
+        ten.contains("run prikk 0.63.0 to 0.65.x for this server"),
+        "{ten}"
+    );
+    let eleven = history_way_out(Some(11));
+    assert!(
+        eleven.contains("there is no prikk to run for it")
+            && eleven.contains("no prikk writes this wiki")
+            && eleven.contains("0.69.0")
+            && eleven.contains("0.66.0")
+            && !eleven.contains("run prikk 0."),
+        "{eleven}"
+    );
+    // The retirement's refusal, on a prikk that refuses it.
+    let refused_ten = crate::retirement_refusal(Some((0, 66, 0)), Some(10)).unwrap();
+    assert!(
+        refused_ten.contains("To retire a key, run prikk 0.63.0 to 0.65.x for this server"),
+        "{refused_ten}"
+    );
+    let refused_eleven = crate::retirement_refusal(Some((0, 69, 0)), Some(11)).unwrap();
+    assert!(
+        refused_eleven.contains("No prikk retires a key for this wiki: no prikk writes this wiki")
+            && refused_eleven.contains("0.69.0")
+            && !refused_eleven.contains("To retire a key, run"),
+        "{refused_eleven}"
+    );
+}

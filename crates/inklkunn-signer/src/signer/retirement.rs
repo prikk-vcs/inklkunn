@@ -1629,9 +1629,18 @@ pub fn retirement_refusal(
         None => "this server's prikk did not say its version, and a version that cannot be read is not taken to be older"
             .to_owned(),
     };
+    // A format only a prikk that refuses reads (11): there is no prikk to retire with (P69-4).
+    let way = match inklkunn_prikk::history_trust::no_prikk_writes(format) {
+        Some(none) => format!(
+            "No prikk retires a key for this wiki: {none} (docs/KEYS.md, the retirement section)"
+        ),
+        None => format!(
+            "To retire a key, run {} for this server (docs/KEYS.md, the retirement section)",
+            writing_prikk(format)
+        ),
+    };
     Some(format!(
-        "a key retirement needs a prikk below {major}.{minor}.{patch} until inklkunn 0.8.0: prikk {major}.{minor}.{patch} and later write nothing on history a retired key signed, so retiring one now would stop every change to this wiki, and {runs}. To retire a key, run {} for this server (docs/KEYS.md, the retirement section)",
-        writing_prikk(format)
+        "a key retirement needs a prikk below {major}.{minor}.{patch} until inklkunn 0.8.0: prikk {major}.{minor}.{patch} and later write nothing on history a retired key signed, so retiring one now would stop every change to this wiki, and {runs}. {way}"
     ))
 }
 
