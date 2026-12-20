@@ -294,7 +294,7 @@ mod real {
         let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
         let repo = w.layout().repo_dir(&record.id);
         let second = Arc::new(inklkunn_store::SqliteStore::open(&w.settings.store_path()).unwrap());
-        let gate = RemovalGate::new(Arc::new(w.storage.clone()), second);
+        let gate = RemovalGate::new(Arc::new(w.storage.clone()), second, Default::default());
         let forgotten = Arc::new(AtomicUsize::new(0));
         let counted = forgotten.clone();
         gate.on_raised(Box::new(move |_| {
@@ -807,6 +807,324 @@ mod real {
         );
         assert_eq!(root_of(&w, &record), root, "the wiki is as it was");
         assert_eq!(leftovers(&w, &record), Vec::<std::path::PathBuf>::new());
+    }
+
+    /// **A staged key record that is not this act's, or cannot be read, abandons the run before the commit too** (RM-K6): the live
+    /// record put over the staged one (it holds no reset of this act), and bytes that are no record.
+    #[test]
+    fn a_staged_key_record_that_is_another_acts_or_unreadable_abandons_the_run_before_the_commit() {
+        use crate::remove::run::HOOK_AT;
+        for (n, how) in ["the live record in its place", "bytes that are no record"]
+            .into_iter()
+            .enumerate()
+        {
+            let Some(w) = world(&format!("rm-bad-staged-key-{n}")) else {
+                return;
+            };
+            let (act, root) = hidden(&w);
+            let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+            let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+            let token = token_of(&plan);
+            let live = w.settings.key_dir.join(format!("{}.key.json", record.id));
+            let staged = w
+                .settings
+                .key_dir
+                .join(format!("{}.key.json.rebuild", record.id));
+            HOOK_AT.with(|h| {
+                h.borrow_mut().push((
+                    "phase2",
+                    Box::new(move || {
+                        if n == 0 {
+                            let _ = std::fs::copy(&live, &staged);
+                        } else {
+                            let _ = std::fs::write(&staged, b"not a key record");
+                        }
+                    }) as Box<dyn Fn()>,
+                ));
+            });
+            let (code, out, err) = w.cli(&[
+                "wiki",
+                "remove",
+                "notes",
+                "--act",
+                &act,
+                "--plan-digest",
+                &token,
+            ]);
+            HOOK_AT.with(|h| h.borrow_mut().clear());
+            assert_ne!(code, 0, "{how}: {out}");
+            assert!(
+                err.contains("staged key record") && err.contains("the removal was abandoned"),
+                "{how}: {err}"
+            );
+            assert_eq!(root_of(&w, &record), root, "{how}: the wiki is as it was");
+            assert_eq!(
+                leftovers(&w, &record),
+                Vec::<std::path::PathBuf>::new(),
+                "{how}"
+            );
+        }
+    }
+
+    /// **A store the start cannot read holds the wiki** (RM-K5): the start does not take an error for "no removal", names the wiki, and
+    /// the gate does not read it.
+    #[test]
+    fn a_start_that_cannot_read_the_removals_of_a_wiki_holds_it_and_the_gate_does_not_read_it() {
+        use std::sync::Arc;
+
+        use crate::remove::{Settled, settle_on_start};
+        use crate::serve::removal_gate::RemovalGate;
+
+        let Some(w) = world("rm-unreadable-start") else {
+            return;
+        };
+        let (_, _) = hidden(&w);
+        let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+        // The store's record of removals cannot be read: a table of that name is there and is not the one the store reads.
+        {
+            let conn = rusqlite::Connection::open(w.settings.store_path()).unwrap();
+            conn.execute_batch("CREATE TABLE rebuild_acts (x TEXT)")
+                .unwrap();
+        }
+        let settled = settle_on_start(&w.settings, 1_700_000_500);
+        assert_eq!(settled.len(), 1);
+        assert_eq!(settled[0].0, record.id);
+        assert!(matches!(settled[0].1, Settled::Unreadable));
+        // The gate holds the wiki the start named, and another is not held.
+        let repo = w.layout().repo_dir(&record.id);
+        let second = Arc::new(inklkunn_store::SqliteStore::open(&w.settings.store_path()).unwrap());
+        let held = std::iter::once(record.id.clone()).collect();
+        let gate = RemovalGate::new(Arc::new(w.storage.clone()), second.clone(), held);
+        assert!(gate.views(&repo).is_err(), "a held wiki is not read");
+        let free = RemovalGate::new(Arc::new(w.storage.clone()), second, Default::default());
+        assert!(free.views(&repo).is_ok());
+    }
+
+    /// A wiki `notes` with one closed proposal (revision 1 is `files`) and the account of a moderator; the proposal's id, the moderator
+    /// and the revision's base are the real wiki's.
+    fn wiki_with_a_closed_proposal(
+        w: &World,
+        files: Vec<inklkunn_store::FileChange>,
+    ) -> (inklkunn_store::ProposalId, AccountId) {
+        use inklkunn_store::{
+            Base, ProposalChange, ProposalId, ProposalOp, ProposalRecord, ProposalState,
+            ProposalStore, ProposalTransition, RevisionContent, RevisionRecord,
+        };
+        let (status, _, err) = w.cli(&["wiki", "create", "notes", "--name", "Notes"]);
+        assert_eq!(status, 0, "{err}");
+        let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+        let repo = w.layout().repo_dir(&record.id);
+        let root = w
+            .storage
+            .history(&repo, &Point::View(record.default_view.clone()), None)
+            .unwrap()
+            .blocks
+            .last()
+            .unwrap()
+            .block_id
+            .clone();
+        let state = w
+            .storage
+            .all_views(&repo)
+            .unwrap()
+            .views
+            .into_iter()
+            .find(|v| v.name == record.default_view)
+            .unwrap()
+            .state_id;
+        let author = AccountId::new();
+        w.store
+            .add_account(&Account {
+                id: author.clone(),
+                display_name: DisplayName::new("Writer").unwrap(),
+                local: None,
+                created_at: 1,
+                disabled: false,
+            })
+            .unwrap();
+        let id = ProposalId::new();
+        let content = RevisionContent {
+            base: Base {
+                state_id: state,
+                block_id: root,
+            },
+            files,
+            renames: Vec::new(),
+            minor: false,
+            automated: false,
+        };
+        let step = |op, from, to| ProposalTransition {
+            proposal: id.clone(),
+            op,
+            from,
+            to,
+            actor: author.clone(),
+            reason: (to == ProposalState::Declined).then(|| "no".to_owned()),
+            at: 11,
+        };
+        w.store
+            .create_proposal(
+                &ProposalRecord {
+                    id: id.clone(),
+                    wiki: record.id.clone(),
+                    view: record.default_view.clone(),
+                    state: ProposalState::Draft,
+                    author: author.clone(),
+                    summary: "a summary".to_owned(),
+                    sources: Vec::new(),
+                    superseded_by: None,
+                    created_at: 10,
+                    updated_at: 10,
+                    submitted_at: None,
+                    closed_at: None,
+                },
+                &content,
+                &step(ProposalOp::Create, None, ProposalState::Draft),
+            )
+            .unwrap();
+        let held = ProposalState::HeldForReview;
+        w.store
+            .change_proposal(&ProposalChange {
+                transition: step(ProposalOp::Submit, Some(ProposalState::Draft), held),
+                text: None,
+                revision: Some(RevisionRecord {
+                    proposal: id.clone(),
+                    seq: 1,
+                    content,
+                    created_at: 11,
+                }),
+                superseded_by: None,
+            })
+            .unwrap();
+        w.store
+            .change_proposal(&ProposalChange {
+                transition: step(ProposalOp::Decline, Some(held), ProposalState::Declined),
+                text: None,
+                revision: None,
+                superseded_by: None,
+            })
+            .unwrap();
+        (id, author)
+    }
+
+    /// A hide of `item` (its content), by a moderator.
+    fn hide_item(w: &World, item: HiddenItem) -> String {
+        let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+        let mona = AccountId::new();
+        w.store
+            .add_account(&Account {
+                id: mona.clone(),
+                display_name: DisplayName::new("Mona").unwrap(),
+                local: None,
+                created_at: 1,
+                disabled: false,
+            })
+            .unwrap();
+        let act = TombstoneActId::new();
+        w.store
+            .record_tombstone_event(&TombstoneEvent {
+                id: TombstoneEventId::new(),
+                wiki: record.id,
+                at: 1_700_000_100,
+                act: TombstoneAct::Hide,
+                act_id: act.clone(),
+                item,
+                parts: HiddenParts {
+                    content: true,
+                    summary: false,
+                    author: false,
+                },
+                category: Some(ReasonCategory::PersonalData),
+                note: None,
+                affected: None,
+                by: GovernanceActor {
+                    account: mona,
+                    rung: Role::Maintainer,
+                },
+                policy_block: None,
+                of_event: None,
+                appeal: None,
+                declined_transition: None,
+            })
+            .unwrap();
+        act.to_string()
+    }
+
+    /// **A removal whose own cell holds nothing of the item runs to its end** (RM-K1), through the real run: the store refuses a
+    /// redaction that changes nothing, so a plan that counted the cell redacted would abandon at every try. Two cases: a comment that an
+    /// earlier removal had already redacted, and a revision that only deleted a page. The plan says the cell was already removed.
+    #[test]
+    fn a_removal_of_an_item_that_holds_nothing_of_it_any_more_runs_to_its_end_and_says_it_was_already_removed()
+     {
+        use inklkunn_store::{
+            CommentId, CommentRecord, FileChange, HiddenItem, HiddenItemKind, ProposalState,
+            ProposalStore, REMOVED_TEXT,
+        };
+        for case in ["a redacted comment", "a revision that deleted a page"] {
+            let Some(w) = world(&format!("rm-already-{}", case.len())) else {
+                return;
+            };
+            let files = vec![FileChange {
+                path: "pages/Gone.md".to_owned(),
+                text: None,
+            }];
+            let (proposal, author) = wiki_with_a_closed_proposal(&w, files);
+            let item = if case == "a redacted comment" {
+                let said = CommentId::new();
+                w.store
+                    .add_comment(
+                        &CommentRecord {
+                            id: said.clone(),
+                            proposal: proposal.clone(),
+                            revision: 1,
+                            author,
+                            parent: None,
+                            body: REMOVED_TEXT.to_owned(),
+                            anchor: None,
+                            created_at: 12,
+                        },
+                        &[
+                            ProposalState::HeldForReview,
+                            ProposalState::Declined,
+                            ProposalState::NeedsRevision,
+                        ],
+                    )
+                    .unwrap();
+                HiddenItem {
+                    kind: HiddenItemKind::ProposalComment,
+                    id: said.to_string(),
+                    reference: None,
+                }
+            } else {
+                HiddenItem {
+                    kind: HiddenItemKind::ProposalRevision,
+                    id: proposal.to_string(),
+                    reference: Some("1".to_owned()),
+                }
+            };
+            let act = hide_item(&w, item);
+            let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+            let (code, plan, err) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+            assert_eq!(code, 0, "{case}: {plan}{err}");
+            assert!(
+                plan.contains("Already removed: 1 cell(s)"),
+                "{case}: {plan}"
+            );
+            let token = token_of(&plan);
+            let (code, out, err) = w.cli(&[
+                "wiki",
+                "remove",
+                "notes",
+                "--act",
+                &act,
+                "--plan-digest",
+                &token,
+            ]);
+            assert_eq!(code, 0, "{case}: {out}{err}");
+            assert_eq!(leftovers(&w, &record), Vec::<std::path::PathBuf>::new());
+            let (_, status, _) = w.cli(&["wiki", "remove", "notes", "--list"]);
+            assert!(!status.contains("unfinished"), "{case}: {status}");
+        }
     }
 
     /// **A marker of a finished act is removed** (RM-J4), by `--finish`, `--abandon`, a run and the start, and the operator is told. The

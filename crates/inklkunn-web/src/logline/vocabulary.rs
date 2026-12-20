@@ -69,6 +69,8 @@ pub mod event {
     pub const REMOVAL_FINISHED_MARKER_REMOVED: &str = "removal.finished_marker_removed";
     /// `removal.begun_not_rewritten`.
     pub const REMOVAL_BEGUN_NOT_REWRITTEN: &str = "removal.begun_not_rewritten";
+    /// `removal.state_unreadable`.
+    pub const REMOVAL_STATE_UNREADABLE: &str = "removal.state_unreadable";
     /// `removal.abandoned_at_start`.
     pub const REMOVAL_ABANDONED_AT_START: &str = "removal.abandoned_at_start";
     /// `followup.title_index_not_warmed`.
@@ -293,6 +295,8 @@ pub mod sentence {
     pub const REMOVAL_FINISHED_MARKER_REMOVED: &str = "the marker of a permanent removal that had finished was still beside the wiki; this start removed it";
     /// A removal was begun, the store was not rewritten, and nothing marks the wiki: its content writes stay refused.
     pub const REMOVAL_BEGUN_NOT_REWRITTEN: &str = "a permanent removal of a wiki was begun and stopped before the store was rewritten: the wiki's content writes stay refused until `inklkunn wiki remove <wiki> --abandon`";
+    /// The store could not be read for a wiki's removals at the start (RM-K5).
+    pub const REMOVAL_STATE_UNREADABLE: &str = "the store could not be read for this wiki's permanent removals at the start, so the wiki is held: it takes no reads until the server is started again with a readable store";
     /// A removal's marker stands and the start did not complete it.
     pub const REMOVAL_WIKI_HELD: &str = "a permanent removal of a wiki was not finished and cannot be completed by a start: the wiki takes no reads and no changes until `inklkunn wiki remove <wiki> --finish` or `--abandon`";
     /// A backup that was killed left a staging directory, and the start removed it.

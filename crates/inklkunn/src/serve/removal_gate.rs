@@ -5,7 +5,7 @@
 //! about a wiki whose store generation has been raised since the server last looked **first drops what the server holds of it in
 //! memory** (every block id it knew is gone), then goes on.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -23,16 +23,23 @@ pub(crate) struct RemovalGate {
     store: Arc<SqliteStore>,
     seen: Mutex<HashMap<WikiId, u64>>,
     forget: OnceLock<Forget>,
+    /// Wikis the start could not read the removals of (RM-K5): held like a wiki whose marker stands, for as long as the server runs.
+    held: BTreeSet<WikiId>,
 }
 
 impl RemovalGate {
     /// Wrap `inner`.
-    pub(crate) fn new(inner: Arc<dyn Storage>, store: Arc<SqliteStore>) -> Arc<Self> {
+    pub(crate) fn new(
+        inner: Arc<dyn Storage>,
+        store: Arc<SqliteStore>,
+        held: BTreeSet<WikiId>,
+    ) -> Arc<Self> {
         Arc::new(RemovalGate {
             inner,
             store,
             seen: Mutex::new(HashMap::new()),
             forget: OnceLock::new(),
+            held,
         })
     }
 
@@ -50,7 +57,7 @@ impl RemovalGate {
             return Ok(());
         };
         let marker = repo.with_file_name(format!("{}.removing", wiki.as_str()));
-        if std::fs::symlink_metadata(&marker).is_ok() {
+        if self.held.contains(&wiki) || std::fs::symlink_metadata(&marker).is_ok() {
             return Err(StorageError::Driver {
                 verb,
                 detail: "the wiki is under maintenance (a permanent removal)".to_owned(),

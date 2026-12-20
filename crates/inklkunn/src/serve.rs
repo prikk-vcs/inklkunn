@@ -178,11 +178,17 @@ fn prepare_probing(
     // A removal that stopped after the store was rewritten is completed before anything is read; any other is held (RFC 013 D-11).
     let removal_notes =
         crate::remove::settle_on_start(settings, inklkunn_store::record::now_secs());
+    // A wiki the start could not read the removals of is held, with no marker to say so (RM-K5): the gate and the pause below hold it.
+    let held: std::collections::BTreeSet<inklkunn_store::WikiId> = removal_notes
+        .iter()
+        .filter(|(_, s)| matches!(s, crate::remove::Settled::Unreadable))
+        .map(|(w, _)| w.clone())
+        .collect();
     let version = storage.version().to_owned();
     let layout = RootLayout::new(settings.wikis_root());
     let storage: Arc<dyn Storage> = Arc::new(storage);
     // A wiki under a permanent removal is not read (its marker), and a wiki whose ids moved is forgotten (RFC 013 D-11).
-    let gate = removal_gate::RemovalGate::new(storage, store.clone());
+    let gate = removal_gate::RemovalGate::new(storage, store.clone(), held.clone());
     let storage: Arc<dyn Storage> = gate.clone();
     let verifier = Arc::new(Verifier::new(
         storage.clone(),
@@ -216,8 +222,9 @@ fn prepare_probing(
         // A wiki whose removal's marker stands is read from nothing, **memory included**: a held tip or index is not served (RM-H11).
         .with_pause({
             let layout = layout.clone();
+            let held = held.clone();
             Arc::new(move |wiki: &inklkunn_store::WikiId| {
-                inklkunn_core::removal::swap::marker_stands(&layout, wiki)
+                held.contains(wiki) || inklkunn_core::removal::swap::marker_stands(&layout, wiki)
             })
         })
         // The flags of accepted changes (minor, machine-assisted) are the proposal records' (RFC 004 D-10).
@@ -382,6 +389,9 @@ fn prepare_probing(
             crate::remove::Settled::Held => Line::warn(event::REMOVAL_WIKI_HELD)
                 .wiki(&wiki)
                 .says(sentence::REMOVAL_WIKI_HELD),
+            crate::remove::Settled::Unreadable => Line::warn(event::REMOVAL_STATE_UNREADABLE)
+                .wiki(&wiki)
+                .says(sentence::REMOVAL_STATE_UNREADABLE),
         });
     }
     notes.extend(signing.notes);

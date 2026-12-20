@@ -834,6 +834,9 @@ pub(crate) enum Settled {
     Begun,
     /// The start did not complete it: the wiki takes no reads and no changes until `--finish` or `--abandon`.
     Held,
+    /// The store could not be read for this wiki's removals: **the start cannot tell whether one was left behind, so the wiki is held**
+    /// (RM-K5), not served as if there were none, until the server is started again with a readable store.
+    Unreadable,
 }
 
 /// **At the server's start** (RFC 013 D-11, RM-I7, RM-I8): every wiki that a removal may have left behind is looked at **before anything
@@ -856,7 +859,12 @@ pub(crate) fn settle_on_start(
     let mut out = Vec::new();
     for record in wikis {
         let marked = swap::marker_stands(&layout, &record.id);
-        let entries = store.rebuild_acts_of(&record.id).unwrap_or_default();
+        // **A store that cannot be read holds the wiki** (RM-K5): an error is not "no removal", and the start is the one place this is
+        // decided.
+        let Ok(entries) = store.rebuild_acts_of(&record.id) else {
+            out.push((record.id.clone(), Settled::Unreadable));
+            continue;
+        };
         let rewritten_open = entries
             .iter()
             .any(|e| e.end.is_none() && e.phase.unwrap_or(0) >= 3);

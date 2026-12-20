@@ -136,6 +136,7 @@ no reads and no changes until `inklkunn wiki remove <wiki> --finish` or `--aband
 A removal that had been abandoned and was stopped before its marker was removed is `event=removal.abandoned_at_start`: the start removed
 the marker and the new repository, and the wiki is as it was. The marker of a removal that had finished and was stopped before it was
 removed is `event=removal.finished_marker_removed`. A removal that was begun and stopped before the store was rewritten, with no
-marker, is `event=removal.begun_not_rewritten`: the wiki's content writes stay refused until `inklkunn wiki remove <wiki> --abandon`.
+marker, is `event=removal.begun_not_rewritten`: the wiki's content writes stay refused until `inklkunn wiki remove <wiki> --abandon`. A wiki whose removals the start could not read from the store is `event=removal.state_unreadable`: the start cannot tell whether
+a removal was left behind, so the wiki takes no reads until the server is started again with a readable store.
 A staging directory a killed backup left is `event=backup.staging_removed`. A start that cannot go on says why on the
 terminal, in words that name the setting; that is a refusal and not a log line.

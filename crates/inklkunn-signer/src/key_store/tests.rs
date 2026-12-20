@@ -2240,3 +2240,43 @@ fn a_reset_record_is_staged_beside_the_live_one_and_put_in_place_once_and_a_reti
     assert!(store.stage_reset(&retiring, 1, ACT).is_err());
     assert!(!store.reset_staged(&retiring));
 }
+
+/// **The staged record is this act's, readable, and there** (RM-J3, RM-K6): asked before the store's commit, so each of these is found
+/// while the removal can still be abandoned.
+#[test]
+fn a_staged_reset_is_this_removals_only_when_it_is_there_readable_and_names_its_act() {
+    let tmp = temp("staged-for");
+    let store = store_in(&tmp.0.join("keys"));
+    let wiki = WikiId::new();
+    let m = meta(&wiki);
+    store.create(&m, &seeds()).unwrap();
+    const ACT: &str = "act-of-this-removal";
+    // Nothing staged.
+    assert!(!store.reset_staged_for(&wiki, ACT));
+    store.stage_reset(&wiki, 1_800_000_000, ACT).unwrap();
+    let staged = tmp.0.join(format!("keys/{wiki}.key.json.rebuild"));
+    assert!(store.reset_staged_for(&wiki, ACT));
+    // Another removal's act is not this one's.
+    assert!(!store.reset_staged_for(&wiki, "another-act"));
+    // A record the store cannot read is not a record staged.
+    let good = std::fs::read(&staged).unwrap();
+    std::fs::write(&staged, b"not a key record").unwrap();
+    assert!(!store.reset_staged_for(&wiki, ACT));
+    std::fs::write(&staged, b"").unwrap();
+    assert!(!store.reset_staged_for(&wiki, ACT));
+    // A record sealed for another wiki, put in this wiki's place, is not read for this one.
+    let other = WikiId::new();
+    store.create(&meta(&other), &seeds()).unwrap();
+    store.stage_reset(&other, 1_800_000_000, ACT).unwrap();
+    std::fs::copy(
+        tmp.0.join(format!("keys/{other}.key.json.rebuild")),
+        &staged,
+    )
+    .unwrap();
+    assert!(!store.reset_staged_for(&wiki, ACT));
+    // The record put back is this act's again, and gone is gone.
+    std::fs::write(&staged, good).unwrap();
+    assert!(store.reset_staged_for(&wiki, ACT));
+    std::fs::remove_file(&staged).unwrap();
+    assert!(!store.reset_staged_for(&wiki, ACT));
+}
