@@ -1114,6 +1114,27 @@ fn prikks_unsupported_format_sentence_is_a_mismatch_only_where_the_running_prikk
         crate::unsupported_format_version("unsupported format version: 1234567890"),
         None
     );
+    // prikk 0.69.0's sentence names the number a second time (P69-1): read, and only when the two are the same.
+    let newer = |a: &str, b: &str| {
+        format!(
+            "unsupported format version: {a}; this repository may have been written by a newer prikk (format version {b}): upgrade prikk before restoring or changing anything"
+        )
+    };
+    assert_eq!(
+        crate::unsupported_format_version(&newer("99", "99")),
+        Some(99)
+    );
+    assert_eq!(
+        crate::unsupported_format_version(&format!("error: {}\n", newer("11", "11"))),
+        Some(11)
+    );
+    assert_eq!(crate::unsupported_format_version(&newer("99", "98")), None);
+    assert_eq!(crate::unsupported_format_version(&newer("99", "9")), None);
+    assert_eq!(crate::unsupported_format_version(&newer("08", "08")), None);
+    assert_eq!(
+        crate::unsupported_format_version(&format!("{} and more", newer("99", "99"))),
+        None
+    );
     // `0` is a number; `08` and `007` are not what prikk writes.
     assert_eq!(
         crate::unsupported_format_version("unsupported format version: 0"),

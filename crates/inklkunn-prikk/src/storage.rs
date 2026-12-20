@@ -840,6 +840,23 @@ impl std::error::Error for StorageError {}
 /// The crate's result type.
 pub type Result<T> = std::result::Result<T, StorageError>;
 
+/// What prikk 0.69.0 adds after the number in `unsupported format version: N` (PK-63; P69-1), word for word, in two pieces around the
+/// second `N`: `; this repository may have been written by a newer prikk (format version N): upgrade prikk before restoring or
+/// changing anything`. The sentence of 0.54.0 to 0.68.0 is the number alone. **Each piece is matched whole**: a future rewording
+/// is a sentence that is not read, and a plain refusal, never a wrong reading.
+pub const NEWER_PRIKK_MIDDLE: &str =
+    "; this repository may have been written by a newer prikk (format version ";
+/// The rest of prikk 0.69.0's sentence, after the second number (see [`NEWER_PRIKK_MIDDLE`]).
+pub const NEWER_PRIKK_END: &str = "): upgrade prikk before restoring or changing anything";
+
+/// The words 0.69.0's advice adds for a marker it cannot read, with the prikk versions that print them (P69-1): after the anchor
+/// clause, `, or format <N> where the chain holds a record that moves a retired key's point earlier`. The advice of 0.59.0 to
+/// 0.68.0 is read by [`advice_naming_the_older_prikk`] and [`advice_naming_the_anchor`]. **Each wording is matched whole.**
+pub const FORMAT_11_ADVICE: [(&str, &str); 1] = [(
+    " where the chain holds a record that moves a retired key's point earlier",
+    "0.69.0",
+)];
+
 /// The format version in prikk's `unsupported format version: N`, when `message` (prikk's stderr, with or without
 /// the `error:` prefix) is **exactly** that sentence with a decimal number of at most 9 digits and **no leading zero**
 /// (`08` is not a number prikk writes). Never a substring match: a message can carry a name the repository's
@@ -850,6 +867,18 @@ pub fn unsupported_format_version(message: &str) -> Option<u64> {
     let message = message.trim();
     let message = message.strip_prefix("error:").map_or(message, str::trim);
     let digits = message.strip_prefix("unsupported format version: ")?;
+    // prikk 0.69.0 (PK-63; P69-1) adds the newer-prikk advice to the same sentence, naming the number a second time: both
+    // are read, whole, and the two numbers must be the same. The sentence of every earlier prikk is the number alone.
+    let digits = match digits.split_once(NEWER_PRIKK_MIDDLE) {
+        None => digits,
+        Some((first, rest)) => {
+            let (second, after) = rest.split_once(NEWER_PRIKK_END)?;
+            if !after.is_empty() || first != second {
+                return None;
+            }
+            first
+        }
+    };
     if digits.is_empty()
         || digits.len() > 9
         || !digits.bytes().all(|b| b.is_ascii_digit())
@@ -998,6 +1027,11 @@ fn is_lock_wait_line(line: &str) -> bool {
 ///   formed and nothing for a lost one, with no *prikk before V* clause (`upgrade_advice` reads either advice, whole,
 ///   and no mix of them).
 ///
+/// * **prikk 0.69.0's two** (P69-1; ledger PK-63; measured on the published binary): the same two heads, the list `6, 7, 8, 9, 10 or
+///   11` in the first, and the advice `writes format 9, format 10 where the chain's anchor (`.prikk/anchor/trust.container`) is
+///   there, or format 11 where the chain holds a record that moves a retired key's point earlier` (`advice_naming_format_11`),
+///   then `(the number it held is not known)` for a marker that is not well formed and nothing for a lost one.
+///
 /// The text itself is never kept or shown: it is somebody's file. **Never a substring match**, as for
 /// [`unsupported_format_version`]: only a whole sentence counts, and what follows the closing quote of the first is
 /// checked word for word.
@@ -1086,6 +1120,7 @@ fn upgrade_advice(advice: &str, held_unknown: bool) -> Option<&str> {
         advice.strip_prefix("`prikk format upgrade` verifies the repository and writes format ")?;
     advice_naming_the_older_prikk(rest, held_unknown)
         .or_else(|| advice_naming_the_anchor(rest, held_unknown))
+        .or_else(|| advice_naming_format_11(rest, held_unknown))
         .filter(|tail| tail.starts_with("; or restore "))
 }
 
@@ -1119,6 +1154,25 @@ fn advice_naming_the_anchor(rest: &str, held_unknown: bool) -> Option<&str> {
         rest
     };
     (is_format_number(writes) && is_format_number(anchored)).then_some(tail)
+}
+
+/// prikk 0.69.0's (P69-1; PK-63): `9, format 10 where the chain's anchor (`.prikk/anchor/trust.container`) is there, or format 11
+/// where the chain holds a record that moves a retired key's point earlier`, followed, when `held_unknown`, by ` (the number it held
+/// is not known)` and by nothing for a lost marker. **The three numbers are 9, 10 and 11, as 0.69.0 prints them**: the words are
+/// those of [`FORMAT_11_ADVICE`]. What follows.
+fn advice_naming_format_11(rest: &str, held_unknown: bool) -> Option<&str> {
+    let rest = rest.strip_prefix("9, format 10")?;
+    let rest = rest.strip_prefix(
+        " where the chain's anchor (`.prikk/anchor/trust.container`) is there, or format 11",
+    )?;
+    let rest = FORMAT_11_ADVICE
+        .iter()
+        .find_map(|(words, _)| rest.strip_prefix(words))?;
+    if held_unknown {
+        rest.strip_prefix(" (the number it held is not known)")
+    } else {
+        Some(rest)
+    }
 }
 
 /// What follows the closing double quote of a marker's content as prikk 0.61.0 prints it, when `rest` starts inside

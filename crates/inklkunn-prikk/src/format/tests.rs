@@ -12,13 +12,14 @@ const V063: Version = (0, 63, 0);
 const SAYS_8: &str = "error: unsupported format version: 8\n";
 
 #[test]
-fn the_one_table_says_format_8_is_read_from_0_57_0_on_9_from_0_61_0_on_10_from_0_63_0_on_and_nothing_else()
+fn the_one_table_says_format_8_is_read_from_0_57_0_on_9_from_0_61_0_on_10_from_0_63_0_on_11_from_0_69_0_on_and_nothing_else()
  {
     assert_eq!(first_reader(8), Some(V057));
     assert_eq!(first_reader(9), Some(V061));
     assert_eq!(first_reader(10), Some(V063));
+    assert_eq!(first_reader(11), Some((0, 69, 0)));
     // The tests below use 99, a number no prikk has planned, for "a format this build knows nothing about".
-    for other in [0, 1, 7, 11, 99, u64::MAX] {
+    for other in [0, 1, 7, 12, 99, u64::MAX] {
         assert_eq!(first_reader(other), None, "{other}");
     }
 }
@@ -1273,5 +1274,206 @@ fn prikk_0_66_0s_judgement_note_is_taken_out_only_where_it_leads_and_only_in_its
     ] {
         let said = format!("{line}\n{refusal}");
         assert_eq!(strip(&said), said, "{what}");
+    }
+}
+
+// ---- prikk 0.69.0 (P69; ledger PK-63): format 11, and the format refusals reworded ----
+
+const V068: Version = (0, 68, 0);
+const V069: Version = (0, 69, 0);
+
+/// prikk 0.69.0's `unsupported format version: N`, with its advice naming the number a second time (measured 2026-12-21 on the
+/// published binary over a marker of `99`: stderr, and the `message` of the `refused` document on stdout).
+fn newer_prikk_0_69(first: &str, second: &str) -> String {
+    format!(
+        "error: unsupported format version: {first}; this repository may have been written by a newer prikk (format version {second}): upgrade prikk before restoring or changing anything\n"
+    )
+}
+
+/// What prikk 0.69.0 says after `format ` in the advice (P69-1), word for word.
+const ADVICE_0_69: &str = "9, format 10 where the chain's anchor (`.prikk/anchor/trust.container`) is there, or format 11 where the chain holds a record that moves a retired key's point earlier";
+
+/// prikk 0.69.0's integrity error for a marker that is not one of the formats it reads.
+fn not_well_formed_0_69(holds: &str) -> String {
+    format!(
+        "error: integrity error: the repository format marker .prikk/FORMAT holds \"{holds}\", which is not a well-formed format marker (one of 6, 7, 8, 9, 10 or 11 followed by a newline): `prikk format upgrade` verifies the repository and writes format {ADVICE_0_69} (the number it held is not known){RESTORE_0_61}"
+    )
+}
+
+/// prikk 0.69.0's integrity error for a lost marker (`absent`, or `empty`).
+fn lost_marker_0_69(reason: &str) -> String {
+    format!(
+        "error: integrity error: the format marker is lost (.prikk/FORMAT is {reason}): `prikk format upgrade` verifies the repository and writes format {ADVICE_0_69}{RESTORE_0_61}"
+    )
+}
+
+#[test]
+fn the_helpers_write_the_sentences_prikk_0_69_0_printed_word_for_word() {
+    // Measured on the published 0.69.0 (stderr, exit 1); the restore tail is the one 0.61.0 to 0.68.0 print.
+    assert_eq!(
+        newer_prikk_0_69("99", "99"),
+        "error: unsupported format version: 99; this repository may have been written by a newer prikk (format version 99): upgrade prikk before restoring or changing anything\n"
+    );
+    assert_eq!(
+        lost_marker_0_69("empty"),
+        "error: integrity error: the format marker is lost (.prikk/FORMAT is empty): `prikk format upgrade` verifies the repository and writes format 9, format 10 where the chain's anchor (`.prikk/anchor/trust.container`) is there, or format 11 where the chain holds a record that moves a retired key's point earlier; or restore a sound copy of the sealed history: `prikk setup <new-dir>`, then, in <new-dir>, `prikk archive verify <backup>` and `prikk archive import <backup> --adopt` (or `prikk bundle import --input <bundle>` for one branch); the key that sealed the history must be adopted in <new-dir> (`archive verify` reports it). Only sealed history travels in a backup: a commit still waiting for a `prikk seal` is made again there\n"
+    );
+    assert!(
+        not_well_formed_0_69(r"x\n").contains("(one of 6, 7, 8, 9, 10 or 11 followed by a newline)")
+            && not_well_formed_0_69(r"x\n").contains(", or format 11 where the chain holds a record that moves a retired key's point earlier (the number it held is not known); or restore ")
+    );
+}
+
+#[test]
+fn prikk_0_69_0s_unknown_format_is_a_marker_this_build_cannot_judge_whatever_the_prikk_and_the_document()
+ {
+    let said = newer_prikk_0_69("99", "99");
+    for running in [None, Some(V054), Some(V068), Some(V069)] {
+        assert_eq!(
+            classify_format_error(Some(1), b"", &said, running),
+            Some(FormatError::Marker { format: Some(99) }),
+            "{running:?}"
+        );
+        // The document beside it, as 0.69.0 prints it: `refused`, and its `message` is the sentence.
+        let document = refusal_document_0_60("refused", message_of(&said));
+        assert_eq!(
+            classify_format_error(Some(1), document.as_bytes(), &said, running),
+            Some(FormatError::Marker { format: Some(99) }),
+            "{running:?} with the document"
+        );
+    }
+    // Where the sentence is a format a prikk is known not to read, it is still the operator's mismatch, in either wording; 0.68.0
+    // and earlier print the number alone, and a prikk that reads the format is looking at a marker it cannot judge.
+    let says_11 = "error: unsupported format version: 11\n";
+    for old in [V054, V063, V068] {
+        assert_eq!(
+            classify_format_error(Some(1), b"", says_11, Some(old)),
+            Some(FormatError::Mismatch { format: 11 }),
+            "{old:?}"
+        );
+    }
+    let newer_11 = newer_prikk_0_69("11", "11");
+    for old in [V054, V063, V068] {
+        assert_eq!(
+            classify_format_error(Some(1), b"", &newer_11, Some(old)),
+            Some(FormatError::Mismatch { format: 11 }),
+            "{old:?}"
+        );
+    }
+    for running in [Some(V069), None] {
+        assert_eq!(
+            classify_format_error(Some(1), b"", says_11, running),
+            Some(FormatError::Marker { format: Some(11) }),
+            "{running:?}"
+        );
+        assert_eq!(
+            classify_format_error(Some(1), b"", &newer_11, running),
+            Some(FormatError::Marker { format: Some(11) }),
+            "{running:?}"
+        );
+    }
+    let said = unsupported_format_sentence(11);
+    assert!(
+        said.contains("format 11") && said.contains("0.69.0"),
+        "{said}"
+    );
+}
+
+#[test]
+fn prikk_0_69_0s_marker_sentences_are_a_damaged_marker_that_names_no_number() {
+    let mut sentences: Vec<String> = [r"x\n", "x", "10", "11", r"8\r\n"]
+        .iter()
+        .map(|holds| not_well_formed_0_69(holds))
+        .collect();
+    sentences.extend(["absent", "empty"].map(lost_marker_0_69));
+    for said in &sentences {
+        for running in [
+            None,
+            Some(V054),
+            Some(V062),
+            Some(V063),
+            Some(V068),
+            Some(V069),
+        ] {
+            assert_eq!(
+                classify_format_error(Some(1), b"", said, running),
+                Some(FormatError::Marker { format: None }),
+                "{running:?}: {said}"
+            );
+            let document = refusal_document_0_60("damaged-repository", message_of(said));
+            assert_eq!(
+                classify_format_error(Some(1), document.as_bytes(), said, running),
+                Some(FormatError::Marker { format: None }),
+                "{running:?} with the document: {said}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_sentence_that_only_looks_like_one_of_prikk_0_69_0s_is_not_read() {
+    // The unknown format: two different numbers, one cut short, a word added or changed, a second line, a leading zero.
+    let ok = newer_prikk_0_69("99", "99");
+    let near_unknown: Vec<(&str, String)> = vec![
+        ("two numbers", newer_prikk_0_69("99", "98")),
+        (
+            "the second a prefix of the first",
+            newer_prikk_0_69("99", "9"),
+        ),
+        (
+            "cut short",
+            ok.replace(": upgrade prikk before restoring or changing anything", ""),
+        ),
+        (
+            "cut short in the middle",
+            ok.replace(" before restoring or changing anything", ""),
+        ),
+        (
+            "a word added",
+            ok.replace("a newer prikk", "a much newer prikk"),
+        ),
+        ("a word changed", ok.replace("may have been", "has been")),
+        ("more after", ok.replace("anything", "anything at all")),
+        ("a second line", format!("{ok}and more\n")),
+        ("a leading zero", newer_prikk_0_69("099", "099")),
+        ("no number", newer_prikk_0_69("", "")),
+        ("a letter", newer_prikk_0_69("9x", "9x")),
+        ("ten digits", newer_prikk_0_69("1234567890", "1234567890")),
+    ];
+    for (what, said) in near_unknown {
+        assert_eq!(
+            classify_format_error(Some(1), b"", &said, Some(V069)),
+            None,
+            "{what}: {said}"
+        );
+    }
+    // The marker sentences: the numbers and words of the advice, the list, and what follows.
+    let (well, lost) = (not_well_formed_0_69(r"x\n"), lost_marker_0_69("absent"));
+    let held = " (the number it held is not known)";
+    let (older_well, older_lost) = (not_well_formed_0_63(r"x\n"), lost_marker_0_63("absent"));
+    let near_marker: Vec<(&str, String)> = vec![
+        ("another number for the third", lost.replace("format 11 where", "format 12 where")),
+        ("another number for the second", lost.replace("format 10 where", "format 12 where")),
+        ("another number for the first", lost.replace("writes format 9,", "writes format 8,")),
+        ("a word changed", lost.replace("moves a retired key's point earlier", "moves a key's point earlier")),
+        ("another word for the chain", lost.replace("where the chain holds", "where the history holds")),
+        ("the 0.63.0 clause with the new one", lost.replace("is there, or format 11", "is there, or format 10")),
+        ("the new clause alone", lost.replace("format 10 where the chain's anchor (`.prikk/anchor/trust.container`) is there, or ", "")),
+        ("the held number on a lost marker", lost.replace("; or restore", &format!("{held}; or restore"))),
+        ("no held number on a damaged one", well.replace(held, "")),
+        ("no restore", lost.replace("; or restore", "; or rebuild")),
+        ("more before the restore", lost.replace("earlier;", "earlier, they say;")),
+        ("a second line", format!("{well}and more\n")),
+        ("0.63.0's clause with the 0.69.0 tail", older_lost.replace("is there;", "is there, or format 11 where the chain holds a record that moves a retired key's point earlier;")),
+        ("0.63.0's, held, with the new tail", older_well.replace("is there (", "is there, or format 11 where the chain holds a record that moves a retired key's point earlier (")),
+    ];
+    for (what, said) in near_marker {
+        for running in [None, Some(V068), Some(V069)] {
+            assert_eq!(
+                classify_format_error(Some(1), b"", &said, running),
+                None,
+                "{what} on {running:?}: {said}"
+            );
+        }
     }
 }
