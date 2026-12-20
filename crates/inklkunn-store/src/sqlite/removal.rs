@@ -186,6 +186,30 @@ fn check_value(table: &str, column: &str, value: &str) -> Result<()> {
     }
 }
 
+/// Do two values say the same thing in their column (RM-K2)? Text, as it is; a column that holds JSON, as what it holds: the order of
+/// an object's keys and the spaces between them say nothing, and a redaction written with another order of keys changes nothing.
+fn same_value(table: &str, column: &str, old: &str, new: &str) -> bool {
+    if old == new {
+        return true;
+    }
+    match (table, column) {
+        ("proposals", "sources") => same_parsed::<Vec<String>>(old, new),
+        ("proposal_comments", "anchor") => same_parsed::<Anchor>(old, new),
+        ("proposal_overlaps", "texts") => same_parsed::<Vec<OverlapText>>(old, new),
+        _ => false,
+    }
+}
+
+fn same_parsed<T: serde::de::DeserializeOwned + PartialEq>(old: &str, new: &str) -> bool {
+    match (
+        serde_json::from_str::<T>(old),
+        serde_json::from_str::<T>(new),
+    ) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
 /// The key of a row as the record keeps it.
 fn row_key(parts: &[String]) -> String {
     parts.join("/")
@@ -281,7 +305,10 @@ fn redact(
             )
             .optional()
             .map_err(backend)?;
-        if old.as_deref() == Some(r.value.as_str()) {
+        if old
+            .as_deref()
+            .is_some_and(|old| same_value(r.table, r.column, old, &r.value))
+        {
             return Err(refused(
                 "a redaction holds the value the cell already has: nothing of it was taken out",
             ));
@@ -1495,6 +1522,31 @@ impl RemovalStore for SqliteStore {
     fn text_cells(&self, wiki: &WikiId) -> Result<Vec<TextCell>> {
         self.with(|conn| {
             let mut cells = Vec::new();
+            // The copies of a message the rewrite replaces (RM-K4): those of an act that sealed a block of the wiki.
+            let mut sealed: BTreeSet<(&str, String)> = BTreeSet::new();
+            for (table, from) in [
+                (
+                    "intents",
+                    "SELECT i.id FROM acceptance_results r JOIN intents i ON i.acceptance_id = r.acceptance_id \
+                     WHERE i.wiki_id = ?1 AND r.outcome = 'sealed'",
+                ),
+                (
+                    "system_acts",
+                    "SELECT i.id FROM system_act_ends r JOIN system_acts i ON i.id = r.act_id \
+                     WHERE i.wiki_id = ?1 AND r.outcome = 'sealed'",
+                ),
+            ] {
+                if !has(conn, table)? {
+                    continue;
+                }
+                let mut statement = conn.prepare(from).map_err(backend)?;
+                let ids = statement
+                    .query_map(params![wiki.as_str()], |r| r.get::<_, String>(0))
+                    .map_err(backend)?;
+                for id in ids {
+                    sealed.insert((table, id.map_err(backend)?));
+                }
+            }
             for (table, column) in TEXT_COLUMNS.iter().chain(CONTENT_COLUMNS) {
                 if !has(conn, table)? {
                     continue;
@@ -1526,10 +1578,15 @@ impl RemovalStore for SqliteStore {
                 for row in rows {
                     let (key, text, proposal) = row.map_err(backend)?;
                     let Some(text) = text else { continue };
+                    let replaced = *column == "message"
+                        && key
+                            .first()
+                            .is_some_and(|id| sealed.contains(&(*table, id.clone())));
                     cells.push(TextCell {
                         table,
                         column,
                         key,
+                        replaced,
                         proposal,
                         texts: cell_texts(table, column, text.clone()),
                         raw: text,

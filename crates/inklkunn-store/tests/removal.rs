@@ -3169,3 +3169,79 @@ fn a_message_copy_redacted_whole_still_ends_as_the_rebuilt_message_with_its_dige
         assert_eq!(digest, inklkunn_store::message_digest(&message), "{sql}");
     }
 }
+
+/// **A JSON redaction that says what the cell says is refused** (RM-K2): the guard compares what the column holds, not its text, so a
+/// value written with its keys in another order (or other spaces) and the same strings changes nothing and is refused; a change of one
+/// string goes through.
+#[test]
+fn a_json_redaction_that_changes_no_string_is_refused_whatever_the_order_of_its_keys() {
+    let world = World::new("rm-json-same");
+    world.record("act-1");
+    let conn = world.raw_planting();
+    // Overlaps are append-only: a row of its own, with the texts as an object-shaped JSON.
+    conn.execute(
+        "INSERT INTO proposal_overlaps (proposal_id, revision, tip_block, texts, created_at) \
+         SELECT proposal_id, revision, tip_block, ?2, 1 FROM proposal_overlaps \
+         WHERE proposal_id IN (SELECT id FROM proposals WHERE wiki_id = ?1) LIMIT 1",
+        [
+            world.wiki.as_str(),
+            r#"[{"page":"pages/Two.md","place":"page","base":null,"theirs":"their words","ours":"our words"}]"#,
+        ],
+    )
+    .unwrap();
+    let seq: String = conn
+        .query_row(
+            "SELECT CAST(MAX(seq) AS TEXT) FROM proposal_overlaps",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let before = rows(&conn);
+    for same in [
+        r#"[{"ours":"our words","theirs":"their words","base":null,"place":"page","page":"pages/Two.md"}]"#,
+        r#"[ { "page" : "pages/Two.md", "place" : "page", "base" : null, "theirs" : "their words", "ours" : "our words" } ]"#,
+    ] {
+        let mut rewrite = world.rewrite_of("act-1");
+        rewrite.redactions = vec![Redaction {
+            table: "proposal_overlaps",
+            column: "texts",
+            key: vec![seq.clone()],
+            value: same.to_owned(),
+        }];
+        let refused = world.store.rewrite_for_removal(&rewrite).unwrap_err();
+        assert!(refused.to_string().contains("already has"), "{refused}");
+        assert_eq!(rows(&conn), before, "nothing was kept: {same}");
+    }
+    // One string changed: it goes through.
+    let mut rewrite = world.rewrite_of("act-1");
+    rewrite.redactions = vec![Redaction {
+        table: "proposal_overlaps",
+        column: "texts",
+        key: vec![seq],
+        value: r#"[{"ours":"our words","theirs":"\u2063removed\u2063","base":null,"place":"page","page":"pages/Two.md"}]"#.to_owned(),
+    }];
+    world.store.rewrite_for_removal(&rewrite).unwrap();
+}
+
+/// **The copies of a message the rewrite replaces are marked** (RM-K4): an intent's and a system act's message whose act sealed a block,
+/// and no other cell.
+#[test]
+fn the_cells_the_rewrite_replaces_with_the_rebuilt_message_are_the_copies_of_sealed_acts() {
+    use inklkunn_store::RemovalStore;
+    let world = World::new("rm-replaced");
+    let cells = world.store.text_cells(&world.wiki).unwrap();
+    for table in ["intents", "system_acts"] {
+        let copy = cells
+            .iter()
+            .find(|c| c.table == table && c.column == "message")
+            .unwrap_or_else(|| panic!("{table}: no message cell"));
+        assert!(copy.replaced, "{table}: {copy:?}");
+    }
+    assert!(
+        cells
+            .iter()
+            .filter(|c| !matches!(c.table, "intents" | "system_acts"))
+            .all(|c| !c.replaced),
+        "no other cell is replaced"
+    );
+}

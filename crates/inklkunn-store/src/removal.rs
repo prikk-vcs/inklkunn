@@ -153,6 +153,11 @@ pub struct TextCell {
     /// files' texts, a summary, an anchor's quote), so that a quotation mark or a line feed in a text is read as what the
     /// person wrote.
     pub texts: Vec<String>,
+    /// A copy of a message that the rewrite replaces with the message its block is rebuilt with, whatever the plan counts (RM-K4):
+    /// an intent's or a system act's `message` whose act sealed a block of the wiki. The store writes the rebuilt message over it, so
+    /// a removed line that this copy holds is the rebuilt message's to hold or not, and the plan lists it and does not count it as
+    /// redacted. `false` for every other cell.
+    pub replaced: bool,
 }
 
 /// A rebuild act as the store has it: the record, the furthest phase it reached and how it ended.

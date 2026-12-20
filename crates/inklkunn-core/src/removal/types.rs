@@ -204,6 +204,10 @@ pub struct CellHit {
     pub lines: Vec<u32>,
     /// The cell is one of an item an act hides, redacted whole for the part the act hid (RM-H1), not by line.
     pub whole: bool,
+    /// The cell is one of an item an act hides and **holds nothing of it already** (RM-K1): an earlier removal redacted it, or it
+    /// never had text (a revision that only deleted pages). It is listed as already removed, never counted as redacted, and the
+    /// run writes nothing to it (the store refuses a redaction that changes nothing).
+    pub already: bool,
 }
 
 /// One act of the plan.

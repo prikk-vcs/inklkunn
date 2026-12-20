@@ -243,6 +243,34 @@ pub fn can_rewrite(cell: &TextCell) -> bool {
     true
 }
 
+/// **Would redacting this cell whole change nothing?** (RM-K1) An act's own cell may already be as a removal leaves it: an earlier
+/// removal redacted it (a comment a page revision's removal redacted, and then hidden itself), or it never had a text to take out (a
+/// revision that only deleted or renamed pages). The plan lists such a cell as already removed and does not count it redacted, and
+/// the store, which refuses a redaction that changes nothing, is never asked for one.
+pub fn already_whole(cell: &TextCell) -> bool {
+    if matches!(cell.table, "proposal_drafts" | "proposal_revisions") {
+        return serde_json::from_str::<RevisionContent>(&cell.raw).is_ok_and(|content| {
+            content
+                .files
+                .iter()
+                .all(|f| f.text.as_deref().is_none_or(|t| t == REMOVED_TEXT))
+        });
+    }
+    if is_json(cell) {
+        let Some(whole) = rewrite_json(cell.table, cell.column, &cell.raw, &[], true) else {
+            return false;
+        };
+        return match (
+            serde_json::from_str::<serde_json::Value>(&cell.raw),
+            serde_json::from_str::<serde_json::Value>(&whole),
+        ) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        };
+    }
+    cell.raw == REMOVED_TEXT
+}
+
 /// Is the column one that holds JSON?
 fn is_json(cell: &TextCell) -> bool {
     matches!(

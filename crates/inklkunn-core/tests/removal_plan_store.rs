@@ -17,7 +17,7 @@ use inklkunn_store::{
     Account, AccountId, AccountStore, Base, ClaimCommentRecord, ClaimThreadStore, CommentId,
     CommentRecord, DisplayName, FileChange, GovernanceStore, HiddenItem, HiddenItemKind,
     HiddenParts, NewWiki, ProposalChange, ProposalId, ProposalOp, ProposalRecord, ProposalState,
-    ProposalStore, ProposalTransition, REMOVED_TEXT, ReasonCategory, RevisionContent,
+    ProposalStore, ProposalTransition, REMOVED_TEXT, ReasonCategory, Rename, RevisionContent,
     RevisionRecord, Slug, SqliteStore, TombstoneAct, TombstoneActId, TombstoneEvent,
     TombstoneEventId, WikiRecord, WikiStore,
 };
@@ -300,13 +300,18 @@ fn propose(r: &Rig, id: &str, summary: &str, text: &str, state: ProposalState) {
 }
 
 fn comment(r: &Rig, id: &str, proposal: &str, body: &str) -> CommentId {
+    comment_on(r, id, proposal, 1, body)
+}
+
+/// A comment on revision `revision` (the latest when it is made).
+fn comment_on(r: &Rig, id: &str, proposal: &str, revision: u32, body: &str) -> CommentId {
     let cid = CommentId::parse(id).unwrap();
     r.store
         .add_comment(
             &CommentRecord {
                 id: cid.clone(),
                 proposal: ProposalId::parse(proposal).unwrap(),
-                revision: 1,
+                revision,
                 author: AccountId::parse(ANN).unwrap(),
                 parent: None,
                 body: body.to_owned(),
@@ -1233,4 +1238,234 @@ fn a_comment_hidden_for_its_author_only_has_its_body_measured_like_any_other() {
         body.redacted && !body.whole,
         "measured against the removed page, not removed whole for the author's hide: {body:?}"
     );
+}
+
+// ---- RM-K1: an own cell that holds nothing of the item is already removed; RM-K3: a rename; RM-K4: a removed line in a message ----
+
+/// A closed proposal whose revisions are these (revision 1 first), each with a content of its own.
+fn revisions(r: &Rig, id: &str, contents: &[RevisionContent]) {
+    let mut rec = record(id, ANN, "revisions", ProposalState::Draft);
+    rec.wiki = r.wiki.id.clone();
+    r.store
+        .create_proposal(
+            &rec,
+            &contents[0],
+            &step(id, ProposalOp::Create, None, ProposalState::Draft),
+        )
+        .unwrap();
+    let held = ProposalState::HeldForReview;
+    let declined = ProposalState::Declined;
+    for (n, content) in contents.iter().enumerate() {
+        let from = if n == 0 {
+            ProposalState::Draft
+        } else {
+            declined
+        };
+        r.store
+            .change_proposal(&ProposalChange {
+                transition: step(id, ProposalOp::Submit, Some(from), held),
+                text: None,
+                revision: Some(RevisionRecord {
+                    proposal: ProposalId::parse(id).unwrap(),
+                    seq: u32::try_from(n + 1).unwrap(),
+                    content: content.clone(),
+                    created_at: 11,
+                }),
+                superseded_by: None,
+            })
+            .unwrap();
+        r.store
+            .change_proposal(&ProposalChange {
+                transition: step(id, ProposalOp::Decline, Some(held), declined),
+                text: None,
+                revision: None,
+                superseded_by: None,
+            })
+            .unwrap();
+    }
+}
+
+fn redactions_of(p: &Plan) -> usize {
+    p.inner.as_deref().map_or(0, |inner| {
+        let out = redact(inner, &p.cells, &[]);
+        out.redactions.len() + out.contents.len()
+    })
+}
+
+#[test]
+fn a_comment_an_earlier_removal_already_redacted_is_listed_as_already_removed_and_nothing_is_written_to_it()
+ {
+    let r = rig();
+    propose(
+        &r,
+        CLOSED,
+        "a closed one",
+        "Nothing.\n",
+        ProposalState::Declined,
+    );
+    let said = comment(
+        &r,
+        "019a0000-0000-7000-8000-0000000000c0",
+        CLOSED,
+        REMOVED_TEXT,
+    );
+    let act = hide(
+        &r,
+        item(HiddenItemKind::ProposalComment, &said.to_string(), None),
+        CONTENT,
+    );
+    let p = make(&r, &stand(), &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    assert!(p.is_runnable());
+    let hit = cell(&p, "proposal_comments", "body").expect("the body is listed");
+    assert!(hit.already && !hit.redacted, "{hit:?}");
+    assert_eq!(redactions_of(&p), 0, "the run writes nothing to it");
+    assert!(
+        words(&p).contains("Already removed: 1 cell(s)"),
+        "{}",
+        words(&p)
+    );
+}
+
+#[test]
+fn a_hidden_revision_that_only_deleted_pages_is_already_removed_and_nothing_is_written_to_it() {
+    let r = rig();
+    let mut deleted = content_of("unused");
+    deleted.files = vec![FileChange {
+        path: "pages/Two.md".to_owned(),
+        text: None,
+    }];
+    revisions(&r, HIDDEN, &[deleted]);
+    let act = hide(
+        &r,
+        item(HiddenItemKind::ProposalRevision, HIDDEN, Some("1")),
+        CONTENT,
+    );
+    let p = make(&r, &stand(), &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    let hit = cell(&p, "proposal_revisions", "content").expect("the revision is listed");
+    assert!(hit.already && !hit.redacted, "{hit:?}");
+    assert_eq!(redactions_of(&p), 0);
+    // A revision with a text is redacted, not already removed: the same act over a revision that wrote.
+    let r = rig();
+    revisions(&r, HIDDEN, &[content_of("A line in confidence.\n")]);
+    let act = hide(
+        &r,
+        item(HiddenItemKind::ProposalRevision, HIDDEN, Some("1")),
+        CONTENT,
+    );
+    let p = make(&r, &stand(), &[&act]);
+    let hit = cell(&p, "proposal_revisions", "content").expect("the revision is listed");
+    assert!(hit.redacted && !hit.already, "{hit:?}");
+    assert_eq!(redactions_of(&p), 1);
+}
+
+/// **RM-K3:** revision 2 renames the page revision 1 edited, and adds one line: only that line is removed, not what revision 1 added.
+#[test]
+fn a_hidden_revision_that_renames_a_page_the_one_before_edited_removes_only_its_own_line() {
+    let r = rig();
+    let base = "---\ntitle: Two\nid: p2\n---\n\nThe harbour opens at six.\n";
+    let first = format!("{base}A line the first revision added to Two.\n");
+    let second = format!("{first}A line only the renaming revision wrote, in confidence.\n");
+    let mut one = content_of(&first);
+    one.files[0].path = "pages/Two.md".to_owned();
+    let mut two = content_of(&second);
+    two.files[0].path = "pages/Three.md".to_owned();
+    two.renames = vec![Rename {
+        from: "pages/Two.md".to_owned(),
+        to: "pages/Three.md".to_owned(),
+    }];
+    revisions(&r, HIDDEN, &[one, two]);
+    comment_on(
+        &r,
+        "019a0000-0000-7000-8000-0000000000c1",
+        HIDDEN,
+        2,
+        "A line the first revision added to Two.",
+    );
+    comment_on(
+        &r,
+        "019a0000-0000-7000-8000-0000000000c2",
+        HIDDEN,
+        2,
+        "A line only the renaming revision wrote, in confidence.",
+    );
+    let act = hide(
+        &r,
+        item(HiddenItemKind::ProposalRevision, HIDDEN, Some("2")),
+        CONTENT,
+    );
+    let p = make(&r, &stand(), &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    let listed: Vec<_> = p
+        .cells
+        .iter()
+        .filter(|c| c.table == "proposal_comments" && c.column == "body")
+        .collect();
+    assert_eq!(
+        listed.len(),
+        1,
+        "only the comment that quotes the line revision 2 wrote: {listed:?}"
+    );
+    assert!(
+        !p.cells
+            .iter()
+            .any(|c| c.table == "proposal_revisions"
+                && c.key.get(1).map(String::as_str) == Some("1")),
+        "revision 1 is not removed text: {:?}",
+        p.cells
+    );
+}
+
+/// The removed paragraph's second line, as a change's own summary.
+const LINE_AS_SUMMARY: &str = "A second private line that is Kim's own.";
+
+/// **RM-K4:** a removed line that the change's own summary repeats stands in the message the rebuild seals, and is listed, never
+/// counted as redacted; the content is the only part hidden, so the summary is kept.
+#[test]
+fn a_removed_line_the_changes_own_summary_repeats_is_listed_in_the_message_and_not_redacted() {
+    let r = rig();
+    let stand = stand_with_summary();
+    let act = hide(&r, item(HiddenItemKind::PageRevision, B1, None), CONTENT);
+    let p = make(&r, &stand, &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    assert!(
+        p.strings.iter().any(|s| s.what == "line"
+            && matches!(&s.at, inklkunn_core::removal::types::StringPlace::Message(m) if m.block == B1)),
+        "{:?}",
+        p.strings
+    );
+    let said = words(&p);
+    assert!(
+        said.contains("a removed line of")
+            && said.contains("remove the summary too to take it out"),
+        "{said}"
+    );
+    // Hiding the summary too takes it out: the message no longer holds the line.
+    let r = rig();
+    let act = hide(&r, item(HiddenItemKind::PageRevision, B1, None), ALL);
+    let p = make(&r, &stand_with_summary(), &[&act]);
+    assert!(
+        !p.strings.iter().any(|s| s.what == "line"),
+        "the summary is removed with the content: {:?}",
+        p.strings
+    );
+}
+
+fn stand_with_summary() -> Stand {
+    let mut blocks = history();
+    blocks[1] = block(
+        B1,
+        2,
+        "a1",
+        &proposal(LINE_AS_SUMMARY, P1, (KIM, "Kim"), B0),
+        &[("add", "pages/Two.md")],
+    );
+    Stand::new(Default::default(), blocks)
+        .giving(B1, "pages/Two.md", SECRET)
+        .giving(
+            B3,
+            "pages/Two.md",
+            "---\ntitle: Two\nid: p2\n---\n\nThe harbour opens at six.\n",
+        )
 }

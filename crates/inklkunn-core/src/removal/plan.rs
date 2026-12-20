@@ -612,7 +612,8 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
         // **The message as the rebuild seals it again** is searched, the change's own included (RM-H14): what the rebuild takes out
         // (a removed summary, the author and the acceptance of the same account, a rollback's quote of the summary) is not there to
         // be found, and what it leaves is.
-        if !needles.is_empty() && messages.contains_key(&id) {
+        let has_lines = texts.iter().any(|t| matches!(t.what, Removed::Text(_)));
+        if (!needles.is_empty() || has_lines) && messages.contains_key(&id) {
             match super::build::rebuilt_message(&whole, &removal, &id, &removed_summaries) {
                 Ok(sealed) => {
                     let text = sealed.to_text();
@@ -621,6 +622,21 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
                             p.strings.push(StringHit {
                                 what,
                                 of: of.clone(),
+                                at: StringPlace::Message(here.clone()),
+                            });
+                        }
+                    }
+                    // **A removed line that stands in the message the rebuild seals** (RM-K4) is listed, never redacted: the summary
+                    // is the author's, and the rebuild keeps it unless it is removed too. The stored copies of the message are the
+                    // sealed message after the rewrite, so they are not counted redacted either.
+                    let probe = Probe::new(&text);
+                    for removed in &texts {
+                        if let Removed::Text(lines) = &removed.what
+                            && probe.compare(lines).is_any()
+                        {
+                            p.strings.push(StringHit {
+                                what: "line",
+                                of: removed.of.clone(),
                                 at: StringPlace::Message(here.clone()),
                             });
                         }
@@ -869,24 +885,23 @@ fn revision_lines(
         let mut out = Vec::new();
         for file in &content.files {
             let Some(text) = &file.text else { continue };
+            // The page this one was before the revision: under the name the revision renames it from (RM-K3), else under its own.
+            let from = content
+                .renames
+                .iter()
+                .find(|r| r.to == file.path)
+                .map_or(file.path.as_str(), |r| r.from.as_str());
             let earlier = previous
                 .as_ref()
-                .and_then(|r| r.files.iter().find(|f| f.path == file.path))
+                .and_then(|r| r.files.iter().find(|f| f.path == from))
                 .and_then(|f| f.text.clone());
             let parent = match earlier {
                 Some(t) => Some(t),
-                None => {
-                    let from = content
-                        .renames
-                        .iter()
-                        .find(|r| r.to == file.path)
-                        .map_or(file.path.as_str(), |r| r.from.as_str());
-                    match p.file(&content.base.block_id, from) {
-                        File::Bytes(old) => Some(String::from_utf8(old).map_err(|_| ())?),
-                        File::Missing => None,
-                        File::Unchecked => return Err(()),
-                    }
-                }
+                None => match p.file(&content.base.block_id, from) {
+                    File::Bytes(old) => Some(String::from_utf8(old).map_err(|_| ())?),
+                    File::Missing => None,
+                    File::Unchecked => return Err(()),
+                },
             };
             out.push((text.clone(), RemovedLines::added(text, parent.as_deref())));
         }
@@ -1011,8 +1026,11 @@ fn store_measure(
                 });
                 continue;
             }
+            // **A cell that holds nothing of the item already is not redacted again** (RM-K1): an earlier removal took it out, or it
+            // never had a text. The plan says so, and the run asks the store for nothing it would refuse.
+            let already = super::redact::already_whole(cell);
             facts.push(format!(
-                "own cell {table} {column} {} {}",
+                "own cell {table} {column} {} {} {already}",
                 key.join("/"),
                 digest_of(cell.texts.join("\u{1f}").as_bytes())
             ));
@@ -1022,9 +1040,10 @@ fn store_measure(
                     table: cell.table,
                     column: cell.column,
                     key: cell.key.clone(),
-                    redacted: true,
+                    redacted: !already,
                     lines: Vec::new(),
                     whole: true,
+                    already,
                 },
             );
         }
@@ -1043,7 +1062,9 @@ fn store_measure(
             let probe = Probe::new(text);
             for (of, r) in &removed {
                 let found = probe.compare(r);
-                if found.holds {
+                // A copy the rewrite replaces with the rebuilt message is not redacted for a line it holds (RM-K4): the message the
+                // rebuild seals is measured on its own, and listed there.
+                if found.holds && !cell.replaced {
                     holds = true;
                     if open_proposal {
                         refused.insert(of.block.clone());
@@ -1116,6 +1137,7 @@ fn store_measure(
                     redacted,
                     lines: lines.into_iter().collect(),
                     whole: false,
+                    already: false,
                 },
             );
         }

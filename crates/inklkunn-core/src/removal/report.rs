@@ -311,6 +311,15 @@ pub fn report(
                 format!("in the store, {table}.{column} row {}", key.join("/"))
             }
         };
+        if s.what == "line" {
+            // A removed line, not a summary or a name (RM-K4): it stands in a message the rebuild seals, and only its summary or
+            // trailer can take it out.
+            out.push(format!(
+                "    a removed line of {} stands {at}: remove the summary too to take it out",
+                place(&s.of)
+            ));
+            continue;
+        }
         out.push(format!(
             "    the removed {} of {} {at}",
             s.what,
@@ -324,11 +333,17 @@ pub fn report(
         ));
     }
     let redacted = plan.cells.iter().filter(|c| c.redacted).count();
+    let already = plan.cells.iter().filter(|c| c.already).count();
     out.push(format!(
         "  The store's free text that holds it: {} cell(s) the run redacts, {} listed only",
         redacted,
-        plan.cells.len() - redacted
+        plan.cells.len() - redacted - already
     ));
+    if already > 0 {
+        out.push(format!(
+            "  Already removed: {already} cell(s) of the items the acts hide hold nothing of them any more (an earlier removal took it out, or the item had no text); the run leaves them as they are"
+        ));
+    }
     out.push(String::new());
     // What the rebuild does.
     match &plan.rebuild {
