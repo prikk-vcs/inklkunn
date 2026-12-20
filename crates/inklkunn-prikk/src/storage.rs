@@ -851,7 +851,7 @@ pub const NEWER_PRIKK_END: &str = "): upgrade prikk before restoring or changing
 
 /// The words 0.69.0's advice adds for a marker it cannot read, with the prikk versions that print them (P69-1): after the anchor
 /// clause, `, or format <N> where the chain holds a record that moves a retired key's point earlier`. The advice of 0.59.0 to
-/// 0.68.0 is read by [`advice_naming_the_older_prikk`] and [`advice_naming_the_anchor`]. **Each wording is matched whole.**
+/// 0.68.0 is read by `advice_naming_the_older_prikk` and `advice_naming_the_anchor`. **Each wording is matched whole.**
 pub const FORMAT_11_ADVICE: [(&str, &str); 1] = [(
     " where the chain holds a record that moves a retired key's point earlier",
     "0.69.0",
