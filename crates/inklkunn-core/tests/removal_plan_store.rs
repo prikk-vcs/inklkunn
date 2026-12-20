@@ -1469,3 +1469,86 @@ fn stand_with_summary() -> Stand {
             "---\ntitle: Two\nid: p2\n---\n\nThe harbour opens at six.\n",
         )
 }
+
+/// A system act that sealed the block `block` (or failed), with `message` as the one it kept; its id.
+fn system_act(r: &Rig, message: &str, outcome: inklkunn_store::AcceptanceOutcome) -> String {
+    use inklkunn_store::{ActStore, SystemActEnd, SystemActId, SystemActKind, SystemActRecord};
+    let act = SystemActRecord {
+        id: SystemActId::new(),
+        wiki: r.wiki.id.clone(),
+        view: "heads/main".to_owned(),
+        kind: SystemActKind::System,
+        base_block: B0.to_owned(),
+        message: message.to_owned(),
+        message_digest: "b".repeat(64),
+        digest: "c".repeat(64),
+        bytes: 1,
+        created_at: 1_700_000_050,
+    };
+    r.store.begin_system_act(&act).unwrap();
+    r.store
+        .finish_system_act(&SystemActEnd {
+            act: act.id.clone(),
+            outcome,
+            at: 1_700_000_051,
+        })
+        .unwrap();
+    act.id.to_string()
+}
+
+/// **RM-L1:** the stored copy of a message whose act sealed a block is replaced with the rebuilt message, and the plan does not
+/// count it redacted for a removed line it holds (the rebuilt message is measured on its own and listed). The same words in a copy
+/// the rewrite does not replace (an act that failed, so sealed nothing) are an ordinary cell and are redacted.
+#[test]
+fn a_copy_of_a_sealed_acts_message_is_not_counted_redacted_for_a_removed_line_and_one_that_sealed_nothing_is()
+ {
+    use inklkunn_store::AcceptanceOutcome;
+    let r = rig();
+    // The removed text whole (more than half of its lines make a cell hold it), then the act's trailer.
+    let message = format!("{SECRET}\nKind: system\n");
+    let sealed = system_act(
+        &r,
+        &message,
+        AcceptanceOutcome::Sealed {
+            block_id: B1.to_owned(),
+            patch_id: "a1".to_owned(),
+        },
+    );
+    let failed = system_act(
+        &r,
+        &message,
+        AcceptanceOutcome::Failed {
+            word: "not-sealed".to_owned(),
+        },
+    );
+    let act = hide(&r, item(HiddenItemKind::PageRevision, B1, None), CONTENT);
+    let p = make(&r, &stand_with_summary(), &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    let cell = |id: &str| {
+        p.cells
+            .iter()
+            .find(|c| {
+                c.table == "system_acts"
+                    && c.column == "message"
+                    && c.key.first().map(String::as_str) == Some(id)
+            })
+            .unwrap_or_else(|| panic!("no cell for {id}: {:?}", p.cells))
+    };
+    assert!(
+        !cell(&sealed).redacted,
+        "a copy the rewrite replaces is not counted redacted: {:?}",
+        cell(&sealed)
+    );
+    assert!(
+        cell(&failed).redacted,
+        "a copy of an act that sealed nothing stays an ordinary cell: {:?}",
+        cell(&failed)
+    );
+    // The line stands in the message the rebuild seals, and that is listed.
+    assert!(
+        p.strings.iter().any(|s| s.what == "line"
+            && matches!(&s.at, inklkunn_core::removal::types::StringPlace::Message(m) if m.block == B1)),
+        "{:?}",
+        p.strings
+    );
+}
