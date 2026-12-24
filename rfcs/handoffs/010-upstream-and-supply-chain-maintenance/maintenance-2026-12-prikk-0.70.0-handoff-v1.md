@@ -85,8 +85,22 @@ The owner's slot of 2026-12-16 covers these runs.
   5. CI's shimmed command;
   6. mutations: the 0.70.0 form not read, and the two refs not compared.
 
+## prikk's reply of 2026-12-24, and why P70-1 stays as written
+
+prikk answered our letter the same day (`upstream/prikk/receive/2026-12-24-re-the-sentences-you-read.md`):
+- doctor's JSON carries this finding's way out as `repair.argv`, `["ref", "complete", "<ref>"]`. It has done so since
+  0.60.0; the architect measured it on 0.69.0 and 0.70.0.
+- From 0.71.0, each letter lists every changed sentence, and an unknown format gets its own refusal id.
+
+**inklkunn reads doctor's text, not its JSON** (`recover/text.rs`), and its floor is 0.54.0, which has no `repair`.
+Moving the whole reader to JSON is more than this release needs. So:
+- **P70-1 stays as written** for 0.7.0: the third form, read word for word.
+- **On the 0.8.0 list, with the floor move to 0.67.0 or later:**
+  - read doctor as JSON, and act on `repair.argv` rather than the words;
+  - read `unsupported-repository-format` where prikk gives it;
+  - drop the word forms that only older prikk prints.
+
 ## Not this handoff
 
-**prikk's next letter.** This is the **third release running** (0.68.0, 0.69.0 and 0.70.0) whose letter says nothing of
-a changed sentence that inklkunn reads word for word. The architect drafts one letter for the three, and the owner sends
-it (see the architect's review request of 2026-12-24).
+**prikk's letter.** The owner sent it on 2026-12-24 (`upstream/prikk/send/2026-12-24-0-68-0-to-0-70-0-sentences-we-read-changed.md`),
+and prikk answered the same day (above).
