@@ -63,7 +63,8 @@ Machine Resource Rules*, which every project on the machine keeps. On that machi
    shared target once gave a stale build its evidence (corrected 2026-11-29). Remove a target only for a stated
    reason, and remove a worktree's target with the worktree.
 4. **Locally, run what the change touches and what CI cannot run, and no more.**
-   - **Local evidence:** `cargo fmt --all --check`, and `clippy` and the tests of the changed crates.
+   - **Local evidence:** `cargo fmt --all --check`; `clippy`, the tests and `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`
+     of the changed crates (the rehearsal's gates stop on a broken doc link before the shimmed run: 2026-12-27).
    - **Also local, because CI does not run them:** the named mutations, the older-prikk passes (0.57.0, 0.58.0) for a
      change to prikk-facing code (`inklkunn-prikk`, the signer, recovery, the kill matrix), and the kill rehearsals.
    - **Never run the whole workspace suite locally** when a CI run gives it on the same commit. The architect pushes
