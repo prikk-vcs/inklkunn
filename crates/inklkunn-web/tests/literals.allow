@@ -117,6 +117,7 @@ exact :: request.rs :: cursor :: the name of the query parameter a list's next p
 exact :: request.rs :: cursor= :: a format of a machine-readable value (the address of the next page of a list): no sentence a reader sees
 # --- T5: a page's past (handoff 003): the history, change, difference and permalink handlers
 exact :: history.rs :: view :: the name of a query parameter, and a placeholder name of a catalog message
+exact :: history.rs :: moved :: the name of the query parameter that says which old id a request came from
 exact :: history.rs :: after :: the name of the query parameter that says where in a history to go on from
 exact :: history.rs :: a page's history :: what the operator's log line above was about (a log, not a page)
 exact :: history.rs :: a change :: what the operator's log line above was about (a log, not a page)
@@ -528,6 +529,8 @@ exact :: tombstone.rs :: part :: a placeholder name of a catalog message
 exact :: tombstone.rs :: category :: a placeholder name of a catalog message
 exact :: tombstone.rs :: role :: a placeholder name of a catalog message
 exact :: tombstone.rs :: date :: a placeholder name of a catalog message
+exact :: tombstone.rs :: hidden :: a placeholder name of a catalog message
+exact :: tombstone.rs :: removed :: a placeholder name of a catalog message
 exact :: form.rs :: no-store :: a cache directive: the answer that shows hidden content is never stored
 exact :: log.rs :: before :: the name of the query parameter that carries the entry the log continues after
 

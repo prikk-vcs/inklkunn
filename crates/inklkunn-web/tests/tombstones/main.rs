@@ -16,6 +16,7 @@ mod changes;
 mod gate;
 mod guards;
 mod later;
+mod moved;
 mod names;
 mod reader;
 mod removal;

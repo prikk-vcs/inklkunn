@@ -27,8 +27,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use inklkunn_store::{
-    AccountId, AccountStore, CommentRecord, InboxEvent, InboxEventId, InboxEventKind, InboxStore,
-    ProposalId, ProposalRecord, ProposalStore, RoleStore, WatchRecord, WatchTarget, WikiRecord,
+    AccountId, AccountStore, Author, CommentRecord, InboxEvent, InboxEventId, InboxEventKind,
+    InboxStore, ProposalId, ProposalRecord, ProposalStore, RoleStore, WatchRecord, WatchTarget,
+    WikiRecord,
 };
 
 use crate::authorize::{Action, Authorizer, Resource};
@@ -201,6 +202,19 @@ impl Notifier {
         taken
     }
 
+    /// Tell the author of a store item, if the link to an account stands (RFC 013: a cleared link is nobody).
+    fn tell_author(
+        &self,
+        wiki: &WikiRecord,
+        to: &Author,
+        kind: InboxEventKind,
+        proposal: &ProposalId,
+        actor: &AccountId,
+    ) -> bool {
+        to.account()
+            .is_some_and(|to| self.tell(wiki, to, kind, proposal, actor))
+    }
+
     /// Tell each of `to`, once; how many were told.
     fn tell_all(
         &self,
@@ -220,7 +234,7 @@ impl Notifier {
     /// A reviewer decided on the proposal: its proposer is told. A draft is nobody's but its author's.
     pub fn reviewed(&self, wiki: &WikiRecord, proposal: &ProposalRecord, reviewer: &AccountId) {
         if proposal.submitted_at.is_some() {
-            self.tell(
+            self.tell_author(
                 wiki,
                 &proposal.author,
                 InboxEventKind::Reviewed,
@@ -232,7 +246,7 @@ impl Notifier {
 
     /// An acceptor sent the proposal back for a revision: its proposer is told.
     pub fn needs_revision(&self, wiki: &WikiRecord, proposal: &ProposalRecord, by: &AccountId) {
-        self.tell(
+        self.tell_author(
             wiki,
             &proposal.author,
             InboxEventKind::NeedsRevision,
@@ -243,7 +257,7 @@ impl Notifier {
 
     /// An acceptor declined the proposal: its proposer is told.
     pub fn declined(&self, wiki: &WikiRecord, proposal: &ProposalRecord, by: &AccountId) {
-        self.tell(
+        self.tell_author(
             wiki,
             &proposal.author,
             InboxEventKind::Declined,
@@ -256,18 +270,15 @@ impl Notifier {
     /// actor**. A [`InboxEventKind::Declined`] event that names nobody is the typed mark of a decline by moderation: every
     /// other decline names the person who declined, and the inbox draws the one that does not as *declined by moderation*.
     pub fn declined_by_moderation(&self, wiki: &WikiRecord, proposal: &ProposalRecord) {
-        self.tell_as(
-            wiki,
-            &proposal.author,
-            InboxEventKind::Declined,
-            &proposal.id,
-            None,
-        );
+        let Some(proposer) = proposal.author.account() else {
+            return;
+        };
+        self.tell_as(wiki, proposer, InboxEventKind::Declined, &proposal.id, None);
     }
 
     /// The proposal was superseded by a later one: its proposer is told (unless they did it).
     pub fn superseded(&self, wiki: &WikiRecord, proposal: &ProposalRecord, by: &AccountId) {
-        self.tell(
+        self.tell_author(
             wiki,
             &proposal.author,
             InboxEventKind::Superseded,
@@ -285,7 +296,11 @@ impl Notifier {
             Err(_) => self.failed(),
         }
         match self.proposals.comments(&proposal.id, None) {
-            Ok(comments) => who.extend(comments.into_iter().map(|c| c.author)),
+            Ok(comments) => who.extend(
+                comments
+                    .into_iter()
+                    .filter_map(|c| c.author.account().cloned()),
+            ),
             Err(_) => self.failed(),
         }
         match self.roles.grants_in(&wiki.id) {
@@ -314,11 +329,18 @@ impl Notifier {
     /// it replies to is told of the reply, and each account the text mentions that may read the proposal is
     /// told of the mention. Each person is told once, by the first of those that applies to them.
     pub fn commented(&self, wiki: &WikiRecord, proposal: &ProposalRecord, comment: &CommentRecord) {
+        // A comment that is written now has an account for its author; a link a removal cleared is never written.
+        let Some(writer) = comment.author.account() else {
+            return;
+        };
         let mut told: BTreeSet<AccountId> = BTreeSet::new();
-        told.insert(comment.author.clone());
-        let mut tell_once = |to: &AccountId, kind| {
-            if told.insert(to.clone()) {
-                self.tell(wiki, to, kind, &proposal.id, &comment.author);
+        told.insert(writer.clone());
+        let mut tell_once = |to: &Author, kind| {
+            // **A cleared link is nobody to tell** (RFC 013): no event is written for an id no account has.
+            if let Some(to) = to.account()
+                && told.insert(to.clone())
+            {
+                self.tell(wiki, to, kind, &proposal.id, writer);
             }
         };
         if let Some(parent) = &comment.parent {
@@ -339,10 +361,13 @@ impl Notifier {
                 Ok(Some(account)) => {
                     // One actor cannot fill one person's inbox: past the cap the mention is dropped, and
                     // neither the writer nor the recipient is told (the comment itself stands).
-                    if self.mention_capped(&account.id, &comment.author) {
+                    if self.mention_capped(&account.id, writer) {
                         self.suppressed.fetch_add(1, Ordering::Relaxed);
                     } else {
-                        tell_once(&account.id, InboxEventKind::Mentioned);
+                        tell_once(
+                            &Author::Account(account.id.clone()),
+                            InboxEventKind::Mentioned,
+                        );
                     }
                 }
                 Ok(None) => {}
@@ -355,7 +380,7 @@ impl Notifier {
 
     /// The proposal was accepted and sealed into the history: its proposer is told.
     pub fn accepted(&self, wiki: &WikiRecord, proposal: &ProposalRecord, acceptor: &AccountId) {
-        self.tell(
+        self.tell_author(
             wiki,
             &proposal.author,
             InboxEventKind::Accepted,

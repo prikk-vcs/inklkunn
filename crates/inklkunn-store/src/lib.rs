@@ -96,17 +96,17 @@ pub use proposal::{
     RevisionFlags, RevisionRecord,
 };
 pub use record::{
-    AcceptanceId, AccountId, AppealId, Attempt, Checkpoint, CommentId, DecisionId, DisplayName,
-    DisplayNameError, GrantDecisionId, InboxEventId, IntentId, InvitationId, NewWiki, NewWikiError,
-    NotRun, PrikkVersion, ProposalId, ProtectionEventId, RecoveryActId, RestrictionEventId, Slug,
-    SlugError, SystemActId, TokenId, TombstoneActId, TombstoneEventId, Verification,
-    VerificationState, ViewActId, Visibility, WikiId, WikiRecord, former_member_tag,
+    AcceptanceId, AccountId, AppealId, Attempt, Author, Checkpoint, CommentId, DecisionId,
+    DisplayName, DisplayNameError, GrantDecisionId, InboxEventId, IntentId, InvitationId, NewWiki,
+    NewWikiError, NotRun, PrikkVersion, ProposalId, ProtectionEventId, RecoveryActId,
+    RestrictionEventId, Slug, SlugError, SystemActId, TokenId, TombstoneActId, TombstoneEventId,
+    Verification, VerificationState, ViewActId, Visibility, WikiId, WikiRecord, former_member_tag,
     is_former_member_form,
 };
 pub use removal::{
-    AccountDeletion, CellWas, CleanUp, ContentRedaction, REMOVED_TEXT, RebuildAct, RebuildBlock,
-    RebuildEnd, RebuildEntry, RebuildState, Redaction, RemovalStore, Rewrite, TextCell,
-    message_digest, with_new_bases,
+    AUTHOR_TABLES, AccountDeletion, AuthorUnlink, CellWas, CleanUp, ContentRedaction, MovedBlock,
+    REMOVED_TEXT, RebuildAct, RebuildBlock, RebuildEnd, RebuildEntry, RebuildState, Redaction,
+    RemovalStore, Rewrite, TextCell, message_digest, with_new_bases,
 };
 pub use review::{ClaimHow, ClaimOutcome, ClaimReview};
 pub use root::RootLayout;

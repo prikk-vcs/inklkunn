@@ -171,6 +171,15 @@ pub struct RebuildEntry {
     pub end: Option<(RebuildEnd, i64)>,
 }
 
+/// Where a block of a wiki went when a removal rebuilt its history (RFC 013 D-8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovedBlock {
+    /// The block's id now: always one step, whatever the number of removals since.
+    pub new_block: String,
+    /// When the removal that first moved the old id did it (that removal's phase 3, Unix seconds).
+    pub at: i64,
+}
+
 /// What a reader of a wiki asks of its removals.
 pub trait RemovalStore: Send + Sync {
     /// Every cell of the wiki that holds free text ([`TEXT_COLUMNS`] and [`CONTENT_COLUMNS`]), with the strings in it. A store
@@ -191,6 +200,14 @@ pub trait RemovalStore: Send + Sync {
     fn unsealed_acceptances(&self, wiki: &WikiId) -> Result<Vec<(String, String, u32)>> {
         let _ = wiki;
         Ok(Vec::new())
+    }
+
+    /// Where the block that had the id `old` in `wiki` is now, when a removal gave it a new one (RFC 013 D-8): the one step the map keeps,
+    /// whatever the number of removals since, with the time of the removal that first moved it. `None` for an id no removal moved, and for
+    /// a store that never had a removal.
+    fn moved_to(&self, wiki: &WikiId, old: &str) -> Result<Option<MovedBlock>> {
+        let _ = (wiki, old);
+        Ok(None)
     }
 
     /// The hiding acts a removal removed from `wiki`, each with the time of that removal's rewrite (its phase 3) (RFC 013 D-8): what a
@@ -321,6 +338,19 @@ pub struct CellWas {
     pub digest: String,
 }
 
+/// The tables whose `author` column is the link to an account that a removal can clear (RFC 013 D-1, D-8): the column is nullable in version 20,
+/// and `NULL` reads as [`AccountId::removed`].
+pub const AUTHOR_TABLES: &[&str] = &["claim_comments", "proposal_comments", "proposals"];
+
+/// One author link a removal clears: the row of a store item whose author the act hid (a comment's id, a claim comment's id, a proposal's id).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthorUnlink {
+    /// The table, one of [`AUTHOR_TABLES`].
+    pub table: &'static str,
+    /// The row's id.
+    pub id: String,
+}
+
 /// Everything the one rewrite of a removal does, computed by the run before the transaction begins.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rewrite {
@@ -339,6 +369,9 @@ pub struct Rewrite {
     pub redactions: Vec<Redaction>,
     /// The drafts and revisions to redact.
     pub contents: Vec<ContentRedaction>,
+    /// **The author links to clear**: the rows of the store items whose acts hid the author (RFC 013 D-1). Each must have a link, and a
+    /// proposal must be closed: an open proposal's author is whose proposal it is.
+    pub unlinks: Vec<AuthorUnlink>,
     /// **What the plan read, checked in the transaction** (RM-H9): every cell the rewrite redacts, with its digest as the plan read it,
     /// and the acts the removal removes, each of which must still have a hide in force. Checked with SQL alone: the transaction holds
     /// the store's write lock, and **no call to prikk is made while it does**. The plan is made again, with prikk, before the

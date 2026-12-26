@@ -300,3 +300,30 @@ fn a_name_with_a_bidirectional_embedding_is_refused_when_chosen_and_still_read()
     // Marks that do not reorder are names (a left-to-right mark in a name in Hebrew, say).
     assert!(DisplayName::new("שלום\u{200e}").is_ok());
 }
+
+#[test]
+fn a_cleared_author_link_is_nobodys_whoever_asks() {
+    // RFC 013 D-1, D-8: no account wrote it, and the signed-out viewer is not its author either (`None` is not `Removed`).
+    let someone = AccountId::new();
+    let account = Author::Account(someone.clone());
+    assert!(account.is(&someone));
+    assert!(!account.is(&AccountId::new()));
+    assert!(account.is_viewer(Some(&someone)));
+    assert!(!account.is_viewer(None));
+    assert_eq!(account.account(), Some(&someone));
+    assert_eq!(account.stored(), Some(someone.as_str()));
+
+    let removed = Author::Removed;
+    assert!(!removed.is(&someone));
+    assert!(!removed.is_viewer(Some(&someone)));
+    assert!(!removed.is_viewer(None));
+    assert_eq!(removed.account(), None);
+    assert_eq!(removed.stored(), None);
+    // The column: `NULL` is the cleared link, an id is an account, and text that is no id is neither.
+    assert_eq!(Author::from_stored(None), Some(Author::Removed));
+    assert_eq!(
+        Author::from_stored(Some(someone.as_str())),
+        Some(Author::Account(someone))
+    );
+    assert_eq!(Author::from_stored(Some("not an id")), None);
+}

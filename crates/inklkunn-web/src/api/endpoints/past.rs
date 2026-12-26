@@ -19,6 +19,8 @@ use crate::api::request::{from_api, from_read, hex_id, serve};
 use crate::api::shape;
 use crate::pages::PageState;
 use crate::present::WikiLinks;
+use crate::services::Services;
+use inklkunn_store::WikiRecord;
 
 pub(super) async fn history(
     State(state): State<PageState>,
@@ -90,7 +92,9 @@ pub(super) async fn revision(
                 .map_err(|e| from_read(services, wiki, e))?
             {
                 ChangeOutcome::Found(detail) => detail,
-                ChangeOutcome::NoSuchChange => return Err(Problem::new(Code::ChangeNotFound)),
+                ChangeOutcome::NoSuchChange => {
+                    return Err(moved_or_not_found(ctx, wiki, services, &view, &id));
+                }
             };
             // The page as it stood after the change, when a title was given: the permalink of that version.
             let page = match params.text("title") {
@@ -119,7 +123,7 @@ pub(super) async fn revision(
                             return Err(ambiguous(&candidates));
                         }
                         AtOutcome::NoSuchChange => {
-                            return Err(Problem::new(Code::ChangeNotFound));
+                            return Err(moved_or_not_found(ctx, wiki, services, &view, &id));
                         }
                     }
                 }
@@ -144,6 +148,97 @@ pub(super) async fn revision(
         },
     )
     .await
+}
+
+/// **An id from before a permanent removal rebuilt the history** (RFC 013 D-8) is `moved` (`308`, `Location` the same endpoint with the
+/// new id, and the new id and when it moved as members); any other id that is not a change is `change-not-found`, whatever the reason.
+fn moved_or_not_found(
+    ctx: &crate::api::request::Ctx,
+    wiki: &WikiRecord,
+    services: &Services,
+    view: &super::View,
+    old: &str,
+) -> Problem {
+    let moved = match services.read.moved_block(wiki, old) {
+        Ok(Some(moved)) => moved,
+        Ok(None) => return Problem::new(Code::ChangeNotFound),
+        Err(e) => return from_read(services, wiki, e),
+    };
+    let mut location = format!(
+        "/{}/-/api/v1/revisions/{}",
+        wiki.slug.as_str(),
+        moved.new_block
+    );
+    let mut query = Vec::new();
+    if let Some(name) = &view.name {
+        query.push(format!("view={name}"));
+    }
+    if let Some(query_string) = &ctx.query {
+        // A `title` the request gave stays: the page as it stood at the same change.
+        for pair in query_string.split('&') {
+            if pair.starts_with("title=") {
+                query.push(pair.to_owned());
+            }
+        }
+    }
+    if !query.is_empty() {
+        location.push('?');
+        location.push_str(&query.join("&"));
+    }
+    Problem::new(Code::Moved)
+        .located(location)
+        .named("id", moved.new_block)
+        .member("moved_at", json!(moved.at))
+}
+
+/// The same for a diff: either end may be an id a removal moved (RFC 013 D-8); `Location` is the diff with the new ids.
+fn diff_moved_or_not_found(
+    services: &Services,
+    wiki: &WikiRecord,
+    view: &super::View,
+    params: &crate::api::request::Params,
+    path: &str,
+) -> Problem {
+    let moved = |name: &str| -> Result<Option<inklkunn_store::MovedBlock>, Problem> {
+        match params.text(name) {
+            None => Ok(None),
+            Some(id) => services
+                .read
+                .moved_block(wiki, id)
+                .map_err(|e| from_read(services, wiki, e)),
+        }
+    };
+    let (from, to) = match (moved("from"), moved("to")) {
+        (Ok(from), Ok(to)) => (from, to),
+        (Err(problem), _) | (_, Err(problem)) => return problem,
+    };
+    if from.is_none() && to.is_none() {
+        return Problem::new(Code::ChangeNotFound);
+    }
+    let mut query = vec![format!("path={}", crate::url::encode_title(path))];
+    if let Some(name) = &view.name {
+        query.push(format!("view={name}"));
+    }
+    let mut at = 0_i64;
+    for (name, new) in [("from", &from), ("to", &to)] {
+        let id = match new {
+            Some(moved) => {
+                at = at.max(moved.at);
+                Some(moved.new_block.clone())
+            }
+            None => params.text(name).map(str::to_owned),
+        };
+        if let Some(id) = id {
+            query.push(format!("{name}={id}"));
+        }
+    }
+    Problem::new(Code::Moved)
+        .located(format!(
+            "/{}/-/api/v1/diff?{}",
+            wiki.slug.as_str(),
+            query.join("&")
+        ))
+        .member("moved_at", json!(at))
 }
 
 pub(super) const fn status_code(status: DiffStatus) -> &'static str {
@@ -181,7 +276,11 @@ pub(super) async fn diff(State(state): State<PageState>, headers: HeaderMap, uri
                 .map_err(|e| from_api(services, wiki, e))?
             {
                 DiffOutcome::Found(diff) => diff,
-                DiffOutcome::NoSuchChange => return Err(Problem::new(Code::ChangeNotFound)),
+                DiffOutcome::NoSuchChange => {
+                    return Err(diff_moved_or_not_found(
+                        services, wiki, &view, params, title,
+                    ));
+                }
                 // A side that is hidden gives no difference: the member says which side, and why (never the lines).
                 DiffOutcome::Hidden(hidden) => {
                     let mut body = serde_json::Map::new();

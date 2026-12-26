@@ -403,7 +403,7 @@ pub(crate) const REVISION: Doc = Doc {
     tag: "history",
     summary: "Get one recorded change",
     description: concat!(
-        "One change of the view's history, by the `id` a history or a list of changes gave: what it did (`did`, at most 200 things, `omitted` counts the rest), what its message says about the people, and, when `title` is given, the page as it stood after the change (the permalink of the page's version; a title that had no page then is `page-not-found`). A change whose operations are too large to list says so (`too_large`). An id that is not a change of this view is `change-not-found`, whatever the reason.",
+        "One change of the view's history, by the `id` a history or a list of changes gave: what it did (`did`, at most 200 things, `omitted` counts the rest), what its message says about the people, and, when `title` is given, the page as it stood after the change (the permalink of the page's version; a title that had no page then is `page-not-found`). A change whose operations are too large to list says so (`too_large`). An id from before a permanent removal rebuilt the history is `moved` (`308`, `Location` the same address with the change's new id, `id` and `moved_at`); any other id that is not a change of this view is `change-not-found`, whatever the reason.",
         unchecked_text!()
     ),
     query: REVISION_PARAMS,
@@ -411,6 +411,7 @@ pub(crate) const REVISION: Doc = Doc {
     write: None,
     problems: &[
         Code::ChangeNotFound,
+        Code::Moved,
         Code::PageNotFound,
         Code::AmbiguousTitle,
         Code::PageUnreadable,
@@ -426,7 +427,7 @@ pub(crate) const DIFF: Doc = Doc {
     tag: "history",
     summary: "Compare one page between two points of the history",
     description: concat!(
-        "`path` is required and is the page's title: a diff is always for one page, and the API has no diff of a whole tree. The lines are the version control's own; `marked` segments are the wiki's word-level refinement of a removed line followed by an added one, and never change a character of a line. At most 4000 lines are returned (`truncated`). A page that is the same at both points is `unchanged`, one that exists at `to` only is `added`, at `from` only is `removed`.",
+        "`path` is required and is the page's title: a diff is always for one page, and the API has no diff of a whole tree. The lines are the version control's own; `marked` segments are the wiki's word-level refinement of a removed line followed by an added one, and never change a character of a line. At most 4000 lines are returned (`truncated`). An id from before a permanent removal rebuilt the history is `moved` (`308`, `Location` the same diff with the new ids). A page that is the same at both points is `unchanged`, one that exists at `to` only is `added`, at `from` only is `removed`.",
         unchecked_text!()
     ),
     query: DIFF_PARAMS,
@@ -435,6 +436,7 @@ pub(crate) const DIFF: Doc = Doc {
     problems: &[
         Code::DiffPathRequired,
         Code::ChangeNotFound,
+        Code::Moved,
         Code::AmbiguousTitle,
         Code::InvalidTitle,
         Code::InvalidParameter,

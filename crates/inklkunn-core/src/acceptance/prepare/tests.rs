@@ -433,7 +433,7 @@ fn comment(page: &str, block_id: Option<&str>, quote: Option<&str>, ordinal: u32
         id: CommentId::new(),
         proposal: inklkunn_store::ProposalId::new(),
         revision: 1,
-        author: inklkunn_store::AccountId::new(),
+        author: inklkunn_store::AccountId::new().into(),
         parent: None,
         body: "?".to_owned(),
         anchor: Some(Anchor {

@@ -142,7 +142,7 @@ impl ProposalService {
             id: CommentId::new(),
             wiki: wiki.id.clone(),
             claim: claim.as_str().to_owned(),
-            author: who.clone(),
+            author: who.clone().into(),
             parent: new.parent,
             body: body.to_owned(),
             created_at: (self.clock)(),

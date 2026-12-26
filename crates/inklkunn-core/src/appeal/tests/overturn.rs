@@ -1094,6 +1094,6 @@ fn a_hide_a_removal_removed_is_not_offered_not_filed_against_and_not_overturned(
         assert!(w.hidden(&comment));
         let marks = w.tombstones.proposal_comment(&w.wiki.id, &comment).unwrap();
         assert_eq!(marks.marks().len(), 1);
-        assert_eq!(marks.marks()[0].removed, Some(T0 + 5));
+        assert_eq!(marks.marks().first().map(|m| m.removed), Some(Some(T0 + 5)));
     }
 }

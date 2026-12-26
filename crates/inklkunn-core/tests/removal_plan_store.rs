@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use inklkunn_core::message::{Actor, BlockId, Message, Summary, SystemLabel};
 use inklkunn_core::removal::redact::redact;
-use inklkunn_core::removal::{Plan, PlanInputs, Refusal, plan, report};
+use inklkunn_core::removal::{AuthorLink, Plan, PlanInputs, Refusal, plan, report};
 use inklkunn_prikk::Storage;
 use inklkunn_prikk::storage::{Change, HistoryBlock};
 use inklkunn_store::access::Role;
@@ -231,7 +231,7 @@ fn record(id: &str, author: &str, summary: &str, state: ProposalState) -> Propos
         wiki: inklkunn_store::WikiId::new(),
         view: "heads/main".to_owned(),
         state,
-        author: AccountId::parse(author).unwrap(),
+        author: AccountId::parse(author).unwrap().into(),
         summary: summary.to_owned(),
         sources: Vec::new(),
         superseded_by: None,
@@ -312,7 +312,7 @@ fn comment_on(r: &Rig, id: &str, proposal: &str, revision: u32, body: &str) -> C
                 id: cid.clone(),
                 proposal: ProposalId::parse(proposal).unwrap(),
                 revision,
-                author: AccountId::parse(ANN).unwrap(),
+                author: AccountId::parse(ANN).unwrap().into(),
                 parent: None,
                 body: body.to_owned(),
                 anchor: None,
@@ -423,7 +423,7 @@ fn the_cells_of_the_items_an_act_hides_are_redacted_whole_for_each_part_it_hid()
             id: CommentId::parse("019a0000-0000-7000-8000-0000000000c4").unwrap(),
             wiki: r.wiki.id.clone(),
             claim: "019a0000-0000-7000-8000-000000000c01".to_owned(),
-            author: AccountId::parse(ANN).unwrap(),
+            author: AccountId::parse(ANN).unwrap().into(),
             parent: None,
             body: "A claim comment that is hidden.".to_owned(),
             created_at: 1_700_000_000,
@@ -691,7 +691,7 @@ fn anchored(r: &Rig, id: &str, proposal: &str, body: &str, quote: (&str, &str, &
                 id: cid.clone(),
                 proposal: ProposalId::parse(proposal).unwrap(),
                 revision: 1,
-                author: AccountId::parse(ANN).unwrap(),
+                author: AccountId::parse(ANN).unwrap().into(),
                 parent: None,
                 body: body.to_owned(),
                 anchor: Some(inklkunn_store::Anchor {
@@ -1551,4 +1551,66 @@ fn a_copy_of_a_sealed_acts_message_is_not_counted_redacted_for_a_removed_line_an
         "{:?}",
         p.strings
     );
+}
+
+/// RFC 013 D-1: a proposal still open keeps its author link, and the plan says so. Once it has closed, a second plan of **the same act**
+/// is accepted (it is not refused as already removed) and clears the link; the report of the first says what to do.
+#[test]
+fn an_act_that_hid_the_author_of_an_open_proposal_is_planned_again_once_it_has_closed_and_then_clears_the_link()
+ {
+    let r = rig();
+    propose(
+        &r,
+        HIDDEN,
+        "a proposal still open",
+        "A revision that says what no page does.\n",
+        ProposalState::HeldForReview,
+    );
+    const AUTHOR: HiddenParts = HiddenParts {
+        content: false,
+        summary: false,
+        author: true,
+    };
+    let act = hide(
+        &r,
+        item(HiddenItemKind::ProposalRevision, HIDDEN, Some("1")),
+        AUTHOR,
+    );
+    let open = make(&r, &stand(), &[&act]);
+    assert!(open.refusals.is_empty(), "{:?}", open.refusals);
+    assert_eq!(
+        open.acts.iter().map(|a| a.author_link).collect::<Vec<_>>(),
+        [AuthorLink::KeptOpen]
+    );
+    let said = words(&open);
+    assert!(
+        said.contains("kept, because the proposal is open")
+            && said.contains("close it and plan again"),
+        "{said}"
+    );
+    // The proposal closes (declined). The same act, planned again: accepted, and the link is the thing it clears.
+    r.store
+        .change_proposal(&ProposalChange {
+            transition: step(
+                HIDDEN,
+                ProposalOp::Decline,
+                Some(ProposalState::HeldForReview),
+                ProposalState::Declined,
+            ),
+            text: None,
+            revision: None,
+            superseded_by: None,
+        })
+        .unwrap();
+    let closed = make(&r, &stand(), &[&act]);
+    assert!(closed.refusals.is_empty(), "{:?}", closed.refusals);
+    assert_eq!(
+        closed
+            .acts
+            .iter()
+            .map(|a| a.author_link)
+            .collect::<Vec<_>>(),
+        [AuthorLink::Cleared]
+    );
+    assert_ne!(open.facts, closed.facts, "a different plan");
 }

@@ -533,6 +533,10 @@ pub const CATALOG: &[Entry] = &[
         "This change is too large to list what it did.",
     ),
     msg(
+        "change.moved",
+        "The address you used has changed: the history was rebuilt on {date}, and the same change has a new id. This is the change you asked for; use this address from now on.",
+    ),
+    msg(
         "change.no_effect",
         "This change has no effect since the history was rebuilt on {date}.",
     ),
@@ -945,6 +949,16 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "problem.change_not_found.hint",
         "Take the id of a change from the history of a page or from the recent changes.",
+    ),
+    // the API's problem for an id from before a permanent removal rebuilt the history (RFC 013 D-8)
+    msg("problem.moved.title", "Change has a new id"),
+    msg(
+        "problem.moved.detail",
+        "The history of this wiki was rebuilt by a permanent removal, and the change with this id has the id given as `id` now.",
+    ),
+    msg(
+        "problem.moved.hint",
+        "Go to the address in `Location` (a client that follows redirects does) and keep the new id instead of the old one.",
     ),
     // the write API's problems (handoff 004 T7)
     msg("problem.authentication_required.title", "Sign-in needed"),

@@ -8,9 +8,9 @@ mod support;
 
 use inklkunn_store::sqlite::{MIGRATIONS, REMOVAL_VERSION, SCHEMA_VERSION};
 use inklkunn_store::{
-    AccountStore, Anchor, CommentId, CommentRecord, DecisionId, DecisionKind, DecisionRecord,
-    MemoryStore, ProposalChange, ProposalFilter, ProposalId, ProposalOp, ProposalState,
-    ProposalStore, Quote, SqliteStore, StoreError, WikiStore,
+    AccountId, AccountStore, Anchor, CommentId, CommentRecord, DecisionId, DecisionKind,
+    DecisionRecord, MemoryStore, ProposalChange, ProposalFilter, ProposalId, ProposalOp,
+    ProposalState, ProposalStore, Quote, SqliteStore, StoreError, WikiStore,
 };
 use support::{account, content, mv, nth, open_draft, revision, step, submit, temp, wiki};
 
@@ -35,7 +35,7 @@ fn comment(p: &ProposalId, rev: u32, who: &inklkunn_store::AccountId, at: i64) -
         id: CommentId::new(),
         proposal: p.clone(),
         revision: rev,
-        author: who.clone(),
+        author: who.clone().into(),
         parent: None,
         body: "Why this word?".to_owned(),
         anchor: None,
@@ -939,4 +939,32 @@ fn the_proposal_tables_refer_to_wikis_and_accounts_that_exist() {
     ] {
         assert!(conn.execute(&sql, []).is_err(), "{sql}");
     }
+}
+
+/// RFC 013 D-1: a proposal whose author link a removal cleared is nobody's. It is not found by an author filter, not counted for any
+/// account, and its working copy is no one's (a signed-out viewer is not its author).
+#[test]
+fn a_proposal_whose_author_link_was_cleared_belongs_to_nobody() {
+    let store = MemoryStore::new();
+    let w = wiki(&store, "cleared");
+    let (author, stranger) = (account(&store), account(&store));
+    let p = open_draft(&store, &w.id, &author, 100);
+    store.clear_proposal_author(&p.id);
+    let filter = |who: Option<&AccountId>| ProposalFilter {
+        author: who.cloned(),
+        ..ProposalFilter::default()
+    };
+    // Whoever is asked, the cleared proposal is not theirs.
+    for who in [&author, &stranger] {
+        assert!(
+            store
+                .proposals(&w.id, &filter(Some(who)), Some(who))
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(store.open_count(&w.id, who).unwrap(), 0);
+    }
+    // An unsent proposal is its author's alone: with no author it is seen by no one, the signed-out included.
+    assert_eq!(store.proposal(&p.id, None).unwrap(), None);
+    assert_eq!(store.proposal(&p.id, Some(&author)).unwrap(), None);
 }

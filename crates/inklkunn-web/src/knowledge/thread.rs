@@ -26,7 +26,7 @@ use axum::response::Response;
 use inklkunn_core::Principal;
 use inklkunn_core::knowledge::ClaimId;
 use inklkunn_core::proposal::{NewClaimComment, ProposalError};
-use inklkunn_store::{AccountId, ClaimCommentRow, ClaimThreadPage, CommentId, WikiRecord};
+use inklkunn_store::{ClaimCommentRow, ClaimThreadPage, CommentId, WikiRecord};
 
 use super::paths;
 use crate::catalog::{Key, Rich, T};
@@ -196,7 +196,10 @@ pub(crate) fn read(
         });
     let mut names: HashMap<String, Option<String>> = HashMap::new();
     for row in page.iter().flat_map(|p| p.rows.iter()) {
-        let author: &AccountId = &row.comment.author;
+        // A cleared link names nobody: no name is asked for.
+        let Some(author) = row.comment.author.account() else {
+            continue;
+        };
         names.entry(author.to_string()).or_insert_with(|| {
             match services.accounts.account(author) {
                 Ok(Some(account)) => Some(account.display_name.as_str().to_owned()),
@@ -262,7 +265,12 @@ pub(crate) fn section(
     };
     let slug = wiki.slug.as_str();
     let after = read.after.as_ref().map(CommentId::as_str);
-    let name = |row: &ClaimCommentRow| match read.names.get(row.comment.author.as_str()) {
+    let name = |row: &ClaimCommentRow| match row
+        .comment
+        .author
+        .account()
+        .and_then(|a| read.names.get(a.as_str()))
+    {
         Some(Some(name)) => name.clone(),
         _ => t.get(Key::PersonUnknown),
     };

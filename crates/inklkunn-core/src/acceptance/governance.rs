@@ -182,7 +182,7 @@ impl ProposalAcceptor {
                 return Err(AcceptFailure::ApprovalsMissing { needed, have });
             }
         }
-        if proposal.author == *acceptor && !hatch {
+        if proposal.author.is(acceptor) && !hatch {
             let maintainers = self
                 .parts
                 .roles
@@ -223,7 +223,7 @@ impl ProposalAcceptor {
             .filter(|d| {
                 d.kind == DecisionKind::Approve
                     && d.revision == latest
-                    && d.reviewer != proposal.author
+                    && !proposal.author.is(&d.reviewer)
             })
             .map(|d| d.reviewer)
             .collect();

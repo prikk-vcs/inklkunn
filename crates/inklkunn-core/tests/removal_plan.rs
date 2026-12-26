@@ -733,7 +733,7 @@ fn a_comment_of_the_store_that_holds_the_removed_text_is_redacted_and_an_open_pr
             id: CommentId::parse("019a0000-0000-7000-8000-0000000000c1").unwrap(),
             wiki: r.wiki.id.clone(),
             claim: "019a0000-0000-7000-8000-000000000c01".to_owned(),
-            author: AccountId::parse(ANN).unwrap(),
+            author: AccountId::parse(ANN).unwrap().into(),
             parent: None,
             body: SECRET.to_owned(),
             created_at: 1_700_000_000,

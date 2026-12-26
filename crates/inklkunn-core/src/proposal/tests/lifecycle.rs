@@ -24,7 +24,7 @@ fn a_proposal_is_drafted_submitted_reviewed_revised_and_sent_back() {
             .unwrap();
         assert_eq!(p.state, ProposalState::Draft);
         assert_eq!(p.view, "heads/main");
-        assert_eq!(p.author, author.id);
+        assert!(p.author.is(&author.id));
         assert_eq!(p.submitted_at, None);
         assert_eq!(p.created_at, T0);
 

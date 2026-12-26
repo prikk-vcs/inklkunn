@@ -231,7 +231,7 @@ fn say(
         id: CommentId::new(),
         wiki: r.wiki.id.clone(),
         claim: claim.to_owned(),
-        author: author.clone(),
+        author: author.clone().into(),
         parent: parent.cloned(),
         body: body.to_owned(),
         created_at: at,
@@ -685,4 +685,29 @@ fn export_bundle(
         &KnowledgeRecords::default(),
         &mut HistoryInputs::new(&reads, &*r.store),
     )
+}
+
+/// RFC 013 D-1: a comment whose author link a removal cleared is exported as suppressed in its author, though no hide of its author is
+/// recorded: there is no account to name, and none is named. The text, the place and the reply chain stay.
+#[test]
+fn a_comment_whose_author_link_was_cleared_is_exported_with_no_author_and_keeps_its_place() {
+    let r = rig("cleared");
+    let (ann, ben) = (person(&r.store, "Ann"), person(&r.store, "Ben"));
+    let first = say(&r, C1, &ann, None, "A question.", 1_700_000_000);
+    let reply = say(&r, C1, &ben, Some(&first), "An answer.", 1_700_000_060);
+    r.store.clear_claim_comment_author(&first);
+    let records = knowledge_records(
+        &*r.store, &*r.store, &*r.store, &*r.store, &*r.store, &r.wiki.id,
+    )
+    .unwrap();
+    let thread = records.threads.first().unwrap();
+    assert_eq!(thread.comments.len(), 2);
+    let cleared = thread.comments.first().unwrap();
+    assert_eq!(cleared.id, first.to_string());
+    assert!(cleared.author.is_none(), "{:?}", cleared.author);
+    assert_eq!(cleared.body.as_deref(), Some("A question."));
+    let answer = thread.comments.get(1).unwrap();
+    assert_eq!(answer.parent.as_deref(), Some(first.to_string().as_str()));
+    assert_eq!(answer.id, reply.to_string());
+    assert_eq!(answer.author.as_ref().map(|a| a.name.as_str()), Some("Ben"));
 }

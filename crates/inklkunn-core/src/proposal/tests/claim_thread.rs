@@ -162,7 +162,7 @@ fn a_signed_in_person_comments_and_the_thread_is_read_oldest_first_in_pages() {
             .unwrap();
         // The text is trimmed; the record is the comment's own.
         assert_eq!(first.body, "Where was this measured?");
-        assert_eq!(first.author, e.author.id);
+        assert!(first.author.is(&e.author.id));
         assert_eq!(first.claim, claim_id(1).as_str());
         assert_eq!(first.wiki, e.wiki.id);
         set_now(T0 + 5);

@@ -137,6 +137,8 @@ impl Channel for Recorder {
 
 pub(super) struct World {
     pub(super) store: Arc<dyn Everything>,
+    /// The in-memory store, when that is the world's: for what a removal does to it.
+    pub(super) memory: Option<Arc<MemoryStore>>,
     pub(super) facts: Arc<Facts>,
     pub(super) wiki: WikiRecord,
     pub(super) service: ProposalService,
@@ -152,7 +154,10 @@ pub(super) struct World {
 
 impl World {
     pub(super) fn memory() -> World {
-        World::over(Arc::new(MemoryStore::new()), None)
+        let memory = Arc::new(MemoryStore::new());
+        let mut world = World::over(memory.clone(), None);
+        world.memory = Some(memory);
+        world
     }
 
     pub(super) fn sqlite() -> World {
@@ -214,6 +219,7 @@ impl World {
         };
         let mut world = World {
             store,
+            memory: None,
             facts,
             wiki,
             service,

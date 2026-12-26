@@ -99,3 +99,37 @@ fn the_addresses_of_a_pages_past_carry_the_view_and_the_place_and_escape_the_tit
         format!("/w/-/at/{b}/Guides/Setup")
     );
 }
+
+/// What an old address is led to (RFC 013 D-8, RM-T5): the new id in the address the page would have, the view kept in it, and the
+/// old id added after it. The HTTP redirect itself (a request with `?view=` to a `308`) is not tested here: the test world has no
+/// second view to ask in.
+#[test]
+fn the_address_an_old_id_is_led_to_keeps_the_view_and_adds_the_old_id_after_it() {
+    use crate::history::with_moved;
+    let new = "cd".repeat(32);
+    let old = "ab".repeat(32);
+    for (address, expected) in [
+        (
+            change_path("w", None, &new),
+            format!("/w/-/change/{new}?moved={old}"),
+        ),
+        (
+            change_path("w", Some("draft"), &new),
+            format!("/w/-/change/{new}?view=draft&moved={old}"),
+        ),
+        (
+            at_path("w", Some("draft"), &new, "Guides/Setup"),
+            format!("/w/-/at/{new}/Guides/Setup?view=draft&moved={old}"),
+        ),
+        (
+            at_path("w", None, &new, "Guides/Setup"),
+            format!("/w/-/at/{new}/Guides/Setup?moved={old}"),
+        ),
+        (
+            diff_path("w", Some("draft"), &new, &new, "a b"),
+            format!("/w/-/diff/{new}/{new}/a%20b?view=draft&moved={old}"),
+        ),
+    ] {
+        assert_eq!(with_moved(&address, &old), expected);
+    }
+}

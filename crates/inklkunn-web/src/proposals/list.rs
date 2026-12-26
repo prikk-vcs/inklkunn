@@ -75,7 +75,7 @@ pub(crate) fn named(ctx: &Ctx, t: T, p: &ProposalRecord) -> (String, String) {
     let author = if hidden.as_ref().is_none_or(|h| h.author.is_some()) {
         crate::tombstone::author_word(t)
     } else {
-        ctx.person(t, &p.author)
+        crate::tombstone::name_of_author(t, &p.author, |a| ctx.person(t, a))
     };
     (summary, author)
 }
@@ -135,7 +135,7 @@ pub(crate) async fn list(
         };
         let sections: Vec<Section> = [
             section("drafts", Key::ProposalsDrafts, &|p| {
-                p.state == ProposalState::Draft && mine == Some(&p.author)
+                p.state == ProposalState::Draft && p.author.is_viewer(mine)
             }),
             section("open", Key::ProposalsOpen, &|p| {
                 matches!(
@@ -235,7 +235,11 @@ fn flatten(
         .map(|c| CommentView {
             id: format!("d-{}", c.id),
             depth: usize::from(c.parent.is_some()),
-            author: crate::tombstone::author_of(t, || ctx.person(t, &c.author), marks.get(&c.id)),
+            author: crate::tombstone::author_of(
+                t,
+                || crate::tombstone::name_of_author(t, &c.author, |a| ctx.person(t, a)),
+                marks.get(&c.id),
+            ),
             meta: t
                 .msg(Key::CommentMeta)
                 .with("when", utc_minutes(c.created_at))

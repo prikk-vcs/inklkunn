@@ -547,7 +547,7 @@ fn comment(w: &World, n: u32, parent: Option<u32>, who: &inklkunn_store::Account
             id: comment_id(n),
             wiki: w.wiki.id.clone(),
             claim: super::common::claim_id(1).as_str().to_owned(),
-            author: who.clone(),
+            author: who.clone().into(),
             parent: parent.map(comment_id),
             body: body.to_owned(),
             created_at: 1_700_000_000 + i64::from(n),

@@ -158,7 +158,7 @@ pub fn compute_with_reviews(
     let reviews = |p: &ProposalRecord| -> Vec<&DecisionRecord> {
         decisions
             .iter()
-            .filter(|d| d.proposal == p.id && d.reviewer != p.author)
+            .filter(|d| d.proposal == p.id && !p.author.is(&d.reviewer))
             .collect()
     };
 
@@ -190,13 +190,14 @@ pub fn compute_with_reviews(
         (den > 0).then_some(Ratio { num, den })
     };
 
-    let proposers: BTreeSet<&AccountId> = cohort.iter().map(|p| &p.author).collect();
+    let proposers: BTreeSet<&AccountId> =
+        cohort.iter().filter_map(|p| p.author.account()).collect();
     let first_time = proposers
         .iter()
         .filter(|author| {
             let earliest = proposals
                 .iter()
-                .filter(|p| p.wiki == *wiki && p.author == ***author)
+                .filter(|p| p.wiki == *wiki && p.author.is(author))
                 .filter_map(|p| p.submitted_at)
                 .min();
             earliest.is_some_and(|at| period.holds(at))

@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Result;
 use crate::access::Role;
-use crate::record::{AcceptanceId, AccountId, CommentId, DecisionId, ProposalId, WikiId};
+use crate::record::{AcceptanceId, AccountId, Author, CommentId, DecisionId, ProposalId, WikiId};
 use crate::review::{ClaimOutcome, ClaimReview};
 
 /// Where a proposal is in its life (RFC 004 D-1). *Draft*, *held for review* and *needs a revision* are the
@@ -279,8 +279,8 @@ pub struct ProposalRecord {
     pub view: String,
     /// Where it is in its life.
     pub state: ProposalState,
-    /// Who proposes.
-    pub author: AccountId,
+    /// Who proposes: an account, or nobody where a removal cleared the link (an open proposal's is never cleared).
+    pub author: Author,
     /// "What and why" (the CT-03 first line): it may change while the proposal is a draft or is revised.
     pub summary: String,
     /// Where the change comes from (links, citations), as the proposer wrote them.
@@ -348,7 +348,7 @@ pub(crate) fn held_shape<'a>(
         || created.op != ProposalOp::Create
         || created.from.is_some()
         || created.to != ProposalState::Draft
-        || created.actor != proposal.author
+        || !proposal.author.is(&created.actor)
     {
         return Err(bad("its creation is the draft step"));
     }
@@ -356,7 +356,7 @@ pub(crate) fn held_shape<'a>(
         || t.op != ProposalOp::Submit
         || t.from != Some(ProposalState::Draft)
         || t.to != ProposalState::HeldForReview
-        || t.actor != proposal.author
+        || !proposal.author.is(&t.actor)
         || sent.text.is_some()
         || sent.superseded_by.is_some()
     {
@@ -404,8 +404,8 @@ pub struct CommentRecord {
     pub proposal: ProposalId,
     /// The revision that was the latest when the comment was made.
     pub revision: u32,
-    /// Who wrote it.
-    pub author: AccountId,
+    /// Who wrote it: an account, or nobody where a removal cleared the link.
+    pub author: Author,
     /// The comment it replies to, in the same proposal.
     pub parent: Option<CommentId>,
     /// The text.

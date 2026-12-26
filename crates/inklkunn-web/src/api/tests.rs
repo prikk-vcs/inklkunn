@@ -3,6 +3,7 @@
 use inklkunn_core::{Action, Guard};
 
 use super::describe::Answer;
+use super::shape::{person, who};
 use super::*;
 
 #[test]
@@ -205,4 +206,53 @@ fn a_choice_parameter_documents_its_words_as_an_enum() {
             "{word}"
         );
     }
+}
+
+fn look_alike(label: &str) -> String {
+    // Each Latin letter that has a Cyrillic twin put in its place (а е о с р х і у).
+    label
+        .chars()
+        .map(|c| match c {
+            'a' => '\u{430}',
+            'e' => '\u{435}',
+            'o' => '\u{43e}',
+            'c' => '\u{441}',
+            'p' => '\u{440}',
+            'x' => '\u{445}',
+            'i' => '\u{456}',
+            'y' => '\u{443}',
+            other => other,
+        })
+        .collect()
+}
+
+/// The API's person for a living account named like the former member's label has the name in the name field; the former member never
+/// has one and says what it is in `kind` (RFC 013 RM-G1 (d)). The two are never told apart by their look.
+#[test]
+fn a_look_alike_of_the_former_members_label_is_an_account_with_a_name_and_the_former_member_has_none()
+ {
+    use inklkunn_core::read::{Person, Who};
+    use inklkunn_store::AccountId;
+    let living = AccountId::parse("019a0000-0000-7000-8000-0000000000b2").expect("id");
+    let gone = AccountId::parse("019a0000-0000-7000-8000-0000000000a1").expect("id");
+    let label = crate::history::former_member(crate::catalog::T::new(crate::catalog::EN), &gone);
+    let twin = look_alike(&label);
+    let alive = who(&Who::Person {
+        id: living.clone(),
+        name: twin.clone(),
+    });
+    assert_eq!(alive, serde_json::json!({"kind": "account", "name": twin}));
+    let dead = who(&Who::Former { id: gone.clone() });
+    assert_eq!(dead.get("kind"), Some(&serde_json::json!("former-member")));
+    assert_eq!(dead.get("name"), Some(&serde_json::Value::Null));
+    assert!(!dead.to_string().contains(&label), "{dead}");
+    // The recent changes' person says the same.
+    let alive = person(&Person::Account {
+        id: living,
+        name: twin.clone(),
+    });
+    assert_eq!(alive.get("name"), Some(&serde_json::json!(twin)));
+    let dead = person(&Person::Former { id: gone });
+    assert_eq!(dead.get("kind"), Some(&serde_json::json!("former-member")));
+    assert_eq!(dead.get("name"), Some(&serde_json::Value::Null));
 }

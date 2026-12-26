@@ -325,7 +325,7 @@ struct ReasonTpl<'a> {
 fn check(ctx: &Ctx, id: &ProposalId, reason: Reason) -> Result<(), ProposalError> {
     let record = ctx.services.proposals.get(&ctx.principal, &ctx.wiki, id)?;
     let permitted = match reason {
-        Reason::Withdraw => ctx.account() == Some(&record.author),
+        Reason::Withdraw => record.author.is_viewer(ctx.account()),
         Reason::Decline | Reason::Ask => ctx.may_on(Action::Accept, id),
     };
     if !permitted {

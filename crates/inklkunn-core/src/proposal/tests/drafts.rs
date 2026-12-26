@@ -290,6 +290,7 @@ fn a_base_sent_from_before_a_removal_is_moved_to_the_new_history_or_refused() {
             contents: Vec::new(),
             was: Vec::new(),
             hides: Vec::new(),
+            unlinks: Vec::new(),
             at: 6,
         })
         .unwrap();

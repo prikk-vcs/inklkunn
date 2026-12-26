@@ -19,12 +19,15 @@
 use std::io::Write;
 use std::time::Duration;
 
+use inklkunn_core::removal::AuthorLink;
 use inklkunn_core::removal::build::{self, Source};
 use inklkunn_core::removal::redact::redact;
 use inklkunn_core::removal::swap::{self, Marker};
 use inklkunn_core::removal::{digest, report};
 use inklkunn_prikk::Storage as _;
-use inklkunn_store::{CleanUp, RebuildAct, RebuildEnd, RebuildEntry, Rewrite, WikiId};
+use inklkunn_store::{
+    AuthorUnlink, CleanUp, HiddenItemKind, RebuildAct, RebuildEnd, RebuildEntry, Rewrite, WikiId,
+};
 
 use super::world::World;
 use crate::backup::archive::utc;
@@ -543,6 +546,7 @@ pub(super) fn run(
         states,
         redactions: redacted.redactions,
         contents: redacted.contents,
+        unlinks: author_unlinks(&made),
         was: redacted.was,
         hides: acts.to_vec(),
         at: now,
@@ -576,6 +580,31 @@ pub(super) fn run(
 
     // ---- phase 4: the swap ----
     finish_from_4(&world, &act, now, out)
+}
+
+/// **The author links the plan clears** (RFC 013 D-1, D-8): one row for each act that hid the author of a store item (a comment, a claim
+/// comment, a proposal that is closed), once whatever the number of acts.
+fn author_unlinks(made: &inklkunn_core::removal::Plan) -> Vec<AuthorUnlink> {
+    let mut rows: Vec<AuthorUnlink> = Vec::new();
+    for act in &made.acts {
+        if act.author_link != AuthorLink::Cleared {
+            continue;
+        }
+        let table = match act.kind {
+            HiddenItemKind::ProposalComment => "proposal_comments",
+            HiddenItemKind::ClaimComment => "claim_comments",
+            HiddenItemKind::ProposalRevision => "proposals",
+            HiddenItemKind::PageRevision => continue,
+        };
+        let row = AuthorUnlink {
+            table,
+            id: act.item.clone(),
+        };
+        if !rows.contains(&row) {
+            rows.push(row);
+        }
+    }
+    rows
 }
 
 /// A run that stopped before the store's rewrite ends itself, so that the wiki is as it was and a new plan can be made.

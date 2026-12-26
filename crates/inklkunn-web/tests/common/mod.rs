@@ -733,7 +733,7 @@ impl World {
             wiki: self.wiki.id.clone(),
             view: self.wiki.default_view.clone(),
             state: ProposalState::Draft,
-            author: author.clone(),
+            author: author.clone().into(),
             summary: summary.to_owned(),
             sources: Vec::new(),
             superseded_by: None,
@@ -968,6 +968,7 @@ fn assemble_shared(
         None,
     )
     .with_revision_flags(store.clone())
+    .with_removals(store.clone())
     .with_tombstones(tombstones.clone())
     .with_content_origin("http://localhost:8081")
     .with_clock(|| NOW);

@@ -563,7 +563,7 @@ impl AppealService {
             .proposals
             .proposal(proposal, Some(&acting.account))
             .map_err(unavailable)?
-            .filter(|p| p.wiki == wiki.id && p.author == acting.account)
+            .filter(|p| p.wiki == wiki.id && p.author.is(&acting.account))
         else {
             return Ok(Vec::new());
         };

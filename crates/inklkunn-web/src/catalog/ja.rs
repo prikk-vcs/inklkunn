@@ -588,6 +588,10 @@ pub const CATALOG: &[Entry] = &[
         "この変更は大きすぎて、内容を一覧できません。",
     ),
     msg(
+        "change.moved",
+        "お使いのアドレスは変わりました。{date} に履歴が再構築され、同じ変更に新しいIDが付きました。これが求めた変更です。今後はこのアドレスをお使いください。",
+    ),
+    msg(
         "change.no_effect",
         "{date} に履歴が再構築されてから、この変更が影響を与える内容はありません。",
     ),
@@ -1010,6 +1014,16 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "problem.change_not_found.hint",
         "変更の ID は、ページの履歴または最近の変更から取ってください。",
+    ),
+    // the API's problem for an id from before a permanent removal rebuilt the history (RFC 013 D-8)
+    msg("problem.moved.title", "変更に新しいIDが付いています"),
+    msg(
+        "problem.moved.detail",
+        "この Wiki の履歴は完全削除によって再構築され、このIDの変更には `id` に示すIDが付いています。",
+    ),
+    msg(
+        "problem.moved.hint",
+        "`Location` のアドレスへ進み（リダイレクトに従うクライアントは自動で進みます）、古いIDではなく新しいIDを使ってください。",
     ),
     // the write API's problems (handoff 004 T7)
     msg(

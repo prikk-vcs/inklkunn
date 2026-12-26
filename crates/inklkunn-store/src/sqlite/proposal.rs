@@ -13,7 +13,7 @@ use crate::proposal::{
     ProposalEvent, ProposalEventKind, ProposalFilter, ProposalOp, ProposalRecord, ProposalState,
     ProposalStore, ProposalTransition, RevisionContent, RevisionFlags, RevisionRecord, held_shape,
 };
-use crate::record::{AcceptanceId, AccountId, CommentId, DecisionId, ProposalId, WikiId};
+use crate::record::{AcceptanceId, AccountId, Author, CommentId, DecisionId, ProposalId, WikiId};
 use crate::review::{ClaimOutcome, ClaimReview};
 use crate::{Result, StoreError};
 
@@ -103,7 +103,7 @@ fn row_to_proposal(row: &Row<'_>) -> rusqlite::Result<ProposalRecord> {
     let id: String = row.get(0)?;
     let wiki: String = row.get(1)?;
     let state: String = row.get(3)?;
-    let author: String = row.get(4)?;
+    let author: Option<String> = row.get(4)?;
     let sources: String = row.get(6)?;
     let superseded_by: Option<String> = row.get(7)?;
     Ok(ProposalRecord {
@@ -111,7 +111,7 @@ fn row_to_proposal(row: &Row<'_>) -> rusqlite::Result<ProposalRecord> {
         wiki: WikiId::parse(&wiki).ok_or_else(|| invalid("wiki_id"))?,
         view: row.get(2)?,
         state: ProposalState::parse(&state).ok_or_else(|| invalid("state"))?,
-        author: AccountId::parse(&author).ok_or_else(|| invalid("author"))?,
+        author: Author::from_stored(author.as_deref()).ok_or_else(|| invalid("author"))?,
         summary: row.get(5)?,
         sources: from_json(&sources, "sources")?,
         superseded_by: superseded_by
@@ -157,14 +157,14 @@ fn row_to_transition(row: &Row<'_>) -> rusqlite::Result<ProposalTransition> {
 fn row_to_comment(row: &Row<'_>) -> rusqlite::Result<CommentRecord> {
     let id: String = row.get(0)?;
     let proposal: String = row.get(1)?;
-    let author: String = row.get(3)?;
+    let author: Option<String> = row.get(3)?;
     let parent: Option<String> = row.get(4)?;
     let anchor: Option<String> = row.get(6)?;
     Ok(CommentRecord {
         id: CommentId::parse(&id).ok_or_else(|| invalid("id"))?,
         proposal: ProposalId::parse(&proposal).ok_or_else(|| invalid("proposal_id"))?,
         revision: row.get(2)?,
-        author: AccountId::parse(&author).ok_or_else(|| invalid("author"))?,
+        author: Author::from_stored(author.as_deref()).ok_or_else(|| invalid("author"))?,
         parent: parent
             .map(|s| CommentId::parse(&s).ok_or_else(|| invalid("parent")))
             .transpose()?,
@@ -365,7 +365,11 @@ impl SqliteStore {
             if Self::proposal_known(&tx, &proposal.id)? {
                 return Err(StoreError::IdTaken(proposal.id.to_string()));
             }
-            if !account_known(&tx, &proposal.author)? || !account_known(&tx, &created.actor)? {
+            // A new proposal has an account for its author: a cleared link is what a removal leaves, never what is written.
+            let Some(author) = proposal.author.account() else {
+                return Err(StoreError::AccountNotFound);
+            };
+            if !account_known(&tx, author)? || !account_known(&tx, &created.actor)? {
                 return Err(StoreError::AccountNotFound);
             }
             tx.execute(
@@ -378,7 +382,7 @@ impl SqliteStore {
                     proposal.wiki.as_str(),
                     proposal.view,
                     proposal.state.as_str(),
-                    proposal.author.as_str(),
+                    author.as_str(),
                     proposal.summary,
                     to_json(&proposal.sources)?,
                     proposal.created_at,
@@ -683,7 +687,7 @@ impl ProposalStore for SqliteStore {
             Ok(all
                 .into_iter()
                 .filter(|p| filter.states.as_ref().is_none_or(|s| s.contains(&p.state)))
-                .filter(|p| filter.author.as_ref().is_none_or(|a| *a == p.author))
+                .filter(|p| filter.author.as_ref().is_none_or(|a| p.author.is(a)))
                 .collect())
         })
     }
@@ -935,7 +939,10 @@ impl ProposalStore for SqliteStore {
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(backend)?;
             let state = state_of(&tx, &comment.proposal)?;
-            if !account_known(&tx, &comment.author)? {
+            let Some(author) = comment.author.account() else {
+                return Err(StoreError::AccountNotFound);
+            };
+            if !account_known(&tx, author)? {
                 return Err(StoreError::AccountNotFound);
             }
             if !states.contains(&state)
@@ -961,7 +968,7 @@ impl ProposalStore for SqliteStore {
                     comment.id.as_str(),
                     comment.proposal.as_str(),
                     comment.revision,
-                    comment.author.as_str(),
+                    author.as_str(),
                     comment.parent.as_ref().map(CommentId::as_str),
                     comment.body,
                     anchor,
@@ -1082,7 +1089,7 @@ impl ProposalStore for SqliteStore {
             let mut stmt = conn
                 .prepare(
                     "SELECT author, submitted_at FROM proposals WHERE wiki_id = ?1 \
-                     AND submitted_at IS NOT NULL AND submitted_at >= ?2 ORDER BY submitted_at",
+                     AND author IS NOT NULL AND submitted_at IS NOT NULL AND submitted_at >= ?2 ORDER BY submitted_at",
                 )
                 .map_err(backend)?;
             let rows = stmt

@@ -360,7 +360,7 @@ fn accept_recording(
             acceptor: person(4),
             acceptor_role: Role::Maintainer,
             policy_version: "bootstrap".to_owned(),
-            proposer: record.author.clone(),
+            proposer: record.author.account().expect("an account").clone(),
             digest: "d".repeat(64),
             bytes: 10,
             created_at: 5,

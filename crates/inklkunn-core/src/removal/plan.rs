@@ -20,8 +20,8 @@ use super::history::{Unreadable, Whole, read_whole};
 use super::measure::{Probe, Removed, RemovedLines, digest_of, fold_name, has_folded};
 use super::rebuilt::{Digests, NO_EFFECT_PATH, Removal, order, rebuilt};
 use super::types::{
-    ActPlan, CellHit, Holder, Inner, Partial, Place, Plan, RebuildPlan, Refusal, StringHit,
-    StringPlace, ViewPlan,
+    ActPlan, AuthorLink, CellHit, Holder, Inner, Partial, Place, Plan, RebuildPlan, Refusal,
+    StringHit, StringPlace, ViewPlan,
 };
 use crate::message::Actor;
 use crate::reconcile::RecordedActs;
@@ -288,11 +288,38 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
     let mut act_plans = Vec::new();
     for a in &acts {
         if let Some(first) = a.in_force().next() {
+            // The link from a store item to its author's account goes where the act hid the author; a proposal still open keeps it.
+            let author_link =
+                if !a.parts().author || first.item.kind == HiddenItemKind::PageRevision {
+                    AuthorLink::NotInQuestion
+                } else if first.item.kind == HiddenItemKind::ProposalRevision {
+                    let state = ProposalId::parse(&first.item.id)
+                        .map(|id| inputs.proposals.proposal(&id, None))
+                        .transpose()?
+                        .flatten()
+                        .map(|r| r.state);
+                    match state {
+                        Some(state) if state.is_open() => AuthorLink::KeptOpen,
+                        Some(_) => AuthorLink::Cleared,
+                        None => {
+                            p.refusals.push(Refusal::ItemNotFound {
+                                act: a.id.as_str().to_owned(),
+                                kind: first.item.kind,
+                                item: first.item.id.clone(),
+                            });
+                            AuthorLink::NotInQuestion
+                        }
+                    }
+                } else {
+                    AuthorLink::Cleared
+                };
+            facts.push(format!("author link {} {author_link:?}", a.id));
             act_plans.push(ActPlan {
                 act: a.id.as_str().to_owned(),
                 kind: first.item.kind,
                 item: first.item.id.clone(),
                 parts: a.parts(),
+                author_link,
                 category: first
                     .category
                     .unwrap_or(inklkunn_store::ReasonCategory::Other),

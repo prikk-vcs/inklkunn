@@ -39,7 +39,7 @@ fn acceptance(p: &ProposalRecord, acceptor: &AccountId, at: i64) -> AcceptanceRe
         acceptor: acceptor.clone(),
         acceptor_role: Role::Maintainer,
         policy_version: "default-1".to_owned(),
-        proposer: p.author.clone(),
+        proposer: p.author.account().expect("an account").clone(),
         digest: "d".repeat(64),
         bytes: 10,
         created_at: at,

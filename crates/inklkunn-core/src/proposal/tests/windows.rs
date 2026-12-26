@@ -292,7 +292,7 @@ fn a_page_of_a_threads_comments_reads_the_page_and_not_the_thread() {
                 id: CommentId::new(),
                 proposal: p.id.clone(),
                 revision: 1,
-                author: writer.id.clone(),
+                author: writer.id.clone().into(),
                 parent: None,
                 body: format!("Comment {n}"),
                 anchor: None,

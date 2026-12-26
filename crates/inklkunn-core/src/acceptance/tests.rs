@@ -1155,7 +1155,7 @@ fn an_intent_whose_message_is_not_the_one_its_digest_was_made_from_is_refused_by
         acceptor: AccountId::new(),
         acceptor_role: Role::Maintainer,
         policy_version: POLICY_VERSION.to_owned(),
-        proposer: q.author.clone(),
+        proposer: q.author.account().expect("an account").clone(),
         digest: "0".repeat(64),
         bytes: 1,
         created_at: 1,

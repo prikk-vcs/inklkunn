@@ -18,7 +18,7 @@ fn comment(p: &ProposalId, who: &AccountId, at: i64) -> CommentRecord {
         id: CommentId::new(),
         proposal: p.clone(),
         revision: 1,
-        author: who.clone(),
+        author: who.clone().into(),
         parent: None,
         body: "A word.".to_owned(),
         anchor: None,

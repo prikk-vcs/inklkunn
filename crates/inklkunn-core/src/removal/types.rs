@@ -210,6 +210,18 @@ pub struct CellHit {
     pub already: bool,
 }
 
+/// What the removal does with the link from a hidden store item to its author's account (RFC 013 D-1, D-8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthorLink {
+    /// The act did not hide the author, or the item is a change of the history (its author is in the history, rebuilt).
+    NotInQuestion,
+    /// The act hid the author of a store item: the link is cleared, and the item reads as having no author.
+    Cleared,
+    /// The act hid the author of a proposal that is still open: the link is kept, because it is whose proposal this is. The text goes;
+    /// closing the proposal and planning again clears the link.
+    KeptOpen,
+}
+
 /// One act of the plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActPlan {
@@ -227,6 +239,8 @@ pub struct ActPlan {
     pub at: i64,
     /// How many standing hides it has.
     pub hides: usize,
+    /// What happens to the author's link.
+    pub author_link: AuthorLink,
 }
 
 /// A view the rebuild will make again.

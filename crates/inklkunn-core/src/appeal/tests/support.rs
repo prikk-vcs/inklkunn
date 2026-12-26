@@ -327,7 +327,7 @@ impl World {
             wiki: self.wiki.id.clone(),
             view: "heads/main".to_owned(),
             state: ProposalState::Draft,
-            author: author.id.clone(),
+            author: author.id.clone().into(),
             summary: "Fix a typo".to_owned(),
             sources: Vec::new(),
             superseded_by: None,

@@ -14,7 +14,7 @@
 //!   comment of every thread of a wiki, for that.
 
 use crate::Result;
-use crate::record::{AccountId, CommentId, WikiId};
+use crate::record::{AccountId, Author, CommentId, WikiId};
 
 /// The most comments one page of a thread holds, whatever is asked for.
 pub const MAX_PAGE: usize = 200;
@@ -28,8 +28,8 @@ pub struct ClaimCommentRecord {
     pub wiki: WikiId,
     /// The claim's id (a version-7 UUID in lower case with hyphens, the name of its file).
     pub claim: String,
-    /// Who wrote it.
-    pub author: AccountId,
+    /// Who wrote it: an account, or nobody where a removal cleared the link.
+    pub author: Author,
     /// The comment it answers, in the same thread.
     pub parent: Option<CommentId>,
     /// The text.

@@ -33,6 +33,8 @@ pub struct MemoryStore {
     governance: Mutex<governance::Governance>,
     /// The hides a permanent removal removed, with when (RFC 013 D-8): what a double of the SQLite store's `removed_hides` answers from.
     removed: Mutex<std::collections::BTreeMap<(WikiId, String), i64>>,
+    /// The map from the ids a permanent removal moved to their new ones, with when (RFC 013 D-8): what a double of `moved_to` answers from.
+    moved: Mutex<std::collections::BTreeMap<(WikiId, String), crate::MovedBlock>>,
 }
 
 impl MemoryStore {
@@ -48,6 +50,21 @@ impl MemoryStore {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert((wiki.clone(), act.as_str().to_owned()), at);
+    }
+
+    /// Record that a permanent removal gave the block `old` of `wiki` the id `new` at `at`: what the SQLite store's rewrite records, for a test of
+    /// what a surface does with an old id.
+    pub fn record_moved_block(&self, wiki: &WikiId, old: &str, new: &str, at: i64) {
+        self.moved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(
+                (wiki.clone(), old.to_owned()),
+                crate::MovedBlock {
+                    new_block: new.to_owned(),
+                    at,
+                },
+            );
     }
 
     fn update(
@@ -234,6 +251,19 @@ impl RoleStore for MemoryStore {
 /// A store that never had a removal: it has no version 20 and holds no free text to search (the plan's reads answer for what
 /// the memory store keeps, which has no rebuild acts).
 impl crate::RemovalStore for MemoryStore {
+    fn moved_to(
+        &self,
+        wiki: &crate::WikiId,
+        old: &str,
+    ) -> crate::Result<Option<crate::MovedBlock>> {
+        Ok(self
+            .moved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&(wiki.clone(), old.to_owned()))
+            .cloned())
+    }
+
     fn removed_hides(
         &self,
         wiki: &crate::WikiId,

@@ -179,6 +179,57 @@ uuid_id! {
     AccountId
 }
 
+/// **Who wrote a store item** (RFC 013 D-1, D-8): an account, or nobody, because a permanent removal cleared the link to the account where
+/// the act hid the author (the column is `NULL`). **It is not an [`AccountId`] and not an `Option`**: an id always names an account, and
+/// an `Option` compared with the viewer's `Option` is true for a visitor who is signed out (`None == None`). It has no equality with either;
+/// ask [`Author::is`] (false for a cleared link, whoever asks) or [`Author::account`] (nothing to tell, nothing to look up).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Author {
+    /// An account wrote it.
+    Account(AccountId),
+    /// The link was cleared by a removal: no account is named.
+    Removed,
+}
+
+impl Author {
+    /// The account, if the link stands.
+    pub fn account(&self) -> Option<&AccountId> {
+        match self {
+            Author::Account(id) => Some(id),
+            Author::Removed => None,
+        }
+    }
+
+    /// Is `id` the author? **Never true for a cleared link**, whoever asks.
+    pub fn is(&self, id: &AccountId) -> bool {
+        self.account() == Some(id)
+    }
+
+    /// Is the author this account, when there is a viewer? A signed-out viewer is nobody's author.
+    pub fn is_viewer(&self, viewer: Option<&AccountId>) -> bool {
+        viewer.is_some_and(|id| self.is(id))
+    }
+
+    /// The author as the column stores it: `None` for a cleared link.
+    pub fn stored(&self) -> Option<&str> {
+        self.account().map(AccountId::as_str)
+    }
+
+    /// The author read back from the column: `NULL` is [`Author::Removed`]; text that is no id is `None`.
+    pub fn from_stored(stored: Option<&str>) -> Option<Author> {
+        match stored {
+            None => Some(Author::Removed),
+            Some(text) => AccountId::parse(text).map(Author::Account),
+        }
+    }
+}
+
+impl From<AccountId> for Author {
+    fn from(id: AccountId) -> Author {
+        Author::Account(id)
+    }
+}
+
 uuid_id! {
     /// The opaque proposal id (RFC 004's records; named now because the signed patch message carries it).
     ProposalId

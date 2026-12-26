@@ -18,7 +18,7 @@ pub fn held_proposal(w: &World, author: &AccountId, summary: &str) -> ProposalRe
         wiki: w.wiki.id.clone(),
         view: "heads/main".to_owned(),
         state: ProposalState::Draft,
-        author: author.clone(),
+        author: author.clone().into(),
         summary: summary.to_owned(),
         sources: Vec::new(),
         superseded_by: None,

@@ -96,6 +96,7 @@ fn the_registry_is_complete() {
         | Code::Failed
         | Code::MethodNotAllowed
         | Code::ChangeNotFound
+        | Code::Moved
         | Code::AuthenticationRequired
         | Code::InvalidToken
         | Code::Forbidden
@@ -118,7 +119,7 @@ fn the_registry_is_complete() {
         | Code::SigningNotConfigured
         | Code::RetirementUnfinished => 1,
     };
-    assert_eq!(Code::ALL.iter().map(|c| named(*c)).sum::<usize>(), 37);
+    assert_eq!(Code::ALL.iter().map(|c| named(*c)).sum::<usize>(), 38);
 }
 
 #[test]

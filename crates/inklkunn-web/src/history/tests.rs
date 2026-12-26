@@ -61,3 +61,46 @@ fn what_a_former_member_is_shown_as_cannot_be_a_display_name() {
         assert!(!t.get(Key::AccountFormNameReserved).contains('{'));
     }
 }
+
+fn look_alike(label: &str) -> String {
+    // Each Latin letter that has a Cyrillic twin put in its place (а е о с р х і у).
+    label
+        .chars()
+        .map(|c| match c {
+            'a' => '\u{430}',
+            'e' => '\u{435}',
+            'o' => '\u{43e}',
+            'c' => '\u{441}',
+            'p' => '\u{440}',
+            'x' => '\u{445}',
+            'i' => '\u{456}',
+            'y' => '\u{443}',
+            other => other,
+        })
+        .collect()
+}
+
+/// A living account whose display name looks like the label (Cyrillic letters for Latin ones) is a person, named as it named itself;
+/// the deleted account is the label, a status. They read alike and are told apart by what they are: the kind and the id the history
+/// keeps. No page links a person to an account, so what is checked is that the one is a name and the other is never one (RFC 013
+/// RM-G1 (d)); the API's name field is checked in the API's tests.
+#[test]
+fn a_name_that_looks_like_the_former_members_label_is_a_name_and_the_former_member_is_never_one() {
+    let living = AccountId::parse("019a0000-0000-7000-8000-0000000000b2").expect("id");
+    let gone = AccountId::parse("019a0000-0000-7000-8000-0000000000a1").expect("id");
+    let t = T::new(EN);
+    let label = former_member(t, &gone);
+    let twin = look_alike(&label);
+    assert_ne!(twin, label, "{label}");
+    // Not the reserved form (it is not the label: its letters are not the Latin ones), so an account may take the name.
+    assert!(!is_former_member_form(&twin), "{twin}");
+    let alive = Who::Person {
+        id: living,
+        name: twin.clone(),
+    };
+    let dead = Who::Former { id: gone };
+    assert_eq!(who_text(t, &alive), twin);
+    assert_eq!(who_text(t, &dead), label);
+    // Who is who is decided by the id: neither takes the other's place, whatever they look like.
+    assert!(!alive.is_same_person(&dead) && !dead.is_same_person(&alive));
+}

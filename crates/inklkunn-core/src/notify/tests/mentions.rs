@@ -2,7 +2,7 @@
 
 use inklkunn_store::InboxEventKind as Kind;
 
-use super::world::on_both;
+use super::world::{World, on_both};
 use crate::notify::{MAX_MENTION_EVENTS_PER_HOUR, MAX_MENTIONS, mentions};
 use crate::proposal::NewComment;
 
@@ -162,4 +162,50 @@ fn a_mention_tells_the_person_named_if_they_may_read_and_the_writer_learns_nothi
         );
         assert_eq!(w.notifier.failures(), 0);
     });
+}
+
+#[test]
+fn a_comment_whose_author_link_a_removal_cleared_is_nobody_to_tell() {
+    // RFC 013: the store keeps no account for it, and no event is written for an id that is no account's.
+    let w = World::memory();
+    let memory = w.memory.clone().expect("the memory store");
+    let p = w.held(&w.author, "Add a section");
+    let hidden = w.comment(&w.reviewer, &p, "A comment whose author a removal hides");
+    memory.clear_comment_author(&hidden.id);
+    let before = w.notifier.failures();
+    // A reply to it: the proposer is told, and no one else; the cleared link is nobody, and nothing failed.
+    let reply = w.service.comment(
+        &w.maintainer.principal,
+        &w.wiki,
+        &p.id,
+        NewComment {
+            body: "Replying".to_owned(),
+            parent: Some(hidden.id.clone()),
+            ..NewComment::default()
+        },
+    );
+    reply.expect("a reply");
+    assert_eq!(w.kinds(&w.author), vec![Kind::Replied, Kind::Replied]);
+    assert_eq!(w.kinds(&w.reviewer), Vec::<Kind>::new());
+    assert_eq!(w.notifier.failures(), before);
+}
+
+#[test]
+fn a_withdrawal_tells_the_commenters_who_have_an_account_and_not_one_whose_link_was_cleared() {
+    let w = World::memory();
+    let memory = w.memory.clone().expect("the memory store");
+    // Two people who only comment (a contributor holds nothing that would tell them otherwise).
+    let cleared = w.person(Some(inklkunn_store::Role::Contributor), Some("cleared"));
+    let kept = w.person(Some(inklkunn_store::Role::Contributor), Some("kept"));
+    let p = w.held(&w.author, "Add a section");
+    let hidden = w.comment(&cleared, &p, "Cleared later");
+    w.comment(&kept, &p, "Stays");
+    memory.clear_comment_author(&hidden.id);
+    let before = w.notifier.failures();
+    w.service
+        .withdraw(&w.author.principal, &w.wiki, &p.id, "not now")
+        .expect("withdrawn");
+    assert!(w.kinds(&kept).contains(&Kind::Withdrawn));
+    assert!(!w.kinds(&cleared).contains(&Kind::Withdrawn));
+    assert_eq!(w.notifier.failures(), before);
 }

@@ -177,7 +177,7 @@ impl Existing {
     fn load(ctx: &Ctx, id: &ProposalId) -> Result<Existing, ProposalError> {
         let service = &ctx.services.proposals;
         let record = service.get(&ctx.principal, &ctx.wiki, id)?;
-        if ctx.account() != Some(&record.author) {
+        if !record.author.is_viewer(ctx.account()) {
             return Err(ProposalError::NotAllowed);
         }
         let content = match record.state {

@@ -144,7 +144,7 @@ fn revise(
                 ProposalOp::Revise,
                 Some(ProposalState::HeldForReview),
                 ProposalState::HeldForReview,
-                &p.author,
+                p.author.account().expect("an account"),
                 None,
                 at,
             ),

@@ -1357,9 +1357,97 @@ pub const MIGRATIONS: &[(i64, &str)] = &[
 pub const REMOVAL_VERSION: i64 = 20;
 
 /// What version 20 adds (RFC 013 D-6, D-9): the rebuild act with its blocks, phases and end; the map from old block ids
-/// to new; the record of rewritten rows; **the hides a removal removed**; the deletion mark of an account. **Only adds.** All of it is append-only in the
+/// to new; the record of rewritten rows; **the hides a removal removed**; the deletion mark of an account; and **the one thing that is not an
+/// addition: the author columns of three tables made nullable** (the tables are made again, first in the text). Everything else only adds. All of it is append-only in the
 /// database itself (version 3's device); the one rewrite of a removal drops and remakes the map's triggers to compose it.
 pub(crate) const V20: &str = "
+-- **The author link of a hidden store item can go** (RFC 013 D-1, D-8): the author columns of `proposals`, `proposal_comments` and
+-- `claim_comments` become nullable, so that a removal that hides the author clears the link and the row names no account. SQLite does
+-- not change a column's constraint in place, so each table is made again: its rows are copied aside, the table is dropped and made with
+-- the new definition, and the rows are put back (indexes and triggers made again). The tables that point at one of them are checked at
+-- the commit, where every row they point at is back (`defer_foreign_keys`), and are not touched.
+PRAGMA defer_foreign_keys = ON;
+CREATE TEMP TABLE keep_proposals AS SELECT * FROM proposals;
+CREATE TEMP TABLE keep_proposal_comments AS SELECT * FROM proposal_comments;
+CREATE TEMP TABLE keep_claim_comments AS SELECT * FROM claim_comments;
+DROP TABLE proposal_comments;
+DROP TABLE claim_comments;
+DROP TABLE proposals;
+CREATE TABLE proposals (
+    id            TEXT PRIMARY KEY,
+    seq           INTEGER NOT NULL,
+    wiki_id       TEXT NOT NULL REFERENCES wikis(id),
+    view          TEXT NOT NULL,
+    state         TEXT NOT NULL CHECK (state IN ('draft', 'held-for-review', 'needs-revision', 'accepted',
+                                                 'declined', 'withdrawn', 'superseded')),
+    author        TEXT REFERENCES accounts(id),
+    summary       TEXT NOT NULL,
+    sources       TEXT NOT NULL,
+    superseded_by TEXT REFERENCES proposals(id),
+    created_at    INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL,
+    submitted_at  INTEGER,
+    closed_at     INTEGER
+);
+INSERT INTO proposals (id, seq, wiki_id, view, state, author, summary, sources, superseded_by, created_at, updated_at,
+                       submitted_at, closed_at)
+    SELECT id, seq, wiki_id, view, state, author, summary, sources, superseded_by, created_at, updated_at, submitted_at,
+           closed_at FROM keep_proposals;
+CREATE INDEX proposals_wiki ON proposals(wiki_id, seq);
+CREATE INDEX proposals_author ON proposals(wiki_id, author);
+CREATE INDEX IF NOT EXISTS proposals_sent_at ON proposals(wiki_id, submitted_at, id);
+CREATE INDEX IF NOT EXISTS proposals_closed_at ON proposals(wiki_id, closed_at, id);
+CREATE TABLE proposal_comments (
+    id          TEXT PRIMARY KEY,
+    seq         INTEGER NOT NULL,
+    proposal_id TEXT NOT NULL REFERENCES proposals(id),
+    revision    INTEGER NOT NULL,
+    author      TEXT REFERENCES accounts(id),
+    parent      TEXT REFERENCES proposal_comments(id),
+    body        TEXT NOT NULL,
+    anchor      TEXT,
+    created_at  INTEGER NOT NULL,
+    FOREIGN KEY (proposal_id, revision) REFERENCES proposal_revisions(proposal_id, seq)
+);
+INSERT INTO proposal_comments (id, seq, proposal_id, revision, author, parent, body, anchor, created_at)
+    SELECT id, seq, proposal_id, revision, author, parent, body, anchor, created_at FROM keep_proposal_comments;
+CREATE INDEX proposal_comments_proposal ON proposal_comments(proposal_id, seq);
+CREATE TRIGGER proposal_comments_no_update BEFORE UPDATE ON proposal_comments
+BEGIN SELECT RAISE(ABORT, 'proposal comments are append-only'); END;
+CREATE TRIGGER proposal_comments_no_delete BEFORE DELETE ON proposal_comments
+BEGIN SELECT RAISE(ABORT, 'proposal comments are append-only'); END;
+CREATE TRIGGER proposal_comments_no_replace BEFORE INSERT ON proposal_comments
+WHEN EXISTS (SELECT 1 FROM proposal_comments WHERE id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'proposal comments are append-only'); END;
+CREATE TABLE claim_comments (
+    id         TEXT PRIMARY KEY,
+    wiki_id    TEXT NOT NULL REFERENCES wikis(id),
+    claim_id   TEXT NOT NULL CHECK (length(claim_id) = 36 AND claim_id NOT GLOB '*[^0-9a-f-]*'),
+    seq        INTEGER NOT NULL CHECK (seq >= 1),
+    author     TEXT REFERENCES accounts(id),
+    parent     TEXT REFERENCES claim_comments(id),
+    body       TEXT NOT NULL CHECK (length(body) > 0),
+    created_at INTEGER NOT NULL,
+    UNIQUE (wiki_id, claim_id, seq)
+);
+INSERT INTO claim_comments (id, wiki_id, claim_id, seq, author, parent, body, created_at)
+    SELECT id, wiki_id, claim_id, seq, author, parent, body, created_at FROM keep_claim_comments;
+CREATE INDEX claim_comments_author ON claim_comments(wiki_id, author, created_at);
+CREATE TRIGGER claim_comments_no_update BEFORE UPDATE ON claim_comments
+BEGIN SELECT RAISE(ABORT, 'claim comments are append-only'); END;
+CREATE TRIGGER claim_comments_no_delete BEFORE DELETE ON claim_comments
+BEGIN SELECT RAISE(ABORT, 'claim comments are append-only'); END;
+CREATE TRIGGER claim_comments_no_replace BEFORE INSERT ON claim_comments
+WHEN EXISTS (SELECT 1 FROM claim_comments WHERE id = NEW.id
+             OR (wiki_id = NEW.wiki_id AND claim_id = NEW.claim_id AND seq = NEW.seq))
+BEGIN SELECT RAISE(ABORT, 'claim comments are append-only'); END;
+CREATE TRIGGER claim_comments_reply_in_thread BEFORE INSERT ON claim_comments
+WHEN NEW.parent IS NOT NULL AND NOT EXISTS (SELECT 1 FROM claim_comments
+    WHERE id = NEW.parent AND wiki_id = NEW.wiki_id AND claim_id = NEW.claim_id)
+BEGIN SELECT RAISE(ABORT, 'a reply is in the thread of the comment it answers'); END;
+DROP TABLE keep_proposals;
+DROP TABLE keep_proposal_comments;
+DROP TABLE keep_claim_comments;
 CREATE TABLE rebuild_acts (
     id          TEXT PRIMARY KEY,
     seq         INTEGER NOT NULL,

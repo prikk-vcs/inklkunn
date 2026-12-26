@@ -206,6 +206,11 @@ pub(crate) fn finish(
                     .headers_mut()
                     .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
             }
+            if let Some(to) = problem.location()
+                && let Ok(value) = HeaderValue::from_str(to)
+            {
+                response.headers_mut().insert(header::LOCATION, value);
+            }
             if let Some(challenge) = problem.code.challenge() {
                 response.headers_mut().insert(
                     header::WWW_AUTHENTICATE,

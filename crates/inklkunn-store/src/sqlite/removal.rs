@@ -15,9 +15,9 @@ use super::{
     read_version, v20_sql,
 };
 use crate::removal::{
-    AccountDeletion, BLOCK_COLUMNS, CONTENT_COLUMNS, CleanUp, DIGEST_COLUMNS, RebuildAct,
-    RebuildBlock, RebuildEnd, RebuildEntry, RebuildState, Rewrite, TEXT_COLUMNS, TextCell,
-    message_digest,
+    AUTHOR_TABLES, AccountDeletion, BLOCK_COLUMNS, CONTENT_COLUMNS, CleanUp, DIGEST_COLUMNS,
+    MovedBlock, RebuildAct, RebuildBlock, RebuildEnd, RebuildEntry, RebuildState, Rewrite,
+    TEXT_COLUMNS, TextCell, message_digest,
 };
 use crate::{
     AccountId, Anchor, OverlapText, RemovalStore, Result, RevisionContent, StoreError, WikiId,
@@ -329,6 +329,74 @@ fn redact(
             return Err(refused("a redaction names a row the wiki does not have"));
         }
         touched.insert((r.table.to_owned(), row_key(&r.key)));
+    }
+    Ok(())
+}
+
+/// **Clear the author link** of each row the removal names (RFC 13 D-1, D-8): the column is `NULL` after, and the row reads as having
+/// no author account. Refused: a table that has no such column, a row the wiki does not have, a link that is already clear (a removal
+/// that changes nothing is not counted as one), and a proposal that is still open (its author is whose proposal it is).
+fn unlink_authors(
+    tx: &Transaction<'_>,
+    rewrite: &Rewrite,
+    touched: &mut BTreeSet<(String, String)>,
+) -> Result<()> {
+    for unlink in &rewrite.unlinks {
+        if !AUTHOR_TABLES.contains(&unlink.table) {
+            return Err(refused(
+                "an author link is cleared in a table that has none",
+            ));
+        }
+        let open = if unlink.table == "proposals" {
+            "state IN ('draft', 'held-for-review', 'needs-revision')"
+        } else {
+            "0"
+        };
+        let held: Option<(Option<String>, bool)> = tx
+            .query_row(
+                &format!(
+                    "SELECT author, {open} FROM {} WHERE {} AND id = ?2",
+                    unlink.table,
+                    scope(unlink.table)
+                ),
+                params![rewrite.wiki.as_str(), unlink.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(backend)?;
+        match held {
+            None => {
+                return Err(refused(
+                    "an author link is cleared on a row the wiki does not have",
+                ));
+            }
+            Some((None, _)) => {
+                return Err(refused(
+                    "an author link is cleared that is already clear: nothing of it was taken out",
+                ));
+            }
+            Some((Some(_), true)) => return Err(refused("an open proposal keeps its author")),
+            Some(_) => {}
+        }
+        let changed = tx
+            .execute(
+                &format!(
+                    "UPDATE {} SET author = NULL WHERE {} AND id = ?2",
+                    unlink.table,
+                    scope(unlink.table)
+                ),
+                params![rewrite.wiki.as_str(), unlink.id],
+            )
+            .map_err(backend)?;
+        if changed != 1 {
+            return Err(refused(
+                "an author link is cleared on a row the wiki does not have",
+            ));
+        }
+        touched.insert((
+            unlink.table.to_owned(),
+            row_key(std::slice::from_ref(&unlink.id)),
+        ));
     }
     Ok(())
 }
@@ -1179,6 +1247,7 @@ impl SqliteStore {
                 .chain(CONTENT_COLUMNS)
                 .map(|(t, _)| *t)
                 .chain(rewrite.redactions.iter().map(|r| r.table))
+                .chain(rewrite.unlinks.iter().map(|u| u.table))
                 .chain(["block_moves", "state_moves"])
                 .collect();
             let written = migration_triggers()?;
@@ -1228,6 +1297,7 @@ impl SqliteStore {
             }
             let mut touched = BTreeSet::new();
             redact(&tx, rewrite, &mut touched)?;
+            unlink_authors(&tx, rewrite, &mut touched)?;
             replace_messages(&tx, rewrite, &mut touched)?;
             replace_digests(&tx, rewrite, &mut touched)?;
             let state_blocks: BTreeMap<String, String> = {
@@ -1259,9 +1329,12 @@ impl SqliteStore {
             )
             .map_err(backend)?;
             // **The hides this removal removed** (RFC 013 D-8): a tombstone on the new id says *removed* and when, from this record.
+            // A hide an earlier removal recorded is not recorded again, and keeps that removal's time: a proposal still open kept its
+            // author link then, and a second removal of the same hide, once the proposal has closed, clears it.
             for hide in &rewrite.hides {
                 tx.execute(
-                    "INSERT INTO removed_hides (wiki_id, hide_act, act_id) VALUES (?1, ?2, ?3)",
+                    "INSERT INTO removed_hides (wiki_id, hide_act, act_id) SELECT ?1, ?2, ?3 \
+                     WHERE NOT EXISTS (SELECT 1 FROM removed_hides WHERE wiki_id = ?1 AND hide_act = ?2)",
                     params![rewrite.wiki.as_str(), hide, rewrite.act],
                 )
                 .map_err(backend)?;
@@ -1602,6 +1675,28 @@ impl RemovalStore for SqliteStore {
                 }
             }
             Ok(cells)
+        })
+    }
+
+    fn moved_to(&self, wiki: &WikiId, old: &str) -> Result<Option<MovedBlock>> {
+        self.with(|conn| {
+            if !has(conn, "block_moves")? {
+                return Ok(None);
+            }
+            conn.query_row(
+                "SELECT m.new_block, p.at FROM block_moves m \
+                 JOIN rebuild_phases p ON p.act_id = m.act_id AND p.phase = 3 \
+                 WHERE m.wiki_id = ?1 AND m.old_block = ?2",
+                params![wiki.as_str(), old],
+                |r| {
+                    Ok(MovedBlock {
+                        new_block: r.get(0)?,
+                        at: r.get(1)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(backend)
         })
     }
 

@@ -20,4 +20,4 @@ pub use acts::hide_acts as hide_acts_for_tests;
 pub use acts::{ActRow, AppealStanding, HideAct, appeal_standing, hide_acts, list_acts};
 pub use plan::{MAX_FILE, PlanError, PlanInputs, plan, sealed_blocks};
 pub use report::{NOT_REACHED, digest, report};
-pub use types::{Plan, Refusal};
+pub use types::{AuthorLink, Plan, Refusal};

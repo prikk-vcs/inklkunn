@@ -33,7 +33,7 @@ fn acceptance(
         policy_version: "governance-1".to_owned(),
         policy_block: block.map(str::to_owned),
         hatch,
-        proposer: p.author.clone(),
+        proposer: p.author.account().expect("an account").clone(),
         digest: "d".repeat(64),
         bytes: 10,
         created_at: 20,
@@ -103,7 +103,11 @@ fn the_sqlite_store_keeps_the_same_and_across_a_reopen() {
             .unwrap()
             .pop()
             .unwrap();
-        (p.id.clone(), w.id, p.author)
+        (
+            p.id.clone(),
+            w.id,
+            p.author.account().expect("an account").clone(),
+        )
     };
     let store = SqliteStore::open(&db).unwrap();
     let decisions = store.decisions(&pid, Some(&author)).unwrap();

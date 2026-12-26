@@ -686,7 +686,7 @@ impl Rig {
             wiki: self.wiki.id.clone(),
             view: view.to_owned(),
             state: ProposalState::Draft,
-            author: account.clone(),
+            author: account.clone().into(),
             summary: summary.to_owned(),
             sources: Vec::new(),
             superseded_by: None,

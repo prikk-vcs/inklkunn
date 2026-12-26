@@ -8,7 +8,7 @@ use super::{SqliteStore, backend};
 use crate::claim_thread::{
     ClaimCommentRecord, ClaimCommentRow, ClaimThreadPage, ClaimThreadStore, MAX_PAGE, well_formed,
 };
-use crate::record::{AccountId, CommentId, WikiId};
+use crate::record::{AccountId, Author, CommentId, WikiId};
 use crate::{Result, StoreError};
 
 const COLUMNS: &str = "c.id, c.wiki_id, c.claim_id, c.seq, c.author, c.parent, c.body, c.created_at, \
@@ -28,7 +28,8 @@ fn row_of(row: &Row<'_>) -> rusqlite::Result<ClaimCommentRow> {
             id: CommentId::parse(&text(0)?).ok_or_else(|| bad("comment id"))?,
             wiki: WikiId::parse(&text(1)?).ok_or_else(|| bad("wiki id"))?,
             claim: text(2)?,
-            author: AccountId::parse(&text(4)?).ok_or_else(|| bad("account id"))?,
+            author: Author::from_stored(row.get::<_, Option<String>>(4)?.as_deref())
+                .ok_or_else(|| bad("account id"))?,
             parent: parent
                 .map(|p| CommentId::parse(&p).ok_or_else(|| bad("comment id")))
                 .transpose()?,
@@ -61,10 +62,13 @@ impl ClaimThreadStore for SqliteStore {
             )? {
                 return Err(StoreError::NotFound);
             }
+            let Some(author) = comment.author.account() else {
+                return Err(StoreError::AccountNotFound);
+            };
             if !probe(
                 &tx,
                 "SELECT 1 FROM accounts WHERE id = ?1",
-                &[comment.author.as_str()],
+                &[author.as_str()],
             )? {
                 return Err(StoreError::AccountNotFound);
             }
@@ -85,7 +89,7 @@ impl ClaimThreadStore for SqliteStore {
                     comment.id.as_str(),
                     comment.wiki.as_str(),
                     comment.claim,
-                    comment.author.as_str(),
+                    author.as_str(),
                     comment.parent.as_ref().map(CommentId::as_str),
                     comment.body,
                     comment.created_at

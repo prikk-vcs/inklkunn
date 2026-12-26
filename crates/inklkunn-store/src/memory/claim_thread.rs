@@ -7,7 +7,7 @@ use super::MemoryStore;
 use crate::claim_thread::{
     ClaimCommentRecord, ClaimCommentRow, ClaimThreadPage, ClaimThreadStore, MAX_PAGE, well_formed,
 };
-use crate::record::{AccountId, CommentId, WikiId};
+use crate::record::{AccountId, Author, CommentId, WikiId};
 use crate::{Result, StoreError};
 
 /// Every comment of every thread, in the order written.
@@ -47,6 +47,16 @@ impl MemoryStore {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// **What a permanent removal does to a claim comment's author link** (RFC 013 D-1), for the tests of what reads it: the comment keeps
+    /// its place and its text, and its author is [`Author::Removed`]. The SQLite store does it in the removal's one transaction.
+    pub fn clear_claim_comment_author(&self, comment: &CommentId) {
+        for c in &mut self.claim_threads_lock().comments {
+            if c.id == *comment {
+                c.author = Author::Removed;
+            }
+        }
+    }
+
     fn has_wiki(&self, id: &WikiId) -> bool {
         self.records
             .lock()
@@ -71,7 +81,11 @@ impl ClaimThreadStore for MemoryStore {
         if !self.has_wiki(&comment.wiki) {
             return Err(StoreError::NotFound);
         }
-        if !self.has_account(&comment.author) {
+        if !comment
+            .author
+            .account()
+            .is_some_and(|a| self.has_account(a))
+        {
             return Err(StoreError::AccountNotFound);
         }
         let mut d = self.claim_threads_lock();
@@ -129,7 +143,7 @@ impl ClaimThreadStore for MemoryStore {
         let mut times: Vec<i64> = d
             .comments
             .iter()
-            .filter(|c| c.wiki == *wiki && c.author == *author && c.created_at >= since)
+            .filter(|c| c.wiki == *wiki && c.author.is(author) && c.created_at >= since)
             .map(|c| c.created_at)
             .collect();
         times.sort_unstable();

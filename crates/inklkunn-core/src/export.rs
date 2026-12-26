@@ -261,13 +261,13 @@ pub fn claim_discussions(
         })?;
         let id = comment.id.to_string();
         let suppressed = suppressions.of_claim_comment(&id);
-        let author = if suppressed.author.is_some() {
-            None
-        } else {
-            Some(CommentAuthor {
-                name: names.of(&comment.author)?,
-                id: comment.author.to_string(),
-            })
+        // **A cleared link is exported as suppressed**, whatever the state of the hide (RFC 013): there is no account to name.
+        let author = match comment.author.account() {
+            Some(account) if suppressed.author.is_none() => Some(CommentAuthor {
+                name: names.of(account)?,
+                id: account.to_string(),
+            }),
+            _ => None,
         };
         let line = DiscussionComment {
             parent: comment.parent.as_ref().map(ToString::to_string),

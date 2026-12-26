@@ -8,7 +8,7 @@ use crate::proposal::{
     ProposalFilter, ProposalOp, ProposalRecord, ProposalState, ProposalStore, ProposalTransition,
     RevisionContent, RevisionFlags, RevisionRecord, held_shape,
 };
-use crate::record::{AcceptanceId, AccountId, CommentId, DecisionId, ProposalId, WikiId};
+use crate::record::{AcceptanceId, AccountId, Author, CommentId, DecisionId, ProposalId, WikiId};
 use crate::review::{ClaimOutcome, ClaimReview};
 use crate::{Result, StoreError};
 
@@ -134,7 +134,7 @@ impl Proposals {
 
 /// A never-submitted proposal is its author's alone.
 fn can_see(p: &ProposalRecord, viewer: Option<&AccountId>) -> bool {
-    p.submitted_at.is_some() || viewer == Some(&p.author)
+    p.submitted_at.is_some() || p.author.is_viewer(viewer)
 }
 
 impl MemoryStore {
@@ -176,7 +176,12 @@ impl MemoryStore {
         if !self.wiki_exists(&proposal.wiki) {
             return Err(StoreError::NotFound);
         }
-        if !self.has_account(&proposal.author) || !self.has_account(&created.actor) {
+        if !proposal
+            .author
+            .account()
+            .is_some_and(|a| self.has_account(a))
+            || !self.has_account(&created.actor)
+        {
             return Err(StoreError::AccountNotFound);
         }
         // A sealed change of this proposal's wiki, or nothing (the SQLite store's check, made before the lock).
@@ -440,7 +445,7 @@ impl ProposalStore for MemoryStore {
             .iter()
             .filter(|p| p.wiki == *wiki && can_see(p, viewer))
             .filter(|p| filter.states.as_ref().is_none_or(|s| s.contains(&p.state)))
-            .filter(|p| filter.author.as_ref().is_none_or(|a| *a == p.author))
+            .filter(|p| filter.author.as_ref().is_none_or(|a| p.author.is(a)))
             .cloned()
             .collect())
     }
@@ -533,7 +538,7 @@ impl ProposalStore for MemoryStore {
     ) -> Result<Option<RevisionContent>> {
         let d = self.proposals_lock();
         // The working copy is the author's alone, whatever became of the proposal.
-        let Some(p) = d.find(id).filter(|p| viewer == Some(&p.author)) else {
+        let Some(p) = d.find(id).filter(|p| p.author.is_viewer(viewer)) else {
             return Ok(None);
         };
         Ok(d.drafts.get(&p.id).cloned())
@@ -633,7 +638,11 @@ impl ProposalStore for MemoryStore {
     }
 
     fn add_comment(&self, comment: &CommentRecord, states: &[ProposalState]) -> Result<()> {
-        if !self.has_account(&comment.author) {
+        if !comment
+            .author
+            .account()
+            .is_some_and(|a| self.has_account(a))
+        {
             // The proposal is checked first, as the SQLite store does.
             if self.proposals_lock().find(&comment.proposal).is_none() {
                 return Err(StoreError::NotFound);
@@ -711,7 +720,7 @@ impl ProposalStore for MemoryStore {
         let n = d
             .proposals
             .iter()
-            .filter(|p| p.wiki == *wiki && p.author == *author && p.state.is_open())
+            .filter(|p| p.wiki == *wiki && p.author.is(author) && p.state.is_open())
             .count();
         Ok(u64::try_from(n).unwrap_or(u64::MAX))
     }
@@ -727,7 +736,7 @@ impl ProposalStore for MemoryStore {
             .proposals
             .iter()
             .filter(|p| p.wiki == *wiki && p.created_at >= since)
-            .filter(|p| author.is_none_or(|a| p.author == *a))
+            .filter(|p| author.is_none_or(|a| p.author.is(a)))
             .map(|p| p.created_at)
             .collect();
         times.sort_unstable();
@@ -740,7 +749,11 @@ impl ProposalStore for MemoryStore {
             .proposals
             .iter()
             .filter(|p| p.wiki == *wiki)
-            .filter_map(|p| p.submitted_at.map(|at| (p.author.clone(), at)))
+            .filter_map(|p| {
+                // A cleared link is nobody's: it counts for no account.
+                let author = p.author.account()?.clone();
+                p.submitted_at.map(|at| (author, at))
+            })
             .filter(|(_, at)| *at >= since)
             .collect();
         sent.sort_by_key(|(_, at)| *at);
@@ -752,12 +765,33 @@ impl ProposalStore for MemoryStore {
         let mut times: Vec<i64> = d
             .comments
             .iter()
-            .filter(|c| c.author == *author && c.created_at >= since)
+            .filter(|c| c.author.is(author) && c.created_at >= since)
             .filter(|c| d.find(&c.proposal).is_some_and(|p| p.wiki == *wiki))
             .map(|c| c.created_at)
             .collect();
         times.sort_unstable();
         Ok(times)
+    }
+}
+
+impl MemoryStore {
+    /// **What a permanent removal does to a comment's author link** (RFC 013 D-1), for the tests of what reads it: the comment keeps its
+    /// place and its text, and its author is [`Author::Removed`]. The SQLite store does it in the removal's one transaction.
+    pub fn clear_comment_author(&self, comment: &CommentId) {
+        for c in &mut self.proposals_lock().comments {
+            if c.id == *comment {
+                c.author = Author::Removed;
+            }
+        }
+    }
+
+    /// The same for a proposal's author.
+    pub fn clear_proposal_author(&self, proposal: &ProposalId) {
+        for p in &mut self.proposals_lock().proposals {
+            if p.id == *proposal {
+                p.author = Author::Removed;
+            }
+        }
     }
 }
 

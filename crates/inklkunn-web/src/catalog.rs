@@ -553,6 +553,7 @@ keys! {
     ChangeDidHiddenMoved => "change.did_hidden_moved",
     ChangeDidMore => "change.did_more",
     ChangeTooLarge => "change.too_large",
+    ChangeMoved => "change.moved",
     ChangeNoEffect => "change.no_effect",
     ChangeLinkDiff => "change.link_diff",
     ChangeNoneHeading => "change_none.heading",
@@ -743,6 +744,9 @@ keys! {
     ProblemChangeNotFoundTitle => "problem.change_not_found.title",
     ProblemChangeNotFoundDetail => "problem.change_not_found.detail",
     ProblemChangeNotFoundHint => "problem.change_not_found.hint",
+    ProblemMovedTitle => "problem.moved.title",
+    ProblemMovedDetail => "problem.moved.detail",
+    ProblemMovedHint => "problem.moved.hint",
     // the write API's problems (handoff 004 T7)
     ProblemAuthenticationRequiredTitle => "problem.authentication_required.title",
     ProblemAuthenticationRequiredDetail => "problem.authentication_required.detail",

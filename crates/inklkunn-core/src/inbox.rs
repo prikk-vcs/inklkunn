@@ -94,7 +94,7 @@ pub struct ProposalLine {
     /// Where it is now.
     pub state: ProposalState,
     /// The summary is hidden by moderation (RFC 006 D-8): [`ProposalLine::summary`] is empty, and this says why.
-    pub summary_hidden: Option<crate::tombstone::Mark>,
+    pub summary_hidden: Option<Box<crate::tombstone::Mark>>,
 }
 
 /// A decline that moderation made (H-6): the event says that the proposal was declined by moderation, with **no name**, and why when
@@ -256,7 +256,7 @@ impl Inbox {
                         // What is hidden cannot be read now: nothing of the proposal is named.
                         Err(()) => return About::Unreadable,
                     };
-                    if hidden_author.is_some() && event.actor.as_ref() == Some(&p.author) {
+                    if hidden_author.is_some() && p.author.is_viewer(event.actor.as_ref()) {
                         actor_hidden = hidden_author.map(Box::new);
                     }
                     if actor_hidden.is_none()
@@ -275,7 +275,7 @@ impl Inbox {
                             p.summary
                         },
                         state: p.state,
-                        summary_hidden,
+                        summary_hidden: summary_hidden.map(Box::new),
                     })
                 }
                 // A proposal that is not there for this reader is not named.
@@ -367,7 +367,7 @@ impl Inbox {
             return Ok(None);
         };
         for comment in self.proposals.comments(proposal, None).map_err(|_| ())? {
-            if comment.author != *who {
+            if !comment.author.is(who) {
                 continue;
             }
             let hidden = tombstones

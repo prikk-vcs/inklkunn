@@ -1320,7 +1320,10 @@ fn the_proposals_of_mv_and_switch(f: &Fixture) -> (ProposalId, ProposalId) {
         .output()
         .unwrap();
     assert!(back.status.success(), "{back:?}");
-    let author = Principal::session(authority(), f.first.author.clone());
+    let author = Principal::session(
+        authority(),
+        f.first.author.account().expect("an account").clone(),
+    );
     let make = |view: Option<&str>, edit: ProposalEdit| {
         let draft = s.proposals.create(&author, &f.wiki, view, edit).unwrap();
         s.proposals.submit(&author, &f.wiki, &draft.id).unwrap().id

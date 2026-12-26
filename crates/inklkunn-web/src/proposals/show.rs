@@ -282,7 +282,11 @@ impl Cast<'_> {
 
     /// The name of a comment's author: **a hidden author is named nowhere**.
     fn author_of(&self, c: &CommentRecord) -> String {
-        crate::tombstone::author_of(self.t, || self.name(&c.author), self.hidden.get(&c.id))
+        crate::tombstone::author_of(
+            self.t,
+            || crate::tombstone::name_of_author(self.t, &c.author, |a| self.name(a)),
+            self.hidden.get(&c.id),
+        )
     }
 
     /// *Contest this*, for the author of a comment moderation hid: the link of the first hide of it the person may appeal.
@@ -600,13 +604,18 @@ pub(crate) fn draw(
         hidden: &r.comment_marks,
         may_moderate,
         proposal: id,
-        hidden_proposer: r.hidden.author.is_some().then_some(&r.record.author),
+        hidden_proposer: r
+            .hidden
+            .author
+            .is_some()
+            .then(|| r.record.author.account())
+            .flatten(),
     };
     // The name of the proposer: **a hidden author is named nowhere** (RFC 006 D-8).
     let proposer = if r.hidden.author.is_some() {
         crate::tombstone::author_word(t)
     } else {
-        ctx.person(t, &r.record.author)
+        crate::tombstone::name_of_author(t, &r.record.author, |a| ctx.person(t, a))
     };
     let record = &r.record;
     let latest = r.revisions.last().map(|rev| rev.seq);
@@ -614,7 +623,7 @@ pub(crate) fn draw(
         record.state,
         ProposalState::HeldForReview | ProposalState::NeedsRevision
     );
-    let is_author = ctx.account() == Some(&record.author);
+    let is_author = record.author.is_viewer(ctx.account());
     let can_comment = open_for_talk && ctx.may_on(Action::Comment, id);
     let can_review = record.state == ProposalState::HeldForReview && ctx.may_on(Action::Review, id);
     let can_accept = ctx.may_on(Action::Accept, id);

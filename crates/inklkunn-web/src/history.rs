@@ -54,6 +54,8 @@ enum Early {
     NoSuchChange(Box<WikiRecord>),
     /// What the person asked for is hidden by moderation (RFC 006 D-8): the page says so, and why, in place of it.
     Hidden(Box<WikiRecord>, Key, Vec<String>, Vec<Choice>),
+    /// **An id from before a permanent removal rebuilt the history** (RFC 013 D-8): the address the same change has now, answered with `308`.
+    Moved(String),
 }
 
 /// The wiki and the view an address names, if the principal may read the wiki.
@@ -65,6 +67,8 @@ struct Start {
     full: Option<String>,
     /// Where in a history the address asks to go on from.
     after: Option<u64>,
+    /// When a removal changed the address this one was reached from, if the request came by a `308` (RFC 013 D-8): the page says so, once.
+    moved: Option<i64>,
 }
 
 fn start(
@@ -90,12 +94,80 @@ fn start(
         },
     };
     let after = params.get("after").and_then(|a| a.parse::<u64>().ok());
+    // The address a `308` led from, if it did: the store says when that id moved, and only for an id that went to the change this page is
+    // about (`Start::reached_by_a_move`), so a link cannot make the page say what is not so.
     Ok(Start {
         wiki,
         view,
         full,
         after,
+        moved: None,
     })
+}
+
+impl Start {
+    /// Say, on this page, that a removal moved the id the request came from (`moved=<old id>`), **when the store says that id went to one of
+    /// `blocks`**: the date it gives is the store's.
+    fn reached_by_a_move(
+        mut self,
+        services: &Services,
+        params: &HashMap<String, String>,
+        blocks: &[&str],
+    ) -> Start {
+        self.moved = params
+            .get(MOVED)
+            .and_then(|old| services.read.moved_block(&self.wiki, old).ok().flatten())
+            .filter(|moved| blocks.contains(&moved.new_block.as_str()))
+            .map(|moved| moved.at);
+        self
+    }
+
+    /// The sentence that says it, if the request was led here by a `308`.
+    fn moved_note(&self, t: T) -> Option<String> {
+        self.moved.map(|at| {
+            t.msg(Key::ChangeMoved)
+                .with("date", crate::time::utc_minutes(at))
+                .text()
+        })
+    }
+}
+
+/// `308` to `to`: what the change's address is now.
+fn moved_permanently(to: &str) -> Response {
+    let mut response = Response::new(axum::body::Body::empty());
+    *response.status_mut() = StatusCode::PERMANENT_REDIRECT;
+    if let Ok(value) = axum::http::HeaderValue::from_str(to) {
+        response
+            .headers_mut()
+            .insert(axum::http::header::LOCATION, value);
+    }
+    response
+}
+
+/// The address a request for the old id `old` is led to, if a removal moved it: `to` is told the new id and returns the address with
+/// the new one in, and `moved=<old>` is added so that the page can say so (a view stays in the address as `to` puts it).
+fn led_from(
+    services: &Services,
+    wiki: &WikiRecord,
+    old: &str,
+    to: impl FnOnce(&str) -> String,
+) -> Option<String> {
+    let moved = services.read.moved_block(wiki, old).ok().flatten()?;
+    Some(with_moved(&to(&moved.new_block), old))
+}
+
+/// The query parameter that says which old id the request came from.
+const MOVED: &str = "moved";
+
+/// `address` with `moved=<old>` added, after the view if it has one (`?view=draft&moved=…`), else as its only query.
+pub(crate) fn with_moved(address: &str, old: &str) -> String {
+    let joiner = if address.contains('?') { '&' } else { '?' };
+    let mut out = address.to_owned();
+    out.push(joiner);
+    out.push_str(MOVED);
+    out.push('=');
+    out.push_str(old);
+    out
 }
 
 /// What went wrong in a read, as the page that says so. The cause goes to the operator's log.
@@ -167,6 +239,7 @@ fn settle<V>(
         None => render_failed(page),
         Some(Err(Early::Shown(shown))) => present(page, shown),
         Some(Err(Early::NoSuchChange(wiki))) => no_such_change(page, &wiki),
+        Some(Err(Early::Moved(to))) => moved_permanently(&to),
         Some(Err(Early::Hidden(wiki, heading, paragraphs, choices))) => notice(
             page,
             &wiki,
@@ -863,7 +936,11 @@ pub(crate) async fn change(
     };
     let params = params.map(|Query(p)| p).unwrap_or_default();
     let done = blocking(move || {
-        let start = start(&services, &headers, &slug, &params)?;
+        let start = start(&services, &headers, &slug, &params)?.reached_by_a_move(
+            &services,
+            &params,
+            &[&block],
+        );
         match services
             .read
             .change(&start.wiki, start.full.as_deref(), &block)
@@ -876,7 +953,15 @@ pub(crate) async fn change(
                 let authority = authority_of(&services, &principal, &start.wiki, &detail.info);
                 Ok((start, detail, may, authority))
             }
-            Ok(ChangeOutcome::NoSuchChange) => Err(Early::NoSuchChange(start.wiki)),
+            Ok(ChangeOutcome::NoSuchChange) => {
+                // An id from before a removal rebuilt the history is never a dead end (RFC 013 D-8).
+                match led_from(&services, &start.wiki, &block, |new| {
+                    change_path(start.wiki.slug.as_str(), start.view.as_deref(), new)
+                }) {
+                    Some(to) => Err(Early::Moved(to)),
+                    None => Err(Early::NoSuchChange(start.wiki)),
+                }
+            }
             Err(e) => Err(failed(&services, start.wiki, "a change", e)),
         }
     })
@@ -907,6 +992,7 @@ fn render_change(
             .iter()
             .map(|f| crate::catalog::plain(f)),
     );
+    facts.extend(start.moved_note(t).map(|note| crate::catalog::plain(&note)));
     facts.extend(detail.no_effect_since.map(|at| {
         crate::catalog::plain(
             &t.msg(Key::ChangeNoEffect)
@@ -1040,13 +1126,35 @@ pub(crate) async fn diff(
     let params = params.map(|Query(p)| p).unwrap_or_default();
     let t = page.t();
     let done = blocking(move || {
-        let start = start(&services, &headers, &slug, &params)?;
+        let start = start(&services, &headers, &slug, &params)?.reached_by_a_move(
+            &services,
+            &params,
+            &[&from, &to],
+        );
         match services
             .read
             .page_diff(&start.wiki, start.full.as_deref(), &from, &to, &title)
         {
             Ok(DiffOutcome::Found(diff)) => Ok((start, diff)),
-            Ok(DiffOutcome::NoSuchChange) => Err(Early::NoSuchChange(start.wiki)),
+            Ok(DiffOutcome::NoSuchChange) => {
+                // Either end may be an id from before a removal rebuilt the history (RFC 013 D-8): both are led to the new ones.
+                let one = |id: &str| services.read.moved_block(&start.wiki, id).ok().flatten();
+                let (a, b) = (one(&from), one(&to));
+                match (&a, &b) {
+                    (None, None) => Err(Early::NoSuchChange(start.wiki)),
+                    _ => {
+                        let first = if a.is_some() { &from } else { &to };
+                        let address = crate::url::diff_path(
+                            start.wiki.slug.as_str(),
+                            start.view.as_deref(),
+                            a.as_ref().map_or(from.as_str(), |m| m.new_block.as_str()),
+                            b.as_ref().map_or(to.as_str(), |m| m.new_block.as_str()),
+                            &title,
+                        );
+                        Err(Early::Moved(with_moved(&address, first)))
+                    }
+                }
+            }
             Ok(DiffOutcome::Hidden(hidden)) => {
                 // A side that is hidden gives no difference: the page says which side, and why.
                 let mut paragraphs = Vec::new();
@@ -1112,6 +1220,7 @@ fn render_diff(page: &Page, start: &Start, diff: &PageDiff) -> Response {
         summary.push(page.get(Key::DiffSummaryNone));
     }
     let mut notes = Vec::new();
+    notes.extend(start.moved_note(t));
     match diff.status {
         DiffStatus::Added => notes.push(page.get(Key::DiffStatusAdded)),
         DiffStatus::Removed => notes.push(page.get(Key::DiffStatusRemoved)),
@@ -1207,7 +1316,11 @@ pub(crate) async fn at(
     let t = page.t();
     let origins = state.origins.clone();
     let done = blocking(move || {
-        let start = start(&services, &headers, &slug, &params)?;
+        let start = start(&services, &headers, &slug, &params)?.reached_by_a_move(
+            &services,
+            &params,
+            &[&block],
+        );
         // An older version's images are the wiki's files only as that version had them (RFC 011 D-1, D-3).
         // Signed where the wiki is one that anonymous may not read (D-4).
         let signing = services.signing_for(&start.wiki);
@@ -1229,7 +1342,19 @@ pub(crate) async fn at(
                 title,
                 change,
             }),
-            Ok(AtOutcome::NoSuchChange) => Err(Early::NoSuchChange(start.wiki)),
+            Ok(AtOutcome::NoSuchChange) => {
+                match led_from(&services, &start.wiki, &block, |new| {
+                    crate::url::at_path(
+                        start.wiki.slug.as_str(),
+                        start.view.as_deref(),
+                        new,
+                        &title,
+                    )
+                }) {
+                    Some(to) => Err(Early::Moved(to)),
+                    None => Err(Early::NoSuchChange(start.wiki)),
+                }
+            }
             Ok(AtOutcome::Hidden { change, text, .. }) => {
                 // The text is hidden: the page says so and why (the hiding of the change that wrote it, which is not always the
                 // change it is after), and the change it is after is one link away.
@@ -1330,6 +1455,13 @@ fn render_at(
             t.msg(Key::AtLinks).html(),
         ],
     };
+    let mut banner = banner;
+    // Reached by a `308` from an id a removal moved (RFC 013 D-8): said once, here.
+    banner.lines.extend(start.moved.map(|at| {
+        t.msg(Key::ChangeMoved)
+            .with("date", crate::time::utc_minutes(at))
+            .html()
+    }));
     found_with(
         page,
         wiki,

@@ -1087,6 +1087,7 @@ impl ProposalAcceptor {
         ),
     ) -> Result<(), AcceptFailure> {
         let (curation, proposal, acceptor, rules) = who;
+        let author = proposal.author.account().ok_or(AcceptFailure::NotFound)?;
         let checked = crate::knowledge::check::check_change_report(
             &self.parts.reads,
             &*self.parts.storage,
@@ -1109,14 +1110,14 @@ impl ProposalAcceptor {
         // of the proposal's author and by the rules of the state the change is signed on (G-T6 correction S-2, decision 17). A
         // refusal signs nothing and leaves the proposal as it was.
         if checked.replaces_unreadable
-            && let Err(restriction) =
-                self.parts
-                    .proposals
-                    .author_may_moderate_under(&proposal.author, wiki, rules)
+            && let Err(restriction) = self
+                .parts
+                .proposals
+                .author_may_moderate_under(author, wiki, rules)
         {
             // The reason and the end of a restriction are the restricted person's alone: told to the author when they are the one
             // accepting, and said to anyone else only as a fact.
-            return Err(if proposal.author == *acceptor {
+            return Err(if author == acceptor {
                 restriction.map_or(AcceptFailure::NotAllowed, AcceptFailure::Restricted)
             } else {
                 AcceptFailure::AuthorNotAllowed {
@@ -1241,6 +1242,12 @@ impl ProposalAcceptor {
         if let Some(done) = self.sealed_before(wiki, &proposal, revision)? {
             return Ok(Step::AlreadySigned(done));
         }
+        // **A proposal whose author link a removal cleared is never accepted** (RFC 013): it is closed, and there is no one it is whose.
+        let proposer = proposal
+            .author
+            .account()
+            .cloned()
+            .ok_or(AcceptFailure::NotFound)?;
         if let Some(pending) = self
             .parts
             .acceptances
@@ -1356,7 +1363,7 @@ impl ProposalAcceptor {
         self.parts
             .proposals
             .quotas()
-            .check_accepted_bytes(&wiki.id, &proposal.author, bytes)?;
+            .check_accepted_bytes(&wiki.id, &proposer, bytes)?;
 
         // 4. The records, before the signer is asked.
         let kind = match self.parts.proposals.rollback_of(principal, wiki, id)? {
@@ -1365,7 +1372,7 @@ impl ProposalAcceptor {
         };
         let text = self.message(
             &proposal,
-            self.actor(&proposal.author)?,
+            self.actor(&proposer)?,
             self.actor(acceptor)?,
             &content.base.block_id,
             kind,
@@ -1401,7 +1408,7 @@ impl ProposalAcceptor {
             .to_owned(),
             policy_block: judged.policy_block.clone(),
             hatch: judged.hatch,
-            proposer: proposal.author.clone(),
+            proposer: proposer.clone(),
             digest: change.digest().to_hex(),
             bytes,
             created_at: (self.clock)(),

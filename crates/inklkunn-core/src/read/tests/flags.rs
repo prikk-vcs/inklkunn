@@ -34,7 +34,7 @@ fn accepted(
         wiki: w.wiki.id.clone(),
         view: "heads/main".to_owned(),
         state: ProposalState::Draft,
-        author: who.clone(),
+        author: who.clone().into(),
         summary: summary.to_owned(),
         sources: Vec::new(),
         superseded_by: None,

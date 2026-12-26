@@ -77,7 +77,7 @@ fn on<S: Everything + GovernanceStore + 'static>(store: &Arc<S>) {
             id: CommentId::new(),
             proposal: plain.clone(),
             revision: 1,
-            author: writer.id.clone(),
+            author: writer.id.clone().into(),
             parent: None,
             body: format!("Comment {n}"),
             anchor: None,

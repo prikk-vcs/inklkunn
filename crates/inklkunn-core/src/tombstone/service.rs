@@ -527,7 +527,7 @@ impl ModerationService {
                 let _ = record;
                 Ok(Found {
                     canonical: super::reader::comment_item(comment),
-                    affected: Some(found.author.clone()),
+                    affected: found.author.account().cloned(),
                     open_latest: None,
                     is_latest: false,
                     comment: true,
@@ -551,7 +551,7 @@ impl ModerationService {
                     if let Some(row) = page.rows.iter().find(|r| r.comment.id == *comment) {
                         return Ok(Found {
                             canonical: super::reader::claim_comment_item(comment),
-                            affected: Some(row.comment.author.clone()),
+                            affected: row.comment.author.account().cloned(),
                             open_latest: None,
                             is_latest: false,
                             comment: true,
@@ -583,7 +583,7 @@ impl ModerationService {
                         .tombstones
                         .item_of_revision(proposal, *seq)
                         .map_err(unavailable)?,
-                    affected: Some(record.author),
+                    affected: record.author.account().cloned(),
                     open_latest: (open && is_latest).then(|| proposal.clone()),
                     is_latest,
                     comment: false,
@@ -623,7 +623,9 @@ impl ModerationService {
     /// The account that proposed a change, when its message names a proposal of this wiki.
     fn proposer_of(&self, wiki: &WikiRecord, info: &ChangeInfo) -> Option<AccountId> {
         let id = info.proposal.as_deref().and_then(ProposalId::parse)?;
-        self.proposal_of(wiki, &id).ok().map(|p| p.author)
+        self.proposal_of(wiki, &id)
+            .ok()
+            .and_then(|p| p.author.account().cloned())
     }
 
     // ------------------------------------------------------------------------------------------------- hide
@@ -1318,7 +1320,7 @@ impl ModerationService {
                     revealed.text = Some(found.body);
                 }
                 if event.parts.author {
-                    revealed.author = Some(self.name_of(&found.author));
+                    revealed.author = found.author.account().map(|a| self.name_of(a));
                 }
             }
             Item::ClaimComment { claim, comment } => {
@@ -1338,7 +1340,7 @@ impl ModerationService {
                             revealed.text = Some(row.comment.body.clone());
                         }
                         if event.parts.author {
-                            revealed.author = Some(self.name_of(&row.comment.author));
+                            revealed.author = row.comment.author.account().map(|a| self.name_of(a));
                         }
                         break 'pages;
                     }
@@ -1354,7 +1356,7 @@ impl ModerationService {
                     revealed.text = Some(record.summary.clone());
                 }
                 if event.parts.author {
-                    revealed.author = Some(self.name_of(&record.author));
+                    revealed.author = record.author.account().map(|a| self.name_of(a));
                 }
                 if event.parts.content {
                     revealed.files = self

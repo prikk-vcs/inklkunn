@@ -14,10 +14,10 @@ use inklkunn_store::removal::{
 };
 use inklkunn_store::sqlite::{MIGRATIONS, REMOVAL_VERSION, SCHEMA_VERSION};
 use inklkunn_store::{
-    AccountId, Base, BaseMove, CellWas, ContentRedaction, FileChange, GovernanceStore,
-    HiddenItemKind, REMOVED_TEXT, RebuildAct, RebuildBlock, RebuildEnd, RebuildState, Redaction,
-    RemovalStore, RevisionContent, Rewrite, SqliteStore, StoreError, WikiId, hidden_parts,
-    message_digest,
+    AccountId, AuthorUnlink, Base, BaseMove, CellWas, ContentRedaction, FileChange,
+    GovernanceStore, HiddenItemKind, MovedBlock, REMOVED_TEXT, RebuildAct, RebuildBlock,
+    RebuildEnd, RebuildState, Redaction, RemovalStore, RevisionContent, Rewrite, SqliteStore,
+    StoreError, WikiId, hidden_parts, message_digest,
 };
 use rusqlite::Connection;
 use rusqlite::types::Value;
@@ -577,6 +577,7 @@ impl World {
             contents: Vec::new(),
             was: Vec::new(),
             hides: Vec::new(),
+            unlinks: Vec::new(),
             at: 6,
         }
     }
@@ -1060,6 +1061,7 @@ fn a_second_removal_moves_the_map_so_a_lookup_is_one_step() {
     let newer = |n: u64| format!("{:064x}", 0x2000 + n);
     second.blocks = (1..=18).map(|n| (new(n), newer(n))).collect();
     second.states = state_map(&new, &newer);
+    second.at = 9;
     world.store.rewrite_for_removal(&second).unwrap();
     assert_eq!(
         world.store.moved_block(&world.wiki, &old(4)).unwrap(),
@@ -1070,6 +1072,24 @@ fn a_second_removal_moves_the_map_so_a_lookup_is_one_step() {
         Some(newer(4))
     );
     assert_eq!(world.store.removal_generation(&world.wiki).unwrap(), 2);
+    // What a reader of an old address asks (RFC 013 D-8): the new id in one step and when the removal that first moved it ran; an id of
+    // the second removal's own, and an id no removal moved.
+    assert_eq!(
+        world.store.moved_to(&world.wiki, &old(4)).unwrap(),
+        Some(MovedBlock {
+            new_block: newer(4),
+            at: 6
+        })
+    );
+    assert_eq!(
+        world.store.moved_to(&world.wiki, &new(4)).unwrap(),
+        Some(MovedBlock {
+            new_block: newer(4),
+            at: second.at
+        })
+    );
+    assert_eq!(world.store.moved_to(&world.wiki, &newer(4)).unwrap(), None);
+    assert_eq!(world.store.moved_to(&world.other, &old(4)).unwrap(), None);
     // A base a client sent before either removal: moved to the newest ids in one step, whichever removal it predates; a pair that
     // names one of the two and not the other is refused; one of no replaced history is kept (RM-H12).
     let base_of = |state: String, block: String| Base {
@@ -1258,6 +1278,83 @@ fn a_rewrite_that_does_not_commit_leaves_the_store_as_it_was_and_its_triggers_st
             .is_err()
     );
     assert_eq!(schema(&conn), objects_now);
+}
+
+#[test]
+fn an_author_link_is_cleared_for_a_comment_and_a_closed_proposal_and_never_for_an_open_one_or_twice()
+ {
+    let world = World::new("rm-unlink");
+    world.record("act-1");
+    let unlink = |table, id: &str| AuthorUnlink {
+        table,
+        id: id.to_owned(),
+    };
+    let author_of =
+        |sql: &str| -> Option<String> { world.raw().query_row(sql, [], |r| r.get(0)).unwrap() };
+    // The proposal of the seed is held for review: its author is whose proposal it is.
+    let mut rewrite = world.rewrite_of("act-1");
+    rewrite.unlinks = vec![unlink("proposals", "proposal-a")];
+    let refused = world.store.rewrite_for_removal(&rewrite);
+    assert!(
+        matches!(&refused, Err(StoreError::Backend(why)) if why.contains("an open proposal keeps its author")),
+        "{refused:?}"
+    );
+    // A table with no author column, and a row the wiki does not have, are refused.
+    for (table, id) in [
+        ("tombstones", "x"),
+        ("proposal_comments", "no-such-comment"),
+    ] {
+        rewrite.unlinks = vec![unlink(table, id)];
+        assert!(
+            world.store.rewrite_for_removal(&rewrite).is_err(),
+            "{table}"
+        );
+    }
+    assert!(author_of("SELECT author FROM proposal_comments").is_some());
+    // The version-20 tables were made again with the rows as they were.
+    assert_eq!(
+        world
+            .raw()
+            .query_row("SELECT COUNT(*) FROM proposal_comments", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    // Closed, the proposal's link goes, and so does the comment's; the same rewrite twice is refused for a link already clear.
+    world
+        .raw_planting()
+        .execute("UPDATE proposals SET state = 'declined'", [])
+        .unwrap();
+    rewrite.unlinks = vec![
+        unlink("proposals", "proposal-a"),
+        unlink("proposal_comments", "comment-a"),
+    ];
+    world.store.rewrite_for_removal(&rewrite).unwrap();
+    assert_eq!(author_of("SELECT author FROM proposals"), None);
+    assert_eq!(author_of("SELECT author FROM proposal_comments"), None);
+    // A link cleared is a row that is listed as rewritten, without a name.
+    let listed = world.store.redacted_rows("act-1").unwrap();
+    assert!(
+        listed.contains(&("proposals".to_owned(), "proposal-a".to_owned())),
+        "{listed:?}"
+    );
+    // Read back, a cleared link is nobody's: it is no account's, whoever asks.
+    let none = inklkunn_store::Author::from_stored(None).unwrap();
+    assert_eq!(none, inklkunn_store::Author::Removed);
+    assert!(none.account().is_none());
+    assert!(!none.is(&AccountId::new()));
+    assert!(!none.is_viewer(None));
+    // The tables still refuse an update, a delete and a replacing insert, as they did.
+    for sql in [
+        "UPDATE proposal_comments SET body = 'x'",
+        "DELETE FROM proposal_comments",
+    ] {
+        assert!(world.raw().execute(sql, []).is_err(), "{sql}");
+    }
+    // And a second removal clears nothing that is clear.
+    let mut again = world.rewrite_of("act-1");
+    again.unlinks = vec![unlink("proposal_comments", "comment-a")];
+    assert!(world.store.rewrite_for_removal(&again).is_err());
 }
 
 #[test]
@@ -2096,6 +2193,7 @@ fn measure_the_write_lock_a_removal_holds() {
         contents: Vec::new(),
         was: Vec::new(),
         hides: Vec::new(),
+        unlinks: Vec::new(),
         at: 2,
     };
     let _ = author;
@@ -2215,6 +2313,7 @@ fn measure_phase_three_the_write_lock_on_a_wiki_of_three_thousand_changes() {
         contents: Vec::new(),
         was: Vec::new(),
         hides: Vec::new(),
+        unlinks: Vec::new(),
         at: 2,
     };
     let t = Instant::now();
@@ -2341,6 +2440,7 @@ fn measure_phase_five_on_a_larger_store() {
         contents: Vec::new(),
         was: Vec::new(),
         hides: Vec::new(),
+        unlinks: Vec::new(),
         at: 2,
     };
     let t = Instant::now();
@@ -3279,5 +3379,96 @@ fn the_cells_the_rewrite_replaces_with_the_rebuilt_message_are_the_copies_of_sea
             .filter(|c| !matches!(c.table, "intents" | "system_acts"))
             .all(|c| !c.replaced),
         "no other cell is replaced"
+    );
+}
+
+#[test]
+fn a_proposal_whose_link_is_cleared_in_the_sqlite_store_reads_back_as_nobodys_and_its_text_stays() {
+    use inklkunn_store::ProposalStore as _;
+    let world = World::new("rm-unlink-read");
+    // The store is at version 20 once a removal has begun; the proposal is in the other wiki, which is not under it.
+    world.record("act-1");
+    let p = support::open_draft(&world.store, &world.other, &world.author, 100);
+    support::submit(&world.store, &p, 101);
+    // What the removal's rewrite leaves of a closed proposal's author: a NULL in the column.
+    world
+        .raw_planting()
+        .execute(
+            "UPDATE proposals SET author = NULL WHERE id = ?1",
+            [p.id.as_str()],
+        )
+        .unwrap();
+    let read = world.store.proposal(&p.id, None).unwrap().unwrap();
+    assert_eq!(read.author, inklkunn_store::Author::Removed);
+    assert_eq!(read.summary, p.summary);
+    // Nobody's: not the old author's, and not counted for them.
+    assert!(!read.author.is(&world.author));
+    assert!(
+        world
+            .store
+            .proposals(&world.other, &Default::default(), Some(&world.author))
+            .unwrap()
+            .iter()
+            .all(|q| q.id != p.id || q.author == inklkunn_store::Author::Removed)
+    );
+}
+
+/// RFC 013 D-8 and the plan's `KeptOpen`: a removal that kept the author link of a proposal still open is followed, once the proposal
+/// is closed, by a second removal of the same hide that clears the link. The hide is recorded as removed once, by the first removal;
+/// the second is not refused for it, and the first one's time stays the time the tombstone says.
+#[test]
+fn a_second_removal_of_the_same_hide_after_the_proposal_closed_clears_the_link_the_first_kept() {
+    let world = World::new("rm-kept-open");
+    // The act of the page revision's hide, as the seed has it.
+    let hide = format!(
+        "00000000-0000-0000-0000-{:012x}",
+        31 + u64::from(b'a') * 100
+    );
+    world.record("act-1");
+    let mut first = world.rewrite_of("act-1");
+    first.hides = vec![hide.clone()];
+    world.store.rewrite_for_removal(&first).unwrap();
+    world.store.record_rebuild_phase("act-1", 4, 7).unwrap();
+    world.clean_up("act-1", 7);
+    world
+        .store
+        .end_rebuild("act-1", RebuildEnd::Finished, 7)
+        .unwrap();
+    let author_of = || -> Option<String> {
+        world
+            .raw()
+            .query_row("SELECT author FROM proposals", [], |r| r.get(0))
+            .unwrap()
+    };
+    assert!(
+        author_of().is_some(),
+        "the proposal is open: the link stays"
+    );
+    assert_eq!(
+        world.store.removed_hides(&world.wiki).unwrap().get(&hide),
+        Some(&6)
+    );
+    // The proposal closes. The same hide is planned again, and this time its link is cleared.
+    world
+        .raw_planting()
+        .execute("UPDATE proposals SET state = 'declined'", [])
+        .unwrap();
+    world.record_of("act-2", (1..=18).map(new).collect());
+    let mut second = world.rewrite_of("act-2");
+    let newer = |n: u64| format!("{:064x}", 0x2000 + n);
+    second.blocks = (1..=18).map(|n| (new(n), newer(n))).collect();
+    second.states = state_map(&new, &newer);
+    second.at = 9;
+    second.hides = vec![hide.clone()];
+    second.unlinks = vec![AuthorUnlink {
+        table: "proposals",
+        id: "proposal-a".to_owned(),
+    }];
+    world.store.rewrite_for_removal(&second).unwrap();
+    assert_eq!(author_of(), None);
+    assert_eq!(
+        world.store.removed_hides(&world.wiki).unwrap().get(&hide),
+        Some(&6),
+        "the first removal's time"
     );
 }

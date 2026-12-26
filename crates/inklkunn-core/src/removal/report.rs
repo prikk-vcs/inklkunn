@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use sha2::{Digest, Sha256};
 
 use super::history::Unreadable;
-use super::types::{Holder, Place, Plan, Refusal, StringPlace};
+use super::types::{AuthorLink, Holder, Place, Plan, Refusal, StringPlace};
 use inklkunn_store::{HiddenItemKind, HiddenParts};
 
 /// **What a removal does not reach** (RFC 013 D-10): the one list, in the plan's words, the outcome's, SECURITY.md's and the
@@ -18,7 +18,7 @@ pub const NOT_REACHED: &[&str] = &[
     "The disk's freed blocks (the old repository's files, the store's earlier file), filesystem snapshots and host backups.",
     "The store file's free pages, until `inklkunn compact` has run (with `serve` stopped).",
     "What this plan lists: shared lines, near copies and the strings found, each by place. An edited copy that shares neither a whole line nor eight words in a row (twenty letters in a row, in a script written without spaces) is not found.",
-    "The author of a hidden comment or proposal revision: the store keeps the link to the account (an id) until RM-T6 makes it removable. The text of the item is redacted.",
+    "The author of a hidden proposal that is still open: the store keeps the link to the account (an id), because it is whose proposal this is; the text is redacted. Close the proposal and plan again to clear it.",
     "An imported change's source: `Imported-From`, `Imported-Rev` and `Imported-At` stay, and the source names its author.",
     "A name written in free text by someone else, and the same person under an imported history: inklkunn cannot tell them apart.",
     "Old block ids stay in `Rebuilt-From:` and the id map. They commit to the old history but say nothing without it.",
@@ -246,12 +246,17 @@ pub fn report(
             a.category.as_str(),
             utc(a.at)
         ));
-        // The author column of a store item is an account id: the text of the item is redacted, the link stays (RM-I4).
-        if a.parts.author && a.kind != HiddenItemKind::PageRevision {
-            out.push(
-                "    author: the account link is kept until RM-T6 (the store's author column is an account id)"
+        // The author column of a store item is a link to an account (RFC 013 D-1, D-8).
+        match a.author_link {
+            AuthorLink::NotInQuestion => {}
+            AuthorLink::Cleared => out.push(
+                "    author: the link to the account is cleared in the store; the item reads as removed"
                     .to_owned(),
-            );
+            ),
+            AuthorLink::KeptOpen => out.push(
+                "    author: the link to the account is kept, because the proposal is open; close it and plan again to clear the link"
+                    .to_owned(),
+            ),
         }
     }
     let mut by: BTreeMap<(&str, &str), usize> = BTreeMap::new();

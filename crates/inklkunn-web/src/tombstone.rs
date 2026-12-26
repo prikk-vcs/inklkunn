@@ -100,6 +100,16 @@ pub(crate) fn comment_state(t: T, hidden: Option<&Hidden>) -> (bool, Vec<String>
 }
 
 /// The name of a comment's author, or the word that stands for a hidden one.
+/// The name of a store item's author, **where the link to the account may be cleared** (RFC 013): the tombstone's own word for a cleared
+/// one, which names nobody.
+pub(crate) fn name_of_author(
+    t: T,
+    author: &inklkunn_store::Author,
+    name: impl FnOnce(&inklkunn_store::AccountId) -> String,
+) -> String {
+    author.account().map_or_else(|| author_word(t), name)
+}
+
 pub(crate) fn author_of(t: T, name: impl FnOnce() -> String, hidden: Option<&Hidden>) -> String {
     if hidden.is_some_and(|h| h.author().is_some()) {
         author_word(t)

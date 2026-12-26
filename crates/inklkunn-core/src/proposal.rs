@@ -988,7 +988,7 @@ impl ProposalService {
         wiki: &WikiRecord,
         proposal: &ProposalRecord,
     ) -> Result<Option<ApprovalsWarning>> {
-        self.warning_without(wiki, Some(&proposal.author))
+        self.warning_without(wiki, proposal.author.account())
     }
 
     /// [`ProposalService::approvals_warning`] for **the rules as such**, as the policy page and the read API say it: no proposer is
@@ -1467,7 +1467,7 @@ impl ProposalService {
             wiki: wiki.id.clone(),
             view,
             state,
-            author: author.clone(),
+            author: author.clone().into(),
             summary: edit.summary.trim().to_owned(),
             sources: edit.sources,
             superseded_by: None,
@@ -1523,7 +1523,7 @@ impl ProposalService {
         let author = account_of(principal)?;
         self.allow_pages(principal, wiki, &edit.touched())?;
         let p = self.load(wiki, id, Some(author))?;
-        if p.author != *author {
+        if !p.author.is(author) {
             return Err(ProposalError::NotAllowed);
         }
         next(Some(p.state), ProposalOp::SaveDraft)?;
@@ -1561,7 +1561,7 @@ impl ProposalService {
             Err(other) => return Err(other),
         }
         let p = self.load(wiki, id, Some(author))?;
-        if p.author != *author {
+        if !p.author.is(author) {
             return Err(ProposalError::NotAllowed);
         }
         let to = next(Some(p.state), ProposalOp::Submit)?;
@@ -1631,7 +1631,7 @@ impl ProposalService {
         let author = account_of(principal)?;
         self.allow_pages(principal, wiki, &edit.touched())?;
         let p = self.load(wiki, id, Some(author))?;
-        if p.author != *author {
+        if !p.author.is(author) {
             return Err(ProposalError::NotAllowed);
         }
         let to = next(Some(p.state), ProposalOp::Revise)?;
@@ -1702,7 +1702,7 @@ impl ProposalService {
             id: CommentId::new(),
             proposal: id.clone(),
             revision,
-            author: who.clone(),
+            author: who.clone().into(),
             parent: new.parent,
             body: body.to_owned(),
             anchor: new.anchor,
@@ -1755,7 +1755,7 @@ impl ProposalService {
         next(Some(p.state), ProposalOp::Decide)?;
         // A review of one's own proposal would be recorded and not counted, which confuses everyone (ruling D9):
         // it is refused, by name. Commenting on one's own proposal stays.
-        if p.author == *who {
+        if p.author.is(who) {
             return Err(ProposalError::OwnProposal);
         }
         let body = body.trim();
@@ -1910,7 +1910,7 @@ impl ProposalService {
             &Self::proposal_resource(wiki, id),
         )?;
         let p = self.load(wiki, id, Some(who))?;
-        if p.author != *who {
+        if !p.author.is(who) {
             return Err(ProposalError::NotAllowed);
         }
         self.step(wiki, id, ProposalOp::Withdraw, who, reason)
@@ -1949,11 +1949,11 @@ impl ProposalService {
             return Err(Invalid::SupersedeSelf.into());
         }
         let superseder = self.load(wiki, new, Some(who))?;
-        if superseder.author != *who {
+        if !superseder.author.is(who) {
             return Err(ProposalError::NotAllowed);
         }
         let old_record = self.load(wiki, old, Some(who))?;
-        if old_record.author != *who {
+        if !old_record.author.is(who) {
             self.allow_accept(principal, wiki, old)?;
         }
         let to = next(Some(old_record.state), ProposalOp::Supersede)?;

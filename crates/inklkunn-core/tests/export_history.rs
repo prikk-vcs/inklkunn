@@ -519,7 +519,7 @@ fn sealed_by_an_acceptance(r: &Rig, proposal_number: u64, block: &str, at: i64) 
         wiki: r.wiki.id.clone(),
         view: "heads/main".to_owned(),
         state: ProposalState::Draft,
-        author: author.clone(),
+        author: author.clone().into(),
         summary: "A summary".to_owned(),
         sources: Vec::new(),
         superseded_by: None,

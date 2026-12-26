@@ -33,7 +33,7 @@ pub(crate) fn proposal(
         "sources": record.sources,
         "revision": revision,
         "etag": tag.render(),
-        "yours": viewer == Some(&record.author),
+        "yours": record.author.is_viewer(viewer),
         "superseded_by": record.superseded_by.as_ref().map(ToString::to_string),
         "created_at": record.created_at,
         "updated_at": record.updated_at,

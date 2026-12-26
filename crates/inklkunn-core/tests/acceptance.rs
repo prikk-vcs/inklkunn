@@ -399,7 +399,7 @@ impl World {
             wiki: self.wiki.id.clone(),
             view: self.wiki.default_view.clone(),
             state: ProposalState::Draft,
-            author: self.contributor_id.clone(),
+            author: self.contributor_id.clone().into(),
             summary: summary.to_owned(),
             sources: Vec::new(),
             superseded_by: None,

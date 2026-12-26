@@ -28,7 +28,7 @@ fn comment(
         id: CommentId::new(),
         wiki: wiki.clone(),
         claim: claim.to_owned(),
-        author: author.clone(),
+        author: author.clone().into(),
         parent: parent.cloned(),
         body: body.to_owned(),
         created_at: at,

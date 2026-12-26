@@ -48,6 +48,9 @@ pub(crate) enum Code {
     MethodNotAllowed,
     /// The view's history has no change with this id (also: a diff asked for the change before the first).
     ChangeNotFound,
+    /// The id is from before a permanent removal rebuilt the wiki's history (RFC 013 D-8): the same change has a new one, which the answer
+    /// gives (`id`, and `moved_at`) and `Location` addresses. Status `308`, so a client that follows redirects reaches it.
+    Moved,
     // --- the write API (RFC 004 D-13; handoff 004 T7)
     /// Authentication required: the request carries no credential, and writing needs an account.
     AuthenticationRequired,
@@ -114,6 +117,7 @@ impl Code {
         Code::Failed,
         Code::MethodNotAllowed,
         Code::ChangeNotFound,
+        Code::Moved,
         Code::AuthenticationRequired,
         Code::InvalidToken,
         Code::Forbidden,
@@ -156,6 +160,7 @@ impl Code {
             Code::Failed => "failed",
             Code::MethodNotAllowed => "method-not-allowed",
             Code::ChangeNotFound => "change-not-found",
+            Code::Moved => "moved",
             Code::AuthenticationRequired => "authentication-required",
             Code::InvalidToken => "invalid-token",
             Code::Forbidden => "forbidden",
@@ -193,6 +198,7 @@ impl Code {
             | Code::RedirectBroken
             | Code::NoSuchView
             | Code::ChangeNotFound => StatusCode::NOT_FOUND,
+            Code::Moved => StatusCode::PERMANENT_REDIRECT,
             Code::PageGone => StatusCode::GONE,
             Code::AmbiguousTitle => StatusCode::MULTIPLE_CHOICES,
             Code::PageUnreadable => StatusCode::UNPROCESSABLE_ENTITY,
@@ -317,6 +323,11 @@ impl Code {
                 Key::ProblemChangeNotFoundTitle,
                 Key::ProblemChangeNotFoundDetail,
                 Key::ProblemChangeNotFoundHint,
+            ),
+            Code::Moved => (
+                Key::ProblemMovedTitle,
+                Key::ProblemMovedDetail,
+                Key::ProblemMovedHint,
             ),
             Code::AuthenticationRequired => (
                 Key::ProblemAuthenticationRequiredTitle,
@@ -446,6 +457,8 @@ pub(crate) struct Problem {
     detail: Option<Key>,
     /// A sentence that stands in for the code's own `hint`.
     hint: Option<Key>,
+    /// Where the answer says to go: the `Location` header (`moved`).
+    location: Option<String>,
 }
 
 impl Problem {
@@ -459,6 +472,7 @@ impl Problem {
             no_waiting: false,
             detail: None,
             hint: None,
+            location: None,
         }
     }
 
@@ -485,6 +499,18 @@ impl Problem {
     pub(crate) fn hinted(mut self, hint: Key) -> Problem {
         self.hint = Some(hint);
         self
+    }
+
+    /// Where the answer says to go (`Location`).
+    #[must_use]
+    pub(crate) fn located(mut self, to: impl Into<String>) -> Problem {
+        self.location = Some(to.into());
+        self
+    }
+
+    /// The address the answer says to go to, if it does.
+    pub(crate) fn location(&self) -> Option<&str> {
+        self.location.as_deref()
     }
 
     /// A value the sentences name (`{name}`), also given as the member `name`.

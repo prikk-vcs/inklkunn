@@ -77,7 +77,7 @@ fn left(e: &Env, who: &Actor, change: &AcceptanceId) -> (usize, usize, u64, usiz
             .proposals(&e.wiki.id, &ProposalFilter::default(), Some(&who.id))
             .unwrap()
             .iter()
-            .filter(|p| p.author == who.id)
+            .filter(|p| p.author.is(&who.id))
             .count(),
         e.store.open_count(&e.wiki.id, &who.id).unwrap(),
         e.store

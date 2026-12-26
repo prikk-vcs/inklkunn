@@ -275,9 +275,12 @@ impl Reading<'_> {
         let marks = service.comment_marks(self.principal, self.wiki, id).ok()?;
         // A hidden author of the proposal is named nowhere: not as the one who decided or commented either (RFC 006 D-8).
         let hidden_proposer = match service.hidden_of(self.principal, self.wiki, id).ok()? {
-            hidden if hidden.author.is_some() => {
-                Some(service.get(self.principal, self.wiki, id).ok()?.author)
-            }
+            hidden if hidden.author.is_some() => service
+                .get(self.principal, self.wiki, id)
+                .ok()?
+                .author
+                .account()
+                .cloned(),
             _ => None,
         };
         let who = |account: &inklkunn_store::AccountId| {
@@ -318,7 +321,11 @@ impl Reading<'_> {
             t.msg(Key::WhyComment)
                 .with(
                     "author",
-                    crate::tombstone::author_of(t, || who(&c.author), hidden),
+                    crate::tombstone::author_of(
+                        t,
+                        || crate::tombstone::name_of_author(t, &c.author, who),
+                        hidden,
+                    ),
                 )
                 .with("number", c.revision)
                 .with("text", text)

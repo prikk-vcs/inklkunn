@@ -169,6 +169,10 @@ impl AppealService {
         else {
             return Ok(None);
         };
+        // A decline of a proposal whose author link a removal cleared affects no one: there is no one to appeal it.
+        let Some(author) = record.author.account().cloned() else {
+            return Ok(None);
+        };
         let last = self
             .proposals
             .last_transition_position(&proposal)
@@ -177,7 +181,7 @@ impl AppealService {
             return Ok(None);
         }
         Ok(Some(Found {
-            who: Who::Account(record.author),
+            who: Who::Account(author),
             actor: Some(step.actor),
             proposal: Some(proposal),
         }))

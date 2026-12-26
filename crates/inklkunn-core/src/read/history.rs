@@ -40,7 +40,7 @@ use inklkunn_markup::path::{path_to_title, title_to_path};
 use inklkunn_prikk::{
     Change as PrikkChange, HistoryBlock, PatchMessage, Point, StorageError, Unavailable,
 };
-use inklkunn_store::{AccountId, DerivedPage, IndexEntry, WikiId, WikiRecord};
+use inklkunn_store::{AccountId, DerivedPage, IndexEntry, MovedBlock, WikiId, WikiRecord};
 
 use super::linediff::HunkView;
 use super::text::FileAt;
@@ -1412,6 +1412,27 @@ impl ReadService {
             return Ok(None);
         };
         Ok(window.blocks.get(at).cloned())
+    }
+
+    /// **Where the change that had the id `old` is now**, when a permanent removal rebuilt the wiki's history and gave it a new one (RFC 013
+    /// D-8): the new id and when the removal did it. `None` for an id no removal moved, and where this service was given no record of
+    /// removals. A store that cannot answer is an error: an old id is never answered *not found* because the map could not be read.
+    ///
+    /// # Errors
+    /// [`ReadError::CouldNotBeReadNow`] when the store cannot be read.
+    pub fn moved_block(
+        &self,
+        wiki: &WikiRecord,
+        old: &str,
+    ) -> Result<Option<MovedBlock>, ReadError> {
+        let Some(removals) = &self.removals else {
+            return Ok(None);
+        };
+        removals.moved_to(&wiki.id, old).map_err(|e| {
+            self.store_failures
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            ReadError::CouldNotBeReadNow(Cause::Store(e))
+        })
     }
 
     /// The change in the view's history with this block id, and what it did: one `show` (the log window it is
