@@ -1009,6 +1009,19 @@ mod real {
 
     /// A hide of `item` (its content), by a moderator.
     fn hide_item(w: &World, item: HiddenItem) -> String {
+        hide_item_parts(
+            w,
+            item,
+            HiddenParts {
+                content: true,
+                summary: false,
+                author: false,
+            },
+        )
+    }
+
+    /// A hide of `item`'s `parts`, by a moderator.
+    fn hide_item_parts(w: &World, item: HiddenItem, parts: HiddenParts) -> String {
         let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
         let mona = AccountId::new();
         w.store
@@ -1029,11 +1042,7 @@ mod real {
                 act: TombstoneAct::Hide,
                 act_id: act.clone(),
                 item,
-                parts: HiddenParts {
-                    content: true,
-                    summary: false,
-                    author: false,
-                },
+                parts,
                 category: Some(ReasonCategory::PersonalData),
                 note: None,
                 affected: None,
@@ -1125,6 +1134,65 @@ mod real {
             let (_, status, _) = w.cli(&["wiki", "remove", "notes", "--list"]);
             assert!(!status.contains("unfinished"), "{case}: {status}");
         }
+    }
+
+    /// **The author link of a closed proposal whose author a moderator hid is cleared by the real run** (RFC 013 D-1, D-8; RM-T5): the
+    /// plan says so, the run clears it in the store's one transaction, the proposal reads on with its text and no author, nothing is
+    /// notified to it, and the hide reads *removed* with the run's time.
+    #[test]
+    fn the_run_clears_the_author_link_of_a_closed_proposal_whose_author_was_hidden() {
+        use inklkunn_store::{
+            Author, HiddenItem, HiddenItemKind, ProposalStore, RemovalStore, SqliteStore,
+        };
+        let Some(w) = world("rm-unlink-run") else {
+            return;
+        };
+        let (proposal, writer) = wiki_with_a_closed_proposal(
+            &w,
+            vec![inklkunn_store::FileChange {
+                path: "pages/Home.md".to_owned(),
+                text: Some("the text".to_owned()),
+            }],
+        );
+        let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+        let act = hide_item_parts(
+            &w,
+            HiddenItem {
+                kind: HiddenItemKind::ProposalRevision,
+                id: proposal.to_string(),
+                reference: Some("1".to_owned()),
+            },
+            HiddenParts {
+                content: false,
+                summary: false,
+                author: true,
+            },
+        );
+        let read = |store: &SqliteStore| store.proposal(&proposal, None).unwrap().unwrap();
+        assert!(read(&w.store).author.is(&writer));
+        let (code, plan, err) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+        assert_eq!(code, 0, "{plan}{err}");
+        assert!(
+            plan.contains("the link to the account is cleared in the store"),
+            "{plan}"
+        );
+        let token = token_of(&plan);
+        let (code, out, err) = w.cli(&[
+            "wiki",
+            "remove",
+            "notes",
+            "--act",
+            &act,
+            "--plan-digest",
+            &token,
+        ]);
+        assert_eq!(code, 0, "{out}{err}");
+        let after = read(&w.store);
+        assert_eq!(after.author, Author::Removed);
+        assert!(!after.author.is(&writer));
+        assert_eq!(after.summary, "a summary", "the text and the place stay");
+        let removed = w.store.removed_hides(&record.id).unwrap();
+        assert!(removed.contains_key(&act), "{removed:?}");
     }
 
     /// **A marker of a finished act is removed** (RM-J4), by `--finish`, `--abandon`, a run and the start, and the operator is told. The
