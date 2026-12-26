@@ -1254,6 +1254,45 @@ mod real {
         assert_eq!(told.first().and_then(|e| e.actor.clone()), None);
         let removed = w.store.removed_hides(&record.id).unwrap();
         assert!(removed.contains_key(&act), "{removed:?}");
+        // **A link that is clear is not cleared again** (RM-M12): the same act planned again says so, and does not count it among the links
+        // it clears (the store refuses to clear a clear one, so a plan that did would run to its end and be refused at the commit).
+        let (code, again, err) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+        assert!(
+            again.contains("the link to the account is already clear")
+                && !again.contains("is cleared in the store"),
+            "{code}: {again}{err}"
+        );
+        // And together with another act, the plan runs to its end: it is not refused after the rebuild for a link it counted twice.
+        let other = hide_item_parts(
+            &w,
+            HiddenItem {
+                kind: HiddenItemKind::ProposalRevision,
+                id: proposal.to_string(),
+                reference: Some("1".to_owned()),
+            },
+            HiddenParts {
+                content: true,
+                summary: false,
+                author: false,
+            },
+        );
+        let (code, plan, err) = w.cli(&[
+            "wiki", "remove", "notes", "--plan", "--act", &act, "--act", &other,
+        ]);
+        assert_eq!(code, 0, "{plan}{err}");
+        let token = token_of(&plan);
+        let (code, out, err) = w.cli(&[
+            "wiki",
+            "remove",
+            "notes",
+            "--act",
+            &act,
+            "--act",
+            &other,
+            "--plan-digest",
+            &token,
+        ]);
+        assert_eq!(code, 0, "{out}{err}");
     }
 
     /// **A marker of a finished act is removed** (RM-J4), by `--finish`, `--abandon`, a run and the start, and the operator is told. The

@@ -1615,6 +1615,91 @@ fn an_act_that_hid_the_author_of_an_open_proposal_is_planned_again_once_it_has_c
     assert_ne!(open.facts, closed.facts, "a different plan");
 }
 
+/// **A change of the history whose author was hidden takes the proposal's link with it** (RM-M1): the proposal whose acceptance made the
+/// change names the proposer as the change did, so the plan clears its link (the same table row the hide of the proposal itself
+/// would), once; a change no proposal of the store made has no link to clear; and an act that hid no author touches none.
+#[test]
+fn the_hidden_author_of_a_change_clears_the_link_of_the_proposal_that_made_it() {
+    use inklkunn_store::{
+        AcceptanceId, AcceptanceOutcome, AcceptanceRecord, AcceptanceResult, AcceptanceStore,
+        IntentId, IntentRecord,
+    };
+    let r = rig();
+    propose(
+        &r,
+        HIDDEN,
+        "made the change",
+        "A revision.\n",
+        ProposalState::Declined,
+    );
+    let acceptance = AcceptanceRecord {
+        id: AcceptanceId::new(),
+        proposal: ProposalId::parse(HIDDEN).unwrap(),
+        revision: 1,
+        wiki: r.wiki.id.clone(),
+        view: "heads/main".to_owned(),
+        acceptor: AccountId::parse(BEN).unwrap(),
+        acceptor_role: Role::Maintainer,
+        policy_version: "bootstrap-1".to_owned(),
+        policy_block: None,
+        hatch: false,
+        proposer: AccountId::parse(ANN).unwrap(),
+        digest: "0".repeat(64),
+        bytes: 1,
+        created_at: 10,
+    };
+    r.store.begin_acceptance(&acceptance).unwrap();
+    r.store
+        .record_intent(&IntentRecord {
+            id: IntentId::new(),
+            acceptance: acceptance.id.clone(),
+            wiki: r.wiki.id.clone(),
+            view: "heads/main".to_owned(),
+            base_block: B0.to_owned(),
+            message_digest: "b".repeat(64),
+            message: "A summary\n\nKind: system\n".to_owned(),
+            created_at: 1,
+        })
+        .unwrap();
+    r.store
+        .finish_acceptance(&AcceptanceResult {
+            acceptance: acceptance.id,
+            outcome: AcceptanceOutcome::Sealed {
+                block_id: B1.to_owned(),
+                patch_id: "a1".to_owned(),
+            },
+            at: 12,
+        })
+        .unwrap();
+    const AUTHOR: HiddenParts = HiddenParts {
+        content: false,
+        summary: false,
+        author: true,
+    };
+    let act = hide(&r, item(HiddenItemKind::PageRevision, B1, None), AUTHOR);
+    let made = make(&r, &stand(), &[&act]);
+    assert!(made.refusals.is_empty(), "{:?}", made.refusals);
+    let [only] = made.acts.as_slice() else {
+        panic!("{:?}", made.acts)
+    };
+    assert_eq!(only.author_link, AuthorLink::Cleared);
+    assert_eq!(only.via_proposal.as_deref(), Some(HIDDEN));
+    // A change that no proposal of the store made: nothing to clear.
+    let other = hide(&r, item(HiddenItemKind::PageRevision, B2, None), AUTHOR);
+    let made = make(&r, &stand(), &[&other]);
+    let [only] = made.acts.as_slice() else {
+        panic!("{:?}", made.acts)
+    };
+    assert_eq!(
+        (only.author_link, only.via_proposal.clone()),
+        (AuthorLink::NotInQuestion, None)
+    );
+    // The content of the same change, hidden alone, names no author and clears nothing.
+    let content = hide(&r, item(HiddenItemKind::PageRevision, B1, None), CONTENT);
+    let made = make(&r, &stand(), &[&content]);
+    assert!(made.acts.iter().all(|a| a.via_proposal.is_none()));
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------------
 // RM-T6: a deleted account's name, an imported author's name (RFC 013 D-9)
 
