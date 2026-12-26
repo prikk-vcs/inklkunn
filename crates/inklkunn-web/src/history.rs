@@ -282,6 +282,20 @@ pub(crate) fn former_member(t: T, id: &inklkunn_store::AccountId) -> String {
         .text()
 }
 
+/// The name an account is shown by: its display name, and **for a deleted account the status in the reader's language**, never a
+/// name and never a link (RFC 013 D-9): the store keeps the English label (*former member 1a2b3c4d*), and the tag is read from it.
+pub(crate) fn account_name(t: T, name: &inklkunn_store::DisplayName) -> String {
+    account_name_text(t, name.as_str())
+}
+
+/// [`account_name`], for a name already read as text.
+pub(crate) fn account_name_text(t: T, name: &str) -> String {
+    match inklkunn_store::former_member_label_tag(name) {
+        Some(tag) => t.msg(Key::PeopleFormerMember).with("id", tag).text(),
+        None => name.to_owned(),
+    }
+}
+
 /// The sentences about the people of a change, from what its message says and no more. (The read API gives
 /// these very sentences beside the structured fields.)
 pub(crate) fn people(t: T, provenance: &Provenance) -> Vec<String> {

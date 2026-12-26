@@ -225,7 +225,7 @@ fn open_store(get_env: &dyn Fn(&str) -> Option<OsString>) -> Result<SqliteStore,
 }
 
 /// The account a login or an id names.
-fn find_account(store: &SqliteStore, who: &str) -> Result<Account, String> {
+pub(crate) fn find_account(store: &SqliteStore, who: &str) -> Result<Account, String> {
     let found = match AccountId::parse(who) {
         Some(id) => store.account(&id),
         None => match LoginName::parse(who) {
@@ -456,7 +456,7 @@ pub(crate) fn execute(
 /// The operator's change of the role `account` holds in `wiki`, **recorded as a grant decision with no one acting** and
 /// applied in one step (RFC 006 D-6). `true` when the account held a role before. Asking for the role it holds already
 /// records nothing (a decision changes something) and is not an error, as it never was.
-fn decide(
+pub(crate) fn decide(
     store: &SqliteStore,
     account: &AccountId,
     wiki: &WikiId,

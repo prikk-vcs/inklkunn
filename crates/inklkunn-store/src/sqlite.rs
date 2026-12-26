@@ -1608,7 +1608,8 @@ WHEN EXISTS (SELECT 1 FROM removed_hides WHERE wiki_id = NEW.wiki_id AND hide_ac
 BEGIN SELECT RAISE(ABORT, 'removed hides are append-only'); END;
 CREATE TABLE account_deletions (
     account_id TEXT PRIMARY KEY REFERENCES accounts(id),
-    at         INTEGER NOT NULL
+    at         INTEGER NOT NULL,
+    tag        TEXT NOT NULL
 );
 CREATE TRIGGER account_deletions_no_update BEFORE UPDATE ON account_deletions
 BEGIN SELECT RAISE(ABORT, 'account deletions are append-only'); END;

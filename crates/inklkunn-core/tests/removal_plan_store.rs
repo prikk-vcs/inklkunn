@@ -1614,3 +1614,195 @@ fn an_act_that_hid_the_author_of_an_open_proposal_is_planned_again_once_it_has_c
     );
     assert_ne!(open.facts, closed.facts, "a different plan");
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// RM-T6: a deleted account's name, an imported author's name (RFC 013 D-9)
+
+use inklkunn_core::message::{
+    ChecksState, ImportNotice, ImportSource, LicenseWord, SourceAuthorKind, SourceRevision,
+};
+use inklkunn_core::removal::build::rebuilt_message;
+use inklkunn_core::removal::{SecretName, Selection, plan_selection};
+
+const B4: &str = "b10c000000000000000000000000000000000000000000000000000000000004";
+const ADA: &str = "Ada Lovelace";
+
+fn imported_by(name: &str) -> Message {
+    Message::import_of_bundle(
+        Summary::new("Import a revision of Two").unwrap(),
+        SystemLabel::inklkunn(),
+        ImportSource::new("bundle sha256:00").unwrap(),
+        ImportNotice::new(
+            1_764_000_000,
+            ChecksState::Verified,
+            LicenseWord::DeclaredByAdmin,
+        )
+        .unwrap(),
+        Some(
+            SourceRevision::new("r-1", 1_234_567_890)
+                .unwrap()
+                .with_author(SourceAuthorKind::Person, name),
+        ),
+    )
+}
+
+/// The history of [`history`], with Kim under another name in the last change, and an imported change by Ada.
+fn people_stand() -> Stand {
+    let mut blocks = history();
+    blocks.pop();
+    blocks.push(block(
+        B3,
+        4,
+        "a3",
+        &proposal("Kim edits the second page", P3, (KIM, "Kimberly"), B2),
+        &[("modify", "pages/Two.md")],
+    ));
+    blocks.push(block(
+        B4,
+        5,
+        "a4",
+        &imported_by(ADA),
+        &[("modify", "pages/One.md")],
+    ));
+    Stand::new(Default::default(), blocks)
+}
+
+fn make_selection(r: &Rig, storage: &dyn Storage, selection: &Selection) -> Plan {
+    let repo = PathBuf::from("/nowhere");
+    let sealed: BTreeSet<String> = [B0, B1, B2, B3, B4]
+        .iter()
+        .map(|b| (*b).to_owned())
+        .collect();
+    let inputs = PlanInputs {
+        own_act: None,
+        wiki: &r.wiki,
+        repo: Path::new(&repo),
+        storage,
+        gov: &r.store,
+        proposals: &r.store,
+        removals: &r.store,
+        sealed: &sealed,
+        flagged: false,
+        unfinished_retirement: false,
+        prikk: "prikk 0.67.0".to_owned(),
+        repository_format: Some(10),
+        made_format: None,
+    };
+    plan_selection(&inputs, selection).unwrap()
+}
+
+fn deleted(id: &str) -> Selection {
+    Selection {
+        deleted: Some(AccountId::parse(id).unwrap()),
+        ..Selection::default()
+    }
+}
+
+/// **A person who changed their display name is found by id**, under every name they had; the plan says counts, the digest covers
+/// ids, and neither says a name (RFC 013 D-9).
+#[test]
+fn a_deleted_accounts_changes_are_found_by_id_under_each_name_it_had_and_the_plan_says_no_name() {
+    let r = rig();
+    let stand = people_stand();
+    let p = make_selection(&r, &stand, &deleted(KIM));
+    assert!(p.people.read);
+    assert_eq!(p.people.account_changes, 2, "B1 as Kim, B3 as Kimberly");
+    assert_eq!(p.people.imported_changes, 0);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    assert!(p.is_runnable());
+    assert!(p.rebuild.is_some(), "the history is rebuilt");
+    let said = format!("{}\n{}", words(&p), p.facts.join("\n")).to_lowercase();
+    for never in ["kim", "kimberly"] {
+        assert!(!said.contains(never), "{never}: {said}");
+    }
+    assert!(said.contains("2 change(s) name it by id"), "{said}");
+    // The digest names the account's id and the changes, and changes with them.
+    assert!(p.facts.iter().any(|f| f.contains(KIM)));
+    let other = make_selection(&r, &stand, &deleted(ANN));
+    assert_eq!(other.people.account_changes, 1);
+    assert_ne!(
+        inklkunn_core::removal::digest("k", &p),
+        inklkunn_core::removal::digest("k", &other)
+    );
+    // An account no change names has nothing to rebuild: the plan reads the history and finds no one.
+    let nobody = make_selection(&r, &stand, &deleted(MONA));
+    assert!(nobody.people.read);
+    assert_eq!(nobody.people.account_changes, 0);
+    assert!(!nobody.is_runnable());
+    assert!(nobody.rebuild.is_none());
+}
+
+/// What the rebuild seals of a change: the account's name is out of it and its id stays; another account's message is as it was.
+#[test]
+fn the_rebuilt_message_of_a_deleted_accounts_change_has_no_name_and_keeps_the_id() {
+    let r = rig();
+    let stand = people_stand();
+    let p = make_selection(&r, &stand, &deleted(KIM));
+    let inner = p.inner.as_deref().unwrap();
+    for (block, name) in [(B1, "Kim"), (B3, "Kimberly")] {
+        let text = rebuilt_message(&inner.whole, &inner.removal, block, &[])
+            .unwrap()
+            .to_text();
+        // The summary is the author's free text: it is listed by the plan, never changed. The actor's line is what goes.
+        assert!(!text.contains(&format!("({name})")), "{block}: {text}");
+        assert!(
+            text.contains(&format!("Proposed-By: {KIM} deleted")),
+            "the id stays: {text}"
+        );
+        assert!(text.contains("Removed:"), "{text}");
+    }
+    let text = rebuilt_message(&inner.whole, &inner.removal, B2, &[])
+        .unwrap()
+        .to_text();
+    assert!(text.contains("Ann") && !text.contains("Removed:"), "{text}");
+}
+
+/// **An imported author's name** is taken out of the changes that carry it exactly, the kind staying; it is read, compared and
+/// shown nowhere (not in the plan, the facts or the debug text of what holds it).
+#[test]
+fn an_imported_authors_name_is_found_as_the_message_holds_it_and_is_said_nowhere() {
+    let r = rig();
+    let stand = people_stand();
+    let selection = Selection {
+        imported_name: SecretName::parse(ADA),
+        ..Selection::default()
+    };
+    let p = make_selection(&r, &stand, &selection);
+    assert_eq!(p.people.imported_changes, 1);
+    assert!(p.is_runnable(), "{:?}", p.refusals);
+    let said = format!("{}\n{}\n{selection:?}", words(&p), p.facts.join("\n")).to_lowercase();
+    for never in ["ada", "lovelace"] {
+        assert!(!said.contains(never), "{never}: {said}");
+    }
+    assert!(said.contains("1 change(s) carry it"), "{said}");
+    let inner = p.inner.as_deref().unwrap();
+    let text = rebuilt_message(&inner.whole, &inner.removal, B4, &[])
+        .unwrap()
+        .to_text();
+    assert!(
+        !text.contains("Ada") && !text.contains("Lovelace"),
+        "{text}"
+    );
+    assert!(
+        text.to_lowercase().contains("person"),
+        "the kind stays: {text}"
+    );
+    assert!(text.contains("Removed:"), "{text}");
+    // A name no change carries, or only a part of one, is refused and removes nothing.
+    for wrong in ["Ada", "ada lovelace", "Ada Lovelace "] {
+        let Some(name) = SecretName::parse(wrong) else {
+            continue;
+        };
+        let p = make_selection(
+            &r,
+            &stand,
+            &Selection {
+                imported_name: Some(name),
+                ..Selection::default()
+            },
+        );
+        assert_eq!(p.people.imported_changes, 0, "{wrong}");
+        assert!(p.refusals.contains(&Refusal::NameNotFound), "{wrong}");
+        assert!(!p.is_runnable(), "{wrong}");
+    }
+}

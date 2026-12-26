@@ -32,6 +32,10 @@ pub struct Removal {
     pub summary: BTreeSet<String>,
     /// Blocks whose author is taken out.
     pub author: BTreeSet<String>,
+    /// A deleted account: wherever a message names it, its name goes and its id stays (RFC 013 D-9).
+    pub deleted: Option<inklkunn_store::AccountId>,
+    /// An imported author's name that goes out of every message that carries it, the kind staying (RFC 013 D-9). Printed nowhere.
+    pub imported_name: Option<super::selection::SecretName>,
 }
 
 impl Removal {

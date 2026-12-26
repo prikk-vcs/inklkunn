@@ -271,7 +271,7 @@ pub(crate) fn section(
         .account()
         .and_then(|a| read.names.get(a.as_str()))
     {
-        Some(Some(name)) => name.clone(),
+        Some(Some(name)) => crate::history::account_name_text(t, name),
         _ => t.get(Key::PersonUnknown),
     };
     // The sentence that names the comment a reply answers, linked to it: on this page by a fragment, on an earlier page by

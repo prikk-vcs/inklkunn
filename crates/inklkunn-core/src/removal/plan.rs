@@ -19,9 +19,10 @@ use super::acts::{AppealStanding, HideAct, appeal_standing, hide_acts};
 use super::history::{Unreadable, Whole, read_whole};
 use super::measure::{Probe, Removed, RemovedLines, digest_of, fold_name, has_folded};
 use super::rebuilt::{Digests, NO_EFFECT_PATH, Removal, order, rebuilt};
+use super::selection::{Selection, carries_imported_name, names_account, names_of_account};
 use super::types::{
-    ActPlan, AuthorLink, CellHit, Holder, Inner, Partial, Place, Plan, RebuildPlan, Refusal,
-    StringHit, StringPlace, ViewPlan,
+    ActPlan, AuthorLink, CellHit, Holder, Inner, Partial, PeoplePlan, Place, Plan, RebuildPlan,
+    Refusal, StringHit, StringPlace, ViewPlan,
 };
 use crate::message::Actor;
 use crate::reconcile::RecordedActs;
@@ -135,6 +136,7 @@ struct Planner<'a> {
     partial: Vec<Partial>,
     strings: Vec<StringHit>,
     cells: BTreeMap<(&'static str, &'static str, Vec<String>), CellHit>,
+    people: PeoplePlan,
 }
 
 impl Planner<'_> {
@@ -238,8 +240,14 @@ fn names_of(message: &crate::message::Message) -> Vec<String> {
 }
 
 /// Make the plan of removing the acts `named`.
-#[allow(clippy::too_many_lines)]
 pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError> {
+    plan_selection(inputs, &Selection::acts(named))
+}
+
+/// Make the plan of removing what `selection` names: hide acts, a deleted account's name, an imported author's name.
+#[allow(clippy::too_many_lines)]
+pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<Plan, PlanError> {
+    let named = &selection.acts;
     let wiki = &inputs.wiki.id;
     let mut p = Planner {
         inputs,
@@ -247,6 +255,7 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
         partial: Vec::new(),
         strings: Vec::new(),
         cells: BTreeMap::new(),
+        people: PeoplePlan::default(),
     };
     let mut facts: Vec<String> = vec![
         format!("wiki {wiki}"),
@@ -365,7 +374,7 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
     {
         p.refusals.push(Refusal::Format { old, made });
     }
-    if acts.is_empty() {
+    if acts.is_empty() && !selection.names_people() {
         return Ok(finish(inputs, act_plans, p, None, facts, None));
     }
 
@@ -401,6 +410,41 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
         }
     }
 
+    p.people.read = true;
+    // **People** (RFC 013 D-9): the changes that name the deleted account **by id** (whatever name it carried then) and those whose
+    // imported author carries the given name, as a message says it. Only ids and counts are a fact the digest covers.
+    let mut people_needles: Vec<(Place, String)> = Vec::new();
+    if let Some(account) = &selection.deleted {
+        facts.push(format!("deleted account {account}"));
+        for (id, m) in &messages {
+            if names_account(m, account) {
+                p.people.account_changes += 1;
+                facts.push(format!("account named in {id}"));
+                for name in names_of_account(m, account) {
+                    let name = fold_name(&name);
+                    if !name.is_empty() {
+                        people_needles.push((place_of(&whole, id), name));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(name) = &selection.imported_name {
+        for (id, m) in &messages {
+            if carries_imported_name(m, name) {
+                p.people.imported_changes += 1;
+                facts.push(format!("imported name carried in {id}"));
+                let folded = fold_name(name.as_str());
+                if !folded.is_empty() {
+                    people_needles.push((place_of(&whole, id), folded));
+                }
+            }
+        }
+        if p.people.imported_changes == 0 {
+            p.refusals.push(Refusal::NameNotFound);
+        }
+    }
+
     // **A change that made an operation inklkunn never writes** is not read past: a rebuild would leave it out (RM-H3).
     for (id, block) in &whole.blocks {
         if block
@@ -430,7 +474,11 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
     }
 
     // 4. What is removed.
-    let mut removal = Removal::default();
+    let mut removal = Removal {
+        deleted: selection.deleted.clone(),
+        imported_name: selection.imported_name.clone(),
+        ..Removal::default()
+    };
     let mut whole_changes: BTreeSet<String> = BTreeSet::new();
     let mut store_items: Vec<&TombstoneEvent> = Vec::new();
     // The first act that names each change, for the sentences that name an act.
@@ -626,6 +674,10 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
                 needles.push(("name", place_of(&whole, block), name));
             }
         }
+    }
+
+    for (place, name) in people_needles {
+        needles.push(("name", place, name));
     }
 
     // 6. Every revision of every path in every view, measured; and every message.
@@ -826,8 +878,10 @@ pub fn plan(inputs: &PlanInputs<'_>, named: &[String]) -> Result<Plan, PlanError
     store_measure(&mut p, &cells, &store_items, &texts, &needles, &mut facts)?;
 
     // 8. The rebuild's shape.
-    let touches_history =
-        !removal.content.is_empty() || !removal.summary.is_empty() || !removal.author.is_empty();
+    let touches_history = !removal.content.is_empty()
+        || !removal.summary.is_empty()
+        || !removal.author.is_empty()
+        || p.people.changes() > 0;
     let rebuild = touches_history.then(|| {
         let changes = rebuilt(&whole, &removal, &digests);
         let no_effect: Vec<Place> = changes
@@ -1226,6 +1280,7 @@ fn finish(
         facts.push(format!("string {s:?}"));
     }
     Plan {
+        people: p.people,
         wiki: inputs.wiki.id.clone(),
         acts,
         refusals: p.refusals,

@@ -100,8 +100,8 @@ pub use record::{
     DisplayName, DisplayNameError, GrantDecisionId, InboxEventId, IntentId, InvitationId, NewWiki,
     NewWikiError, NotRun, PrikkVersion, ProposalId, ProtectionEventId, RecoveryActId,
     RestrictionEventId, Slug, SlugError, SystemActId, TokenId, TombstoneActId, TombstoneEventId,
-    Verification, VerificationState, ViewActId, Visibility, WikiId, WikiRecord, former_member_tag,
-    is_former_member_form,
+    Verification, VerificationState, ViewActId, Visibility, WikiId, WikiRecord,
+    former_member_label_tag, former_member_tag, former_member_tag_among, is_former_member_form,
 };
 pub use removal::{
     AUTHOR_TABLES, AccountDeletion, AuthorUnlink, CellWas, CleanUp, ContentRedaction, MovedBlock,

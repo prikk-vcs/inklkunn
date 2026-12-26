@@ -197,7 +197,7 @@ fn beginning(excerpt: &str) -> String {
 /// The name a person is shown by: the account's display name, else a word for someone who is not known.
 fn person(services: &Services, t: T, id: &inklkunn_store::AccountId) -> String {
     match services.accounts.account(id) {
-        Ok(Some(account)) => account.display_name.as_str().to_owned(),
+        Ok(Some(account)) => crate::history::account_name(t, &account.display_name),
         _ => t.get(Key::PersonUnknown),
     }
 }

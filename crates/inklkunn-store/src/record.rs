@@ -511,6 +511,11 @@ impl DisplayName {
         Ok(DisplayName(s.to_owned()))
     }
 
+    /// The label a deleted account's display name holds (*former member 1a2b3c4d*): never chosen, never refused when read.
+    pub fn former_member(tag: &str) -> Self {
+        DisplayName(format!("{FORMER_MEMBER_ENGLISH} {tag}"))
+    }
+
     /// The text form.
     pub fn as_str(&self) -> &str {
         &self.0
@@ -538,7 +543,43 @@ impl From<DisplayName> for String {
 
 /// The words a deleted account is shown with, before its tag, in each language the service speaks (RFC 013 Q-5): *former
 /// member 1a2b3c4d*. The catalog's messages say the same; a test there holds the two together.
-const FORMER_MEMBER_WORDS: &[&str] = &["former member", "元メンバー"];
+const FORMER_MEMBER_WORDS: &[&str] = &[FORMER_MEMBER_ENGLISH, "元メンバー"];
+
+/// The English words of a deleted account's label: what the store keeps in its display name, and what a surface with no language of
+/// its own shows.
+const FORMER_MEMBER_ENGLISH: &str = "former member";
+
+/// The tag in the label a deleted account's display name holds (*former member 1a2b3c4d* gives `1a2b3c4d`), or `None` for any
+/// other name. **A name chosen is never of this form** ([`is_former_member_form`]), so a name that is, is a deleted account's.
+pub fn former_member_label_tag(name: &str) -> Option<&str> {
+    name.strip_prefix(FORMER_MEMBER_ENGLISH)
+        .and_then(|rest| rest.strip_prefix(' '))
+        .filter(|tag| tag.len() >= 8 && tag.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
+}
+
+/// The tag of a deleted account, as short as it can be and at least [`former_member_tag`]'s: **lengthened until no other deleted
+/// account's id ends with it** (RFC 013 D-9), so two former members are never one label.
+pub fn former_member_tag_among<'a>(id: &'a AccountId, others: &[AccountId]) -> &'a str {
+    let id = id.as_str();
+    let start = id.len().saturating_sub(8);
+    let mut at = start;
+    loop {
+        let Some(tag) = id.get(at..) else {
+            return id;
+        };
+        if at == 0
+            || !others
+                .iter()
+                .any(|o| o.as_str() != id && o.as_str().ends_with(tag))
+        {
+            return tag;
+        }
+        at -= 1;
+        while at > 0 && !id.is_char_boundary(at) {
+            at -= 1;
+        }
+    }
+}
 
 /// What tells a deleted account apart: the last 8 characters of its id (the id's random part; its first characters are
 /// the time the account was made).

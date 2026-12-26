@@ -307,8 +307,8 @@ pub fn rebuilt_message(
         content: removal.touches(old),
         summary: removal.summary.contains(old) || quoting,
         author: removal.author.contains(old),
-        deleted: None,
-        imported_name: None,
+        deleted: removal.deleted.as_ref(),
+        imported_name: removal.imported_name.as_ref().map(|n| n.as_str()),
     };
     let from = BlockId::new(old).map_err(|e| BuildError::Message(e.to_string()))?;
     message

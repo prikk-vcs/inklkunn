@@ -14,10 +14,10 @@ use inklkunn_store::removal::{
 };
 use inklkunn_store::sqlite::{MIGRATIONS, REMOVAL_VERSION, SCHEMA_VERSION};
 use inklkunn_store::{
-    AccountId, AuthorUnlink, Base, BaseMove, CellWas, ContentRedaction, FileChange,
-    GovernanceStore, HiddenItemKind, MovedBlock, REMOVED_TEXT, RebuildAct, RebuildBlock,
-    RebuildEnd, RebuildState, Redaction, RemovalStore, RevisionContent, Rewrite, SqliteStore,
-    StoreError, WikiId, hidden_parts, message_digest,
+    Account, AccountId, AccountStore, AuthorUnlink, Base, BaseMove, CellWas, ContentRedaction,
+    DisplayName, FileChange, GovernanceStore, HiddenItemKind, MovedBlock, REMOVED_TEXT, RebuildAct,
+    RebuildBlock, RebuildEnd, RebuildState, Redaction, RemovalStore, RevisionContent, Rewrite,
+    SqliteStore, StoreError, WikiId, former_member_label_tag, hidden_parts, message_digest,
 };
 use rusqlite::Connection;
 use rusqlite::types::Value;
@@ -744,7 +744,7 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         acceptance_results: acceptance_id outcome word at
         acceptances: id seq proposal_id revision wiki_id view acceptor acceptor_role policy_version proposer bytes created_at hatch
         account_deletion_wikis: account_id wiki_id at
-        account_deletions: account_id at
+        account_deletions: account_id at tag
         account_identities: issuer subject account_id linked_at
         accounts: id display_name login password_hash created_at disabled
         api_tokens: id hash account_id scope label created_at expires_at revoked_at
@@ -1641,6 +1641,198 @@ fn an_account_deletion_is_marked_once_with_the_wikis_done() {
         Err(StoreError::AlreadyRecorded)
     );
     assert_eq!(world.store.account_deletion(&world.reviewer).unwrap(), None);
+}
+
+/// **Step 1 of an account deletion is one transaction** (RFC 013 D-9): the account is disabled, with no sign-in name, password or
+/// identity, its sessions ended, its tokens revoked with their labels cleared, its watches and inbox cleared, and its display name
+/// replaced by the former member's label; the row, the id and the time it was made stay.
+#[test]
+fn deleting_an_account_clears_what_is_private_in_one_step_and_the_row_and_the_id_stay() {
+    let world = World::new("rm-account-delete");
+    let conn = world.raw();
+    let id = world.author.as_str();
+    conn.execute(
+        "UPDATE accounts SET login = 'ann', password_hash = 'hash', display_name = 'Ann Example' WHERE id = ?1",
+        [id],
+    )
+    .unwrap();
+    insert(
+        &conn,
+        "account_identities",
+        &[
+            ("issuer", text("https://idp.example")),
+            ("subject", text("sub-ann")),
+            ("account_id", text(id)),
+            ("linked_at", num(2)),
+        ],
+    );
+    insert(
+        &conn,
+        "sessions",
+        &[
+            ("id_hash", text("s1")),
+            ("account_id", text(id)),
+            ("csrf", text("c")),
+            ("created_at", num(3)),
+            ("expires_at", num(4_000_000_000)),
+        ],
+    );
+    insert(
+        &conn,
+        "api_tokens",
+        &[
+            ("id", text("t1")),
+            ("hash", text("h1")),
+            ("account_id", text(id)),
+            ("scope", text("read")),
+            ("label", text("Ann's laptop")),
+            ("created_at", num(3)),
+        ],
+    );
+    insert(
+        &conn,
+        "watches",
+        &[
+            ("account_id", text(id)),
+            ("wiki_id", text(world.wiki.as_str())),
+            ("kind", text("page")),
+            ("target", text("Home")),
+            ("created_at", num(3)),
+            ("seq", num(1)),
+        ],
+    );
+    insert(
+        &conn,
+        "inbox_events",
+        &[
+            ("id", text("e1")),
+            ("seq", num(1)),
+            ("account_id", text(id)),
+            ("wiki_id", text(world.wiki.as_str())),
+            ("kind", text("submitted")),
+            ("created_at", num(3)),
+        ],
+    );
+    // Another account's rows are not touched.
+    insert(
+        &conn,
+        "sessions",
+        &[
+            ("id_hash", text("s2")),
+            ("account_id", text(world.reviewer.as_str())),
+            ("csrf", text("c")),
+            ("created_at", num(3)),
+            ("expires_at", num(4_000_000_000)),
+        ],
+    );
+    drop(conn);
+
+    world.store.delete_account(&world.author, 21).unwrap();
+
+    let conn = world.raw();
+    let (name, login, hash, disabled, made): (String, Option<String>, Option<String>, i64, i64) = conn
+        .query_row(
+            "SELECT display_name, login, password_hash, disabled, created_at FROM accounts WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap();
+    let tag = &id[id.len() - 8..];
+    assert_eq!(name, format!("former member {tag}"));
+    assert_eq!((login, hash, disabled, made), (None, None, 1, 1));
+    let count = |sql: &str, who: &str| -> i64 { conn.query_row(sql, [who], |r| r.get(0)).unwrap() };
+    for table in ["sessions", "account_identities", "watches", "inbox_events"] {
+        assert_eq!(
+            count(
+                &format!("SELECT COUNT(*) FROM {table} WHERE account_id = ?1"),
+                id
+            ),
+            0,
+            "{table}"
+        );
+    }
+    assert_eq!(
+        count(
+            "SELECT COUNT(*) FROM sessions WHERE account_id = ?1",
+            world.reviewer.as_str()
+        ),
+        1
+    );
+    let (label, revoked): (String, Option<i64>) = conn
+        .query_row(
+            "SELECT label, revoked_at FROM api_tokens WHERE id = 't1'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((label.as_str(), revoked), ("", Some(21)));
+    // Nothing the person typed is in the file any more.
+    for needle in ["Ann Example", "sub-ann", "laptop"] {
+        let hits: i64 = conn
+            .query_row(&format!("SELECT (SELECT COUNT(*) FROM accounts WHERE display_name LIKE '%{needle}%') + (SELECT COUNT(*) FROM account_identities WHERE subject LIKE '%{needle}%') + (SELECT COUNT(*) FROM api_tokens WHERE label LIKE '%{needle}%')"), [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(hits, 0, "{needle}");
+    }
+    // The reader gives the label (its tag is the id's last eight characters), the mark holds the tag, and a second deletion is refused.
+    let read = world.store.account(&world.author).unwrap().unwrap();
+    assert_eq!(
+        former_member_label_tag(read.display_name.as_str()),
+        Some(tag)
+    );
+    assert!(read.disabled && read.local.is_none());
+    assert!(!world.store.can_sign_in(&world.author).unwrap());
+    assert_eq!(
+        world.store.delete_account(&world.author, 22),
+        Err(StoreError::AlreadyRecorded)
+    );
+    assert_eq!(
+        world.store.delete_account(&AccountId::new(), 22),
+        Err(StoreError::AccountNotFound)
+    );
+    // The account is still the author of what it did: the row is there for the id to point at.
+    assert_eq!(
+        world
+            .store
+            .account_deletion(&world.author)
+            .unwrap()
+            .map(|d| d.at),
+        Some(21)
+    );
+}
+
+/// **Two former members are never one label** (RFC 013 D-9): the second to be deleted whose id ends in the same eight characters has a
+/// longer tag, the first keeps its own.
+#[test]
+fn two_former_members_whose_ids_end_alike_get_labels_that_differ() {
+    let world = World::new("rm-account-clash");
+    let make = |id: &str| {
+        let account = Account {
+            id: AccountId::parse(id).unwrap(),
+            display_name: DisplayName::new("Somebody").unwrap(),
+            local: None,
+            created_at: 1,
+            disabled: false,
+        };
+        world.store.add_account(&account).unwrap();
+        account.id
+    };
+    let first = make("019a0000-0000-7000-8000-0001deadbeef");
+    let second = make("019a0000-0000-7000-8000-0002deadbeef");
+    world.store.delete_account(&first, 5).unwrap();
+    world.store.delete_account(&second, 6).unwrap();
+    let label = |id: &AccountId| {
+        world
+            .store
+            .account(id)
+            .unwrap()
+            .unwrap()
+            .display_name
+            .as_str()
+            .to_owned()
+    };
+    assert_eq!(label(&first), "former member deadbeef");
+    assert_eq!(label(&second), "former member 2deadbeef");
+    assert_ne!(label(&first), label(&second));
 }
 
 /// A rebuilt change's time is its original's, never the run's (RFC 013; RM-T2): a time is read from the end of the

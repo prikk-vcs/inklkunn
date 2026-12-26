@@ -67,6 +67,7 @@ impl Refusal {
     /// The sentence: what refuses, and the way forward.
     pub fn sentence(&self) -> String {
         match self {
+            Refusal::NameNotFound => "no change of this wiki's history carries the imported author name that was given (it is compared as the change holds it, whole). Nothing is removed that was not found: check the name and try again.".to_owned(),
             Refusal::NoSuchAct(id) => format!(
                 "act {id} is not in this wiki's moderation log. Name an act `inklkunn wiki remove <wiki> --list` prints."
             ),
@@ -188,11 +189,17 @@ impl Refusal {
 /// The plan's digest, keyed with `key` (a random value the plan prints): over every fact the plan covers (D-3). A fact is
 /// covered by its words and never by a content; nothing of one is in what is hashed that is not in the plan's own list.
 pub fn digest(key: &str, plan: &Plan) -> String {
+    digest_of_facts(key, &plan.facts)
+}
+
+/// The digest of a list of facts under a key: the plan's, and (over the plans of every wiki and what an account holds) an account
+/// deletion's.
+pub fn digest_of_facts(key: &str, facts: &[String]) -> String {
     let mut h = Sha256::new();
     h.update(b"inklkunn-removal-plan/1\0");
     h.update((key.len() as u64).to_be_bytes());
     h.update(key.as_bytes());
-    for fact in &plan.facts {
+    for fact in facts {
         h.update((fact.len() as u64).to_be_bytes());
         h.update(fact.as_bytes());
     }
@@ -234,6 +241,18 @@ pub fn report(
     out.extend(NOT_REACHED.iter().map(|l| format!("  - {l}")));
     out.push(String::new());
     // What goes.
+    if plan.people.account_changes > 0 {
+        out.push(format!(
+            "A deleted account's name: {} change(s) name it by id; the name goes out of each message, the id stays",
+            plan.people.account_changes
+        ));
+    }
+    if plan.people.imported_changes > 0 {
+        out.push(format!(
+            "An imported author's name: {} change(s) carry it; it goes out of each message, the kind stays (the name is not shown here)",
+            plan.people.imported_changes
+        ));
+    }
     out.push(format!("Acts named: {}", plan.acts.len()));
     for a in &plan.acts {
         out.push(format!(

@@ -33,6 +33,8 @@ pub struct Holder {
 /// Why a plan refuses, each with the way forward. **The sentence names an id, a number or a category, never a text.**
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
+    /// An imported author's name that no change of the history carries (nothing removes what was not found).
+    NameNotFound,
     /// An act id the wiki's moderation log does not have.
     NoSuchAct(String),
     /// An act that no longer stands.
@@ -294,6 +296,8 @@ pub struct Plan {
     pub format: Option<u64>,
     /// The prikk's version.
     pub prikk: String,
+    /// What a deleted account or an imported author's name selects: counts only.
+    pub people: PeoplePlan,
     /// Every fact the digest covers, in a fixed order.
     pub facts: Vec<String>,
     /// What the run builds from, which no report prints: the history as read, what is removed, and the texts the store's cells
@@ -318,9 +322,27 @@ pub struct Inner {
     pub cells: Vec<inklkunn_store::TextCell>,
 }
 
+/// What a deleted account or an imported author's name selects of the history (RFC 013 D-9): **counts, never a name**.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PeoplePlan {
+    /// The history was read (a plan that stopped before it, for a refusal, says nothing of who is in it).
+    pub read: bool,
+    /// How many changes name the deleted account, by id, as proposer or acceptor.
+    pub account_changes: usize,
+    /// How many changes carry the imported author name that was given.
+    pub imported_changes: usize,
+}
+
+impl PeoplePlan {
+    /// How many changes the selection of people touches.
+    pub fn changes(&self) -> usize {
+        self.account_changes + self.imported_changes
+    }
+}
+
 impl Plan {
-    /// May the run go ahead on this plan? Nothing refuses it.
+    /// May the run go ahead on this plan? Nothing refuses it, and it removes something.
     pub fn is_runnable(&self) -> bool {
-        self.refusals.is_empty() && !self.acts.is_empty()
+        self.refusals.is_empty() && (!self.acts.is_empty() || self.people.changes() > 0)
     }
 }

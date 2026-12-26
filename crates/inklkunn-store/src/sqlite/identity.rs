@@ -146,6 +146,23 @@ fn row_to_account(row: &Row<'_>) -> rusqlite::Result<Account> {
 }
 
 impl SqliteStore {
+    /// Can the account sign in now: it is not disabled, and it has a sign-in name with a password or a linked identity? (An
+    /// account deletion refuses to take the last such administrator of a wiki, RFC 013 D-9.)
+    pub fn can_sign_in(&self, id: &AccountId) -> Result<bool> {
+        self.with(|conn| {
+            conn.query_row(
+                "SELECT disabled = 0 AND (login IS NOT NULL \
+                 OR EXISTS (SELECT 1 FROM account_identities i WHERE i.account_id = accounts.id)) \
+                 FROM accounts WHERE id = ?1",
+                params![id.as_str()],
+                |r| r.get::<_, bool>(0),
+            )
+            .optional()
+            .map(|found| found.unwrap_or(false))
+            .map_err(backend)
+        })
+    }
+
     fn account_where(&self, clause: &str, value: &str) -> Result<Option<Account>> {
         self.with(|conn| {
             conn.query_row(

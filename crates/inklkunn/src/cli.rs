@@ -119,6 +119,9 @@ pub(crate) fn run_attached(
         ["compact"] => compact_command(get_env, dev_unconfined, now, out, err),
         ["status", rest @ ..] => status::command(rest, get_env, dev_unconfined, now, out, err),
         ["audit", "export"] => audit::export(get_env, out, err),
+        ["account", "delete", rest @ ..] => {
+            account_delete_command(rest, get_env, dev_unconfined, now, out, err)
+        }
         ["account", rest @ ..] => account::run(rest, get_env, now, out, err),
         ["wiki", "keys", ..] => {
             let rest: Vec<String> = args.iter().skip(2).cloned().collect();
@@ -144,7 +147,7 @@ pub(crate) fn run_attached(
             keys::execute(&command, &settings, now, out, err)
         }
         ["wiki", "remove", rest @ ..] => {
-            remove_command(rest, get_env, dev_unconfined, now, out, err)
+            remove_command(rest, get_env, dev_unconfined, now, attached.input, out, err)
         }
         [
             "wiki",
@@ -233,6 +236,7 @@ fn remove_command(
     get_env: &dyn Fn(&str) -> Option<OsString>,
     dev_unconfined: bool,
     now: i64,
+    input: &mut dyn std::io::Read,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
@@ -255,7 +259,38 @@ fn remove_command(
         let _ = writeln!(err, "inklkunn: {why}");
         return 1;
     }
-    remove::execute(&command, &settings, now, out, err)
+    remove::execute(&command, &settings, now, input, out, err)
+}
+
+/// `account delete <account> --plan | --plan-digest <digest>` (RFC 013 D-9): the settings, then the plan or the run.
+fn account_delete_command(
+    rest: &[&str],
+    get_env: &dyn Fn(&str) -> Option<OsString>,
+    dev_unconfined: bool,
+    now: i64,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    let rest: Vec<String> = rest.iter().map(|s| (*s).to_owned()).collect();
+    let command = match remove::delete::parse(&rest) {
+        Ok(c) => c,
+        Err(remove::delete::Usage(why)) => {
+            let _ = writeln!(err, "inklkunn: {why}");
+            return 2;
+        }
+    };
+    let settings = match Settings::load(get_env, dev_unconfined) {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = writeln!(err, "inklkunn: {e}");
+            return 1;
+        }
+    };
+    if let Err(why) = crate::restore::refuse_unfinished(&settings.data_dir) {
+        let _ = writeln!(err, "inklkunn: {why}");
+        return 1;
+    }
+    remove::delete::execute(&command, &settings, now, out, err)
 }
 
 const SERVE_USAGE: &str = "usage: inklkunn [--dev-unconfined] serve [--config FILE]";

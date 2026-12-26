@@ -1197,6 +1197,174 @@ mod real {
 
     /// **A marker of a finished act is removed** (RM-J4), by `--finish`, `--abandon`, a run and the start, and the operator is told. The
     /// state is made by a restore of the marker file beside a wiki whose removal finished.
+    /// **An imported author's name** (RFC 013 D-9): read from standard input and nowhere else, compared as the changes hold it, taken out
+    /// of each change that carries it with the kind staying; the plan, the run, the trail and every file say it nowhere.
+    #[test]
+    fn an_imported_authors_name_is_taken_out_of_the_history_and_said_nowhere() {
+        let Some(w) = world("rm-imported") else {
+            return;
+        };
+        let name = "Ann Imported";
+        let bundle = w.tmp.0.join("bundle");
+        std::fs::create_dir_all(bundle.join("pages")).unwrap();
+        std::fs::create_dir_all(bundle.join("history")).unwrap();
+        std::fs::write(
+            bundle.join("wiki-bundle.yaml"),
+            "format: portable-wiki-bundle\nversion: '0.4'\nlicense: CC-BY-SA-4.0\n",
+        )
+        .unwrap();
+        let page =
+            |n: u32| format!("---\ntitle: Home\nid: home\n---\n\nRevision {n} of the page.\n");
+        std::fs::write(bundle.join("pages/Home.md"), page(3)).unwrap();
+        let lines: Vec<String> = (1..=3)
+            .map(|n| {
+                serde_json::json!({
+                    "rev": format!("r{n}"),
+                    "parent": if n == 1 { serde_json::Value::Null } else { format!("r{}", n - 1).into() },
+                    "type": "edit", "at": format!("2025-01-0{n}T00:00:00Z"),
+                    "author": {"id": "ann", "name": name},
+                    "content": page(n),
+                })
+                .to_string()
+            })
+            .collect();
+        std::fs::write(bundle.join("history/home.jsonl"), lines.join("\n") + "\n").unwrap();
+        let (code, out, err) = w.cli(&[
+            "wiki",
+            "import-bundle",
+            "orchard",
+            bundle.to_str().unwrap(),
+            "--name",
+            "Orchard",
+        ]);
+        assert_eq!(code, 0, "{out}{err}");
+
+        // A name no change carries, or only a part of one, is refused: nothing is removed that was not found.
+        for wrong in ["Ann", "ann imported", "Nobody At All"] {
+            let (code, out, err) = w.cli_stdin(
+                &format!("{wrong}\n"),
+                &[
+                    "wiki",
+                    "remove",
+                    "orchard",
+                    "--plan",
+                    "--imported-name",
+                    "-",
+                ],
+            );
+            assert_eq!(code, 1, "{wrong}: {out}{err}");
+            assert!(
+                out.contains("carries the imported author name"),
+                "{wrong}: {out}"
+            );
+            assert!(
+                !out.contains("digest the run needs") && !out.contains("plan digest:"),
+                "{out}"
+            );
+        }
+        // Standard input that holds no name is refused before anything is read.
+        let (code, _, err) = w.cli_stdin(
+            "",
+            &[
+                "wiki",
+                "remove",
+                "orchard",
+                "--plan",
+                "--imported-name",
+                "-",
+            ],
+        );
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("standard input holds no name"), "{err}");
+        // The name is never an argument.
+        let (code, _, err) = w.cli(&[
+            "wiki",
+            "remove",
+            "orchard",
+            "--plan",
+            "--imported-name",
+            name,
+        ]);
+        assert_eq!(code, 2, "{err}");
+        assert!(!err.contains(name), "{err}");
+
+        let (code, plan, err) = w.cli_stdin(
+            &format!("{name}\n"),
+            &[
+                "wiki",
+                "remove",
+                "orchard",
+                "--plan",
+                "--imported-name",
+                "-",
+            ],
+        );
+        assert_eq!(code, 0, "{plan}{err}");
+        assert!(plan.contains("change(s) carry it"), "{plan}");
+        let token = token_of(&plan);
+        // A run with another name than the plan's is not the plan's: refused, nothing done.
+        let (code, out, err) = w.cli_stdin(
+            "Ann\n",
+            &[
+                "wiki",
+                "remove",
+                "orchard",
+                "--imported-name",
+                "-",
+                "--plan-digest",
+                &token,
+            ],
+        );
+        assert_eq!(code, 1, "{out}{err}");
+        let (code, out, err) = w.cli_stdin(
+            &format!("{name}\n"),
+            &[
+                "wiki",
+                "remove",
+                "orchard",
+                "--imported-name",
+                "-",
+                "--plan-digest",
+                &token,
+            ],
+        );
+        assert_eq!(code, 0, "{out}{err}");
+        for said in [&plan, &out, &err] {
+            assert!(!said.contains(name) && !said.contains("Ann"), "{said}");
+        }
+
+        // The history says the kind and not the name: the wiki exported again, and every file of the deployment.
+        let again = w.tmp.0.join("again");
+        let (code, out, err) = w.cli(&[
+            "wiki",
+            "export",
+            "orchard",
+            "--bundle",
+            again.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 0, "{out}{err}");
+        let mut records = 0;
+        for entry in std::fs::read_dir(again.join("history")).unwrap() {
+            let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            assert!(!text.contains("Ann Imported"), "{text}");
+            records += text.lines().count();
+        }
+        assert!(records >= 3, "the revisions are still there: {records}");
+        let (_, trail, _) = w.cli(&["audit", "export"]);
+        assert!(!trail.contains("Ann"), "{trail}");
+        for (path, bytes) in all_files(&w.settings.data_dir) {
+            assert!(
+                !bytes.windows(name.len()).any(|b| b == name.as_bytes()),
+                "the name is in {}: {:?}",
+                path.display(),
+                String::from_utf8_lossy(&bytes)
+                    .lines()
+                    .filter(|l| l.contains(name))
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+
     #[test]
     fn a_marker_of_a_finished_removal_is_removed_by_each_command_and_by_the_start() {
         use crate::remove::{Settled, settle_on_start};

@@ -14,11 +14,15 @@
 use std::io::Write;
 
 pub(crate) mod compact;
+pub(crate) mod delete;
 pub(crate) mod run;
 pub(crate) use run::{Settled, settle_on_start};
 mod world;
 
-use inklkunn_core::removal::{ActRow, AppealStanding, digest, list_acts, report};
+use inklkunn_core::removal::selection::MAX_NAME_BYTES;
+use inklkunn_core::removal::{
+    ActRow, AppealStanding, SecretName, Selection, digest, list_acts, report,
+};
 use inklkunn_prikk::{Point, Storage};
 use inklkunn_store::{HiddenItemKind, HiddenParts, WikiRecord};
 
@@ -50,12 +54,16 @@ pub(crate) enum Command {
         acts: Vec<String>,
         /// `--all`: every entry of every list is printed.
         all: bool,
+        /// `--imported-name -`: an imported author's name, read from standard input, is taken out too.
+        imported_name: bool,
     },
     /// `--act <id>... --plan-digest <token>`: the removal.
     Run {
         wiki: String,
         acts: Vec<String>,
         token: String,
+        /// `--imported-name -`, as in the plan.
+        imported_name: bool,
     },
     /// `--abandon`.
     Abandon { wiki: String },
@@ -87,6 +95,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, Usage> {
     let mut all = false;
     let mut token: Option<String> = None;
     let mut acts: Vec<String> = Vec::new();
+    let mut imported_name = false;
     let mut it = flags.iter();
     while let Some(flag) = it.next() {
         match flag.as_str() {
@@ -96,6 +105,19 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, Usage> {
                 let id = it.next().ok_or_else(|| usage("--act takes an act id"))?;
                 if !acts.contains(id) {
                     acts.push(id.clone());
+                }
+            }
+            "--imported-name" => {
+                // **The name is never an argument** (a command line is in the process list and the shell's history): it is read from
+                // standard input, one line.
+                match it.next().map(String::as_str) {
+                    Some("-") if !imported_name => imported_name = true,
+                    Some("-") => return Err(usage("--imported-name is given once")),
+                    _ => {
+                        return Err(usage(
+                            "--imported-name takes `-`: the name is read from standard input, one line, and is never an argument",
+                        ));
+                    }
                 }
             }
             "--plan-digest" => {
@@ -116,13 +138,17 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, Usage> {
     if all && !plan {
         return Err(usage("--all goes with --plan"));
     }
-    match (plan, acts.is_empty(), token) {
+    let nothing = acts.is_empty() && !imported_name;
+    match (plan, nothing, token) {
         (true, false, None) => Ok(Command::Plan {
             wiki: wiki.clone(),
             acts,
             all,
+            imported_name,
         }),
-        (true, true, _) => Err(usage("--plan takes the acts to remove: --act <id>")),
+        (true, true, _) => Err(usage(
+            "--plan takes what to remove: --act <id>, or --imported-name -",
+        )),
         (true, false, Some(_)) => Err(usage(
             "--plan makes the digest; --plan-digest takes it to the run",
         )),
@@ -130,9 +156,10 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, Usage> {
             wiki: wiki.clone(),
             acts,
             token,
+            imported_name,
         }),
         (false, true, Some(_)) => Err(usage(
-            "the run takes the acts the plan was made for: --act <id>",
+            "the run takes what the plan was made for: --act <id>, or --imported-name -",
         )),
         (false, _, None) => Err(usage(
             "the run needs the digest of a plan: --plan-digest <digest>",
@@ -145,13 +172,26 @@ pub(crate) fn execute(
     command: &Command,
     settings: &Settings,
     now: i64,
+    input: &mut dyn std::io::Read,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
     let result = match command {
         Command::List { wiki } => list(settings, wiki, out, err),
-        Command::Plan { wiki, acts, all } => plan_command(settings, wiki, acts, *all, out, err),
-        Command::Run { wiki, acts, token } => run::run(settings, wiki, acts, token, now, out, err),
+        Command::Plan {
+            wiki,
+            acts,
+            all,
+            imported_name,
+        } => selection_of(acts, *imported_name, input)
+            .and_then(|selection| plan_command(settings, wiki, &selection, *all, out, err)),
+        Command::Run {
+            wiki,
+            acts,
+            token,
+            imported_name,
+        } => selection_of(acts, *imported_name, input)
+            .and_then(|selection| run::run(settings, wiki, &selection, token, now, out, err)),
         Command::Abandon { wiki } => run::abandon(settings, wiki, now, out, err),
         Command::Finish { wiki } => run::finish(settings, wiki, now, out, err),
     };
@@ -301,17 +341,64 @@ fn random_key() -> Result<String, String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// What the command line asks to remove: the acts, and the imported author's name read from standard input where `--imported-name -`
+/// says so. **The name is read, compared and dropped: no message says it, and nothing here prints it.**
+fn selection_of(
+    acts: &[String],
+    imported_name: bool,
+    input: &mut dyn std::io::Read,
+) -> Result<Selection, String> {
+    let imported = if imported_name {
+        let mut line = Vec::new();
+        let limit = u64::try_from(MAX_NAME_BYTES).unwrap_or(512) + 2;
+        std::io::Read::take(&mut *input, limit)
+            .read_until_newline(&mut line)
+            .map_err(|e| format!("standard input could not be read ({})", e.kind()))?;
+        let text = String::from_utf8(line)
+            .map_err(|_| "the name on standard input is not text".to_owned())?;
+        Some(SecretName::parse(&text).ok_or(
+            "standard input holds no name: one line, not empty, with no leading or trailing space, no control character and at most 512 bytes",
+        )?)
+    } else {
+        None
+    };
+    Ok(Selection {
+        acts: acts.to_vec(),
+        deleted: None,
+        imported_name: imported,
+    })
+}
+
+/// Read one line from a reader, a byte at a time (a line end ends it, and stays in the line): nothing is read past it.
+trait ReadLine {
+    fn read_until_newline(&mut self, into: &mut Vec<u8>) -> std::io::Result<()>;
+}
+
+impl<R: std::io::Read> ReadLine for R {
+    fn read_until_newline(&mut self, into: &mut Vec<u8>) -> std::io::Result<()> {
+        let mut byte = [0_u8; 1];
+        while self.read(&mut byte)? == 1 {
+            let Some(&b) = byte.first() else { break };
+            into.push(b);
+            if b == b'\n' {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// `--plan`: reads everything, writes nothing, applies nothing.
 fn plan_command(
     settings: &Settings,
     wiki: &str,
-    acts: &[String],
+    selection: &Selection,
     all: bool,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), String> {
     let world = World::open(settings, wiki, err)?;
-    let made = world.plan(acts, None)?;
+    let made = world.plan(selection, None)?;
     let token = if made.is_runnable() {
         let key = random_key()?;
         let mac = digest(&key, &made);

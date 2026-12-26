@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use inklkunn_core::WriteLeases;
 use inklkunn_core::recovery::needs_recovery;
-use inklkunn_core::removal::{Plan, PlanInputs, plan, sealed_blocks};
+use inklkunn_core::removal::{Plan, PlanInputs, Selection, plan_selection, sealed_blocks};
 use inklkunn_core::{Signer, SignerConfig, StoreActs, StoreLedger};
 use inklkunn_store::{SqliteStore, WikiRecord};
 
@@ -95,8 +95,8 @@ impl World {
         )
     }
 
-    /// The plan of removing `acts`; `own` is the rebuild act of the run that reads it again (its own unfinished act does not refuse it).
-    pub(super) fn plan(&self, acts: &[String], own: Option<&str>) -> Result<Plan, String> {
+    /// The plan of removing `selection`; `own` is the rebuild act of the run that reads it again (its own unfinished act does not refuse it).
+    pub(super) fn plan(&self, selection: &Selection, own: Option<&str>) -> Result<Plan, String> {
         let repo = self.env.layout.repo_dir(&self.record.id);
         let unfinished_retirement = self
             .signer
@@ -124,7 +124,7 @@ impl World {
             repository_format: format_of(&repo),
             made_format: version.and_then(made_format),
         };
-        plan(&inputs, acts).map_err(|e| e.to_string())
+        plan_selection(&inputs, selection).map_err(|e| e.to_string())
     }
 }
 

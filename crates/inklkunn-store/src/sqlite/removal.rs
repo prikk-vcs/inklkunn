@@ -70,6 +70,27 @@ fn refused(what: &str) -> StoreError {
     StoreError::Backend(format!("the removal's rewrite was refused: {what}"))
 }
 
+/// Write the mark of a deleted account, with the tag its label has; the tag.
+fn mark_in(tx: &Transaction<'_>, account: &AccountId, at: i64) -> Result<String> {
+    let others: Vec<AccountId> = {
+        let mut statement = tx
+            .prepare("SELECT account_id FROM account_deletions")
+            .map_err(backend)?;
+        let rows = statement
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(backend)?;
+        let ids: Vec<String> = rows.collect::<rusqlite::Result<_>>().map_err(backend)?;
+        ids.iter().filter_map(|s| AccountId::parse(s)).collect()
+    };
+    let tag = crate::former_member_tag_among(account, &others).to_owned();
+    tx.execute(
+        "INSERT INTO account_deletions (account_id, at, tag) VALUES (?1, ?2, ?3)",
+        params![account.as_str(), at, tag],
+    )
+    .map_err(super::proposal::write_refusal)?;
+    Ok(tag)
+}
+
 /// Add version 20 inside the caller's transaction, if the store does not have it. Never by `open`, and never by a plan.
 fn ensure_version(tx: &Transaction<'_>) -> Result<()> {
     match read_version(tx)? {
@@ -1030,7 +1051,9 @@ impl SqliteStore {
         })
     }
 
-    /// Mark `account` deleted, **the first write of an account deletion**: version 20 is added with it.
+    /// Mark `account` deleted, **the first write of an account deletion**: version 20 is added with it. Nothing else changes (see
+    /// [`SqliteStore::delete_account`] for the whole of step 1); the mark keeps the label's tag, as long as it takes to be no other
+    /// deleted account's.
     pub fn mark_account_deleted(&self, account: &AccountId, at: i64) -> Result<()> {
         self.with(|conn| {
             run_pragmas(conn)?;
@@ -1038,11 +1061,55 @@ impl SqliteStore {
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(backend)?;
             ensure_version(&tx)?;
+            mark_in(&tx, account, at)?;
+            tx.commit().map_err(backend)
+        })
+    }
+
+    /// **Step 1 of an account deletion** (RFC 013 D-9), in one immediate transaction, so a kill leaves the account as it was or as
+    /// deleted, never between: the mark; the account disabled, with no sign-in name, password or linked identity and its sessions
+    /// ended; its API tokens revoked and their labels cleared; its watches and its inbox cleared; and **its display name replaced
+    /// by the label a former member is shown with** (*former member 1a2b3c4d*), so no surface holds a name. The row, the id and
+    /// the time it was made stay. [`StoreError`] when the account is not there or is already deleted (nothing changes).
+    pub fn delete_account(&self, account: &AccountId, at: i64) -> Result<()> {
+        self.with(|conn| {
+            run_pragmas(conn)?;
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(backend)?;
+            ensure_version(&tx)?;
+            let known: bool = tx
+                .query_row(
+                    "SELECT 1 FROM accounts WHERE id = ?1",
+                    params![account.as_str()],
+                    |_| Ok(true),
+                )
+                .optional()
+                .map_err(backend)?
+                .unwrap_or(false);
+            if !known {
+                return Err(StoreError::AccountNotFound);
+            }
+            let tag = mark_in(&tx, account, at)?;
+            let id = account.as_str();
             tx.execute(
-                "INSERT INTO account_deletions (account_id, at) VALUES (?1, ?2)",
-                params![account.as_str(), at],
+                "UPDATE accounts SET display_name = ?2, login = NULL, password_hash = NULL, disabled = 1 WHERE id = ?1",
+                params![id, crate::DisplayName::former_member(&tag).as_str()],
             )
-            .map_err(super::proposal::write_refusal)?;
+            .map_err(backend)?;
+            for sql in [
+                "DELETE FROM sessions WHERE account_id = ?1",
+                "DELETE FROM account_identities WHERE account_id = ?1",
+                "DELETE FROM watches WHERE account_id = ?1",
+                "DELETE FROM inbox_events WHERE account_id = ?1",
+            ] {
+                tx.execute(sql, params![id]).map_err(backend)?;
+            }
+            tx.execute(
+                "UPDATE api_tokens SET label = '', revoked_at = COALESCE(revoked_at, ?2) WHERE account_id = ?1",
+                params![id, at],
+            )
+            .map_err(backend)?;
             tx.commit().map_err(backend)
         })
     }

@@ -365,6 +365,42 @@ exec "$REAL" "$@"
             self.cli_with(&[], args)
         }
 
+        /// [`World::cli`] with `input` on standard input (a command that reads a name from it).
+        pub fn cli_stdin(&self, input: &str, args: &[&str]) -> (i32, String, String) {
+            let s = &self.settings;
+            let env: HashMap<&str, OsString> = HashMap::from([
+                ("INKLKUNN_DATA_DIR", s.data_dir.clone().into_os_string()),
+                (
+                    "INKLKUNN_SECRET_FILE",
+                    s.secret_file.clone().into_os_string(),
+                ),
+                ("INKLKUNN_KEY_DIR", s.key_dir.clone().into_os_string()),
+                ("INKLKUNN_SEED_DIR", s.seed_dir.clone().into_os_string()),
+                ("INKLKUNN_PRIKK", s.prikk.clone()),
+            ]);
+            let mut argv = vec!["--dev-unconfined".to_owned()];
+            argv.extend(args.iter().map(|a| (*a).to_owned()));
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let mut bytes = input.as_bytes();
+            let status = cli::run_attached(
+                &argv,
+                &|k| env.get(k).cloned(),
+                1_800_000_000,
+                &mut out,
+                &mut err,
+                &mut cli::Attached {
+                    out_is_terminal: false,
+                    input: &mut bytes,
+                    stdout_file: None,
+                },
+            );
+            (
+                status,
+                String::from_utf8(out).unwrap(),
+                String::from_utf8(err).unwrap(),
+            )
+        }
+
         /// [`World::cli`] with more of the environment set.
         pub fn cli_with(&self, more: &[(&str, &str)], args: &[&str]) -> (i32, String, String) {
             let s = &self.settings;

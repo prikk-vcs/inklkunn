@@ -23,7 +23,7 @@ use inklkunn_core::removal::AuthorLink;
 use inklkunn_core::removal::build::{self, Source};
 use inklkunn_core::removal::redact::redact;
 use inklkunn_core::removal::swap::{self, Marker};
-use inklkunn_core::removal::{digest, report};
+use inklkunn_core::removal::{Selection, digest, report};
 use inklkunn_prikk::Storage as _;
 use inklkunn_store::{
     AuthorUnlink, CleanUp, HiddenItemKind, RebuildAct, RebuildEnd, RebuildEntry, Rewrite, WikiId,
@@ -103,7 +103,7 @@ thread_local! {
 }
 
 /// Does the kill matrix stop the run at `point`? Never in the product.
-fn killed(point: &'static str) -> bool {
+pub(super) fn killed(point: &'static str) -> bool {
     #[cfg(test)]
     {
         HOOK_AT.with(|h| {
@@ -123,7 +123,7 @@ fn killed(point: &'static str) -> bool {
 }
 
 /// What a killed run says.
-fn kill_words(point: &str) -> String {
+pub(super) fn kill_words(point: &str) -> String {
     format!("killed at {point}")
 }
 
@@ -323,16 +323,54 @@ fn take_lease(world: &World) -> Result<inklkunn_core::WriteLease, String> {
         })
 }
 
+/// Take `name` out of the import's report, owner-only and in one rename; nothing is done where there is no report or it does not hold the
+/// name.
+fn scrub_import_report(
+    world: &World,
+    name: &inklkunn_core::removal::SecretName,
+) -> Result<(), String> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let path = world.env.layout.import_report(&world.record.id);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => {
+            return Err(format!(
+                "the import's report could not be read ({})",
+                e.kind()
+            ));
+        }
+    };
+    let scrubbed = inklkunn_core::removal::scrub_report(&text, name);
+    if scrubbed == text {
+        return Ok(());
+    }
+    let temp = path.with_extension("txt.scrubbing");
+    let _ = std::fs::remove_file(&temp);
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temp)
+        .map_err(|e| format!("the import's report could not be written ({})", e.kind()))?;
+    file.write_all(scrubbed.as_bytes())
+        .and_then(|()| file.sync_all())
+        .and_then(|()| std::fs::rename(&temp, &path))
+        .map_err(|e| format!("the import's report could not be written ({})", e.kind()))
+}
+
 /// The run.
 pub(super) fn run(
     settings: &Settings,
     wiki: &str,
-    acts: &[String],
+    selection: &Selection,
     token: &str,
     now: i64,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), String> {
+    let acts = &selection.acts;
     let (key, mac) = token
         .split_once('.')
         .filter(|(k, m)| !k.is_empty() && m.len() == 64)
@@ -363,7 +401,7 @@ pub(super) fn run(
         }
     }
 
-    let made = world.plan(acts, None)?;
+    let made = world.plan(selection, None)?;
     if !made.is_runnable() {
         for line in report(&made, &world.record.slug.to_string(), &utc, None, false) {
             let _ = writeln!(out, "{line}");
@@ -465,7 +503,7 @@ pub(super) fn run(
     // is refused from the act's first write, and what the rewrite drops (what reads cache) is not measured; inside the transaction only
     // SQL is read (each redacted cell's digest, each removed act's hide in force, the open act). **An error is an error**: a plan that
     // could not be made is not "what the plan covered changed".
-    match world.plan(acts, Some(&act)) {
+    match world.plan(selection, Some(&act)) {
         Ok(again) if again.is_runnable() && digest(key, &again) == mac => {}
         Ok(_) => {
             return Err(abandon_clean(
@@ -483,6 +521,13 @@ pub(super) fn run(
                 &format!("the plan could not be made again ({why})"),
             ));
         }
+    }
+
+    // **The import's report names the people the source named, as text** (`<id>.import-report.txt`, beside the repository): an imported
+    // author's name goes out of it here, while this process still holds the name (a run finished later by `--finish` cannot know it,
+    // and nothing stores it). A run abandoned before the commit leaves the report with less in it, never with more.
+    if let Some(name) = &selection.imported_name {
+        scrub_import_report(&world, name).map_err(|why| abandon_clean(&world, &act, now, &why))?;
     }
 
     // ---- phase 2: swap starting ----
