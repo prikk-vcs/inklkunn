@@ -1068,7 +1068,7 @@ impl SqliteStore {
 
     /// **Step 1 of an account deletion** (RFC 013 D-9), in one immediate transaction, so a kill leaves the account as it was or as
     /// deleted, never between: the mark; the account disabled, with no sign-in name, password or linked identity and its sessions
-    /// ended; its API tokens revoked and their labels cleared; its watches and its inbox cleared; and **its display name replaced
+    /// ended; its API tokens revoked and their labels cleared; its watches, its inbox and the working copies of its drafts cleared; and **its display name replaced
     /// by the label a former member is shown with** (*former member 1a2b3c4d*), so no surface holds a name. The row, the id and
     /// the time it was made stay. [`StoreError`] when the account is not there or is already deleted (nothing changes).
     pub fn delete_account(&self, account: &AccountId, at: i64) -> Result<()> {
@@ -1102,6 +1102,8 @@ impl SqliteStore {
                 "DELETE FROM account_identities WHERE account_id = ?1",
                 "DELETE FROM watches WHERE account_id = ?1",
                 "DELETE FROM inbox_events WHERE account_id = ?1",
+                // The working copy of a draft is what the person typed and has not sent.
+                "DELETE FROM proposal_drafts WHERE proposal_id IN (SELECT id FROM proposals WHERE author = ?1)",
             ] {
                 tx.execute(sql, params![id]).map_err(backend)?;
             }

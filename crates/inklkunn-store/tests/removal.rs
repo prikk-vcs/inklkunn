@@ -1725,6 +1725,18 @@ fn deleting_an_account_clears_what_is_private_in_one_step_and_the_row_and_the_id
             ("expires_at", num(4_000_000_000)),
         ],
     );
+    let drafts = |conn: &Connection| -> i64 {
+        conn.query_row(
+            "SELECT COUNT(*) FROM proposal_drafts WHERE proposal_id IN (SELECT id FROM proposals WHERE author = ?1)",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert!(
+        drafts(&conn) > 0,
+        "the seed has a working copy of a draft of the account's"
+    );
     drop(conn);
 
     world.store.delete_account(&world.author, 21).unwrap();
@@ -1766,6 +1778,11 @@ fn deleting_an_account_clears_what_is_private_in_one_step_and_the_row_and_the_id
         )
         .unwrap();
     assert_eq!((label.as_str(), revoked), ("", Some(21)));
+    assert_eq!(
+        drafts(&conn),
+        0,
+        "the working copies of its drafts are gone"
+    );
     // Nothing the person typed is in the file any more.
     for needle in ["Ann Example", "sub-ann", "laptop"] {
         let hits: i64 = conn
