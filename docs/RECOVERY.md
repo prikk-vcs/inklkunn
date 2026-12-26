@@ -515,7 +515,9 @@ beside what prikk shows of the view and whether `doctor` names its publication. 
 **What it is.** `prikk branch create` publishes the new ref in two writes: the ref's pointer, then the ref log.
 Killed between them it leaves the view **listed** (`prikk branch list` shows it), `prikk verify` failing, and `prikk
 doctor` reporting exactly one error, `PRIKK-VERIFY-REF-POINTER-LEADS-LOG` (*authoritative pointer leads committed ref
-log by one transition*), whose recommendation is ``run `prikk ref complete heads/<name>` ``. While it stands, prikk
+log by one transition*), whose recommendation is ``run `prikk ref complete heads/<name>` `` (prikk 0.70.0 says more after it:
+that the command signs, and what a repository **without** a maintainer key does instead, a way that runs `bundle import` and that a
+wiki of this service, which always has a key, never needs: recovery runs `ref complete` and nothing else). While it stands, prikk
 refuses every other publication, a seal included, so no acceptance can run: that is why the wiki is flagged. (A kill
 before the pointer leaves nothing in the repository; a kill after both writes leaves a whole view. Recovery tells the
 three apart from what prikk shows, never from the listing alone, because the listing shows a half-published view

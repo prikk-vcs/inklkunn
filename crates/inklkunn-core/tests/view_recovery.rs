@@ -1357,9 +1357,17 @@ fn what_the_runbook_says_of_a_killed_view_creation_is_what_prikk_and_recovery_sa
         lead.message
             .starts_with("authoritative pointer leads committed ref log by one transition")
     );
-    assert_eq!(
-        lead.recommendation.as_deref(),
-        Some("run `prikk ref complete heads/draft`; doctor does not sign or append")
+    // Prikk's words, whole: the short one (0.54.0 to 0.58.0, 0.69.0) or the longer one of 0.70.0 (ledger PK-64).
+    assert!(
+        matches!(
+            lead.recommendation.as_deref(),
+            Some(
+                "run `prikk ref complete heads/draft`; doctor does not sign or append"
+                    | "run `prikk ref complete heads/draft` (it signs: it needs a maintainer key adopted here); a repository without one runs the cut `prikk bundle import --adopt` (or `prikk archive import --adopt`) again, with that bundle or archive or any `--with-ref-log` bundle that carries the record of the state heads/draft's pointer leads the log by; doctor does not sign or append"
+            )
+        ),
+        "{:?}",
+        lead.recommendation
     );
     // The step, the stop and their words are in the runbook as recovery prints them.
     let plan = w

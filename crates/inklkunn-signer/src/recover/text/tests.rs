@@ -789,6 +789,140 @@ fn prikk_0_59_0s_words_for_an_interrupted_publication_name_the_same_ref_and_only
     assert_eq!(parse_doctor_output(&weak).unwrap().only_ref_lead(), None);
 }
 
+/// The sentence of prikk 0.70.0 (measured; ledger PK-64): `ref complete` first, with the way for a repository that has
+/// no maintainer key, and the ref named twice.
+const SENTENCE_070: &str = "run `prikk ref complete heads/draft` (it signs: it needs a maintainer key adopted here); a repository without one runs the cut `prikk bundle import --adopt` (or `prikk archive import --adopt`) again, with that bundle or archive or any `--with-ref-log` bundle that carries the record of the state heads/draft's pointer leads the log by";
+
+/// The report of the same state as [`DOCTOR_LEAD`] on prikk 0.70.0, with the sentence the message ends with and the one
+/// the recommendation says (prikk prints one sentence twice; a test may tell them apart).
+fn doctor_070(message: &str, recommendation: &str) -> String {
+    format!(
+        "\
+doctor repository: /srv/r/.prikk
+verified repository: /srv/r/.prikk
+ref publication issues: 1
+trailing partial ref log bytes: 0
+error [PRIKK-VERIFY-REF-POINTER-LEADS-LOG]: authoritative pointer leads committed ref log by one transition; {message}
+  recommendation: {recommendation}; doctor does not sign or append
+error: doctor found repository health errors
+issue summary: errors=1, warnings=0, info=0
+"
+    )
+}
+
+/// What the `only_ref_lead` of a report of [`doctor_070`] is.
+fn lead_070(message: &str, recommendation: &str) -> Option<String> {
+    parse_doctor_output(&doctor_070(message, recommendation))
+        .unwrap()
+        .only_ref_lead()
+        .map(str::to_owned)
+}
+
+#[test]
+fn prikk_0_70_0s_words_for_an_interrupted_publication_name_the_same_ref_twice_and_only_when_exact()
+{
+    let text = doctor_070(SENTENCE_070, SENTENCE_070);
+    let r = parse_doctor_output(&text).unwrap();
+    assert_eq!(nth(&r.diagnostics, 0).lead_ref(), Some("heads/draft"));
+    assert_eq!(r.only_ref_lead(), Some("heads/draft"));
+    assert!(r.diagnostics.iter().all(|d| d.is_publication_lead()));
+    assert!(!r.is_only_cleanup_pending());
+    // The two names of the ref in the recommendation must be one, and the message must say the same sentence.
+    for (from, to) in [
+        ("complete heads/draft` (it", "complete heads/other` (it"),
+        ("state heads/draft's pointer", "state heads/other's pointer"),
+    ] {
+        let elsewhere = SENTENCE_070.replace(from, to);
+        assert_ne!(elsewhere, SENTENCE_070, "{from} is not in the sentence");
+        assert_eq!(lead_070(&elsewhere, &elsewhere), None, "{from} -> {to}");
+        assert_eq!(lead_070(SENTENCE_070, &elsewhere), None, "{from} -> {to}");
+        assert_eq!(lead_070(&elsewhere, SENTENCE_070), None, "{from} -> {to}");
+    }
+    let other = SENTENCE_070.replace("heads/draft", "heads/other");
+    assert_eq!(lead_070(&other, &other).as_deref(), Some("heads/other"));
+    assert_eq!(lead_070(&other, SENTENCE_070), None);
+    assert_eq!(lead_070(SENTENCE_070, &other), None);
+    // The recommendation alone is not enough: a message cut short, or of the other prikks' words, is not it.
+    for short in [
+        "run `prikk ref complete heads/draft`",
+        "run `prikk ref complete heads/draft` (it signs: it needs a maintainer key adopted here)",
+        "",
+    ] {
+        assert_eq!(lead_070(short, SENTENCE_070), None, "{short}");
+    }
+    // Any word changed, taken out or put in, in the recommendation, in the message, or in both: not the sentence prikk
+    // said.
+    for (from, to) in [
+        ("(it signs:", "(it does not sign:"),
+        ("it needs a maintainer key adopted here", "it needs a key"),
+        (
+            "a repository without one runs",
+            "a repository with one runs",
+        ),
+        (
+            "the cut `prikk bundle import --adopt`",
+            "the cut `prikk bundle import`",
+        ),
+        (
+            "(or `prikk archive import --adopt`)",
+            "(or `prikk archive import`)",
+        ),
+        ("again, with that bundle", "again, with this bundle"),
+        ("or any `--with-ref-log` bundle", "or any bundle"),
+        (
+            "that carries the record of the state",
+            "that carries the state",
+        ),
+        ("'s pointer leads the log by", "'s pointer leads the log"),
+        (
+            "'s pointer leads the log by",
+            "'s pointer trails the log by",
+        ),
+        (
+            "`prikk ref complete heads/draft` (it",
+            "`prikk ref complete heads/draft --force` (it",
+        ),
+        (
+            "`prikk ref complete heads/draft` (it",
+            "`prikk ref complete heads/x y` (it",
+        ),
+        ("log by", "log by one"),
+    ] {
+        let changed = SENTENCE_070.replace(from, to);
+        assert_ne!(changed, SENTENCE_070, "{from} is not in the sentence");
+        assert_eq!(lead_070(&changed, &changed), None, "{from} -> {to}");
+        assert_eq!(lead_070(SENTENCE_070, &changed), None, "{from} -> {to}");
+        assert_eq!(lead_070(&changed, SENTENCE_070), None, "{from} -> {to}");
+    }
+    // Cut short after the first clause, or before the second name; or with no ref at all; or followed by more.
+    for cut in [
+        "run `prikk ref complete heads/draft` (it signs: it needs a maintainer key adopted here)",
+        "run `prikk ref complete heads/draft` (it signs: it needs a maintainer key adopted here); a repository without one runs the cut `prikk bundle import --adopt` (or `prikk archive import --adopt`) again, with that bundle or archive or any `--with-ref-log` bundle that carries the record of the state heads/draft",
+    ] {
+        assert_eq!(lead_070(cut, cut), None, "{cut}");
+    }
+    let blank = SENTENCE_070.replace("heads/draft", "");
+    assert_eq!(lead_070(&blank, &blank), None);
+    let more = format!("{SENTENCE_070} and more");
+    assert_eq!(lead_070(&more, &more), None);
+    let after = text.replace(
+        "doctor does not sign or append\n",
+        "doctor does not sign or append; and more\n",
+    );
+    assert_eq!(parse_doctor_output(&after).unwrap().only_ref_lead(), None);
+    // A warning of that code is not the error.
+    let weak = text
+        .replace("error [PRIKK-VERIFY", "warning [PRIKK-VERIFY")
+        .replace("errors=1, warnings=0", "errors=0, warnings=1");
+    assert_eq!(parse_doctor_output(&weak).unwrap().only_ref_lead(), None);
+    // The words of one prikk are not mixed with another's: 0.55.0's recommendation under 0.70.0's message, and the
+    // other way about.
+    let short = "run `prikk ref complete heads/draft`";
+    assert_eq!(lead_070(SENTENCE_070, short), None);
+    assert_eq!(lead_070(short, SENTENCE_070), None);
+    assert_eq!(lead_070(short, short).as_deref(), Some("heads/draft"));
+}
+
 /// What `prikk ref complete heads/draft --plan-only` printed on prikk 0.55.0 for the state above.
 const COMPLETION_PLAN: &str = "\
 ref: heads/draft

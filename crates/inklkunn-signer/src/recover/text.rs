@@ -45,6 +45,17 @@ const SEAL_FIRST_HEAD: &str = "run `prikk seal --allow-no-audit`: it finishes th
 const SEAL_FIRST_TAIL: &str =
     "` would finish the publication alone, needs the same key, and leaves the `seal` still due";
 
+/// What prikk 0.70.0 says for a pointer that leads its log (ledger PK-64): `ref complete` first, in the words of a
+/// repository that has no maintainer key to sign with. The sentence names the ref twice: after [`LEAD_LOG_HEAD`] and
+/// after [`LEAD_LOG_MIDDLE`], and the two names must be one. [`LEAD_LOG_TAIL`] follows the second.
+const LEAD_LOG_HEAD: &str = "run `prikk ref complete ";
+/// The words of prikk 0.70.0 between the first name of the ref and the second.
+const LEAD_LOG_MIDDLE: &str = "` (it signs: it needs a maintainer key adopted here); a repository without one runs the cut `prikk bundle import --adopt` (or `prikk archive import --adopt`) again, with that bundle or archive or any `--with-ref-log` bundle that carries the record of the state ";
+/// The words of prikk 0.70.0 after the second name of the ref.
+const LEAD_LOG_TAIL: &str = "'s pointer leads the log by";
+/// The clause every form of the recommendation ends with.
+const DOCTOR_DOES_NOT_SIGN: &str = "; doctor does not sign or append";
+
 /// The kinds of lock an acceptance leaves behind: `commit` takes the active session's lock and the object store's,
 /// and `seal` a ref's lock and the ref pointer index's and ref log's. A lock of any other kind (the trust policy's,
 /// the received index's, one this build has not seen) is not an acceptance's, and is evidence we do not have.
@@ -137,38 +148,52 @@ impl Diagnostic {
         self.severity == Severity::Error && self.code == POINTER_LEADS_LOG_CODE
     }
 
-    /// The ref of an error of exactly [`POINTER_LEADS_LOG_CODE`] whose recommendation is, word for word, one of the two
-    /// forms prikk has used: the interrupted publication of that one ref. `None` for any other code, any other
-    /// severity and any other wording. The two forms name the same state and nothing else:
+    /// The ref of an error of exactly [`POINTER_LEADS_LOG_CODE`] whose recommendation is, word for word, one of the
+    /// three forms prikk has used: the interrupted publication of that one ref. `None` for any other code, any other
+    /// severity and any other wording. The three forms name the same state and nothing else:
     ///
-    /// * prikk 0.55.0 to 0.58.0: ``run `prikk ref complete <ref>`; doctor does not sign or append``, the message
-    ///   ending ``; run `prikk ref complete <ref>` ``;
+    /// * prikk 0.55.0 to 0.58.0, and 0.69.0: ``run `prikk ref complete <ref>`; doctor does not sign or append``, the
+    ///   message ending ``; run `prikk ref complete <ref>` ``;
     /// * prikk 0.59.0 (ledger PK-49): ``run `prikk seal --allow-no-audit`: it finishes the publication and the queue,
     ///   and needs a maintainer key adopted here; `prikk ref complete <ref>` would finish the publication alone, needs
     ///   the same key, and leaves the `seal` still due; doctor does not sign or append``, the message ending with the
-    ///   same sentence without the last clause.
+    ///   same sentence without the last clause;
+    /// * prikk 0.70.0 (ledger PK-64): ``run `prikk ref complete <ref>` (it signs: it needs a maintainer key adopted
+    ///   here); a repository without one runs the cut `prikk bundle import --adopt` (or `prikk archive import
+    ///   --adopt`) again, with that bundle or archive or any `--with-ref-log` bundle that carries the record of the
+    ///   state <ref>'s pointer leads the log by; doctor does not sign or append``, the message ending with the same
+    ///   sentence without the last clause. **The two names must be one ref.**
     ///
+    /// Each is read whole: a sentence with any word changed, cut short or followed by more is not one of them.
     /// Reading the new words changes nothing recovery does: its plan stays `ref complete`, checked against prikk's own
-    /// plan and the history, and then the cleanup (maintenance M61, M69).
+    /// plan and the history, and then the cleanup (maintenance M61, M69, P70). The clause about `bundle import` is for
+    /// a repository without a maintainer key, which a wiki of this service never is; recovery never runs it.
     pub fn lead_ref(&self) -> Option<&str> {
         if self.severity != Severity::Error || self.code != POINTER_LEADS_LOG_CODE {
             return None;
         }
-        let recommendation = self.recommendation.as_deref()?;
-        let ref_name = if let Some(rest) = recommendation.strip_prefix("run `prikk ref complete ") {
-            let ref_name = rest.strip_suffix("`; doctor does not sign or append")?;
-            self.message
-                .ends_with(&format!("; run `prikk ref complete {ref_name}`"))
-                .then_some(ref_name)?
+        let sentence = self
+            .recommendation
+            .as_deref()?
+            .strip_suffix(DOCTOR_DOES_NOT_SIGN)?;
+        let ref_name = if let Some(rest) = sentence.strip_prefix(LEAD_LOG_HEAD) {
+            if let Some(ref_name) = rest.strip_suffix('`') {
+                ref_name
+            } else {
+                let (ref_name, after) = rest.split_at(rest.find('`')?);
+                let again = after
+                    .strip_prefix(LEAD_LOG_MIDDLE)?
+                    .strip_suffix(LEAD_LOG_TAIL)?;
+                (again == ref_name).then_some(ref_name)?
+            }
         } else {
-            let sentence = recommendation.strip_suffix("; doctor does not sign or append")?;
-            let ref_name = sentence
+            sentence
                 .strip_prefix(SEAL_FIRST_HEAD)?
-                .strip_suffix(SEAL_FIRST_TAIL)?;
-            self.message
-                .ends_with(&format!("; {sentence}"))
-                .then_some(ref_name)?
+                .strip_suffix(SEAL_FIRST_TAIL)?
         };
+        self.message
+            .ends_with(&format!("; {sentence}"))
+            .then_some(())?;
         (!ref_name.is_empty()
             && ref_name
                 .bytes()
