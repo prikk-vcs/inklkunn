@@ -131,6 +131,12 @@ fn a_deleted_account_is_a_former_member_everywhere_and_its_name_is_nowhere() {
         ProposalState::Withdrawn,
         "an open proposal is withdrawn"
     );
+    use inklkunn_store::RoleStore;
+    assert_eq!(
+        world.store.role(&noor_id, &world.wiki.id).unwrap(),
+        None,
+        "its role is taken away"
+    );
     let deletion = world.store.account_deletion(&noor_id).unwrap().unwrap();
     assert_eq!(deletion.wikis.len(), 2, "both wikis are recorded as done");
     // The trail has the run, with the id and fixed words.
