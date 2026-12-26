@@ -191,10 +191,11 @@ prikk's words quoted, (e) and (f) as commits.
   an id from before two removals resolves in one step; an unknown id is still *not found*.
 - **The author link of a hidden store item goes** (RM-I4; D-1): version 20 makes the author columns of
   `proposal_comments`, `claim_comments` and `proposals` nullable (unreleased schema: a table rebuild in the migration).
-  The removal clears the link where the act hid the author, and a removed author reads as *removed*. RM-T6's account
+  The removal clears the link where the act hid the author, and a removed author reads as *removed*: a typed author
+  (`Account(id)` or `Removed`, no equality with an `Option`), never a reserved account id (ruled 2026-12-26). RM-T6's account
   deletion uses the same columns. Until then the plan says the link is kept (RM-I4).
 - **The former member's label is never shown as a name** (RM-G1 (d)): never a link, marked as a kind (as imported names
-  are), `kind: deleted` in the API and never in the name field. A test: a living account named with Cyrillic look-alikes
+  are), `kind: former-member` with its `tag` in the API (RM-T1 – T2 shipped it; `deleted` is a page event's kind) and never in the name field. A test: a living account named with Cyrillic look-alikes
   of the label renders as a name and links to the account; the deleted one renders as the label and does not.
 
 ## RM-T6 — Account deletion and imported names (D-9)
