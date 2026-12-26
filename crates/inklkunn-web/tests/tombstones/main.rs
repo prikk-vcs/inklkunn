@@ -18,6 +18,7 @@ mod guards;
 mod later;
 mod names;
 mod reader;
+mod removal;
 mod removed;
 mod reveal;
 mod surfaces;

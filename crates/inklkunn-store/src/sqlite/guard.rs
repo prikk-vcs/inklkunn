@@ -190,6 +190,7 @@ pub(crate) const EXEMPT: &[(&str, &str)] = &[
         "the operator's trail, which must keep writing during a removal; ids and fixed words only",
     ),
     ("block_moves", "the removal's own map"),
+    ("removed_hides", "the removal's own record of the hides it removed"),
     ("compactions", "the removal's own record"),
     ("state_moves", "the removal's own map"),
     ("rebuild_acts", "the removal's own record"),

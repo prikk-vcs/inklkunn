@@ -1044,3 +1044,56 @@ fn a_hide_that_was_unhidden_by_someone_else_meanwhile_is_moot() {
         );
     }
 }
+
+/// **What a removal removed is not in force** (RFC 013 D-8): *contest this* is not offered, an appeal is not filed against it, and an
+/// appeal already open finds no hiding to overturn (it can still be upheld, as any appeal of a hiding that has ended).
+#[test]
+fn a_hide_a_removal_removed_is_not_offered_not_filed_against_and_not_overturned() {
+    for kind in KINDS {
+        let w = World::new(kind);
+        let admin = w.person("Dee", Some(Role::Admin));
+        let s = scene(&w, AppealedKind::Tombstone);
+        // A second hide of the same person, which the removal does not name, stays appealable.
+        let other = w.person("Eli", Some(Role::Maintainer));
+        let (other_contest, _) = w.hide(&other, &s.appellant);
+        let filed = w
+            .appeals
+            .file(&s.appellant.principal, &w.wiki, &s.contest, WORDS)
+            .unwrap();
+        w.remove_hide(&s.contest, T0 + 5);
+        assert_eq!(
+            w.appeals.offer(&s.appellant.principal, &w.wiki, &s.contest),
+            crate::appeal::Offer::Nothing,
+            "no link to contest what was removed"
+        );
+        assert_eq!(
+            w.appeals
+                .offer(&s.appellant.principal, &w.wiki, &other_contest),
+            crate::appeal::Offer::Contest
+        );
+        assert_eq!(
+            w.appeals
+                .file(&s.appellant.principal, &w.wiki, &s.contest, WORDS)
+                .unwrap_err(),
+            AppealError::NotAffected
+        );
+        assert_eq!(
+            w.appeals
+                .decide(
+                    &admin.principal,
+                    &w.wiki,
+                    &filed.id,
+                    Outcome::Overturned,
+                    WHY
+                )
+                .unwrap_err(),
+            AppealError::Overturn(OverturnRefusal::HidingEnded)
+        );
+        // Nothing was unhidden, and the reader that every surface asks says the hide was removed, and when.
+        let comment = s.comment.clone().unwrap();
+        assert!(w.hidden(&comment));
+        let marks = w.tombstones.proposal_comment(&w.wiki.id, &comment).unwrap();
+        assert_eq!(marks.marks().len(), 1);
+        assert_eq!(marks.marks()[0].removed, Some(T0 + 5));
+    }
+}

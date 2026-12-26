@@ -212,6 +212,9 @@ fn later_of(t: T, slug: &str, view: Option<&str>, later: &LaterHolders) -> Optio
 struct InForce {
     facts: Vec<String>,
     id: String,
+    /// A permanent removal removed what this hide hid (RFC 013 D-8): the tombstone is shown, and **there is no unhide**, no *show hidden
+    /// content* (there is nothing to show), and no appeal.
+    removed: bool,
 }
 
 #[derive(Template)]
@@ -384,6 +387,7 @@ fn form_page(
             .map(|mark| InForce {
                 facts: mark_facts(t, mark),
                 id: mark.event.to_string(),
+                removed: mark.removed.is_some(),
             })
             .collect(),
         unhide_action: paths::unhide(slug),
@@ -455,9 +459,10 @@ fn previewed(page: &Page, ctx: &Ctx, item: &Item) -> Result<Preview, Box<Respons
 /// The page for a refusal that ends a request: no form to show again.
 pub(crate) fn refused(page: &Page, ctx: &Ctx, error: &ModerationError) -> Response {
     match error {
-        ModerationError::NotFound | ModerationError::NoSuchItem | ModerationError::NoSuchHiding => {
-            generic_not_found(page)
-        }
+        ModerationError::NotFound
+        | ModerationError::NoSuchItem
+        | ModerationError::NoSuchHiding
+        | ModerationError::Removed => generic_not_found(page),
         ModerationError::NotAllowed | ModerationError::Restricted(_) => {
             outcome_page(page, ctx, &Outcome::NotAllowed)
         }

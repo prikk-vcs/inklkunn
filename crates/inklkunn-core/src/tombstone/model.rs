@@ -2,8 +2,11 @@
 //! show (RFC 006 D-8). **There is no person in a [`Mark`]**: the category, the rung and the date, never a name, and never the
 //! free-text note (which is for the `moderate` rung, through the acts that authorize it).
 
+use std::collections::BTreeMap;
+
 use inklkunn_store::{
-    HiddenParts, ReasonCategory, Role, TombstoneAct, TombstoneEvent, TombstoneEventId,
+    HiddenParts, ReasonCategory, Role, TombstoneAct, TombstoneActId, TombstoneEvent,
+    TombstoneEventId,
 };
 
 /// One hiding in force, as every surface shows it in place of what it hides.
@@ -19,6 +22,11 @@ pub struct Mark {
     pub rung: Role,
     /// When: Unix seconds.
     pub at: i64,
+    /// The act this hide belongs to (RFC 013 D-8): what a permanent removal names.
+    pub act: TombstoneActId,
+    /// **When a permanent removal removed what this hide hid** (Unix seconds; RFC 013 D-8), if one did: the tombstone then says *removed
+    /// by the operator*, offers no unhide, and its appeal is closed. `None` for a hide that is only a hide.
+    pub removed: Option<i64>,
 }
 
 impl Mark {
@@ -35,6 +43,8 @@ impl Mark {
             category: event.category.unwrap_or(ReasonCategory::Other),
             rung: event.by.rung,
             at: event.at,
+            act: event.act_id.clone(),
+            removed: None,
         })
     }
 }
@@ -73,6 +83,16 @@ impl Hidden {
             .filter_map(Mark::of)
             .collect();
         Hidden { marks }
+    }
+
+    /// The same marks, with the time of the removal that removed what each hid, from `removed` (hide act → when): a mark of an act the
+    /// map does not name is as it was.
+    #[must_use]
+    pub fn stamped(mut self, removed: &BTreeMap<String, i64>) -> Hidden {
+        for mark in &mut self.marks {
+            mark.removed = removed.get(mark.act.as_str()).copied().or(mark.removed);
+        }
+        self
     }
 
     /// What is hidden, from marks already read.

@@ -17,7 +17,7 @@
 <ul class="moderation-in-force">
 {% for h in in_force %}<li>
 {% for f in h.facts %}<p>{{ f }}</p>
-{% endfor %}<form method="post" action="{{ unhide_action }}" class="inline-form">
+{% endfor %}{% if !h.removed %}<form method="post" action="{{ unhide_action }}" class="inline-form">
 {% include "csrf.html" %}{% for (name, value) in item_fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">
 {% endfor %}<input type="hidden" name="{{ hide_field }}" value="{{ h.id }}">
 <button type="submit">{{ unhide_label }}</button>
@@ -27,7 +27,7 @@
 {% endfor %}<input type="hidden" name="{{ hide_field }}" value="{{ h.id }}">
 <button type="submit">{{ show_label }}</button> <small>{{ show_note }}</small>
 </form>
-</li>
+{% endif %}</li>
 {% endfor %}</ul>
 {% endif %}{% if let Some(text) = tip_notice %}<p class="note" role="note">{{ text }}{% if let Some(link) = tip_link %} <a href="{{ link.href }}">{{ link.label }}</a>{% endif %}</p>
 {% endif %}{% if let Some(text) = survives %}<p class="note" role="note">{{ text }}</p>

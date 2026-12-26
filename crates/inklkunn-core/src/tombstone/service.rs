@@ -115,6 +115,8 @@ pub enum ModerationError {
     Unavailable(String),
     /// **A permanent removal of the wiki is under way** (RFC 013 D-11): nothing was changed; it is maintenance, send it again later.
     Maintenance,
+    /// **The hiding was removed by the operator** (RFC 013 D-8): what it hid is gone from the history, so there is nothing to restore.
+    Removed,
 }
 
 impl std::fmt::Display for ModerationError {
@@ -146,6 +148,7 @@ impl std::fmt::Display for ModerationError {
             ModerationError::Changed => write!(f, "the records changed meanwhile"),
             ModerationError::Unavailable(why) => write!(f, "could not be done now: {why}"),
             ModerationError::Maintenance => write!(f, "the wiki is under maintenance"),
+            ModerationError::Removed => write!(f, "the hiding was removed by the operator"),
         }
     }
 }
@@ -1186,6 +1189,15 @@ impl ModerationService {
             return Err(ModerationError::NotAllowed);
         };
         let hidden = self.in_force(wiki, hide)?;
+        // **What a permanent removal took out is not restored** (RFC 013 D-8): the text is not in the history any more.
+        if self
+            .tombstones
+            .removed_at(&wiki.id, &hidden.act_id)
+            .map_err(|e| ModerationError::Unavailable(e.to_string()))?
+            .is_some()
+        {
+            return Err(ModerationError::Removed);
+        }
         // A hide of one file is taken back with the hide of its sidecar that the same act made.
         let partners = self.partners_of(wiki, &hidden)?;
         let id = TombstoneEventId::new();

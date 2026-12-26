@@ -207,6 +207,16 @@ impl AppealService {
         {
             return Ok(None);
         }
+        // **What a permanent removal removed is not in force** (RFC 013 D-8): its appeal is closed, and an appeal already open against it
+        // finds nothing to overturn.
+        if self
+            .tombstones
+            .removed_at(&wiki.id, &event.act_id)
+            .map_err(unavailable)?
+            .is_some()
+        {
+            return Ok(None);
+        }
         Ok(event.affected.map(|affected| Found {
             who: Who::Account(affected),
             actor: Some(event.by.account),

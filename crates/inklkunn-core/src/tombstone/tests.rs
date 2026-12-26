@@ -63,3 +63,31 @@ fn a_hide_with_its_category_keeps_it_and_an_unhide_is_no_mark() {
     );
     assert!(Mark::of(&event(TombstoneAct::Unhide, None)).is_none());
 }
+
+/// **A mark says *removed*, and when, only for a hide a removal removed** (RFC 013 D-8): the hide beside it, of another act, is as it was.
+#[test]
+fn a_mark_of_a_hide_a_removal_removed_says_when_and_a_mark_of_another_act_does_not() {
+    let removed_hide = event(TombstoneAct::Hide, Some(ReasonCategory::Spam));
+    let other_hide = event(TombstoneAct::Hide, Some(ReasonCategory::Spam));
+    let hidden = Hidden::of_events(&[removed_hide.clone(), other_hide.clone()]);
+    assert!(hidden.marks().iter().all(|m| m.removed.is_none()));
+    let map = std::collections::BTreeMap::from([(
+        removed_hide.act_id.as_str().to_owned(),
+        1_800_000_000,
+    )]);
+    let stamped = hidden.stamped(&map);
+    let of = |hide: &TombstoneEvent| {
+        stamped
+            .marks()
+            .iter()
+            .find(|m| m.event == hide.id)
+            .map(|m| m.removed)
+    };
+    assert_eq!(of(&removed_hide), Some(Some(1_800_000_000)));
+    assert_eq!(of(&other_hide), Some(None));
+    // The act's id is on the mark, which is what the stamp reads.
+    assert_eq!(
+        Mark::of(&removed_hide).map(|m| m.act),
+        Some(removed_hide.act_id.clone())
+    );
+}

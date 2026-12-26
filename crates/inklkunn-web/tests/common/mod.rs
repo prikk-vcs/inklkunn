@@ -951,10 +951,10 @@ fn assemble_shared(
     file_share: Option<u64>,
     file_max: Option<u64>,
 ) -> (Arc<Services>, Arc<MemoryAudit>, Arc<Mutex<Vec<String>>>) {
-    let tombstones = Arc::new(inklkunn_core::tombstone::Tombstones::new(
-        store.clone(),
-        store.clone(),
-    ));
+    let tombstones = Arc::new(
+        inklkunn_core::tombstone::Tombstones::new(store.clone(), store.clone())
+            .with_removals(store.clone()),
+    );
     let mut read = ReadService::new(
         storage.clone(),
         store.clone(),

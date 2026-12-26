@@ -1943,6 +1943,7 @@ keys! {
     AccountWikisIntro => "account.wikis_intro",
     AccountWikisNone => "account.wikis_none",
     TombstoneFact => "tombstone.fact",
+    TombstoneRemovedFact => "tombstone.removed_fact",
     TombstoneRestoredFact => "tombstone.restored_fact",
     TombstonePartContent => "tombstone.part_content",
     TombstonePartSummary => "tombstone.part_summary",

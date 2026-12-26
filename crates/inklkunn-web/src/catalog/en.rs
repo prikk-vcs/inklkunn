@@ -3943,6 +3943,10 @@ pub const CATALOG: &[Entry] = &[
         "Hidden by moderation: {part}. Reason: {category}. Role: {role}. Date: {date}.",
     ),
     msg(
+        "tombstone.removed_fact",
+        "Removed by the operator: {part}. Reason: {category}. Hidden {hidden}; removed {removed}.",
+    ),
+    msg(
         "tombstone.restored_fact",
         "Restored: {part}. Role: {role}. Date: {date}.",
     ),

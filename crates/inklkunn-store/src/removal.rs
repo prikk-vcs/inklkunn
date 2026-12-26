@@ -193,6 +193,13 @@ pub trait RemovalStore: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// The hiding acts a removal removed from `wiki`, each with the time of that removal's rewrite (its phase 3) (RFC 013 D-8): what a
+    /// tombstone says *removed* by. None for a store that never had a removal.
+    fn removed_hides(&self, wiki: &WikiId) -> Result<BTreeMap<String, i64>> {
+        let _ = wiki;
+        Ok(BTreeMap::new())
+    }
+
     /// For each of `blocks` (their ids now) of `wiki` that **lost every effect** in a removal, **the earliest** removal's
     /// time (its phase 3): a change that had nothing left to write when the history was rebuilt (RFC 013 D-4). A block that
     /// did something, or that no removal rebuilt, is not in the answer.

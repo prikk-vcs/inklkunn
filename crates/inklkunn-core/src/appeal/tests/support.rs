@@ -29,6 +29,31 @@ thread_local! {
     static NOW: Cell<i64> = const { Cell::new(0) };
 }
 
+/// What the store would say of the hides a removal removed: none, until a test adds one.
+#[derive(Default)]
+pub(super) struct Removed(std::sync::Mutex<std::collections::BTreeMap<String, i64>>);
+
+impl inklkunn_store::RemovalStore for Removed {
+    fn removed_hides(
+        &self,
+        _wiki: &inklkunn_store::WikiId,
+    ) -> inklkunn_store::Result<std::collections::BTreeMap<String, i64>> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone())
+    }
+
+    fn no_effect_since(
+        &self,
+        _wiki: &inklkunn_store::WikiId,
+        _blocks: &[String],
+    ) -> inklkunn_store::Result<std::collections::BTreeMap<String, i64>> {
+        Ok(std::collections::BTreeMap::new())
+    }
+}
+
 /// The time every test starts at.
 pub(super) const T0: i64 = 10_000_000;
 
@@ -117,6 +142,9 @@ pub(super) struct World {
     pub(super) wiki: WikiRecord,
     pub(super) authority: IdentityAuthority,
     pub(super) tombstones: Arc<Tombstones>,
+    /// The hides a permanent removal removed (RFC 013 D-8), as the reader of what is hidden is told: a test adds one with
+    /// [`World::remove_hide`].
+    pub(super) removed: Arc<Removed>,
 }
 
 impl World {
@@ -220,7 +248,9 @@ impl World {
         let authorizer = Authorizer::new(source, audit.clone())
             .with_clock(clock)
             .with_protections(store.clone(), platform);
-        let tombstones = Arc::new(Tombstones::new(store.clone(), store.clone()));
+        let removed = Arc::new(Removed::default());
+        let tombstones =
+            Arc::new(Tombstones::new(store.clone(), store.clone()).with_removals(removed.clone()));
         let appeals = AppealService::new(
             authorizer.clone(),
             store.clone(),
@@ -239,6 +269,7 @@ impl World {
             wiki,
             authority: IdentityAuthority::for_tests(),
             tombstones,
+            removed,
         }
     }
 
@@ -535,6 +566,21 @@ impl World {
             })
             .expect("a hide");
         id
+    }
+
+    /// A permanent removal removes the hide `contest` names, at `at`.
+    pub(super) fn remove_hide(&self, contest: &ContestRef, at: i64) {
+        let id = TombstoneEventId::parse(&contest.id).expect("a hide's id");
+        let event = self
+            .store
+            .tombstone_event(&id)
+            .expect("a read")
+            .expect("a hide");
+        self.removed
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(event.act_id.as_str().to_owned(), at);
     }
 
     /// Is the comment's body hidden now?

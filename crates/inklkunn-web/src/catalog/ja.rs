@@ -3980,6 +3980,10 @@ pub const CATALOG: &[Entry] = &[
         "モデレーションにより非表示: {part}。理由: {category}。役割: {role}。日時: {date}。",
     ),
     msg(
+        "tombstone.removed_fact",
+        "運営者により削除: {part}。理由: {category}。非表示: {hidden}。削除: {removed}。",
+    ),
+    msg(
         "tombstone.restored_fact",
         "元に戻しました: {part}。役割: {role}。日時: {date}。",
     ),

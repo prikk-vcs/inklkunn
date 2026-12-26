@@ -198,10 +198,11 @@ fn prepare_probing(
     verifier.flag_format_markers_in(store.clone());
     // What moderation hides (RFC 006 D-8; INV-13): every service that shows a revision, a proposal or a comment asks the
     // same reader, over the moderation records and the acceptance records that tie a proposal's revision to its change.
-    let tombstones = Arc::new(inklkunn_core::tombstone::Tombstones::new(
-        store.clone(),
-        store.clone(),
-    ));
+    let tombstones = Arc::new(
+        inklkunn_core::tombstone::Tombstones::new(store.clone(), store.clone())
+            // A tombstone of a hide that a permanent removal removed says *removed* (RFC 013 D-8).
+            .with_removals(store.clone()),
+    );
     // The index of who wrote each path is built in the background while a content hide is in force (0.4.0 correction P-5): one worker
     // thread, asked by the hide, by this start and by a reader that finds the index short; it ends with the service.
     let index_warmer = Arc::new(index_warm::IndexWarmer::start(

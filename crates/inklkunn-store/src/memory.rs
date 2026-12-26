@@ -31,12 +31,23 @@ pub struct MemoryStore {
     inbox: Mutex<inbox::Inbox>,
     claim_threads: Mutex<claim_thread::ClaimThreads>,
     governance: Mutex<governance::Governance>,
+    /// The hides a permanent removal removed, with when (RFC 013 D-8): what a double of the SQLite store's `removed_hides` answers from.
+    removed: Mutex<std::collections::BTreeMap<(WikiId, String), i64>>,
 }
 
 impl MemoryStore {
     /// An empty store.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Record that a permanent removal removed the hide `act` of `wiki` at `at`: what the SQLite store's rewrite records, for a test of what a
+    /// surface says of it.
+    pub fn record_removed_hide(&self, wiki: &WikiId, act: &crate::TombstoneActId, at: i64) {
+        self.removed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert((wiki.clone(), act.as_str().to_owned()), at);
     }
 
     fn update(
@@ -223,6 +234,20 @@ impl RoleStore for MemoryStore {
 /// A store that never had a removal: it has no version 20 and holds no free text to search (the plan's reads answer for what
 /// the memory store keeps, which has no rebuild acts).
 impl crate::RemovalStore for MemoryStore {
+    fn removed_hides(
+        &self,
+        wiki: &crate::WikiId,
+    ) -> crate::Result<std::collections::BTreeMap<String, i64>> {
+        Ok(self
+            .removed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|((w, _), _)| w == wiki)
+            .map(|((_, act), at)| (act.clone(), *at))
+            .collect())
+    }
+
     fn no_effect_since(
         &self,
         _wiki: &crate::WikiId,

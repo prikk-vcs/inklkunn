@@ -10,11 +10,12 @@
 //! **A store that cannot be read is an error, never "nothing hidden".** A surface that cannot tell what is hidden shows
 //! nothing of the item.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use inklkunn_store::{
     AcceptanceOutcome, AcceptanceStore, CommentId, GovernanceStore, HiddenItem, HiddenItemKind,
-    HiddenPart, HiddenParts, ProposalId, StoreError, TombstoneEvent, WikiId,
+    HiddenPart, HiddenParts, ProposalId, RemovalStore, StoreError, TombstoneEvent, WikiId,
 };
 
 use super::model::{Hidden, Mark, ProposalHidden};
@@ -49,6 +50,8 @@ pub fn is_file_path(path: &str) -> bool {
 pub struct ChangeRecords {
     events: Vec<TombstoneEvent>,
     whole: Hidden,
+    /// The hides a permanent removal removed, with when (RFC 013 D-8): the marks of a file's own hide are stamped with it.
+    removed: BTreeMap<String, i64>,
 }
 
 impl ChangeRecords {
@@ -60,9 +63,12 @@ impl ChangeRecords {
         }
         self.whole
             .clone()
-            .with(Hidden::of_events_where(&self.events, |hide| {
-                hide.item.reference.as_deref() == Some(path)
-            }))
+            .with(
+                Hidden::of_events_where(&self.events, |hide| {
+                    hide.item.reference.as_deref() == Some(path)
+                })
+                .stamped(&self.removed),
+            )
             .content()
             .cloned()
     }
@@ -116,6 +122,8 @@ pub fn claim_comment_item(comment: &CommentId) -> HiddenItem {
 pub struct Tombstones {
     governance: Arc<dyn GovernanceStore>,
     acceptances: Arc<dyn AcceptanceStore>,
+    /// What permanent removals removed (RFC 013 D-8); `None` until [`Tombstones::with_removals`] gives it: no tombstone says *removed*.
+    removals: Option<Arc<dyn RemovalStore>>,
 }
 
 impl std::fmt::Debug for Tombstones {
@@ -133,12 +141,50 @@ impl Tombstones {
         Tombstones {
             governance,
             acceptances,
+            removals: None,
         }
+    }
+
+    /// Read what permanent removals removed (RFC 013 D-8): a mark of a hide that a removal removed says so, with the date.
+    #[must_use]
+    pub fn with_removals(mut self, removals: Arc<dyn RemovalStore>) -> Self {
+        self.removals = Some(removals);
+        self
+    }
+
+    /// The hides a removal removed from `wiki`, each with when. **A store that cannot answer is an error**, as for every other record here.
+    fn removed_hides(&self, wiki: &WikiId) -> Result<BTreeMap<String, i64>, Unreadable> {
+        match &self.removals {
+            Some(removals) => Ok(removals.removed_hides(wiki)?),
+            None => Ok(BTreeMap::new()),
+        }
+    }
+
+    /// `hidden` with the time of the removal on each mark a removal removed. Asked only when something is hidden: an item with no hide
+    /// costs no query.
+    fn stamp(&self, wiki: &WikiId, hidden: Hidden) -> Result<Hidden, Unreadable> {
+        if !hidden.is_hidden() || self.removals.is_none() {
+            return Ok(hidden);
+        }
+        Ok(hidden.stamped(&self.removed_hides(wiki)?))
+    }
+
+    /// **When a permanent removal removed what the hiding act `act` hid**, if one did (RFC 013 D-8): such a hiding is not restored, and an
+    /// appeal against it is closed.
+    pub fn removed_at(
+        &self,
+        wiki: &WikiId,
+        act: &inklkunn_store::TombstoneActId,
+    ) -> Result<Option<i64>, Unreadable> {
+        if self.removals.is_none() {
+            return Ok(None);
+        }
+        Ok(self.removed_hides(wiki)?.get(act.as_str()).copied())
     }
 
     fn of_item(&self, wiki: &WikiId, item: &HiddenItem) -> Result<Hidden, Unreadable> {
         let events = self.governance.tombstone_events_of(wiki, item)?;
-        Ok(Hidden::of_events(&events))
+        self.stamp(wiki, Hidden::of_events(&events))
     }
 
     /// The block the proposal's revision `seq` was sealed as, when it was accepted.
@@ -185,7 +231,7 @@ impl Tombstones {
     pub fn of_change(&self, wiki: &WikiId, block: &str) -> Result<Hidden, Unreadable> {
         let events = self.change_events(wiki, block)?;
         // An unhide follows its hide in the same item (same reference); the chains are read together.
-        Ok(change_hidden(&events))
+        self.stamp(wiki, change_hidden(&events))
     }
 
     /// Every record of the change's hides and unhides, of every reference, oldest first.
@@ -263,7 +309,17 @@ impl Tombstones {
     ) -> Result<ChangeRecords, Unreadable> {
         let events = self.change_events(wiki, block)?;
         let whole = self.of_change_from_events(wiki, block, proposal, &events)?;
-        Ok(ChangeRecords { events, whole })
+        // Read once for the change: the marks of a file's own hide are stamped from it, in memory, whatever number of paths are asked.
+        let removed = if events.is_empty() || self.removals.is_none() {
+            BTreeMap::new()
+        } else {
+            self.removed_hides(wiki)?
+        };
+        Ok(ChangeRecords {
+            events,
+            whole,
+            removed,
+        })
     }
 
     /// **Is the content of the change `block` hidden now, and by which hiding?** The one place that says it (handoff G-T4,
@@ -287,11 +343,19 @@ impl Tombstones {
     /// to ask more (one query, whatever the history). Not the answer for any one change ([`Tombstones::content_hidden`] is). **A hide
     /// that records no category is a hide** (correction L-8): its mark is the generic one ([`Mark::of`]), never *nothing hidden*.
     pub fn content_hide_in_force(&self, wiki: &WikiId) -> Result<Option<Mark>, Unreadable> {
-        Ok(self
+        let Some(mark) = self
             .governance
             .content_hide_in_force(wiki)?
             .as_ref()
-            .and_then(Mark::of))
+            .and_then(Mark::of)
+        else {
+            return Ok(None);
+        };
+        Ok(self
+            .stamp(wiki, Hidden::from_marks([mark]))?
+            .marks()
+            .first()
+            .cloned())
     }
 
     /// **The newest event of the wiki's moderation log**, of any kind (a hide, an unhide, a decision of an appeal): a token that
@@ -336,7 +400,7 @@ impl Tombstones {
     ) -> Result<Hidden, Unreadable> {
         let mut hidden = change_hidden(change);
         let Some(proposal) = proposal.and_then(ProposalId::parse) else {
-            return Ok(hidden);
+            return self.stamp(wiki, hidden);
         };
         let events = self.governance.tombstone_events_of_id(
             wiki,
@@ -376,7 +440,7 @@ impl Tombstones {
                 }]));
             }
         }
-        Ok(hidden)
+        self.stamp(wiki, hidden)
     }
 
     /// **The changes of the wiki whose summary is hidden now**, each with the mark of the hiding that covers it. What a rollback that

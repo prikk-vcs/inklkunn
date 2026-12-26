@@ -778,6 +778,7 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         rebuild_acts: id seq wiki_id plan_digest repo_name keys_name created_at
         rebuild_blocks: act_id number no_effect
         rebuild_states: act_id number view
+        removed_hides: wiki_id hide_act act_id
         rebuild_cleanup: act_id step millis at
         rebuild_ends: act_id outcome at
         rebuild_phases: seq act_id phase at
@@ -1614,6 +1615,41 @@ fn a_change_with_no_effect_is_dated_by_the_first_removal_that_left_it_so() {
     assert!(ask(&world.wiki, &now(&old)).is_empty());
     assert!(ask(&world.wiki, &now(&new)).is_empty());
     assert!(ask(&world.other, &now(&newer)).is_empty());
+}
+
+/// **The hides a removal removed are recorded with it** (RFC 013 D-8): a tombstone says *removed* and when, from this record, and only
+/// for the wiki and the acts the removal named.
+#[test]
+fn the_hides_a_removal_removed_are_read_back_with_the_removals_time_and_only_those() {
+    let world = World::new("rm-removed-hides");
+    // A store that never had a removal answers as for none.
+    assert!(world.store.removed_hides(&world.wiki).unwrap().is_empty());
+    world.record("act-1");
+    assert!(
+        world.store.removed_hides(&world.wiki).unwrap().is_empty(),
+        "an act that has not rewritten removed nothing"
+    );
+    // The act of the page revision's hide (seeded as `uuid(21 + 10)` of the wiki `a`) and that of the comment's.
+    let uuid = |n: u64| format!("00000000-0000-0000-0000-{:012x}", n + u64::from(b'a') * 100);
+    let mut rewrite = world.rewrite_of("act-1");
+    rewrite.hides = vec![uuid(31)];
+    rewrite.at = 8;
+    world.store.rewrite_for_removal(&rewrite).unwrap();
+    let removed = world.store.removed_hides(&world.wiki).unwrap();
+    assert_eq!(removed.len(), 1, "{removed:?}");
+    assert_eq!(removed.get(&uuid(31)), Some(&8));
+    // The hide of the comment, which the removal did not name, is not removed; nor is anything of another wiki.
+    assert_eq!(removed.get(&uuid(32)), None);
+    assert!(world.store.removed_hides(&world.other).unwrap().is_empty());
+    // The record is append-only, like the map beside it.
+    let conn = world.raw();
+    for sql in [
+        "UPDATE removed_hides SET hide_act = 'x'",
+        "DELETE FROM removed_hides",
+    ] {
+        let e = conn.execute(sql, []).unwrap_err();
+        assert!(e.to_string().contains("append-only"), "{sql}: {e}");
+    }
 }
 
 /// A message the rebuild sealed takes the place of the stored copy of the one the old block was sealed with, with its

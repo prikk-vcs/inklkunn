@@ -1258,6 +1258,14 @@ impl SqliteStore {
                 params![rewrite.wiki.as_str(), rewrite.act],
             )
             .map_err(backend)?;
+            // **The hides this removal removed** (RFC 013 D-8): a tombstone on the new id says *removed* and when, from this record.
+            for hide in &rewrite.hides {
+                tx.execute(
+                    "INSERT INTO removed_hides (wiki_id, hide_act, act_id) VALUES (?1, ?2, ?3)",
+                    params![rewrite.wiki.as_str(), hide, rewrite.act],
+                )
+                .map_err(backend)?;
+            }
             // The same for the states a view left at a block: a base is a state and its block (RM-H12).
             tx.execute(
                 "UPDATE state_moves SET new_state = (SELECT new FROM moving_states WHERE old = state_moves.new_state) \
@@ -1594,6 +1602,25 @@ impl RemovalStore for SqliteStore {
                 }
             }
             Ok(cells)
+        })
+    }
+
+    fn removed_hides(&self, wiki: &WikiId) -> Result<BTreeMap<String, i64>> {
+        self.with(|conn| {
+            if !has(conn, "removed_hides")? {
+                return Ok(BTreeMap::new());
+            }
+            let mut statement = conn
+                .prepare(
+                    "SELECT h.hide_act, p.at FROM removed_hides h \
+                     JOIN rebuild_phases p ON p.act_id = h.act_id AND p.phase = 3 \
+                     WHERE h.wiki_id = ?1",
+                )
+                .map_err(backend)?;
+            let rows = statement
+                .query_map(params![wiki.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(backend)?;
+            rows.collect::<rusqlite::Result<_>>().map_err(backend)
         })
     }
 

@@ -53,13 +53,23 @@ pub(crate) fn part_words(t: T, parts: HiddenParts) -> Vec<String> {
 pub(crate) fn mark_facts(t: T, mark: &Mark) -> Vec<String> {
     part_words(t, mark.parts)
         .into_iter()
-        .map(|part| {
-            t.msg(Key::TombstoneFact)
+        .map(|part| match mark.removed {
+            // What a permanent removal took out (RFC 013 D-8): **never just *removed***, and no role, as the hide had one and the
+            // removal is the operator's. It offers no unhide and its appeal is closed.
+            Some(removed) => t
+                .msg(Key::TombstoneRemovedFact)
+                .with("part", part)
+                .with("category", category_word(t, mark.category))
+                .with("hidden", utc_minutes(mark.at))
+                .with("removed", utc_minutes(removed))
+                .text(),
+            None => t
+                .msg(Key::TombstoneFact)
                 .with("part", part)
                 .with("category", category_word(t, mark.category))
                 .with("role", rung_word(t, mark.rung))
                 .with("date", utc_minutes(mark.at))
-                .text()
+                .text(),
         })
         .collect()
 }

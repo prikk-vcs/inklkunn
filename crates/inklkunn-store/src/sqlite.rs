@@ -1357,7 +1357,7 @@ pub const MIGRATIONS: &[(i64, &str)] = &[
 pub const REMOVAL_VERSION: i64 = 20;
 
 /// What version 20 adds (RFC 013 D-6, D-9): the rebuild act with its blocks, phases and end; the map from old block ids
-/// to new; the record of rewritten rows; the deletion mark of an account. **Only adds.** All of it is append-only in the
+/// to new; the record of rewritten rows; **the hides a removal removed**; the deletion mark of an account. **Only adds.** All of it is append-only in the
 /// database itself (version 3's device); the one rewrite of a removal drops and remakes the map's triggers to compose it.
 pub(crate) const V20: &str = "
 CREATE TABLE rebuild_acts (
@@ -1505,6 +1505,19 @@ BEGIN SELECT RAISE(ABORT, 'the record of rewritten rows is append-only'); END;
 CREATE TRIGGER redactions_no_replace BEFORE INSERT ON redactions
 WHEN NEW.seq IS NOT NULL AND EXISTS (SELECT 1 FROM redactions WHERE seq = NEW.seq)
 BEGIN SELECT RAISE(ABORT, 'the record of rewritten rows is append-only'); END;
+CREATE TABLE removed_hides (
+    wiki_id  TEXT NOT NULL REFERENCES wikis(id),
+    hide_act TEXT NOT NULL,
+    act_id   TEXT NOT NULL REFERENCES rebuild_acts(id),
+    PRIMARY KEY (wiki_id, hide_act)
+);
+CREATE TRIGGER removed_hides_no_update BEFORE UPDATE ON removed_hides
+BEGIN SELECT RAISE(ABORT, 'removed hides are append-only'); END;
+CREATE TRIGGER removed_hides_no_delete BEFORE DELETE ON removed_hides
+BEGIN SELECT RAISE(ABORT, 'removed hides are append-only'); END;
+CREATE TRIGGER removed_hides_no_replace BEFORE INSERT ON removed_hides
+WHEN EXISTS (SELECT 1 FROM removed_hides WHERE wiki_id = NEW.wiki_id AND hide_act = NEW.hide_act)
+BEGIN SELECT RAISE(ABORT, 'removed hides are append-only'); END;
 CREATE TABLE account_deletions (
     account_id TEXT PRIMARY KEY REFERENCES accounts(id),
     at         INTEGER NOT NULL
