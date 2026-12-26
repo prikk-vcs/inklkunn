@@ -90,7 +90,7 @@ pub use inbox::{InboxEvent, InboxEventKind, InboxStore, WatchRecord, WatchTarget
 pub use invitation::{InvitationRecord, InvitationStore, InvitationUse};
 pub use memory::MemoryStore;
 pub use proposal::{
-    Anchor, Base, BaseMove, CommentRecord, DecisionKind, DecisionRecord, FileChange,
+    Anchor, Base, BaseMove, CommentRecord, DecisionKind, DecisionRecord, Doer, FileChange,
     ProposalChange, ProposalEvent, ProposalEventKind, ProposalFilter, ProposalOp, ProposalRecord,
     ProposalState, ProposalStore, ProposalTransition, Quote, Rename, RevisionContent,
     RevisionFlags, RevisionRecord,

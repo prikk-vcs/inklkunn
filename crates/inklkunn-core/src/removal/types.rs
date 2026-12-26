@@ -222,6 +222,9 @@ pub enum AuthorLink {
     /// The act hid the author of a proposal that is still open: the link is kept, because it is whose proposal this is. The text goes;
     /// closing the proposal and planning again clears the link.
     KeptOpen,
+    /// The act hid the author, and the link is **already clear** (an earlier removal cleared it): there is nothing to clear, and the act is
+    /// not listed as one that does (RM-M12; the store refuses to clear a link that is clear).
+    AlreadyClear,
 }
 
 /// One act of the plan.
@@ -243,6 +246,9 @@ pub struct ActPlan {
     pub hides: usize,
     /// What happens to the author's link.
     pub author_link: AuthorLink,
+    /// The proposal whose link is the one cleared **when the item is a change of the history** whose author was hidden: the proposal whose
+    /// acceptance made the change (RM-M1: its page names the proposer, as the change did). `None` for any other item.
+    pub via_proposal: Option<String>,
 }
 
 /// A view the rebuild will make again.

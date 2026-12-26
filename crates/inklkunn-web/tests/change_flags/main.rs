@@ -62,7 +62,7 @@ fn record(w: &World, who: &AccountId, id: &str, summary: &str, minor: bool, auto
         op,
         from,
         to,
-        actor: who.clone(),
+        actor: who.clone().into(),
         reason: None,
         at: NOW,
     };

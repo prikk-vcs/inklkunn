@@ -541,7 +541,7 @@ fn accepted(r: &Rig, proposal: &str, proposer: &str, block_id: &str) {
         op,
         from,
         to,
-        actor: author.clone(),
+        actor: author.clone().into(),
         reason: None,
         at: 1,
     };

@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use super::{SqliteStore, backend};
 use crate::access::Role;
 use crate::proposal::{
-    Anchor, Base, BaseMove, CommentRecord, DecisionKind, DecisionRecord, ProposalChange,
+    Anchor, Base, BaseMove, CommentRecord, DecisionKind, DecisionRecord, Doer, ProposalChange,
     ProposalEvent, ProposalEventKind, ProposalFilter, ProposalOp, ProposalRecord, ProposalState,
     ProposalStore, ProposalTransition, RevisionContent, RevisionFlags, RevisionRecord, held_shape,
 };
@@ -140,7 +140,8 @@ fn row_to_transition(row: &Row<'_>) -> rusqlite::Result<ProposalTransition> {
     let op: String = row.get(1)?;
     let from: Option<String> = row.get(2)?;
     let to: String = row.get(3)?;
-    let actor: String = row.get(4)?;
+    let actor: Option<String> = row.get(4)?;
+    let operator: bool = row.get(7)?;
     Ok(ProposalTransition {
         proposal: ProposalId::parse(&id).ok_or_else(|| invalid("proposal_id"))?,
         op: ProposalOp::parse(&op).ok_or_else(|| invalid("op"))?,
@@ -148,7 +149,14 @@ fn row_to_transition(row: &Row<'_>) -> rusqlite::Result<ProposalTransition> {
             .map(|s| ProposalState::parse(&s).ok_or_else(|| invalid("from_state")))
             .transpose()?,
         to: ProposalState::parse(&to).ok_or_else(|| invalid("to_state"))?,
-        actor: AccountId::parse(&actor).ok_or_else(|| invalid("actor"))?,
+        actor: match (actor, operator) {
+            (Some(actor), false) => {
+                Doer::Account(AccountId::parse(&actor).ok_or_else(|| invalid("actor"))?)
+            }
+            (None, true) => Doer::Operator,
+            (None, false) => Doer::Removed,
+            (Some(_), true) => return Err(invalid("actor")),
+        },
         reason: row.get(5)?,
         at: row.get(6)?,
     })
@@ -244,7 +252,43 @@ fn insert_revision(conn: &Connection, r: &RevisionRecord) -> Result<()> {
     .map_err(write_refusal)
 }
 
+/// What the log's read selects for *the operator's own step*: the column of version 20, or a constant where the store is older (no
+/// step of the operator's is written before the store has the column).
+fn operator_column(conn: &Connection) -> Result<&'static str> {
+    let has: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_table_info('proposal_transitions') WHERE name = 'operator')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(backend)?;
+    Ok(if has { "t.operator" } else { "0" })
+}
+
 fn insert_transition(conn: &Connection, t: &ProposalTransition) -> Result<()> {
+    let operator = t.actor == Doer::Operator;
+    // The column is the store's of version 20, made when the first removal or account deletion ran: an ordinary step names its
+    // account and leaves it out, so a store that has not been made so is written as it always was.
+    if operator && operator_column(conn)? != "t.operator" {
+        return Err(StoreError::StateChanged);
+    }
+    if operator {
+        return conn
+            .execute(
+                "INSERT INTO proposal_transitions (proposal_id, op, from_state, to_state, actor, operator, reason, at) \
+                 VALUES (?1, ?2, ?3, ?4, NULL, 1, ?5, ?6)",
+                params![
+                    t.proposal.as_str(),
+                    t.op.as_str(),
+                    t.from.map(ProposalState::as_str),
+                    t.to.as_str(),
+                    t.reason,
+                    t.at
+                ],
+            )
+            .map(|_| ())
+            .map_err(write_refusal);
+    }
     conn.execute(
         "INSERT INTO proposal_transitions (proposal_id, op, from_state, to_state, actor, reason, at) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -253,7 +297,7 @@ fn insert_transition(conn: &Connection, t: &ProposalTransition) -> Result<()> {
             t.op.as_str(),
             t.from.map(ProposalState::as_str),
             t.to.as_str(),
-            t.actor.as_str(),
+            t.actor.account().map(AccountId::as_str),
             t.reason,
             t.at
         ],
@@ -267,7 +311,13 @@ fn insert_transition(conn: &Connection, t: &ProposalTransition) -> Result<()> {
 /// writes it in the transaction of its decision (A-1).
 pub(super) fn apply_change(tx: &Connection, change: &ProposalChange) -> Result<ProposalRecord> {
     let t = &change.transition;
-    if !account_known(tx, &t.actor)? {
+    // A step is made by an account or by the operator; the removed is what a removal leaves, never what is written.
+    let known = match &t.actor {
+        Doer::Account(id) => account_known(tx, id)?,
+        Doer::Operator => true,
+        Doer::Removed => false,
+    };
+    if !known {
         // The proposal is looked for first, as every store answers.
         state_of(tx, &t.proposal)?;
         return Err(StoreError::AccountNotFound);
@@ -369,7 +419,14 @@ impl SqliteStore {
             let Some(author) = proposal.author.account() else {
                 return Err(StoreError::AccountNotFound);
             };
-            if !account_known(&tx, author)? || !account_known(&tx, &created.actor)? {
+            if !account_known(&tx, author)?
+                || !created
+                    .actor
+                    .account()
+                    .map(|a| account_known(&tx, a))
+                    .transpose()?
+                    .unwrap_or(false)
+            {
                 return Err(StoreError::AccountNotFound);
             }
             tx.execute(
@@ -886,10 +943,10 @@ impl ProposalStore for SqliteStore {
         self.with(|conn| {
             let mut stmt = conn
                 .prepare(
-                    "SELECT t.proposal_id, t.op, t.from_state, t.to_state, t.actor, t.reason, t.at \
+                    &format!("SELECT t.proposal_id, t.op, t.from_state, t.to_state, t.actor, t.reason, t.at, {} \
                      FROM proposal_transitions t JOIN proposals p ON p.id = t.proposal_id \
                      WHERE t.proposal_id = ?1 AND (p.submitted_at IS NOT NULL OR p.author = ?2) \
-                     ORDER BY t.seq",
+                     ORDER BY t.seq", operator_column(conn)?),
                 )
                 .map_err(backend)?;
             let rows = stmt
@@ -921,9 +978,9 @@ impl ProposalStore for SqliteStore {
     ) -> Result<Option<(ProposalId, ProposalTransition)>> {
         self.with(|conn| {
             conn.query_row(
-                "SELECT t.proposal_id, t.op, t.from_state, t.to_state, t.actor, t.reason, t.at \
+                &format!("SELECT t.proposal_id, t.op, t.from_state, t.to_state, t.actor, t.reason, t.at, {} \
                  FROM proposal_transitions t JOIN proposals p ON p.id = t.proposal_id \
-                 WHERE t.seq = ?1 AND p.wiki_id = ?2",
+                 WHERE t.seq = ?1 AND p.wiki_id = ?2", operator_column(conn)?),
                 params![position, wiki.as_str()],
                 row_to_transition,
             )

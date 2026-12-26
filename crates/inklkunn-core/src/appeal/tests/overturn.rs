@@ -61,7 +61,7 @@ fn an_overturned_decline_reopens_the_proposal_which_is_held_for_review_again_and
             (last.from, last.to),
             (Some(ProposalState::Declined), ProposalState::HeldForReview)
         );
-        assert_eq!(last.actor, admin.id);
+        assert_eq!(last.actor, admin.id.clone().into());
         assert_eq!(last.reason.as_deref(), Some(WHY));
         // The appeal names that step.
         let position = w
@@ -106,7 +106,7 @@ fn an_overturned_decline_is_refused_by_name_when_the_proposal_moved_on_or_its_te
                     op: ProposalOp::Reopen,
                     from: Some(ProposalState::Declined),
                     to: ProposalState::HeldForReview,
-                    actor: admin.id.clone(),
+                    actor: admin.id.clone().into(),
                     reason: None,
                     at: T0,
                 },
@@ -526,7 +526,7 @@ fn an_overturned_hide_that_declined_a_proposal_reopens_it_when_it_is_as_the_hide
                         op,
                         from: Some(from),
                         to,
-                        actor: author.id.clone(),
+                        actor: author.id.clone().into(),
                         reason: Some("x".to_owned()),
                         at: T0,
                     },

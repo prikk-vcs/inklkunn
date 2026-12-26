@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{AccountId, Result, RevisionContent, WikiId};
+use crate::{AccountId, ProposalId, Result, RevisionContent, WikiId};
 
 /// What a redacted text is replaced by. The invisible separators keep a person's own `removed` apart from it, and a
 /// surface that shows it as it is still reads *removed*.
@@ -221,6 +221,20 @@ pub trait RemovalStore: Send + Sync {
     /// time (its phase 3): a change that had nothing left to write when the history was rebuilt (RFC 013 D-4). A block that
     /// did something, or that no removal rebuilt, is not in the answer.
     fn no_effect_since(&self, wiki: &WikiId, blocks: &[String]) -> Result<BTreeMap<String, i64>>;
+
+    /// The proposal whose acceptance sealed `block` (its id now) in `wiki`, when the store's records say one did (RM-M1: the author
+    /// of a change that was accepted is the proposal's, and hiding it hides the proposal's). The in-memory store keeps no such record.
+    fn proposal_of_block(&self, wiki: &WikiId, block: &str) -> Result<Option<ProposalId>> {
+        let _ = (wiki, block);
+        Ok(None)
+    }
+
+    /// Is the author link of this row **already clear** (`NULL`; RM-M12)? `table` is one of [`AUTHOR_TABLES`]. `None` when the wiki has no such
+    /// row, and for a store that keeps no such link.
+    fn author_cleared(&self, wiki: &WikiId, table: &'static str, id: &str) -> Result<Option<bool>> {
+        let _ = (wiki, table, id);
+        Ok(None)
+    }
 }
 
 /// The rebuild act of one removal of one wiki (RFC 013 D-4): written once, before anything else of the run, and what the

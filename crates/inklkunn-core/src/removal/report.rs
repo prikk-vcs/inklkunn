@@ -272,6 +272,10 @@ pub fn report(
                 "    author: the link to the account is cleared in the store; the item reads as removed"
                     .to_owned(),
             ),
+            AuthorLink::AlreadyClear => out.push(
+                "    author: the link to the account is already clear (an earlier removal cleared it): already removed"
+                    .to_owned(),
+            ),
             AuthorLink::KeptOpen => out.push(
                 "    author: the link to the account is kept, because the proposal is open; close it and plan again to clear the link"
                     .to_owned(),

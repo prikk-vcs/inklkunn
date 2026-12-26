@@ -253,7 +253,7 @@ fn step(
         op,
         from,
         to,
-        actor: AccountId::parse(ANN).unwrap(),
+        actor: AccountId::parse(ANN).unwrap().into(),
         reason: matches!(to, ProposalState::Declined).then(|| "no".to_owned()),
         at: 11,
     }

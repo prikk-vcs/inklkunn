@@ -66,7 +66,7 @@ fn accept_revision(
                 op: ProposalOp::Accept,
                 from: Some(ProposalState::HeldForReview),
                 to: ProposalState::Accepted,
-                actor: by.clone(),
+                actor: by.clone().into(),
                 reason: None,
                 at: NOW,
             },
@@ -373,6 +373,64 @@ async fn a_hidden_proposer_is_not_named_by_the_sentence_that_says_they_withdrew_
             )),
             "as {who:?}: {body}"
         );
+    }
+}
+
+/// **A removal that clears the link of a hidden author clears the person from the rows of the item too** (RM-M1): the log's steps, the
+/// comments, and the review that *Why is this here?* shows. Without it the masks, which found the person by the proposal's link, would
+/// stop matching and the page would name them again where the hide had hidden them.
+#[tokio::test]
+async fn after_a_removal_cleared_a_hidden_proposers_link_no_page_names_them_in_the_log_the_comments_or_the_review()
+ {
+    let s = withdrawn().await;
+    let page = format!("/handbook/-/proposals/{}", s.proposal);
+    // The maintainer holds the proposal, so they were told that the proposer took it back, by name (the fixture is not vacuous).
+    let told = get_as(&s.w, "/-/inbox", Some(&s.maintainer)).await.body();
+    assert!(told.contains(AUTHOR), "{told}");
+    assert!(
+        s.hide(1, &["part_author"]).await.status == StatusCode::OK,
+        "the hide"
+    );
+    s.w.store.clear_proposal_author(&s.proposal);
+    let told = get_as(&s.w, "/-/inbox", Some(&s.maintainer)).await;
+    assert_eq!(told.status, StatusCode::OK);
+    assert!(
+        !told.body().contains(AUTHOR) && !told.body().contains("Zed"),
+        "the inbox names the hidden proposer: {}",
+        told.body()
+    );
+    for who in s.viewers() {
+        let a = get_as(&s.w, &page, who.as_ref()).await;
+        assert_eq!(a.status, StatusCode::OK, "as {who:?}: {}", a.body());
+        let body = a.body();
+        assert!(
+            !body.contains(AUTHOR) && !body.contains("Zed"),
+            "as {who:?}: {body}"
+        );
+        assert!(
+            body.contains(WITHDRAWN) && body.contains(STAND),
+            "as {who:?}: {body}"
+        );
+        assert!(
+            body.contains(&format!(
+                "{HIDDEN_PERSON} withdrew this proposal. Reason: {WITHDRAWN}"
+            )),
+            "as {who:?}: {body}"
+        );
+    }
+    // The review that *Why is this here?* gives, of an accepted change: the proposer's own comment on it.
+    let r = seen().await;
+    r.hide(1, &["part_author"]).await;
+    r.w.store.clear_proposal_author(&r.proposal);
+    for who in r.viewers() {
+        let a = get_as(&r.w, "/handbook/-/why/Home", who.as_ref()).await;
+        assert_eq!(a.status, StatusCode::OK);
+        let body = a.body();
+        assert!(
+            !body.contains(AUTHOR) && !body.contains("Zed"),
+            "as {who:?}: {body}"
+        );
+        assert!(body.contains(STAND), "as {who:?}: {body}");
     }
 }
 

@@ -155,6 +155,26 @@ impl Planner<'_> {
 }
 
 /// A change as the plan names it.
+/// What a removal does with the author link of a proposal (RFC 13 D-1; RM-M12): kept while it is open, cleared once it is closed, and
+/// nothing where it is clear already. A proposal the store does not have is `missing` (a refusal) when the act named it, and no
+/// question when it was found through a change.
+fn link_of_proposal(
+    inputs: &PlanInputs<'_>,
+    id: &ProposalId,
+    missing: Option<Refusal>,
+    refusals: &mut Vec<Refusal>,
+) -> Result<AuthorLink, PlanError> {
+    Ok(match inputs.proposals.proposal(id, None)? {
+        Some(record) if record.author.account().is_none() => AuthorLink::AlreadyClear,
+        Some(record) if record.state.is_open() => AuthorLink::KeptOpen,
+        Some(_) => AuthorLink::Cleared,
+        None => {
+            refusals.extend(missing);
+            AuthorLink::NotInQuestion
+        }
+    })
+}
+
 fn place_of(whole: &Whole, block: &str) -> Place {
     let (view, number) = whole
         .blocks
@@ -297,31 +317,50 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
     let mut act_plans = Vec::new();
     for a in &acts {
         if let Some(first) = a.in_force().next() {
-            // The link from a store item to its author's account goes where the act hid the author; a proposal still open keeps it.
-            let author_link =
-                if !a.parts().author || first.item.kind == HiddenItemKind::PageRevision {
-                    AuthorLink::NotInQuestion
-                } else if first.item.kind == HiddenItemKind::ProposalRevision {
-                    let state = ProposalId::parse(&first.item.id)
-                        .map(|id| inputs.proposals.proposal(&id, None))
-                        .transpose()?
-                        .flatten()
-                        .map(|r| r.state);
-                    match state {
-                        Some(state) if state.is_open() => AuthorLink::KeptOpen,
-                        Some(_) => AuthorLink::Cleared,
-                        None => {
-                            p.refusals.push(Refusal::ItemNotFound {
-                                act: a.id.as_str().to_owned(),
-                                kind: first.item.kind,
-                                item: first.item.id.clone(),
-                            });
-                            AuthorLink::NotInQuestion
+            // The link from a store item to its author's account goes where the act hid the author; a proposal still open keeps it, and a
+            // link an earlier removal cleared is not cleared again (RM-M12). **A change of the history** whose author was hidden is a
+            // proposal's change when the store's records say one proposal's acceptance made it: that proposal's page names the proposer
+            // as the change did, so its link goes with the change's (RM-M1).
+            let mut via_proposal = None;
+            let author_link = if !a.parts().author {
+                AuthorLink::NotInQuestion
+            } else if first.item.kind == HiddenItemKind::PageRevision {
+                match inputs.removals.proposal_of_block(wiki, &first.item.id)? {
+                    None => AuthorLink::NotInQuestion,
+                    Some(id) => {
+                        let link = link_of_proposal(inputs, &id, None, &mut p.refusals)?;
+                        if link == AuthorLink::Cleared {
+                            via_proposal = Some(id.as_str().to_owned());
                         }
+                        link
                     }
+                }
+            } else if first.item.kind == HiddenItemKind::ProposalRevision {
+                match ProposalId::parse(&first.item.id) {
+                    Some(id) => {
+                        let missing = Refusal::ItemNotFound {
+                            act: a.id.as_str().to_owned(),
+                            kind: first.item.kind,
+                            item: first.item.id.clone(),
+                        };
+                        link_of_proposal(inputs, &id, Some(missing), &mut p.refusals)?
+                    }
+                    None => AuthorLink::NotInQuestion,
+                }
+            } else {
+                let table = if first.item.kind == HiddenItemKind::ProposalComment {
+                    "proposal_comments"
                 } else {
-                    AuthorLink::Cleared
+                    "claim_comments"
                 };
+                match inputs
+                    .removals
+                    .author_cleared(wiki, table, &first.item.id)?
+                {
+                    Some(true) => AuthorLink::AlreadyClear,
+                    _ => AuthorLink::Cleared,
+                }
+            };
             facts.push(format!("author link {} {author_link:?}", a.id));
             act_plans.push(ActPlan {
                 act: a.id.as_str().to_owned(),
@@ -329,6 +368,7 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
                 item: first.item.id.clone(),
                 parts: a.parts(),
                 author_link,
+                via_proposal,
                 category: first
                     .category
                     .unwrap_or(inklkunn_store::ReasonCategory::Other),

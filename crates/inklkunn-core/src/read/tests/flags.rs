@@ -58,7 +58,7 @@ fn accepted(
         op,
         from,
         to,
-        actor: who.clone(),
+        actor: who.clone().into(),
         reason: None,
         at,
     };

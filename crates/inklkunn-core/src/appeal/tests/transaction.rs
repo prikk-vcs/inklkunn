@@ -288,7 +288,7 @@ fn a_proposal_that_moves_on_during_the_decision_of_a_decline_leaves_the_appeal_o
                         op: inklkunn_store::ProposalOp::Reopen,
                         from: Some(ProposalState::Declined),
                         to: ProposalState::HeldForReview,
-                        actor: who.clone(),
+                        actor: who.clone().into(),
                         reason: Some("By hand.".to_owned()),
                         at: T0,
                     },

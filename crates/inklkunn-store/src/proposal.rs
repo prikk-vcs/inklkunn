@@ -297,6 +297,49 @@ pub struct ProposalRecord {
     pub closed_at: Option<i64>,
 }
 
+/// **Who did a step of a proposal** (RFC 013 D-8, D-9): an account; the operator (a step the operator's own act made, as the
+/// withdrawal of an open proposal when its author's account is deleted: no person did it); or **nobody who can be named any more**
+/// (the account's id was taken out of the log by a removal, whose row reads `NULL`). A person and the operator are never one value,
+/// and **the removed is not the operator**: a surface says which.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Doer {
+    /// An account.
+    Account(AccountId),
+    /// The operator's own act: no account.
+    Operator,
+    /// The account's id was taken out of the row by a removal.
+    Removed,
+}
+
+impl Doer {
+    /// The account, when an account did it.
+    #[must_use]
+    pub fn account(&self) -> Option<&AccountId> {
+        match self {
+            Doer::Account(id) => Some(id),
+            Doer::Operator | Doer::Removed => None,
+        }
+    }
+
+    /// Is this the account? **Only an account is anyone**: the operator and the removed are no account's.
+    #[must_use]
+    pub fn is(&self, id: &AccountId) -> bool {
+        self.account() == Some(id)
+    }
+}
+
+impl From<AccountId> for Doer {
+    fn from(id: AccountId) -> Self {
+        Doer::Account(id)
+    }
+}
+
+impl From<&AccountId> for Doer {
+    fn from(id: &AccountId) -> Self {
+        Doer::Account(id.clone())
+    }
+}
+
 /// One step in a proposal's life, written once with the change of state it explains.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProposalTransition {
@@ -309,7 +352,7 @@ pub struct ProposalTransition {
     /// The state after.
     pub to: ProposalState,
     /// Who did it.
-    pub actor: AccountId,
+    pub actor: Doer,
     /// The reason, for the acts that require one (decline, withdraw, ask for revision).
     pub reason: Option<String>,
     /// Unix seconds.
@@ -348,7 +391,10 @@ pub(crate) fn held_shape<'a>(
         || created.op != ProposalOp::Create
         || created.from.is_some()
         || created.to != ProposalState::Draft
-        || !proposal.author.is(&created.actor)
+        || !created
+            .actor
+            .account()
+            .is_some_and(|a| proposal.author.is(a))
     {
         return Err(bad("its creation is the draft step"));
     }
@@ -356,7 +402,7 @@ pub(crate) fn held_shape<'a>(
         || t.op != ProposalOp::Submit
         || t.from != Some(ProposalState::Draft)
         || t.to != ProposalState::HeldForReview
-        || !proposal.author.is(&t.actor)
+        || !t.actor.account().is_some_and(|a| proposal.author.is(a))
         || sent.text.is_some()
         || sent.superseded_by.is_some()
     {

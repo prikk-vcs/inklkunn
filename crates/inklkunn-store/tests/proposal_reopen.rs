@@ -36,7 +36,7 @@ fn the_suite(store: &(impl ProposalStore + WikiStore + AccountStore)) {
         .expect("the step is there");
     assert_eq!(found, p.id);
     assert_eq!(step.op, ProposalOp::Decline);
-    assert_eq!(step.actor, moderator);
+    assert_eq!(step.actor, moderator.clone().into());
     assert!(store.transition_at(&other.id, position).unwrap().is_none());
     assert!(store.transition_at(&w.id, 0).unwrap().is_none());
     assert!(store.transition_at(&w.id, -3).unwrap().is_none());

@@ -700,7 +700,7 @@ impl Rig {
             op,
             from,
             to,
-            actor: account.clone(),
+            actor: account.clone().into(),
             reason: None,
             at: now,
         };

@@ -161,7 +161,7 @@ fn a_proposal_is_drafted_submitted_reviewed_revised_and_sent_back() {
         );
         assert_eq!(
             log.get(5).map(|t| (&t.actor, t.reason.is_some())),
-            Some((&maintainer.id, true))
+            Some((&maintainer.id.clone().into(), true))
         );
         assert_eq!(s.revisions(&author.principal, w, &p.id).unwrap().len(), 3);
     });
@@ -614,7 +614,7 @@ fn an_accepted_proposal_is_recorded_only_from_held_for_review() {
         let log = s.transitions(&e.maintainer.principal, w, &p.id).unwrap();
         assert_eq!(
             log.last().map(|t| (t.op, t.actor.clone())),
-            Some((ProposalOp::Accept, e.maintainer.id.clone()))
+            Some((ProposalOp::Accept, e.maintainer.id.clone().into()))
         );
         assert_eq!(
             s.record_accepted(w, &p.id, &e.maintainer.id),

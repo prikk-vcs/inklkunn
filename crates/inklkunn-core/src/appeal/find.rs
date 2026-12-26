@@ -182,7 +182,7 @@ impl AppealService {
         }
         Ok(Some(Found {
             who: Who::Account(author),
-            actor: Some(step.actor),
+            actor: step.actor.account().cloned(),
             proposal: Some(proposal),
         }))
     }

@@ -543,7 +543,7 @@ fn sealed_by_an_acceptance(r: &Rig, proposal_number: u64, block: &str, at: i64) 
         op,
         from,
         to,
-        actor: author.clone(),
+        actor: author.clone().into(),
         reason: None,
         at: 1,
     };

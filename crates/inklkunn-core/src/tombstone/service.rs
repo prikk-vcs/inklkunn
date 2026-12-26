@@ -1093,7 +1093,7 @@ impl ModerationService {
                     op: ProposalOp::Decline,
                     from: Some(current.state),
                     to,
-                    actor: acting.account.clone(),
+                    actor: acting.account.clone().into(),
                     reason: Some(format!(
                         "hidden by moderation: {}",
                         category_words(category)

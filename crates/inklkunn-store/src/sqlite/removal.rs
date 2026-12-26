@@ -20,7 +20,8 @@ use crate::removal::{
     TEXT_COLUMNS, TextCell, message_digest,
 };
 use crate::{
-    AccountId, Anchor, OverlapText, RemovalStore, Result, RevisionContent, StoreError, WikiId,
+    AccountId, Anchor, OverlapText, ProposalId, RemovalStore, Result, RevisionContent, StoreError,
+    WikiId,
 };
 
 /// How long one try of the closing checkpoint may hold the write lock while it waits for readers.
@@ -354,6 +355,86 @@ fn redact(
     Ok(())
 }
 
+/// The tables whose rows a clearing of this table's author link also clears (the triggers of each are dropped for the rewrite).
+pub(super) fn companion_tables(table: &str) -> &'static [&'static str] {
+    match table {
+        "proposals" => &["proposal_comments", "proposal_transitions", "inbox_events"],
+        "proposal_comments" => &["inbox_events"],
+        _ => &[],
+    }
+}
+
+/// Clear the hidden person's id from the other rows of the item (RM-M1): for a proposal, from the steps in its log that the person made, the
+/// comments the person wrote on it and the inbox events about it with the person as the actor; for a comment, from the inbox events
+/// about its proposal with the person as the actor (a page masks the actor of an event by the comment's mark). Each row is recorded.
+fn clear_companions(
+    tx: &Transaction<'_>,
+    rewrite: &Rewrite,
+    unlink: &crate::removal::AuthorUnlink,
+    person: &str,
+    touched: &mut BTreeSet<(String, String)>,
+) -> Result<()> {
+    let proposal: Option<String> = match unlink.table {
+        "proposals" => Some(unlink.id.clone()),
+        "proposal_comments" => tx
+            .query_row(
+                "SELECT proposal_id FROM proposal_comments WHERE id = ?1",
+                params![unlink.id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(backend)?,
+        _ => None,
+    };
+    let Some(proposal) = proposal else {
+        return Ok(());
+    };
+    let targets: &[(&str, &str, &str)] = if unlink.table == "proposals" {
+        &[
+            ("proposal_comments", "author", "proposal_id"),
+            ("proposal_transitions", "actor", "proposal_id"),
+            ("inbox_events", "actor", "proposal_id"),
+        ]
+    } else {
+        &[("inbox_events", "actor", "proposal_id")]
+    };
+    for (table, column, of) in targets {
+        let keys: Vec<String> = {
+            let key = key_columns(table)
+                .first()
+                .ok_or_else(|| refused("a table has no key"))?;
+            let mut statement = tx
+                .prepare(&format!(
+                    "SELECT CAST({key} AS TEXT) FROM {table} WHERE {of} = ?1 AND {column} = ?2 AND {}",
+                    scope(table).replace("?1", "?3")
+                ))
+                .map_err(backend)?;
+            statement
+                .query_map(params![proposal, person, rewrite.wiki.as_str()], |r| {
+                    r.get(0)
+                })
+                .map_err(backend)?
+                .collect::<rusqlite::Result<_>>()
+                .map_err(backend)?
+        };
+        if keys.is_empty() {
+            continue;
+        }
+        tx.execute(
+            &format!(
+                "UPDATE {table} SET {column} = NULL WHERE {of} = ?1 AND {column} = ?2 AND {}",
+                scope(table).replace("?1", "?3")
+            ),
+            params![proposal, person, rewrite.wiki.as_str()],
+        )
+        .map_err(backend)?;
+        for key in keys {
+            touched.insert(((*table).to_owned(), row_key(std::slice::from_ref(&key))));
+        }
+    }
+    Ok(())
+}
+
 /// **Clear the author link** of each row the removal names (RFC 13 D-1, D-8): the column is `NULL` after, and the row reads as having
 /// no author account. Refused: a table that has no such column, a row the wiki does not have, a link that is already clear (a removal
 /// that changes nothing is not counted as one), and a proposal that is still open (its author is whose proposal it is).
@@ -391,6 +472,15 @@ fn unlink_authors(
                     "an author link is cleared on a row the wiki does not have",
                 ));
             }
+            // Cleared a moment ago by another item's clearing in this very rewrite (a proposal's own comments go with it): done.
+            Some((None, _))
+                if touched.contains(&(
+                    unlink.table.to_owned(),
+                    row_key(std::slice::from_ref(&unlink.id)),
+                )) =>
+            {
+                continue;
+            }
             Some((None, _)) => {
                 return Err(refused(
                     "an author link is cleared that is already clear: nothing of it was taken out",
@@ -398,6 +488,12 @@ fn unlink_authors(
             }
             Some((Some(_), true)) => return Err(refused("an open proposal keeps its author")),
             Some(_) => {}
+        }
+        // **What the hide masked goes with the link** (RM-M1): the same account's id in the rows of the item that a page names it
+        // from. Cleared only, never taken from another item, and each row is recorded.
+        let person: Option<String> = held.and_then(|(author, _)| author);
+        if let Some(person) = person.as_deref() {
+            clear_companions(tx, rewrite, unlink, person, touched)?;
         }
         let changed = tx
             .execute(
@@ -1317,6 +1413,12 @@ impl SqliteStore {
                 .map(|(t, _)| *t)
                 .chain(rewrite.redactions.iter().map(|r| r.table))
                 .chain(rewrite.unlinks.iter().map(|u| u.table))
+                .chain(
+                    rewrite
+                        .unlinks
+                        .iter()
+                        .flat_map(|u| companion_tables(u.table).iter().copied()),
+                )
                 .chain(["block_moves", "state_moves"])
                 .collect();
             let written = migration_triggers()?;
@@ -1785,6 +1887,39 @@ impl RemovalStore for SqliteStore {
                 .query_map(params![wiki.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))
                 .map_err(backend)?;
             rows.collect::<rusqlite::Result<_>>().map_err(backend)
+        })
+    }
+
+    fn author_cleared(&self, wiki: &WikiId, table: &'static str, id: &str) -> Result<Option<bool>> {
+        if !AUTHOR_TABLES.contains(&table) {
+            return Err(refused("an author link is read in a table that has none"));
+        }
+        self.with(|conn| {
+            conn.query_row(
+                &format!(
+                    "SELECT author IS NULL FROM {table} WHERE {} AND id = ?2",
+                    scope(table)
+                ),
+                params![wiki.as_str(), id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(backend)
+        })
+    }
+
+    fn proposal_of_block(&self, wiki: &WikiId, block: &str) -> Result<Option<ProposalId>> {
+        self.with(|conn| {
+            let found: Option<String> = conn
+                .query_row(
+                    "SELECT a.proposal_id FROM acceptance_results r JOIN acceptances a ON a.id = r.acceptance_id \
+                     WHERE a.wiki_id = ?1 AND r.outcome = 'sealed' AND r.block_id = ?2 ORDER BY a.seq LIMIT 1",
+                    params![wiki.as_str(), block],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(backend)?;
+            Ok(found.and_then(|id| ProposalId::parse(&id)))
         })
     }
 

@@ -636,6 +636,7 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `inbox.event_declined_by_moderation_no_category` | the same, when the hiding is no longer in force and its category is not told | "Moderation declined your proposal {proposal} in {wiki}." | "モデレーションにより、{wiki} のあなたの提案 {proposal} が見送られました。" |
 | `inbox.event_needs_revision` | an event; `{person}` is who asked | "{person} asked for a revision of your proposal {proposal} in {wiki}." | "{person} が {wiki} のあなたの提案 {proposal} の修正を依頼しました。" |
 | `inbox.event_withdrawn` | an event, for the people who held the proposal; `{person}` is who took it back | "{person} withdrew the proposal {proposal} in {wiki}." | "{person} が {wiki} の提案 {proposal} を取り下げました。" |
+| `inbox.event_withdrawn_account_deleted` | an event, for the people who held the proposal; no actor: the operator's own step, made when the author's account was deleted | "The proposal {proposal} in {wiki} was withdrawn when its author's account was deleted." | "{wiki} の提案 {proposal} は、作成者のアカウントが削除されたため取り下げられました。" |
 | `inbox.event_superseded` | an event; `{person}` is who put a later proposal in its place | "{person} replaced your proposal {proposal} in {wiki} with a later one." | "{person} が {wiki} のあなたの提案 {proposal} を、あとの提案に置き換えました。" |
 | `inbox.event_replied` | an event; `{person}` is who commented | "{person} commented in the discussion of {proposal} in {wiki}." | "{person} が {wiki} の {proposal} のディスカッションにコメントしました。" |
 | `inbox.event_mentioned` | an event; `{person}` is who wrote the comment | "{person} mentioned you in the discussion of {proposal} in {wiki}." | "{person} が {wiki} の {proposal} のディスカッションであなたに言及しました。" |
@@ -691,6 +692,7 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `proposal.reason_declined_by_moderation` | on a proposal that a hiding by moderation declined: **no person is named** and the words the moderator wrote are not shown; `{category}` is why it was hidden | "Moderation declined this proposal ({category})." | "モデレーションにより、この提案は見送られました（{category}）。" |
 | `proposal.reason_withdrawn` | on a withdrawn proposal: who took it back and why | "{person} withdrew this proposal. Reason: {reason}" | "{person} がこの提案を取り下げました。理由: {reason}" |
 | `proposal.reason_asked` | on a proposal sent back: who asked for a revision and why | "{person} asked for a revision. Reason: {reason}" | "{person} が修正を求めました。理由: {reason}" |
+| `proposal.reason_account_deleted` | on a proposal the operator withdrew because its author's account was deleted: no person is named and there is no reason text | "This proposal was withdrawn when its author's account was deleted." | "この提案は、作成者のアカウントが削除されたため取り下げられました。" |
 | `outcome.signed` | the outcome of an acceptance that is in the history | "Signed into the history" | "署名して履歴に記録済み" |
 | `outcome.overlap` | the outcome of an acceptance that stopped because the same text was changed twice | "Stopped: changes overlap" | "停止: 変更が重なっています" |
 | `outcome.not_allowed` | the outcome of an act the visitor's role does not include; also the heading of that refusal | "Not allowed" | "許可されていません" |

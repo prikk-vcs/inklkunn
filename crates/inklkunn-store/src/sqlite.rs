@@ -1370,6 +1370,8 @@ PRAGMA defer_foreign_keys = ON;
 CREATE TEMP TABLE keep_proposals AS SELECT * FROM proposals;
 CREATE TEMP TABLE keep_proposal_comments AS SELECT * FROM proposal_comments;
 CREATE TEMP TABLE keep_claim_comments AS SELECT * FROM claim_comments;
+CREATE TEMP TABLE keep_proposal_transitions AS SELECT * FROM proposal_transitions;
+DROP TABLE proposal_transitions;
 DROP TABLE proposal_comments;
 DROP TABLE claim_comments;
 DROP TABLE proposals;
@@ -1397,6 +1399,30 @@ CREATE INDEX proposals_wiki ON proposals(wiki_id, seq);
 CREATE INDEX proposals_author ON proposals(wiki_id, author);
 CREATE INDEX IF NOT EXISTS proposals_sent_at ON proposals(wiki_id, submitted_at, id);
 CREATE INDEX IF NOT EXISTS proposals_closed_at ON proposals(wiki_id, closed_at, id);
+-- **The log's actor can go too** (RM-M1): a removal that hides a proposal's author clears the id from the steps that person made, as it
+-- does from the proposal's own row, and **the operator's own step** (a withdrawal made when its author's account was deleted) has
+-- no account at all: `actor` is `NULL` in both, and `operator` tells them apart.
+CREATE TABLE proposal_transitions (
+    seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+    proposal_id TEXT NOT NULL REFERENCES proposals(id),
+    op          TEXT NOT NULL,
+    from_state  TEXT,
+    to_state    TEXT NOT NULL,
+    actor       TEXT REFERENCES accounts(id),
+    reason      TEXT,
+    at          INTEGER NOT NULL,
+    operator    INTEGER NOT NULL DEFAULT 0 CHECK (operator IN (0, 1) AND (operator = 0 OR actor IS NULL))
+);
+INSERT INTO proposal_transitions (seq, proposal_id, op, from_state, to_state, actor, reason, at)
+    SELECT seq, proposal_id, op, from_state, to_state, actor, reason, at FROM keep_proposal_transitions;
+CREATE INDEX proposal_transitions_proposal ON proposal_transitions(proposal_id, seq);
+CREATE TRIGGER proposal_transitions_no_update BEFORE UPDATE ON proposal_transitions
+BEGIN SELECT RAISE(ABORT, 'the proposal log is append-only'); END;
+CREATE TRIGGER proposal_transitions_no_delete BEFORE DELETE ON proposal_transitions
+BEGIN SELECT RAISE(ABORT, 'the proposal log is append-only'); END;
+CREATE TRIGGER proposal_transitions_no_replace BEFORE INSERT ON proposal_transitions
+WHEN NEW.seq IS NOT NULL AND EXISTS (SELECT 1 FROM proposal_transitions WHERE seq = NEW.seq)
+BEGIN SELECT RAISE(ABORT, 'the proposal log is append-only'); END;
 CREATE TABLE proposal_comments (
     id          TEXT PRIMARY KEY,
     seq         INTEGER NOT NULL,
@@ -1447,6 +1473,7 @@ WHEN NEW.parent IS NOT NULL AND NOT EXISTS (SELECT 1 FROM claim_comments
 BEGIN SELECT RAISE(ABORT, 'a reply is in the thread of the comment it answers'); END;
 DROP TABLE keep_proposals;
 DROP TABLE keep_proposal_comments;
+DROP TABLE keep_proposal_transitions;
 DROP TABLE keep_claim_comments;
 CREATE TABLE rebuild_acts (
     id          TEXT PRIMARY KEY,

@@ -280,6 +280,17 @@ impl Cast<'_> {
         self.ctx.person(self.t, id)
     }
 
+    /// Who made a step of the log: an account by its name, and **a step whose account a removal took out, or the operator's own, by
+    /// the word for nobody** (the operator's step has its own sentence, drawn before this).
+    fn doer(&self, doer: &inklkunn_store::Doer) -> String {
+        match doer {
+            inklkunn_store::Doer::Account(id) => self.name(id),
+            inklkunn_store::Doer::Operator | inklkunn_store::Doer::Removed => {
+                crate::tombstone::author_word(self.t)
+            }
+        }
+    }
+
     /// The name of a comment's author: **a hidden author is named nowhere**.
     fn author_of(&self, c: &CommentRecord) -> String {
         crate::tombstone::author_of(
@@ -743,6 +754,11 @@ pub(crate) fn draw(
             );
             continue;
         }
+        // The operator withdrew it when its author's account was deleted: no person did it and there is no reason text (RFC 013 D-9).
+        if tr.op == ProposalOp::Withdraw && tr.actor == inklkunn_store::Doer::Operator {
+            notes.push(t.msg(Key::ReasonAccountDeleted).html());
+            continue;
+        }
         let key = match tr.op {
             ProposalOp::Decline => Key::ReasonDeclined,
             ProposalOp::Withdraw => Key::ReasonWithdrawn,
@@ -752,7 +768,7 @@ pub(crate) fn draw(
         if let Some(reason) = &tr.reason {
             notes.push(
                 t.msg(key)
-                    .with("person", cast.name(&tr.actor))
+                    .with("person", cast.doer(&tr.actor))
                     .with("reason", reason)
                     .html(),
             );

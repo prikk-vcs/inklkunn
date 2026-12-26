@@ -455,7 +455,7 @@ fn run_command(
                         op: ProposalOp::Withdraw,
                         from: Some(p.state),
                         to: ProposalState::Withdrawn,
-                        actor: account.id.clone(),
+                        actor: account.id.clone().into(),
                         reason: Some("the account was deleted".to_owned()),
                         at: now,
                     },

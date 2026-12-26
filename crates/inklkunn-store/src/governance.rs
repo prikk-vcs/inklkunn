@@ -940,7 +940,7 @@ fn check_reopen(reopen: &ProposalChange, decider: &AccountId) -> Result<()> {
     {
         return refuse("an overturn reopens a declined proposal and changes nothing else of it");
     }
-    if t.actor != *decider {
+    if !t.actor.is(decider) {
         return refuse(
             "the record that reverses an action is made by the person who decided the appeal",
         );

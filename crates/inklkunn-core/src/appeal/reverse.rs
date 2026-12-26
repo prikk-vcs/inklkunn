@@ -52,7 +52,7 @@ fn reopening(
             op: ProposalOp::Reopen,
             from: Some(ProposalState::Declined),
             to,
-            actor: by.clone(),
+            actor: by.clone().into(),
             reason: Some(reason.to_owned()),
             at,
         },

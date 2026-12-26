@@ -639,7 +639,20 @@ fn author_unlinks(made: &inklkunn_core::removal::Plan) -> Vec<AuthorUnlink> {
             HiddenItemKind::ProposalComment => "proposal_comments",
             HiddenItemKind::ClaimComment => "claim_comments",
             HiddenItemKind::ProposalRevision => "proposals",
-            HiddenItemKind::PageRevision => continue,
+            HiddenItemKind::PageRevision => {
+                // A change of the history: the link that goes is the proposal's whose acceptance made it, when the plan found one.
+                let Some(proposal) = &act.via_proposal else {
+                    continue;
+                };
+                let row = AuthorUnlink {
+                    table: "proposals",
+                    id: proposal.clone(),
+                };
+                if !rows.contains(&row) {
+                    rows.push(row);
+                }
+                continue;
+            }
         };
         let row = AuthorUnlink {
             table,

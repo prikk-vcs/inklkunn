@@ -569,7 +569,7 @@ fn criterion_3_each_refusal_of_a_change_to_the_rules_is_by_name_and_leaves_the_r
                 op: ProposalOp::Revise,
                 from: Some(ProposalState::HeldForReview),
                 to: ProposalState::HeldForReview,
-                actor: w.author.id.clone(),
+                actor: w.author.id.clone().into(),
                 reason: None,
                 at: first.created_at + 1,
             },

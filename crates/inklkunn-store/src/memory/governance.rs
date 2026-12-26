@@ -775,7 +775,11 @@ impl GovernanceStore for MemoryStore {
         // The proposal's reopening is the one record that is not in the copy (the proposals have their own lock): it is checked
         // and written last, when nothing else can refuse the decision, and the copies are kept only if it was written.
         if let Some(change) = reopening {
-            let known = self.has_account(&change.transition.actor);
+            let known = change
+                .transition
+                .actor
+                .account()
+                .is_some_and(|a| self.has_account(a));
             let mut proposals = self.proposals_lock();
             if proposals.wiki_of(&change.transition.proposal).as_ref() != Some(&appeal.wiki) {
                 return Err(StoreError::NotFound);

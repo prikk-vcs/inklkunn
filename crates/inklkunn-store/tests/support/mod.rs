@@ -100,7 +100,7 @@ pub fn step(
         op,
         from,
         to,
-        actor: actor.clone(),
+        actor: actor.clone().into(),
         reason: reason.map(str::to_owned),
         at,
     }

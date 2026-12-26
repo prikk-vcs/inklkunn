@@ -747,7 +747,7 @@ impl World {
             op,
             from,
             to,
-            actor: author.clone(),
+            actor: author.clone().into(),
             reason: None,
             at: 1_000,
         };
@@ -1444,7 +1444,7 @@ pub fn accept_by_hand_under(
                 op: ProposalOp::Accept,
                 from: Some(ProposalState::HeldForReview),
                 to: ProposalState::Accepted,
-                actor: acceptor.clone(),
+                actor: acceptor.clone().into(),
                 reason: None,
                 at: NOW,
             },

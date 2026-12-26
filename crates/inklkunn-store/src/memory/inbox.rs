@@ -21,6 +21,23 @@ impl MemoryStore {
     }
 }
 
+impl MemoryStore {
+    /// An inbox event about `proposal` (any, for `None`) with `person` as the actor names nobody after a removal that hid them (RM-M1).
+    pub(super) fn clear_event_actors(
+        &self,
+        proposal: Option<&crate::ProposalId>,
+        person: &AccountId,
+    ) {
+        for e in &mut self.inbox_lock().events {
+            if e.actor.as_ref() == Some(person)
+                && (proposal.is_none() || e.proposal.as_ref() == proposal)
+            {
+                e.actor = None;
+            }
+        }
+    }
+}
+
 impl InboxStore for MemoryStore {
     fn watch(&self, watch: &WatchRecord) -> Result<bool> {
         if !self.wiki_exists(&watch.wiki) {

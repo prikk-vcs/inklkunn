@@ -1662,7 +1662,7 @@ impl Recovery {
                                 op: ProposalOp::Accept,
                                 from: Some(ProposalState::HeldForReview),
                                 to,
-                                actor: acceptor.clone(),
+                                actor: acceptor.clone().into(),
                                 reason: None,
                                 at,
                             },

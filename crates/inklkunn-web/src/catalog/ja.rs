@@ -1292,6 +1292,10 @@ pub const CATALOG: &[Entry] = &[
         "{person} が {wiki} の提案 {proposal} を取り下げました。",
     ),
     msg(
+        "inbox.event_withdrawn_account_deleted",
+        "{wiki} の提案 {proposal} は、作成者のアカウントが削除されたため取り下げられました。",
+    ),
+    msg(
         "inbox.event_superseded",
         "{person} が {wiki} のあなたの提案 {proposal} を、あとの提案に置き換えました。",
     ),
@@ -1430,6 +1434,10 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "proposal.reason_asked",
         "{person} が修正を求めました。理由: {reason}",
+    ),
+    msg(
+        "proposal.reason_account_deleted",
+        "この提案は、作成者のアカウントが削除されたため取り下げられました。",
     ),
     msg("outcome.signed", "署名して履歴に記録済み"),
     msg("outcome.overlap", "停止: 変更が重なっています"),

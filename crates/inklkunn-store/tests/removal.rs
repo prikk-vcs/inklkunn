@@ -773,7 +773,7 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         proposal_reconfirms: proposal_id change_id
         proposal_revisions: proposal_id seq created_at
         proposal_rollbacks: proposal_id
-        proposal_transitions: seq proposal_id op from_state to_state actor at
+        proposal_transitions: seq proposal_id op from_state to_state actor at operator
         proposals: id seq wiki_id view state author superseded_by created_at updated_at submitted_at closed_at
         protections: id seq wiki_id at event kind target requirement rung actor actor_rung expires_at of_event appeal_id
         rebuild_acts: id seq wiki_id plan_digest repo_name keys_name created_at
@@ -1355,6 +1355,134 @@ fn an_author_link_is_cleared_for_a_comment_and_a_closed_proposal_and_never_for_a
     let mut again = world.rewrite_of("act-1");
     again.unlinks = vec![unlink("proposal_comments", "comment-a")];
     assert!(world.store.rewrite_for_removal(&again).is_err());
+}
+
+/// **A removal that hides an author takes the person's id from every row of the item that the hide masked** (RM-M1), not only from
+/// the proposal's own column: the log's steps the person made, the comments the person wrote on it, and the inbox events about it with the
+/// person as the actor. Another person's rows, and another wiki's, stay.
+#[test]
+fn clearing_the_link_of_a_closed_proposal_leaves_no_row_of_the_item_that_holds_the_authors_id() {
+    let world = World::new("rm-companions");
+    world.seed(&world.other, "b", "other secret");
+    world.record("act-1");
+    let (author, reviewer) = (world.author.as_str(), world.reviewer.as_str());
+    let conn = world.raw_planting();
+    let event = |id: &str, to: &str, actor: &str, wiki: &WikiId, proposal: &str| {
+        insert(
+            &conn,
+            "inbox_events",
+            &[
+                ("id", text(id)),
+                ("seq", num(1)),
+                ("account_id", text(to)),
+                ("wiki_id", text(wiki.as_str())),
+                ("proposal_id", text(proposal)),
+                ("kind", text("withdrawn")),
+                ("actor", text(actor)),
+                ("created_at", num(1)),
+            ],
+        );
+    };
+    event("e-by-author", reviewer, author, &world.wiki, "proposal-a");
+    event("e-by-reviewer", author, reviewer, &world.wiki, "proposal-a");
+    event("e-other-wiki", reviewer, author, &world.other, "proposal-b");
+    insert(
+        &conn,
+        "proposal_transitions",
+        &[
+            ("proposal_id", text("proposal-a")),
+            ("op", text("withdraw")),
+            ("from_state", text("held-for-review")),
+            ("to_state", text("withdrawn")),
+            ("actor", text(reviewer)),
+            ("reason", text("by the reviewer")),
+            ("at", num(2)),
+        ],
+    );
+    conn.execute(
+        "UPDATE proposals SET state = 'declined' WHERE id = 'proposal-a'",
+        [],
+    )
+    .unwrap();
+    let held =
+        |sql: &str, who: &str| -> i64 { world.raw().query_row(sql, [who], |r| r.get(0)).unwrap() };
+    // The same account's rows of the other wiki's proposal: kept.
+    let in_item = |who: &str| -> i64 {
+        held(
+            "SELECT (SELECT COUNT(*) FROM proposal_transitions WHERE proposal_id = 'proposal-a' AND actor = ?1) \
+              + (SELECT COUNT(*) FROM proposal_comments WHERE proposal_id = 'proposal-a' AND author = ?1) \
+              + (SELECT COUNT(*) FROM inbox_events WHERE proposal_id = 'proposal-a' AND actor = ?1) \
+              + (SELECT COUNT(*) FROM proposals WHERE id = 'proposal-a' AND author = ?1)",
+            who,
+        )
+    };
+    assert_eq!(
+        in_item(author),
+        4,
+        "the seed: the step, the comment, the event and the proposal"
+    );
+    let mut rewrite = world.rewrite_of("act-1");
+    rewrite.unlinks = vec![AuthorUnlink {
+        table: "proposals",
+        id: "proposal-a".to_owned(),
+    }];
+    world.store.rewrite_for_removal(&rewrite).unwrap();
+    assert_eq!(
+        in_item(author),
+        0,
+        "no row of the item holds the hidden author's id"
+    );
+    assert_eq!(
+        in_item(reviewer),
+        2,
+        "the reviewer's own step and the event told to the author are the reviewer's"
+    );
+    assert_eq!(
+        held(
+            "SELECT COUNT(*) FROM inbox_events WHERE wiki_id = ?1 AND actor IS NOT NULL",
+            world.other.as_str()
+        ),
+        1,
+        "the other wiki's rows (and the same account's id in them) are not touched"
+    );
+    assert_eq!(
+        held(
+            "SELECT COUNT(*) FROM proposal_transitions WHERE actor = ?1",
+            author
+        ),
+        1,
+        "the other wiki's proposal keeps its steps"
+    );
+    // The step the person made has no one in it, and is not the operator's; the reviewer's names the reviewer.
+    let steps: Vec<(Option<String>, bool)> = {
+        let conn = world.raw();
+        let mut statement = conn
+            .prepare("SELECT actor, operator FROM proposal_transitions WHERE proposal_id = 'proposal-a' ORDER BY seq")
+            .unwrap();
+        statement
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(
+        steps,
+        vec![(None, false), (Some(reviewer.to_owned()), false)]
+    );
+    // Each row is listed as rewritten, without the id.
+    let listed = world.store.redacted_rows("act-1").unwrap();
+    for table in [
+        "proposal_transitions",
+        "proposal_comments",
+        "inbox_events",
+        "proposals",
+    ] {
+        assert!(
+            listed.iter().any(|(t, _)| t == table),
+            "{table}: {listed:?}"
+        );
+    }
+    assert!(listed.iter().all(|(_, key)| !key.contains(author)));
 }
 
 #[test]

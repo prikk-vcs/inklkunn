@@ -197,7 +197,7 @@ async fn hiding_an_open_proposals_latest_revision_declines_it_in_the_same_act() 
     assert_eq!(proposal.state, ProposalState::Declined);
     let transitions = e.w.store.transitions(&e.open, None).unwrap();
     let decline = transitions.last().unwrap();
-    assert_eq!(decline.actor, e.maintainer);
+    assert_eq!(decline.actor, e.maintainer.clone().into());
     assert!(
         decline
             .reason

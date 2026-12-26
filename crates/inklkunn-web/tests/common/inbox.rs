@@ -42,7 +42,7 @@ pub fn held_proposal(w: &World, author: &AccountId, summary: &str) -> ProposalRe
         op,
         from,
         to,
-        actor: author.clone(),
+        actor: author.clone().into(),
         reason: None,
         at: NOW,
     };

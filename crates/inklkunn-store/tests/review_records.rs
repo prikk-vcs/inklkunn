@@ -609,7 +609,7 @@ fn the_suite(store: &(impl ProposalStore + AcceptanceStore + WikiStore + Account
             s.transition.op = ProposalOp::Revise;
         }),
         ("sent by someone else", &|_, s| {
-            s.transition.actor = AccountId::new();
+            s.transition.actor = AccountId::new().into();
         }),
     ];
     for (name, what) in shapes {

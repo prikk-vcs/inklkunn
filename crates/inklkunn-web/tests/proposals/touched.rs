@@ -338,7 +338,7 @@ fn accept_recording(
                 op: ProposalOp::Accept,
                 from: Some(inklkunn_store::ProposalState::HeldForReview),
                 to: inklkunn_store::ProposalState::Accepted,
-                actor: person(4),
+                actor: person(4).into(),
                 reason: None,
                 at: 5,
             },

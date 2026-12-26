@@ -958,7 +958,7 @@ mod real {
             op,
             from,
             to,
-            actor: author.clone(),
+            actor: author.clone().into(),
             reason: (to == ProposalState::Declined).then(|| "no".to_owned()),
             at: 11,
         };
@@ -1142,7 +1142,8 @@ mod real {
     #[test]
     fn the_run_clears_the_author_link_of_a_closed_proposal_whose_author_was_hidden() {
         use inklkunn_store::{
-            Author, HiddenItem, HiddenItemKind, ProposalStore, RemovalStore, SqliteStore,
+            Author, HiddenItem, HiddenItemKind, InboxStore, ProposalStore, RemovalStore,
+            SqliteStore,
         };
         let Some(w) = world("rm-unlink-run") else {
             return;
@@ -1170,6 +1171,46 @@ mod real {
         );
         let read = |store: &SqliteStore| store.proposal(&proposal, None).unwrap().unwrap();
         assert!(read(&w.store).author.is(&writer));
+        // **What else names the hidden author on the item** (RM-M1): a comment the person wrote, the steps of the log they made, and an
+        // event of someone's inbox with them as the actor. A page masks each of these by the proposal's author link, so each must go
+        // with it. Another person's comment on the same proposal stays.
+        let rey = AccountId::new();
+        w.store
+            .add_account(&Account {
+                id: rey.clone(),
+                display_name: DisplayName::new("Rey").unwrap(),
+                local: None,
+                created_at: 1,
+                disabled: false,
+            })
+            .unwrap();
+        let comment = |by: &AccountId| inklkunn_store::CommentRecord {
+            id: inklkunn_store::CommentId::new(),
+            proposal: proposal.clone(),
+            revision: 1,
+            author: by.clone().into(),
+            parent: None,
+            body: "words".to_owned(),
+            anchor: None,
+            created_at: 12,
+        };
+        for by in [&writer, &rey] {
+            w.store
+                .add_comment(&comment(by), &[inklkunn_store::ProposalState::Declined])
+                .unwrap();
+        }
+        w.store
+            .push_event(&inklkunn_store::InboxEvent {
+                id: inklkunn_store::InboxEventId::new(),
+                account: rey.clone(),
+                wiki: record.id.clone(),
+                proposal: Some(proposal.clone()),
+                kind: inklkunn_store::InboxEventKind::Declined,
+                actor: Some(writer.clone()),
+                created_at: 12,
+                read_at: None,
+            })
+            .unwrap();
         let (code, plan, err) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
         assert_eq!(code, 0, "{plan}{err}");
         assert!(
@@ -1191,6 +1232,26 @@ mod real {
         assert_eq!(after.author, Author::Removed);
         assert!(!after.author.is(&writer));
         assert_eq!(after.summary, "a summary", "the text and the place stay");
+        // No row of the item holds the hidden author's id any more, and the other person's comment still names them.
+        let steps = w.store.transitions(&proposal, None).unwrap();
+        assert!(!steps.is_empty());
+        assert!(
+            steps
+                .iter()
+                .all(|s| s.actor == inklkunn_store::Doer::Removed),
+            "{steps:?}"
+        );
+        let comments = w.store.comments(&proposal, None).unwrap();
+        assert_eq!(comments.len(), 2);
+        assert!(comments.iter().any(|c| c.author.is(&rey)));
+        assert!(comments.iter().all(|c| !c.author.is(&writer)));
+        assert!(
+            comments.iter().any(|c| c.author == Author::Removed),
+            "the hidden author's own comment reads as removed"
+        );
+        let told = w.store.inbox(&rey, false, 10).unwrap();
+        assert_eq!(told.len(), 1);
+        assert_eq!(told.first().and_then(|e| e.actor.clone()), None);
         let removed = w.store.removed_hides(&record.id).unwrap();
         assert!(removed.contains_key(&act), "{removed:?}");
     }
@@ -1499,7 +1560,7 @@ mod real {
                     op: ProposalOp::Create,
                     from: None,
                     to: ProposalState::Draft,
-                    actor: author.clone(),
+                    actor: author.clone().into(),
                     reason: None,
                     at: 10,
                 },

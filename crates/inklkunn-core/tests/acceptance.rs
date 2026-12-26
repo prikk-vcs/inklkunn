@@ -413,7 +413,7 @@ impl World {
             op,
             from,
             to,
-            actor: self.contributor_id.clone(),
+            actor: self.contributor_id.clone().into(),
             reason: None,
             at: 1_000,
         };

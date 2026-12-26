@@ -180,7 +180,7 @@ impl MemoryStore {
             .author
             .account()
             .is_some_and(|a| self.has_account(a))
-            || !self.has_account(&created.actor)
+            || !created.actor.account().is_some_and(|a| self.has_account(a))
         {
             return Err(StoreError::AccountNotFound);
         }
@@ -571,7 +571,11 @@ impl ProposalStore for MemoryStore {
         if !self.proposal_exists(&change.transition.proposal) {
             return Err(StoreError::NotFound);
         }
-        let known = self.has_account(&change.transition.actor);
+        let known = match &change.transition.actor {
+            crate::Doer::Account(id) => self.has_account(id),
+            crate::Doer::Operator => true,
+            crate::Doer::Removed => false,
+        };
         self.proposals_lock().apply(change, known)
     }
 
@@ -778,19 +782,54 @@ impl MemoryStore {
     /// **What a permanent removal does to a comment's author link** (RFC 013 D-1), for the tests of what reads it: the comment keeps its
     /// place and its text, and its author is [`Author::Removed`]. The SQLite store does it in the removal's one transaction.
     pub fn clear_comment_author(&self, comment: &CommentId) {
-        for c in &mut self.proposals_lock().comments {
-            if c.id == *comment {
-                c.author = Author::Removed;
+        let cleared = {
+            let mut d = self.proposals_lock();
+            let mut cleared = None;
+            for c in &mut d.comments {
+                if c.id == *comment {
+                    cleared = c.author.account().cloned().map(|a| (c.proposal.clone(), a));
+                    c.author = Author::Removed;
+                }
             }
+            cleared
+        };
+        // A page masks the actor of an inbox event of the proposal by the comment's mark; the event goes with it.
+        if let Some((proposal, person)) = cleared {
+            self.clear_event_actors(Some(&proposal), &person);
         }
     }
 
-    /// The same for a proposal's author.
+    /// The same for a proposal's author, **and for every row of the item that names the person** (RM-M1): the steps of its log they made,
+    /// the comments they wrote on it, and the inbox events about it with them as the actor, as the SQLite store's one transaction does.
     pub fn clear_proposal_author(&self, proposal: &ProposalId) {
-        for p in &mut self.proposals_lock().proposals {
-            if p.id == *proposal {
-                p.author = Author::Removed;
+        let person = {
+            let mut d = self.proposals_lock();
+            let person = d
+                .proposals
+                .iter()
+                .find(|p| p.id == *proposal)
+                .and_then(|p| p.author.account().cloned());
+            for p in &mut d.proposals {
+                if p.id == *proposal {
+                    p.author = Author::Removed;
+                }
             }
+            if let Some(person) = &person {
+                for c in &mut d.comments {
+                    if c.proposal == *proposal && c.author.is(person) {
+                        c.author = Author::Removed;
+                    }
+                }
+                for t in &mut d.transitions {
+                    if t.proposal == *proposal && t.actor.is(person) {
+                        t.actor = crate::Doer::Removed;
+                    }
+                }
+            }
+            person
+        };
+        if let Some(person) = person {
+            self.clear_event_actors(Some(proposal), &person);
         }
     }
 }
