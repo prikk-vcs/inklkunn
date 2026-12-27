@@ -1415,7 +1415,25 @@ impl ProposalAcceptor {
             bytes,
             created_at: (self.clock)(),
         };
-        match self.parts.acceptances.begin_acceptance(&record)? {
+        let begun = match self.parts.acceptances.begin_acceptance(&record) {
+            Ok(begun) => begun,
+            // **The proposal is no longer held for review** (RM-O10): withdrawn, declined or taken in between the judgement and this record
+            // (an account's deletion withdraws what it held). That is the state machine's word, not *unavailable*, which would send the
+            // person to wait for what will never come back: nothing was written, and the proposal is as the store has it now.
+            Err(StoreError::StateChanged) => {
+                let state = match self.parts.proposals.get_raw(principal, wiki, id) {
+                    Ok(now) if now.state != ProposalState::HeldForReview => now.state,
+                    // Still held: only an account's deletion refuses that, and the run that withdraws it is under way.
+                    _ => ProposalState::Withdrawn,
+                };
+                return Err(AcceptFailure::Proposal(ProposalError::NotInThisState {
+                    op: inklkunn_store::ProposalOp::Accept,
+                    state,
+                }));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        match begun {
             AcceptanceBegin::Started => self.observe(AcceptStep::AcceptanceRecorded),
             AcceptanceBegin::Existing(found) => {
                 return match found.result.map(|r| r.outcome) {

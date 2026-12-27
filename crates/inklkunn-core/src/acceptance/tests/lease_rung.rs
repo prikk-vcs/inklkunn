@@ -171,3 +171,36 @@ fn the_rung_is_judged_before_the_protection_so_a_restricted_acceptor_is_told_the
         "{result:?}"
     );
 }
+
+/// **RM-O10: a proposal taken back between the judgement and the record is no longer held for review**, said in the state machine's word, not
+/// *unavailable* (which would send the person to wait for a proposal that does not come back). Nothing is signed, and the proposal is as it is.
+#[test]
+fn a_proposal_withdrawn_just_before_the_acceptance_is_recorded_is_no_longer_held_for_review() {
+    let s = scene("");
+    let p = s.propose();
+    let proposals = s.rig.proposals.clone();
+    let (author, wiki, id) = (s.author.clone(), s.rig.wiki.clone(), p.id.clone());
+    let result = s
+        .rig
+        .acceptor()
+        .with_observer(Arc::new(move |step| {
+            if step == AcceptStep::Prepared {
+                proposals
+                    .withdraw(&author, &wiki, &id, "changed my mind")
+                    .expect("withdrawn");
+            }
+        }))
+        .accept(&s.maintainer.1, &s.rig.wiki, &p.id, 1);
+    assert!(
+        matches!(
+            result,
+            Err(AcceptFailure::Proposal(ProposalError::NotInThisState {
+                op: inklkunn_store::ProposalOp::Accept,
+                state: ProposalState::Withdrawn
+            }))
+        ),
+        "{result:?}"
+    );
+    assert!(s.rig.double.calls().is_empty(), "nothing is signed");
+    assert_eq!(s.rig.state(&p.id), ProposalState::Withdrawn);
+}
