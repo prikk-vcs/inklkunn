@@ -256,6 +256,9 @@ pub struct Witness {
     /// What prikk said when it refused to open the repository by a format marker this prikk is not known to refuse
     /// (maintenance M17, M20, M33). Then nothing else of prikk was read: the fields that come from prikk hold nothing.
     pub format_marker: Option<MarkerError>,
+    /// `prikk worktree-status` refused and named **an interrupted switch of the branch** (RM-O12): the view it was switching to. The plan
+    /// stops at `interrupted-state`, as it does where `status` says the materialization was interrupted.
+    pub switch_interrupted: Option<String>,
 }
 
 /// A format marker prikk will not open the repository by, and that this prikk is not known to refuse.
@@ -1335,7 +1338,10 @@ fn build_plan(w: &Witness, discard: &DiscardInput, unused: &mut Option<String>) 
         stop(&mut plan, Stop::ForeignProcess);
         return plan;
     }
-    if w.status.provisional_worktree.is_some() || w.status.interrupted_materialization.is_some() {
+    if w.status.provisional_worktree.is_some()
+        || w.status.interrupted_materialization.is_some()
+        || w.switch_interrupted.is_some()
+    {
         stop(&mut plan, Stop::InterruptedState);
         return plan;
     }

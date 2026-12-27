@@ -425,6 +425,20 @@ pub struct WorktreeState {
     pub declarations: usize,
 }
 
+/// What `prikk worktree-status` said (RM-O12): the worktree, or **that a switch of the branch was interrupted** and prikk will not compare
+/// anything before the switch is finished. The second is the designed stop of recovery (`interrupted-state`, maintenance M0-30), a person's
+/// to finish, not a witness that could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorktreeRead {
+    /// The worktree, as compared.
+    State(WorktreeState),
+    /// prikk refused, naming the switch it was in the middle of; the view is the one it was switching to.
+    SwitchInterrupted {
+        /// The view, as prikk named it.
+        view: String,
+    },
+}
+
 /// One way a worktree differs from its baseline (maintenance M0-15): for the plan an operator reads, never for a record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Difference {
@@ -493,6 +507,21 @@ impl Witnesses {
             changes: w.changes.len(),
             declarations: w.declarations.len(),
         })
+    }
+
+    /// [`Witnesses::worktree`], **reading prikk's refusal that names an interrupted switch as that** (RM-O12), word for word; any other
+    /// refusal is the error it was.
+    pub fn worktree_or_interrupted(&self, wiki: &WikiId) -> Result<WorktreeRead, SignerError> {
+        match self.worktree(wiki) {
+            Ok(state) => Ok(WorktreeRead::State(state)),
+            Err(SignerError::Refused(why)) => match crate::writes::interrupted_switch(&why) {
+                Some(view) => Ok(WorktreeRead::SwitchInterrupted {
+                    view: view.to_owned(),
+                }),
+                None => Err(SignerError::Refused(why)),
+            },
+            Err(e) => Err(e),
+        }
     }
 
     /// Which paths [`Witnesses::worktree`] counts, in prikk's order, the declared renames after them.

@@ -1468,23 +1468,12 @@ fn a_sigkill_before_inside_and_after_mv_and_branch_switch_is_recovered_and_the_n
     }
 }
 
-/// **The designed stop, driven** (maintenance M0-30). The row above meets it only when a kill happens to land inside prikk's own materialization
-/// of a switch (about one run in forty, under load). Here it is made: the acceptance is killed before its `branch switch`, and then prikk's own
-/// `branch switch heads/side` is killed the moment its marker of a materialization in progress holds anything. prikk says the switch was
-/// interrupted (`status`), and recovery's plan and run stop at `interrupted-state`, the designed stop: nothing is written or removed, the
-/// history and the worktree are as the kill left them, and the wiki stays flagged.
-#[test]
-fn a_kill_inside_prikks_own_materialization_of_a_switch_is_the_designed_stop_where_prikk_says_so() {
-    if std::env::var_os("INKLKUNN_AK_CHILD").is_some() {
-        return;
-    }
-    let Some(f) = fixture("m30") else {
-        return;
-    };
-    let (_, in_view) = the_proposals_of_mv_and_switch(&f);
+/// Kill the acceptance before its `branch switch`, then prikk's own `branch switch heads/side` the moment its marker of a materialization in
+/// progress holds anything, trying back and forth until the kill lands inside (the window is short on a small wiki).
+fn land_a_kill_inside_a_switch(f: &Fixture) {
+    let (_, in_view) = the_proposals_of_mv_and_switch(f);
     *f.target.borrow_mut() = Some(in_view);
     f.kill_at(Who::Acceptance, At::Prikk("branch-switch", 0));
-    // The window is short on a small wiki: try again, back and forth, until the kill lands inside.
     let mut landed = false;
     for _ in 0..400 {
         if kill_a_switch_inside_its_materialization(&f.real, &f.repo, "heads/side") {
@@ -1506,6 +1495,22 @@ fn a_kill_inside_prikks_own_materialization_of_a_switch_is_the_designed_stop_whe
         landed,
         "no kill landed inside prikk's materialization in 400 tries"
     );
+}
+
+/// **The designed stop, driven** (maintenance M0-30). The row above meets it only when a kill happens to land inside prikk's own materialization
+/// of a switch (about one run in forty, under load). Here it is made: the acceptance is killed before its `branch switch`, and then prikk's own
+/// `branch switch heads/side` is killed the moment its marker of a materialization in progress holds anything. prikk says the switch was
+/// interrupted (`status`), and recovery's plan and run stop at `interrupted-state`, the designed stop: nothing is written or removed, the
+/// history and the worktree are as the kill left them, and the wiki stays flagged.
+#[test]
+fn a_kill_inside_prikks_own_materialization_of_a_switch_is_the_designed_stop_where_prikk_says_so() {
+    if std::env::var_os("INKLKUNN_AK_CHILD").is_some() {
+        return;
+    }
+    let Some(f) = fixture("m30") else {
+        return;
+    };
+    land_a_kill_inside_a_switch(&f);
 
     let s = open_services(&f.paths, "restarted", false);
     assert!(
@@ -1523,6 +1528,56 @@ fn a_kill_inside_prikks_own_materialization_of_a_switch_is_the_designed_stop_whe
         &report,
         &left,
         "branch-switch interrupted",
+    );
+}
+
+/// **The same stop where the kill tore the branch pointer too** (RM-O12). A kill that lands while prikk writes `.prikk/current-branch` leaves
+/// the pointer without its trailing newline beside the marker of the switch, and `prikk worktree-status` then refuses with a sentence that
+/// names the switch it was in the middle of. Recovery's plan reads that refusal as the designed stop (`interrupted-state`), as it reads
+/// `status`, and not as a witness that could not be read. Made here, not waited for: after a kill inside a switch the pointer is written
+/// without its newline, exactly what a kill in the middle of that write leaves.
+#[test]
+fn a_switch_whose_branch_pointer_was_torn_is_the_designed_stop_where_prikk_names_the_switch() {
+    if std::env::var_os("INKLKUNN_AK_CHILD").is_some() {
+        return;
+    }
+    let Some(f) = fixture("m30-torn") else {
+        return;
+    };
+    land_a_kill_inside_a_switch(&f);
+    std::fs::write(f.repo.join(".prikk/current-branch"), b"heads/side").unwrap();
+
+    // prikk's own refusal is the one the plan has to read, word for word: the test fails here if prikk says something else.
+    let refusal = Command::new(&f.real)
+        .args(["worktree-status", "--format", "json"])
+        .current_dir(&f.repo)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&refusal.stderr).into_owned();
+    assert!(
+        !refusal.status.success()
+            && said.contains(
+                ".prikk/current-branch is malformed (no trailing newline); a branch switch to heads/side was interrupted; run `prikk branch switch heads/side` to finish it."
+            ),
+        "prikk said: {said}"
+    );
+
+    let s = open_services(&f.paths, "restarted", false);
+    let recovery = s.recovery();
+    let left = what_the_kill_left(&s, &f.repo);
+    let shown = recovery
+        .recover(&f.wiki, RecoveryMode::PlanOnly)
+        .unwrap_or_else(|e| panic!("the plan: {e}"));
+    let report = recovery
+        .recover(&f.wiki, RecoveryMode::Run)
+        .unwrap_or_else(|e| panic!("the run: {e}"));
+    assert_the_designed_stop_after_an_interrupted_materialization(
+        &s,
+        &f,
+        &shown,
+        &report,
+        &left,
+        "branch-switch interrupted, pointer torn",
     );
 }
 

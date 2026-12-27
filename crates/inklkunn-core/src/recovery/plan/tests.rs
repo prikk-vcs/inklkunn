@@ -124,6 +124,7 @@ fn flagged() -> Witness {
         closed_views: Vec::new(),
         unconfirmed: None,
         format_marker: None,
+        switch_interrupted: None,
     }
 }
 
@@ -598,6 +599,13 @@ fn unreached_object_warnings_are_noted_and_do_not_block_and_other_trouble_does()
     let mut w = flagged();
     w.status.interrupted_materialization = Some(serde_json::json!("x"));
     assert_eq!(build(&w).stop, Some(Stop::InterruptedState));
+    // **A refusal of `worktree-status` that names an interrupted switch** (RM-O12) is the same stop, with no worktree read.
+    let mut w = flagged();
+    w.worktree = None;
+    w.switch_interrupted = Some("heads/side".to_owned());
+    let plan = build(&w);
+    assert_eq!(plan.stop, Some(Stop::InterruptedState));
+    assert!(plan.steps.is_empty(), "{:?}", plan.steps);
 }
 
 #[test]

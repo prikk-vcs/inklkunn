@@ -766,6 +766,7 @@ impl Recovery {
                 lease_held,
                 cleanup_pending: None,
                 format_marker: Some(format),
+                switch_interrupted: None,
             });
         }
         let mut doctor = doctor_read.map_err(|e| witness_error("prikk doctor", e))?;
@@ -824,16 +825,25 @@ impl Recovery {
                     .collect()
             },
         );
+        // **A refusal that names an interrupted switch is the designed stop** (RM-O12, maintenance M0-30), as `status` says it: what prikk
+        // refuses to compare is finished by a person with prikk's own command, and the plan stops there with nothing done.
+        let mut switch_interrupted = None;
         let worktree = if torn || cleanup_pending.is_some() {
             // prikk refuses to compare a worktree over a torn log; the plan puts it back after the discard. It
             // refuses over a publication that is not finished too; the plan puts it back after the seal.
             None
         } else {
-            Some(
-                p.witnesses
-                    .worktree(&wiki.id)
-                    .map_err(|e| witness_error("prikk worktree-status", e))?,
-            )
+            match p
+                .witnesses
+                .worktree_or_interrupted(&wiki.id)
+                .map_err(|e| witness_error("prikk worktree-status", e))?
+            {
+                inklkunn_signer::WorktreeRead::State(state) => Some(state),
+                inklkunn_signer::WorktreeRead::SwitchInterrupted { view } => {
+                    switch_interrupted = Some(view);
+                    None
+                }
+            }
         };
         let flag = p.acts.recovery_flag(&wiki.id)?;
         // A change signed and not confirmed over a worktree that differs: the plan names it (M0-15).
@@ -873,6 +883,7 @@ impl Recovery {
             lease_held,
             cleanup_pending,
             format_marker: None,
+            switch_interrupted,
         })
     }
 

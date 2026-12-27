@@ -2362,3 +2362,40 @@ fn the_way_out_names_a_range_for_format_10_and_no_prikk_for_format_11() {
         "{refused_eleven}"
     );
 }
+
+/// **RM-O12: prikk's refusal to read a worktree whose pointer a switch tore is read word for word**, as the other refusals are (P68 – P70): the
+/// first line, from its start to its final stop, the view one word beginning `heads/` and named twice alike. What stands in the parentheses is
+/// prikk's. A sentence that is only near this is a refusal like any other.
+#[test]
+fn only_prikks_refusal_that_names_an_interrupted_switch_is_one() {
+    for (line, view) in [
+        (
+            "precondition not met: .prikk/current-branch is malformed (no trailing newline); a branch switch to heads/side was interrupted; run `prikk branch switch heads/side` to finish it.",
+            "heads/side",
+        ),
+        (
+            "precondition not met: .prikk/current-branch is malformed (it is empty); a branch switch to heads/main was interrupted; run `prikk branch switch heads/main` to finish it.\nmore",
+            "heads/main",
+        ),
+    ] {
+        assert_eq!(interrupted_switch(line), Some(view), "{line}");
+    }
+    for other in [
+        // Another view the second time, or none.
+        "precondition not met: .prikk/current-branch is malformed (no trailing newline); a branch switch to heads/side was interrupted; run `prikk branch switch heads/other` to finish it.",
+        "precondition not met: .prikk/current-branch is malformed (no trailing newline); a branch switch to side was interrupted; run `prikk branch switch side` to finish it.",
+        // Anything after the stop, a different file, a different tail, no detail.
+        "precondition not met: .prikk/current-branch is malformed (no trailing newline); a branch switch to heads/side was interrupted; run `prikk branch switch heads/side` to finish it. Then retry.",
+        "precondition not met: .prikk/other is malformed (no trailing newline); a branch switch to heads/side was interrupted; run `prikk branch switch heads/side` to finish it.",
+        "precondition not met: .prikk/current-branch is malformed (); a branch switch to heads/side was interrupted; run `prikk branch switch heads/side` to finish it.",
+        "precondition not met: .prikk/current-branch is malformed (no trailing newline); it must hold one local branch ref name followed by a newline, such as heads/main",
+        // The sentence is not the first line.
+        "precondition not met\nprecondition not met: .prikk/current-branch is malformed (no trailing newline); a branch switch to heads/side was interrupted; run `prikk branch switch heads/side` to finish it.",
+        // Without the words prikk puts first.
+        ".prikk/current-branch is malformed (no trailing newline); a branch switch to heads/side was interrupted; run `prikk branch switch heads/side` to finish it.",
+        // The words somewhere in a line.
+        "error: precondition not met: .prikk/current-branch is malformed (no trailing newline); a branch switch to heads/side was interrupted; run `prikk branch switch heads/side` to finish it.",
+    ] {
+        assert_eq!(interrupted_switch(other), None, "{other}");
+    }
+}

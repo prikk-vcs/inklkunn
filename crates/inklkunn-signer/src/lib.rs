@@ -65,7 +65,8 @@ pub use keys::KeyIds;
 pub use lease::{LeaseRefusal, LeaseScope, WriteLease, WriteLeases};
 pub use maintenance::{ArchiveExported, Maintenance};
 pub use recover::{
-    Recover, RecoverError, RecoveryFacts, RecoveryOp, RecoveryToken, Witnesses, WorktreeState,
+    Recover, RecoverError, RecoveryFacts, RecoveryOp, RecoveryToken, Witnesses, WorktreeRead,
+    WorktreeState,
 };
 pub use signer::lifecycle::{OldKey, OldKeyOutcome, Rotation};
 pub use signer::rebuild::{

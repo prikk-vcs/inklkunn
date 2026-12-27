@@ -551,6 +551,28 @@ pub(crate) fn closed_view(why: &str) -> Option<&str> {
         .filter(|view| view.starts_with("heads/") && !view.contains(char::is_whitespace))
 }
 
+/// The view, where `why` is prikk's refusal to read a worktree whose **branch pointer was torn by an interrupted switch** (prikk 0.64.0 and
+/// later, measured on 0.70.0; RM-O12): `precondition not met: .prikk/current-branch is malformed (<what>); a branch switch to <view> was interrupted; run
+/// `prikk branch switch <view>` to finish it.` The refusal's **first line** must be that sentence from its start to its end, the view one
+/// word beginning `heads/` and named twice alike; what stands in the parentheses is prikk's and differs by what it found. A line that only
+/// holds the words somewhere, one with anything after the final stop, or a later line that is the sentence, is not this. **prikk's
+/// advice is not repeated by inklkunn**: it is the designed stop where recovery names a person to look.
+pub(crate) fn interrupted_switch(why: &str) -> Option<&str> {
+    let rest = why
+        .lines()
+        .next()?
+        .strip_prefix("precondition not met: .prikk/current-branch is malformed (")?;
+    let (detail, rest) = rest.split_once("); a branch switch to ")?;
+    let (view, rest) = rest.split_once(" was interrupted; run `prikk branch switch ")?;
+    let tail = rest.strip_prefix(view)?;
+    (!detail.is_empty()
+        && !detail.contains(['(', ')', '\n'])
+        && view.starts_with("heads/")
+        && !view.contains(char::is_whitespace)
+        && tail == "` to finish it.")
+        .then_some(view)
+}
+
 /// The ref, where `why` is prikk's refusal of a write that names a ref **that is closed** (prikk 0.65.0, maintenance M0-28:
 /// `commit --ref`, `seal --ref`, `merge --into` and `branch create` refuse before their first write; before 0.65.0 these
 /// wrote, or refused for another reason). The refusal's **first line** must be that sentence from its start:
