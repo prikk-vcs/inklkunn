@@ -710,13 +710,21 @@ fn a_wiki_that_cannot_be_rebuilt_after_step_one_is_named_and_the_others_go_on() 
 /// done**, and nothing says the name is gone from a wiki that may still receive a change that names it.
 #[test]
 fn an_acceptance_in_flight_across_step_one_leaves_the_wiki_named_and_not_done() {
+    // Twice: the message the acceptance means to seal names the account, and it names no one at all. **A wiki that needs recovery is not
+    // recorded done either way**: a change that names no one now may still be sealed with a name the next moment.
+    for named in [true, false] {
+        let Some(world) = World::new(&format!("account-delete-in-flight-{named}")) else {
+            return;
+        };
+        in_flight(&world, named);
+    }
+}
+
+fn in_flight(world: &World, named: bool) {
     use inklkunn_store::{
         AcceptanceId, AcceptanceRecord, AcceptanceStore, IntentId, IntentRecord, ProposalId,
     };
-    let Some(world) = World::new("account-delete-in-flight") else {
-        return;
-    };
-    let running = Running::start(&world);
+    let running = Running::start(world);
     let mut maya = join(
         &world,
         &running,
@@ -756,7 +764,11 @@ fn an_acceptance_in_flight_across_step_one_leaves_the_wiki_named_and_not_done() 
         Message::proposal(
             Summary::from_text("Say which brackets").unwrap(),
             ProposalId::parse(&p1).unwrap(),
-            actor(&noor_id, "Noor Contributor"),
+            if named {
+                actor(&noor_id, "Noor Contributor")
+            } else {
+                actor(&world.account_of("maya"), "Maya Maintainer")
+            },
             actor(&world.account_of("maya"), "Maya Maintainer"),
             BlockId::new(&base).unwrap(),
         )
