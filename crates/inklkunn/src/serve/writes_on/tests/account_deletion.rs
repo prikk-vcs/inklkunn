@@ -438,3 +438,136 @@ fn a_run_that_stops_names_the_wikis_not_done_and_the_account_by_its_id() {
         "{again}"
     );
 }
+
+/// **RM-N1: a hide of the author of a proposal's revision, made before the proposal was accepted, reaches the change it was accepted as.**
+/// The reader masks that change's author through the proposal's hide; a removal that took the name from the store only would leave
+/// `Proposed-By: <id> (<name>)` in the signed history and in the store's copy of the message while the tombstone said *removed*.
+#[test]
+fn a_hide_of_the_author_of_an_accepted_proposals_revision_is_taken_out_of_the_change_it_became() {
+    use inklkunn_store::{
+        GovernanceStore, HiddenItem, HiddenItemKind, HiddenParts, ReasonCategory, RemovalStore,
+        TombstoneAct, TombstoneActId, TombstoneEvent, TombstoneEventId,
+    };
+    let Some(world) = World::new("rm-n1-accepted") else {
+        return;
+    };
+    let running = Running::start(&world);
+    let mut maya = join(
+        &world,
+        &running,
+        "maya",
+        "Maya Maintainer",
+        Role::Maintainer,
+    );
+    let mut noor = join(
+        &world,
+        &running,
+        "noor",
+        "Noor Contributor",
+        Role::Contributor,
+    );
+    let p1 = propose_edit(&mut noor, "Help", "Say which brackets", clarify_reading);
+    let page = maya.browser.get(&proposal_page(&p1));
+    let mut form = form_to(&page, &format!("{}/decide", proposal_page(&p1)));
+    form.set("body", "Looks right to me.");
+    assert_eq!(
+        maya.browser.submit(&form, Some(("op", "approve"))).status,
+        303
+    );
+    let page = maya.browser.get(&proposal_page(&p1));
+    let form = form_to(&page, &format!("{}/accept", proposal_page(&p1)));
+    assert_eq!(maya.browser.submit(&form, None).status, 200);
+    running.stop();
+    let name = "Noor Contributor";
+    let cells = |w: &World| -> Vec<String> {
+        w.store
+            .text_cells(&w.wiki.id)
+            .unwrap()
+            .into_iter()
+            .filter(|c| c.table == "intents")
+            .map(|c| c.raw)
+            .collect()
+    };
+    assert!(
+        cells(&world).iter().any(|m| m.contains(name)),
+        "the store's copy of the message names her before"
+    );
+    // The hide is a record of the proposal's revision (made while it was held), by a moderator.
+    let moderator = world.account_of("maya");
+    let act = TombstoneActId::new();
+    world
+        .store
+        .record_tombstone_event(&TombstoneEvent {
+            id: TombstoneEventId::new(),
+            wiki: world.wiki.id.clone(),
+            at: 1_700_000_100,
+            act: TombstoneAct::Hide,
+            act_id: act.clone(),
+            item: HiddenItem {
+                kind: HiddenItemKind::ProposalRevision,
+                id: p1.clone(),
+                reference: Some("1".to_owned()),
+            },
+            parts: HiddenParts {
+                content: false,
+                summary: false,
+                author: true,
+            },
+            category: Some(ReasonCategory::PersonalData),
+            note: None,
+            affected: None,
+            by: inklkunn_store::governance::Actor {
+                account: moderator,
+                rung: Role::Maintainer,
+            },
+            policy_block: None,
+            of_event: None,
+            appeal: None,
+            declined_transition: None,
+        })
+        .unwrap();
+    let act = act.to_string();
+    let blocks_before = world.blocks();
+    let (code, plan, err) = world.cli(&["wiki", "remove", "handbook", "--plan", "--act", &act]);
+    assert_eq!(code, 0, "{plan}\n{err}");
+    assert!(
+        plan.contains("accepted as 1 change(s) of the history"),
+        "the plan says the history is rebuilt for it: {plan}"
+    );
+    let token = plan
+        .lines()
+        .find_map(|l| l.strip_prefix("plan digest: "))
+        .unwrap_or_else(|| panic!("{plan}"))
+        .to_owned();
+    let (code, out, err) = world.cli(&[
+        "wiki",
+        "remove",
+        "handbook",
+        "--act",
+        &act,
+        "--plan-digest",
+        &token,
+    ]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert_ne!(world.blocks(), blocks_before, "the history was rebuilt");
+    // Neither the signed history nor the store's copy of the message holds the name.
+    let bundle = world.tmp.0.join("rm-n1-bundle");
+    let (code, out, err) = world.cli(&[
+        "wiki",
+        "export",
+        "handbook",
+        "--bundle",
+        bundle.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    let mut history = String::new();
+    for entry in std::fs::read_dir(bundle.join("history")).unwrap() {
+        history.push_str(&std::fs::read_to_string(entry.unwrap().path()).unwrap());
+    }
+    assert!(!history.contains(name), "the exported history: {history}");
+    assert!(
+        cells(&world).iter().all(|m| !m.contains(name)),
+        "the store's copy of the message: {:?}",
+        cells(&world)
+    );
+}

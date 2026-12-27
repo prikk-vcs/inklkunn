@@ -260,6 +260,10 @@ pub struct ActPlan {
     /// The proposal whose link is the one cleared **when the item is a change of the history** whose author was hidden: the proposal whose
     /// acceptance made the change (RM-M1: its page names the proposer, as the change did). `None` for any other item.
     pub via_proposal: Option<String>,
+    /// **The changes of the history this act reaches through an acceptance** (RM-N1): for a hide of a proposal's revision, the changes the
+    /// proposal was accepted as, from which the hidden part is taken out as well as from the store. Empty for any other item and for a
+    /// proposal that was never accepted.
+    pub accepted_as: Vec<String>,
 }
 
 /// A view the rebuild will make again.

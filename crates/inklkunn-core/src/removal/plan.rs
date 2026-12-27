@@ -369,6 +369,7 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
                 parts: a.parts(),
                 author_link,
                 via_proposal,
+                accepted_as: Vec::new(),
                 category: first
                     .category
                     .unwrap_or(inklkunn_store::ReasonCategory::Other),
@@ -549,6 +550,8 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
     };
     let mut whole_changes: BTreeSet<String> = BTreeSet::new();
     let mut store_items: Vec<&TombstoneEvent> = Vec::new();
+    // The changes of the history each act reaches **through the acceptance** of a proposal whose revision it hid (RM-N1).
+    let mut accepted_as: BTreeMap<String, Vec<String>> = BTreeMap::new();
     // The first act that names each change, for the sentences that name an act.
     let mut acted_on: BTreeMap<String, String> = BTreeMap::new();
     for act in &acts {
@@ -595,8 +598,59 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
                         removal.author.insert(block.to_owned());
                     }
                 }
-                _ => store_items.push(e),
+                kind => {
+                    // **A hide of a revision of a proposal that was accepted reaches the change it was accepted as** (RM-N1): the reader
+                    // masks that change through the hide (the author when any revision's is hidden; the content and the summary when it is
+                    // the revision that was sealed), so a removal that took the part out of the store only would leave it in the signed
+                    // history while the tombstone said *removed*. The history is rebuilt for it, as for a hide of the change itself.
+                    if kind == HiddenItemKind::ProposalRevision
+                        && let Some(proposal) = ProposalId::parse(&e.item.id)
+                    {
+                        let seq = e
+                            .item
+                            .reference
+                            .as_deref()
+                            .and_then(|s| s.parse::<u32>().ok());
+                        for (n, block) in inputs.removals.blocks_of_proposal(wiki, &proposal)? {
+                            if !whole.blocks.contains_key(&block) {
+                                continue;
+                            }
+                            let own = seq == Some(n);
+                            let mut reached = false;
+                            if e.parts.author {
+                                removal.author.insert(block.clone());
+                                reached = true;
+                            }
+                            if own && e.parts.summary {
+                                removal.summary.insert(block.clone());
+                                reached = true;
+                            }
+                            if own && e.parts.content {
+                                whole_changes.insert(block.clone());
+                                reached = true;
+                            }
+                            if reached {
+                                acted_on
+                                    .entry(block.clone())
+                                    .or_insert_with(|| act.id.as_str().to_owned());
+                                let of = accepted_as.entry(act.id.as_str().to_owned()).or_default();
+                                if !of.contains(&block) {
+                                    of.push(block);
+                                }
+                            }
+                        }
+                    }
+                    store_items.push(e);
+                }
             }
+        }
+    }
+    for (act, blocks) in &accepted_as {
+        for block in blocks {
+            facts.push(format!("act {act} reaches change {block}"));
+        }
+        if let Some(a) = act_plans.iter_mut().find(|a| &a.act == act) {
+            a.accepted_as = blocks.clone();
         }
     }
     for block in &whole_changes {

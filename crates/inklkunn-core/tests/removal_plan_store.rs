@@ -1615,18 +1615,14 @@ fn an_act_that_hid_the_author_of_an_open_proposal_is_planned_again_once_it_has_c
     assert_ne!(open.facts, closed.facts, "a different plan");
 }
 
-/// **A change of the history whose author was hidden takes the proposal's link with it** (RM-M1): the proposal whose acceptance made the
-/// change names the proposer as the change did, so the plan clears its link (the same table row the hide of the proposal itself
-/// would), once; a change no proposal of the store made has no link to clear; and an act that hid no author touches none.
-#[test]
-fn the_hidden_author_of_a_change_clears_the_link_of_the_proposal_that_made_it() {
+/// The proposal `HIDDEN`, held and then accepted as `B1` (its revision 1), by the store's own records.
+fn accepted_as_b1(r: &Rig) {
     use inklkunn_store::{
         AcceptanceId, AcceptanceOutcome, AcceptanceRecord, AcceptanceResult, AcceptanceStore,
         IntentId, IntentRecord,
     };
-    let r = rig();
     propose(
-        &r,
+        r,
         HIDDEN,
         "made the change",
         "A revision.\n",
@@ -1671,6 +1667,61 @@ fn the_hidden_author_of_a_change_clears_the_link_of_the_proposal_that_made_it() 
             at: 12,
         })
         .unwrap();
+}
+
+/// **A hide of a revision of a proposal that was accepted reaches the change it was accepted as** (RM-N1), as the reader masks it: the
+/// author hidden on **any** revision; the content and the summary only on the revision that was sealed. The history is rebuilt for it.
+#[test]
+fn a_hide_of_a_revision_of_an_accepted_proposal_reaches_the_change_it_became_as_the_reader_masks_it()
+ {
+    let r = rig();
+    accepted_as_b1(&r);
+    let item = |seq: &str| item(HiddenItemKind::ProposalRevision, HIDDEN, Some(seq));
+    let only = |p: &Plan| {
+        let [a] = p.acts.as_slice() else {
+            panic!("{:?}", p.acts)
+        };
+        a.accepted_as.clone()
+    };
+    for (what, seq, parts, reaches) in [
+        ("the author of the sealed revision", "1", "author", true),
+        ("the author of an earlier revision", "2", "author", true),
+        ("the summary of the sealed revision", "1", "summary", true),
+        ("the content of the sealed revision", "1", "content", true),
+        ("the summary of another revision", "2", "summary", false),
+        ("the content of another revision", "2", "content", false),
+    ] {
+        let hidden = HiddenParts {
+            content: parts == "content",
+            summary: parts == "summary",
+            author: parts == "author",
+        };
+        let act = hide(&r, item(seq), hidden);
+        let made = make(&r, &stand(), &[&act]);
+        let want = if reaches { vec![B1.to_owned()] } else { vec![] };
+        assert_eq!(only(&made), want, "{what}: {:?}", made.refusals);
+        assert_eq!(
+            made.rebuild.is_some(),
+            reaches,
+            "{what}: the history is rebuilt for a part that reaches the change, and for nothing else"
+        );
+        assert!(
+            words(&made).contains("accepted as 1 change(s)") == reaches,
+            "{what}: {}",
+            words(&made)
+        );
+        // Another plan of the same act is the same plan.
+        assert_eq!(make(&r, &stand(), &[&act]).facts, made.facts, "{what}");
+    }
+}
+
+/// **A change of the history whose author was hidden takes the proposal's link with it** (RM-M1): the proposal whose acceptance made the
+/// change names the proposer as the change did, so the plan clears its link (the same table row the hide of the proposal itself
+/// would), once; a change no proposal of the store made has no link to clear; and an act that hid no author touches none.
+#[test]
+fn the_hidden_author_of_a_change_clears_the_link_of_the_proposal_that_made_it() {
+    let r = rig();
+    accepted_as_b1(&r);
     const AUTHOR: HiddenParts = HiddenParts {
         content: false,
         summary: false,

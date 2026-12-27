@@ -273,6 +273,13 @@ pub fn report(
             a.category.as_str(),
             utc(a.at)
         ));
+        if !a.accepted_as.is_empty() {
+            out.push(format!(
+                "    accepted as {} change(s) of the history ({}): the hidden part is taken out of each, and the history is rebuilt",
+                a.accepted_as.len(),
+                a.accepted_as.join(", ")
+            ));
+        }
         // The author column of a store item is a link to an account (RFC 013 D-1, D-8).
         match a.author_link {
             AuthorLink::NotInQuestion => {}

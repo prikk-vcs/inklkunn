@@ -2124,6 +2124,29 @@ impl RemovalStore for SqliteStore {
         })
     }
 
+    fn blocks_of_proposal(
+        &self,
+        wiki: &WikiId,
+        proposal: &ProposalId,
+    ) -> Result<Vec<(u32, String)>> {
+        self.with(|conn| {
+            let mut statement = conn
+                .prepare(
+                    "SELECT a.revision, r.block_id FROM acceptance_results r JOIN acceptances a ON a.id = r.acceptance_id \
+                     WHERE a.wiki_id = ?1 AND a.proposal_id = ?2 AND r.outcome = 'sealed' ORDER BY a.seq",
+                )
+                .map_err(backend)?;
+            let rows = statement
+                .query_map(params![wiki.as_str(), proposal.as_str()], |r| {
+                    Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?))
+                })
+                .map_err(backend)?
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(backend)?;
+            Ok(rows)
+        })
+    }
+
     fn no_effect_since(&self, wiki: &WikiId, blocks: &[String]) -> Result<BTreeMap<String, i64>> {
         self.with(|conn| {
             if !has(conn, "block_moves")? {

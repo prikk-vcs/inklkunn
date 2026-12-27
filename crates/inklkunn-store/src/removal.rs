@@ -229,6 +229,18 @@ pub trait RemovalStore: Send + Sync {
         Ok(None)
     }
 
+    /// **Every change the proposal was accepted as** in `wiki`, with the revision's number (RM-N1): the changes whose message names the
+    /// proposal, found through its acceptances that sealed. A hide of a revision of the proposal reaches these (the reader masks the
+    /// change through it). Empty for a store that keeps no such record.
+    fn blocks_of_proposal(
+        &self,
+        wiki: &WikiId,
+        proposal: &ProposalId,
+    ) -> Result<Vec<(u32, String)>> {
+        let _ = (wiki, proposal);
+        Ok(Vec::new())
+    }
+
     /// Is the author link of this row **already clear** (`NULL`; RM-M12)? `table` is one of [`AUTHOR_TABLES`]. `None` when the wiki has no such
     /// row, and for a store that keeps no such link.
     fn author_cleared(&self, wiki: &WikiId, table: &'static str, id: &str) -> Result<Option<bool>> {
