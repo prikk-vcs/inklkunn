@@ -285,7 +285,7 @@ pub fn report(
         match a.author_link {
             AuthorLink::NotInQuestion => {}
             AuthorLink::Cleared => out.push(
-                "    author: the link to the account is cleared in the store; the item reads as removed"
+                "    author: the link to the account is cleared in the store; the item reads as removed. What else of the item names the person is cleared with it: the steps they took in its log, the comments they wrote on it and the actor of its inbox events; the events told to them about it (about a comment: those about replies to it) are deleted"
                     .to_owned(),
             ),
             AuthorLink::AlreadyClear => out.push(

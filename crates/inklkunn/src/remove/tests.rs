@@ -1225,6 +1225,7 @@ mod real {
                 kind: inklkunn_store::InboxEventKind::Declined,
                 actor: Some(writer.clone()),
                 actor_removed: false,
+                comment: None,
                 created_at: 12,
                 read_at: None,
             })
@@ -1239,6 +1240,7 @@ mod real {
                 kind: inklkunn_store::InboxEventKind::Declined,
                 actor: Some(rey.clone()),
                 actor_removed: false,
+                comment: None,
                 created_at: 11,
                 read_at: None,
             })

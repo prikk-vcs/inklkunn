@@ -27,9 +27,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use inklkunn_store::{
-    AccountId, AccountStore, Author, CommentRecord, InboxEvent, InboxEventId, InboxEventKind,
-    InboxStore, ProposalId, ProposalRecord, ProposalStore, RoleStore, WatchRecord, WatchTarget,
-    WikiRecord,
+    AccountId, AccountStore, Author, CommentId, CommentRecord, InboxEvent, InboxEventId,
+    InboxEventKind, InboxStore, ProposalId, ProposalRecord, ProposalStore, RoleStore, WatchRecord,
+    WatchTarget, WikiRecord,
 };
 
 use crate::authorize::{Action, Authorizer, Resource};
@@ -179,6 +179,19 @@ impl Notifier {
         proposal: &ProposalId,
         actor: Option<&AccountId>,
     ) -> bool {
+        self.tell_for(wiki, to, kind, proposal, actor, None)
+    }
+
+    /// [`Notifier::tell_as`] for an event that a comment caused (RM-O3): the event is written with the comment.
+    fn tell_for(
+        &self,
+        wiki: &WikiRecord,
+        to: &AccountId,
+        kind: InboxEventKind,
+        proposal: &ProposalId,
+        actor: Option<&AccountId>,
+        comment: Option<&CommentId>,
+    ) -> bool {
         if actor.is_some_and(|a| to == a)
             || !self.is_told_things(to)
             || !self.authorizer.account_may(
@@ -197,6 +210,7 @@ impl Notifier {
             kind,
             actor: actor.cloned(),
             actor_removed: false,
+            comment: comment.cloned(),
             created_at: (self.clock)(),
             read_at: None,
         };
@@ -348,7 +362,14 @@ impl Notifier {
             if let Some(to) = to.account()
                 && told.insert(to.clone())
             {
-                self.tell(wiki, to, kind, &proposal.id, writer);
+                self.tell_for(
+                    wiki,
+                    to,
+                    kind,
+                    &proposal.id,
+                    Some(writer),
+                    Some(&comment.id),
+                );
             }
         };
         if let Some(parent) = &comment.parent {

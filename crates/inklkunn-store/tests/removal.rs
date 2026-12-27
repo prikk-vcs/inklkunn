@@ -760,7 +760,7 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         claim_reconfirmations: change_id claim by_id
         decision_claims: decision_id claim
         grant_decisions: id seq wiki_id at actor actor_rung target rung_before rung_after appeal_id
-        inbox_events: id seq account_id wiki_id proposal_id kind actor actor_removed created_at read_at
+        inbox_events: id seq account_id wiki_id proposal_id kind actor actor_removed comment_id created_at read_at
         intent_completions: intent_id how at
         intents: id seq acceptance_id wiki_id view created_at
         invitation_uses: invitation_id account_id at
@@ -1355,6 +1355,78 @@ fn an_author_link_is_cleared_for_a_comment_and_a_closed_proposal_and_never_for_a
     let mut again = world.rewrite_of("act-1");
     again.unlinks = vec![unlink("proposal_comments", "comment-a")];
     assert!(world.store.rewrite_for_removal(&again).is_err());
+}
+
+/// **A removal of a comment's author deletes only the events that are about that comment** (RM-O3): the replies to it. A reply to the person's
+/// other comment and a mention of them elsewhere on the proposal stay; an event written before the column existed does not say what it was
+/// about and goes, as it did.
+#[test]
+fn hiding_one_comment_deletes_only_the_events_about_replies_to_it() {
+    let world = World::new("rm-comment-events");
+    world.record("act-1");
+    let (author, reviewer) = (world.author.as_str(), world.reviewer.as_str());
+    let conn = world.raw_planting();
+    let comment = |id: &str, by: &str, parent: Option<&str>, seq: i64| {
+        let mut columns = vec![
+            ("id", text(id)),
+            ("seq", num(seq)),
+            ("proposal_id", text("proposal-a")),
+            ("revision", num(1)),
+            ("author", text(by)),
+            ("body", text("a reply")),
+            ("created_at", num(seq)),
+        ];
+        if let Some(parent) = parent {
+            columns.push(("parent", text(parent)));
+        }
+        insert(&conn, "proposal_comments", &columns);
+    };
+    comment("comment-b", author, None, 5);
+    comment("reply-to-a", reviewer, Some("comment-a"), 6);
+    comment("reply-to-b", reviewer, Some("comment-b"), 7);
+    comment("mentions", reviewer, None, 8);
+    let event = |id: &str, kind: &str, caused_by: Option<&str>, seq: i64| {
+        let mut columns = vec![
+            ("id", text(id)),
+            ("seq", num(seq)),
+            ("account_id", text(author)),
+            ("wiki_id", text(world.wiki.as_str())),
+            ("proposal_id", text("proposal-a")),
+            ("kind", text(kind)),
+            ("actor", text(reviewer)),
+            ("created_at", num(seq)),
+        ];
+        if let Some(c) = caused_by {
+            columns.push(("comment_id", text(c)));
+        }
+        insert(&conn, "inbox_events", &columns);
+    };
+    event("e-reply-to-a", "replied", Some("reply-to-a"), 1);
+    event("e-reply-to-b", "replied", Some("reply-to-b"), 2);
+    event("e-mention", "mentioned", Some("mentions"), 3);
+    event("e-before-the-column", "replied", None, 4);
+    let mut rewrite = world.rewrite_of("act-1");
+    rewrite.unlinks = vec![AuthorUnlink {
+        table: "proposal_comments",
+        id: "comment-a".to_owned(),
+    }];
+    world.store.rewrite_for_removal(&rewrite).unwrap();
+    let left: Vec<String> = {
+        let conn = world.raw();
+        let mut statement = conn
+            .prepare("SELECT id FROM inbox_events WHERE account_id = ?1 ORDER BY seq")
+            .unwrap();
+        statement
+            .query_map([author], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(
+        left,
+        vec!["e-reply-to-b".to_owned(), "e-mention".to_owned()],
+        "the reply to the hidden comment and the event that does not say went; the others about the person stay"
+    );
 }
 
 /// **A removal that hides an author takes the person's id from every row of the item that the hide masked** (RM-M1), not only from

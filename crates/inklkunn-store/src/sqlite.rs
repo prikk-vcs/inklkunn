@@ -1431,6 +1431,9 @@ CREATE TABLE proposal_transitions (
 -- **An inbox event whose actor a removal took out** (RM-N4) is its own state: `actor` is `NULL` in it and in an event that names nobody (a
 -- decline by moderation), and `actor_removed` tells them apart.
 ALTER TABLE inbox_events ADD COLUMN actor_removed INTEGER NOT NULL DEFAULT 0 CHECK (actor_removed IN (0, 1));
+-- **The comment that caused an event** (RM-O3), for *replied* and *mentioned*: what a removal of a comment deletes of a person's inbox is
+-- decided by it.
+ALTER TABLE inbox_events ADD COLUMN comment_id TEXT;
 INSERT INTO proposal_transitions (seq, proposal_id, op, from_state, to_state, actor, reason, at)
     SELECT seq, proposal_id, op, from_state, to_state, actor, reason, at FROM keep_proposal_transitions;
 CREATE INDEX proposal_transitions_proposal ON proposal_transitions(proposal_id, seq);

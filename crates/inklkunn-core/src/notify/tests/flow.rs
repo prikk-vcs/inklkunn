@@ -310,6 +310,7 @@ fn a_decline_whose_actor_was_removed_is_not_read_as_a_decline_by_moderation() {
         kind: Kind::Declined,
         actor: None,
         actor_removed: removed,
+        comment: None,
         created_at: 50,
         read_at: None,
     };

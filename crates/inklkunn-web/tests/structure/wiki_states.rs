@@ -111,6 +111,7 @@ fn events(w: &World) {
             kind: InboxEventKind::Mentioned,
             actor: None,
             actor_removed: false,
+            comment: None,
             created_at: NOW - 200,
             read_at: None,
         })

@@ -663,23 +663,28 @@ fn clear_companions(
         }
     }
     // **The events addressed to the hidden person about the item go** (RM-N12): an event in their own inbox links them to the proposal as
-    // surely as the author column does. For a proposal, every event they were told about it; for a comment, those that were about a
-    // reply or a mention of them (the others are about the proposal, not about what they wrote). Each is recorded.
-    let kinds = if unlink.table == "proposals" {
-        ""
+    // surely as the author column does. For a proposal, every event they were told about it; for a comment, **those that are about a reply
+    // to that comment** (RM-O3: an event is written with the comment that caused it; a reply to their other comment and a mention of them
+    // elsewhere on the proposal stay), and the events of before the column, which do not say. Each is recorded.
+    // For a proposal `?4` is empty and nothing narrows the events; for a comment it is the comment.
+    let comment = if unlink.table == "proposals" {
+        String::new()
     } else {
-        " AND kind IN ('replied', 'mentioned')"
+        unlink.id.clone()
     };
     let doomed: Vec<String> = {
         let mut statement = tx
-            .prepare(&format!(
-                "SELECT id FROM inbox_events WHERE account_id = ?1 AND proposal_id = ?2 AND wiki_id = ?3{kinds}"
-            ))
+            .prepare(
+                "SELECT id FROM inbox_events WHERE account_id = ?1 AND proposal_id = ?2 AND wiki_id = ?3 AND (?4 = '' OR \
+                 (kind IN ('replied', 'mentioned') AND (comment_id IS NULL OR comment_id IN \
+                  (SELECT id FROM proposal_comments WHERE parent = ?4))))",
+            )
             .map_err(backend)?;
         statement
-            .query_map(params![person, proposal, rewrite.wiki.as_str()], |r| {
-                r.get(0)
-            })
+            .query_map(
+                params![person, proposal, rewrite.wiki.as_str(), comment],
+                |r| r.get(0),
+            )
             .map_err(backend)?
             .collect::<rusqlite::Result<_>>()
             .map_err(backend)?

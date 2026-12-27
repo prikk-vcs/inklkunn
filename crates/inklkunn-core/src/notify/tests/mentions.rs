@@ -209,3 +209,56 @@ fn a_withdrawal_tells_the_commenters_who_have_an_account_and_not_one_whose_link_
     assert!(!w.kinds(&cleared).contains(&Kind::Withdrawn));
     assert_eq!(w.notifier.failures(), before);
 }
+
+#[test]
+fn an_event_is_written_with_the_comment_that_caused_it_and_hiding_one_comment_drops_only_the_replies_to_it()
+ {
+    // RM-O3: a person has two comments; each is replied to. The removal that hides the first takes the reply to it out of their inbox and
+    // leaves the reply to the other (the event says which comment caused it).
+    let w = World::memory();
+    let memory = w.memory.clone().expect("the memory store");
+    let p = w.held(&w.author, "Add a section");
+    let first = w.comment(&w.reviewer, &p, "First");
+    let second = w.comment(&w.reviewer, &p, "Second");
+    let reply = |to: &inklkunn_store::CommentRecord, body: &str| {
+        w.service
+            .comment(
+                &w.maintainer.principal,
+                &w.wiki,
+                &p.id,
+                NewComment {
+                    body: body.to_owned(),
+                    parent: Some(to.id.clone()),
+                    anchor: None,
+                },
+            )
+            .expect("a reply")
+    };
+    let to_first = reply(&first, "To the first");
+    let to_second = reply(&second, "To the second");
+    let caused: Vec<_> = w
+        .store
+        .inbox(&w.reviewer.id, false, 100)
+        .expect("an inbox")
+        .into_iter()
+        .map(|e| e.comment)
+        .collect();
+    assert_eq!(
+        caused,
+        vec![Some(to_second.id.clone()), Some(to_first.id.clone())],
+        "each event carries the comment that caused it"
+    );
+    memory.clear_comment_author(&first.id);
+    let left: Vec<_> = w
+        .store
+        .inbox(&w.reviewer.id, false, 100)
+        .expect("an inbox")
+        .into_iter()
+        .map(|e| e.comment)
+        .collect();
+    assert_eq!(
+        left,
+        vec![Some(to_second.id)],
+        "the reply to the hidden comment went, the reply to the other stayed"
+    );
+}

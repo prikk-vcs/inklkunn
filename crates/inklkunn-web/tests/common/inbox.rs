@@ -90,6 +90,7 @@ pub fn tell(
             kind,
             actor: by.cloned(),
             actor_removed: false,
+            comment: None,
             created_at: at,
             read_at: None,
         })

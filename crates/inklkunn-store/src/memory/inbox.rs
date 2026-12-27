@@ -28,11 +28,15 @@ impl MemoryStore {
         proposal: &crate::ProposalId,
         person: &AccountId,
         only: Option<&[crate::InboxEventKind]>,
+        replies_to: Option<&[crate::CommentId]>,
     ) {
+        // `replies_to` is the comments that reply to the hidden one: an event caused by another comment stays (RM-O3); one with no comment
+        // does not say, and goes.
         self.inbox_lock().events.retain(|e| {
             !(e.account == *person
                 && e.proposal.as_ref() == Some(proposal)
-                && only.is_none_or(|kinds| kinds.contains(&e.kind)))
+                && only.is_none_or(|kinds| kinds.contains(&e.kind))
+                && replies_to.is_none_or(|ids| e.comment.as_ref().is_none_or(|c| ids.contains(c))))
         });
     }
 

@@ -4,7 +4,7 @@
 //! recipient. Who gets which event, and when, is RFC 004's handoff T6; this module is the records.
 
 use crate::Result;
-use crate::record::{AccountId, InboxEventId, ProposalId, WikiId};
+use crate::record::{AccountId, CommentId, InboxEventId, ProposalId, WikiId};
 
 /// What a watch follows (RFC 004 D-9; RD-8).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -128,6 +128,11 @@ pub struct InboxEvent {
     /// **A removal took out who did it** (RM-N4): the link was cleared, and the event says so in its own state. It is not an event that
     /// names nobody (a decline by moderation does), and the two are never read as each other. Never set by a write: a removal sets it.
     pub actor_removed: bool,
+    /// **The comment that caused it** (RM-O3), for an event of kind *replied* or *mentioned*: the new comment. A removal that hides a person's
+    /// comment deletes the events to them that are about a reply **to that comment**, and not the others (a reply to their other comment,
+    /// a mention of them elsewhere on the proposal). `None` for the other kinds, and for an event written before the column was (such an
+    /// event is deleted with any comment of the person's on its proposal, as before: it is not known which it was about).
+    pub comment: Option<CommentId>,
     /// Unix seconds.
     pub created_at: i64,
     /// When the recipient read it; the only field that ever changes.

@@ -25,6 +25,7 @@ fn event(
         kind,
         actor: None,
         actor_removed: false,
+        comment: None,
         created_at: at,
         read_at: None,
     }

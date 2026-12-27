@@ -5,7 +5,7 @@ use rusqlite::{Row, TransactionBehavior, params};
 use super::proposal::{invalid, probe};
 use super::{SqliteStore, backend};
 use crate::inbox::{InboxEvent, InboxEventKind, InboxStore, WatchRecord, WatchTarget};
-use crate::record::{AccountId, InboxEventId, ProposalId, WikiId};
+use crate::record::{AccountId, CommentId, InboxEventId, ProposalId, WikiId};
 use crate::{Result, StoreError};
 
 fn row_to_watch(row: &Row<'_>) -> rusqlite::Result<WatchRecord> {
@@ -40,9 +40,23 @@ fn row_to_event(row: &Row<'_>) -> rusqlite::Result<InboxEvent> {
             .map(|s| AccountId::parse(&s).ok_or_else(|| invalid("actor")))
             .transpose()?,
         actor_removed: row.get::<_, i64>(8)? != 0,
+        comment: row
+            .get::<_, Option<String>>(9)?
+            .map(|s| CommentId::parse(&s).ok_or_else(|| invalid("comment_id")))
+            .transpose()?,
         created_at: row.get(6)?,
         read_at: row.get(7)?,
     })
+}
+
+/// Has the store the columns version 20 adds to the inbox (`actor_removed` and `comment_id`, made together)?
+fn has_comment_column(conn: &rusqlite::Connection) -> Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('inbox_events') WHERE name = 'comment_id')",
+        [],
+        |r| r.get(0),
+    )
+    .map_err(backend)
 }
 
 fn unreadable(what: &str) -> StoreError {
@@ -163,21 +177,41 @@ impl InboxStore for SqliteStore {
             )? {
                 return Err(StoreError::IdTaken(event.id.to_string()));
             }
-            tx.execute(
-                "INSERT INTO inbox_events (id, seq, account_id, wiki_id, proposal_id, kind, actor, \
-                 created_at, read_at) VALUES (?1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM inbox_events), \
-                 ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![
-                    event.id.as_str(),
-                    event.account.as_str(),
-                    event.wiki.as_str(),
-                    event.proposal.as_ref().map(ProposalId::as_str),
-                    event.kind.as_str(),
-                    event.actor.as_ref().map(AccountId::as_str),
-                    event.created_at,
-                    event.read_at
-                ],
-            )
+            // The comment's column is the store's of version 20 (made on demand): a store without it has no removal to read it.
+            if has_comment_column(&tx)? {
+                tx.execute(
+                    "INSERT INTO inbox_events (id, seq, account_id, wiki_id, proposal_id, kind, actor, \
+                     created_at, read_at, comment_id) VALUES (?1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM inbox_events), \
+                     ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    params![
+                        event.id.as_str(),
+                        event.account.as_str(),
+                        event.wiki.as_str(),
+                        event.proposal.as_ref().map(ProposalId::as_str),
+                        event.kind.as_str(),
+                        event.actor.as_ref().map(AccountId::as_str),
+                        event.created_at,
+                        event.read_at,
+                        event.comment.as_ref().map(CommentId::as_str)
+                    ],
+                )
+            } else {
+                tx.execute(
+                    "INSERT INTO inbox_events (id, seq, account_id, wiki_id, proposal_id, kind, actor, \
+                     created_at, read_at) VALUES (?1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM inbox_events), \
+                     ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![
+                        event.id.as_str(),
+                        event.account.as_str(),
+                        event.wiki.as_str(),
+                        event.proposal.as_ref().map(ProposalId::as_str),
+                        event.kind.as_str(),
+                        event.actor.as_ref().map(AccountId::as_str),
+                        event.created_at,
+                        event.read_at
+                    ],
+                )
+            }
             .map_err(backend)?;
             tx.commit().map_err(backend)
         })
@@ -191,20 +225,15 @@ impl InboxStore for SqliteStore {
     ) -> Result<Vec<InboxEvent>> {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         self.with(|conn| {
-            // The column is the store's of version 20 (made on demand): a store without it has no event that a removal touched.
-            let removed: bool = conn
-                .query_row(
-                    "SELECT EXISTS (SELECT 1 FROM pragma_table_info('inbox_events') WHERE name = 'actor_removed')",
-                    [],
-                    |r| r.get(0),
-                )
-                .map_err(backend)?;
+            // The columns are the store's of version 20 (made on demand): a store without them has no event that a removal touched.
+            let version_20 = has_comment_column(conn)?;
             let mut stmt = conn
                 .prepare(&format!(
-                    "SELECT id, account_id, wiki_id, proposal_id, kind, actor, created_at, read_at, {} \
+                    "SELECT id, account_id, wiki_id, proposal_id, kind, actor, created_at, read_at, {}, {} \
                      FROM inbox_events WHERE account_id = ?1 AND (?2 = 0 OR read_at IS NULL) \
                      ORDER BY seq DESC LIMIT ?3",
-                    if removed { "actor_removed" } else { "0" }
+                    if version_20 { "actor_removed" } else { "0" },
+                    if version_20 { "comment_id" } else { "NULL" }
                 ))
                 .map_err(backend)?;
             let rows = stmt

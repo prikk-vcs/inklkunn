@@ -782,7 +782,7 @@ impl MemoryStore {
     /// **What a permanent removal does to a comment's author link** (RFC 013 D-1), for the tests of what reads it: the comment keeps its
     /// place and its text, and its author is [`Author::Removed`]. The SQLite store does it in the removal's one transaction.
     pub fn clear_comment_author(&self, comment: &CommentId) {
-        let cleared = {
+        let (cleared, replies) = {
             let mut d = self.proposals_lock();
             let mut cleared = None;
             for c in &mut d.comments {
@@ -791,7 +791,13 @@ impl MemoryStore {
                     c.author = Author::Removed;
                 }
             }
-            cleared
+            let replies: Vec<CommentId> = d
+                .comments
+                .iter()
+                .filter(|c| c.parent.as_ref() == Some(comment))
+                .map(|c| c.id.clone())
+                .collect();
+            (cleared, replies)
         };
         // A page masks the actor of an inbox event of the proposal by the comment's mark; the event goes with it.
         if let Some((proposal, person)) = cleared {
@@ -803,6 +809,7 @@ impl MemoryStore {
                     crate::InboxEventKind::Replied,
                     crate::InboxEventKind::Mentioned,
                 ]),
+                Some(&replies),
             );
         }
     }
@@ -838,7 +845,7 @@ impl MemoryStore {
         };
         if let Some(person) = person {
             self.clear_event_actors(Some(proposal), &person);
-            self.drop_events_to(proposal, &person, None);
+            self.drop_events_to(proposal, &person, None, None);
         }
     }
 }
