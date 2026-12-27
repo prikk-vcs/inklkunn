@@ -432,8 +432,10 @@ fn run_command(
     if run::killed("before-step-1") {
         return Err(run::kill_words("before-step-1"));
     }
+    // The open proposals left because an acceptance of each is under way or sealed (RM-O2): never withdrawn under it.
+    let mut kept: Vec<(inklkunn_store::WikiId, inklkunn_store::ProposalId)> = Vec::new();
+    let accept_from = inklkunn_core::Action::Accept.minimum_role();
     if deletion.is_none() {
-        let accept_from = inklkunn_core::Action::Accept.minimum_role();
         match store.delete_account(&account.id, now, accept_from) {
             Ok(AccountDeleteStep::Done(step)) => {
                 let _ = writeln!(
@@ -443,6 +445,7 @@ fn run_command(
                     step.withdrawn.len(),
                     step.told
                 );
+                kept = step.kept;
             }
             Ok(AccountDeleteStep::LastAdministrator(wiki)) => {
                 let slug = wikis
@@ -480,6 +483,36 @@ fn run_command(
     };
     if run::killed("deleted") {
         return Err(run::kill_words("deleted"));
+    }
+    // A run that goes on from step 1 withdraws, now, the proposals whose acceptance has ended without a seal since.
+    if deletion.is_some() {
+        match store.withdraw_open_after_deletion(&account.id, now, accept_from) {
+            Ok((withdrawn, still_kept, told)) => {
+                if !withdrawn.is_empty() {
+                    let _ = writeln!(
+                        out,
+                        "{} open proposal(s) of the account withdrawn now (the acceptance of each ended without a seal); {told} person(s) told",
+                        withdrawn.len()
+                    );
+                }
+                kept = still_kept;
+            }
+            Err(e) => {
+                return Err(stopped(format!(
+                    "the account's open proposals could not be withdrawn ({e})"
+                )));
+            }
+        }
+    }
+    for (wiki, proposal) in &kept {
+        let slug = wikis
+            .iter()
+            .find(|w| &w.record.id == wiki)
+            .map_or_else(|| wiki.to_string(), |w| w.record.slug.to_string());
+        let _ = writeln!(
+            out,
+            "wiki {slug}: proposal {proposal} of the account is not withdrawn: an acceptance of it is under way or sealed"
+        );
     }
 
     // ---- step 2: each wiki, in turn, planned and rebuilt under its own lease (RM-N2) ----
@@ -556,7 +589,7 @@ fn run_command(
             return Err(run::kill_words("between-wikis"));
         }
     }
-    if still.is_empty() {
+    if still.is_empty() && kept.is_empty() {
         trail.finish(ACTION, &resource, AuditOutcome::Allowed, "done")?;
         let _ = writeln!(
             out,
@@ -565,9 +598,19 @@ fn run_command(
         );
         Ok(())
     } else {
-        Err(stopped(format!(
-            "the history of wiki(s) {} may still carry the account's name",
-            still.join(", ")
-        )))
+        let mut why = Vec::new();
+        if !still.is_empty() {
+            why.push(format!(
+                "the history of wiki(s) {} may still carry the account's name",
+                still.join(", ")
+            ));
+        }
+        if !kept.is_empty() {
+            why.push(format!(
+                "{} open proposal(s) of the account have an acceptance under way (the server's recovery ends it; the proposal is withdrawn when it ended without a seal, and its wiki is rebuilt when it sealed)",
+                kept.len()
+            ));
+        }
+        Err(stopped(why.join("; and ")))
     }
 }

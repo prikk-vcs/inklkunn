@@ -867,6 +867,62 @@ fn in_flight(world: &World, named: bool) {
         marked.wikis.is_empty(),
         "a wiki that may still receive a change that names the account is not recorded done"
     );
+    // **RM-O2: step 1 did not withdraw the proposal whose acceptance is under way**: its page does not say *withdrawn* over a change that may
+    // be sealed, and the run says it is not finished for it.
+    let state = || {
+        use inklkunn_store::ProposalStore;
+        world
+            .store
+            .proposal(&ProposalId::parse(&p1).unwrap(), None)
+            .unwrap()
+            .unwrap()
+            .state
+    };
+    assert_eq!(state(), inklkunn_store::ProposalState::HeldForReview);
+    assert!(
+        err.contains("have an acceptance under way")
+            && out.contains("is not withdrawn: an acceptance of it is under way"),
+        "{out}\n{err}"
+    );
+    // The acceptance ends without a seal (recovery abandons it): the next run withdraws the proposal and the wiki is done.
+    {
+        use inklkunn_store::{
+            AcceptanceOutcome, AcceptanceResult, AcceptanceStore, IntentCompletion, IntentEnd,
+        };
+        for entry in world.store.open_intents(&world.wiki.id).unwrap() {
+            world
+                .store
+                .finish_acceptance(&AcceptanceResult {
+                    acceptance: entry.intent.acceptance.clone(),
+                    outcome: AcceptanceOutcome::Failed {
+                        word: "acceptance.failed".to_owned(),
+                    },
+                    at: 200,
+                })
+                .unwrap();
+            world
+                .store
+                .complete_intent(&IntentCompletion {
+                    intent: entry.intent.id.clone(),
+                    end: IntentEnd::Abandoned,
+                    at: 201,
+                })
+                .unwrap();
+        }
+    }
+    let (code, again, err) = world.cli(&["account", "delete", &format!("id:{noor_id}"), "--plan"]);
+    assert_eq!(code, 0, "{again}\n{err}");
+    let (code, out, err) = world.cli(&[
+        "account",
+        "delete",
+        &format!("id:{noor_id}"),
+        "--plan-digest",
+        &token_of(&again),
+    ]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert_eq!(state(), inklkunn_store::ProposalState::Withdrawn);
+    let marked = world.store.account_deletion(&noor_id).unwrap().unwrap();
+    assert_eq!(marked.wikis, vec![world.wiki.id.clone()], "{out}");
 }
 
 /// **RM-N13: a hidden author is not told apart by the reason a proposal was withdrawn.** The author's account is deleted while their authorship

@@ -463,3 +463,143 @@ fn only_those_who_may_read_the_proposal_are_told_of_a_withdrawal() {
     assert_eq!(store.inbox(&maintainer, false, 10).unwrap().len(), 1);
     assert!(store.inbox(&gone_member, false, 10).unwrap().is_empty());
 }
+
+/// **RM-O2: step 1 never withdraws a proposal whose acceptance is under way or sealed.** The change is then sealed (or may be) and its proposal
+/// would read *withdrawn*. The proposal is left open and named; a later withdrawal (`withdraw_open_after_deletion`) takes it once the
+/// acceptance ended *failed*, and a new acceptance of a deleted account's proposal begins nothing.
+#[test]
+fn a_proposal_with_an_acceptance_under_way_is_not_withdrawn_until_the_acceptance_failed() {
+    use inklkunn_store::{
+        AcceptanceId, AcceptanceOutcome, AcceptanceRecord, AcceptanceResult, AcceptanceStore,
+    };
+    let store = SqliteStore::open_in_memory().unwrap();
+    let w = wiki(&store, "notes");
+    let (admin, gone) = (signs_in(&store, "admin"), signs_in(&store, "gone"));
+    grant(&store, &admin, &w.id, Role::Admin);
+    grant(&store, &gone, &w.id, Role::Contributor);
+    let draft = open_draft(&store, &w.id, &gone, 3);
+    let sent = submit(&store, &draft, 4);
+    let other = open_draft(&store, &w.id, &gone, 5);
+    let other_sent = submit(&store, &other, 6);
+    let acceptance = |p: &inklkunn_store::ProposalRecord| AcceptanceRecord {
+        id: AcceptanceId::new(),
+        proposal: p.id.clone(),
+        revision: 1,
+        wiki: w.id.clone(),
+        view: "heads/main".to_owned(),
+        acceptor: admin.clone(),
+        acceptor_role: Role::Admin,
+        policy_version: "bootstrap-1".to_owned(),
+        policy_block: None,
+        hatch: false,
+        proposer: gone.clone(),
+        digest: "0".repeat(64),
+        bytes: 1,
+        created_at: 7,
+    };
+    let under_way = acceptance(&sent);
+    store.begin_acceptance(&under_way).unwrap();
+    let AccountDeleteStep::Done(step) = store.delete_account(&gone, 10, ACCEPT).unwrap() else {
+        panic!("deleted");
+    };
+    assert_eq!(step.withdrawn, vec![(w.id.clone(), other_sent.id.clone())]);
+    assert_eq!(step.kept, vec![(w.id.clone(), sent.id.clone())]);
+    let state =
+        |p: &inklkunn_store::ProposalRecord| store.proposal(&p.id, None).unwrap().unwrap().state;
+    assert_eq!(state(&sent), ProposalState::HeldForReview, "left as it is");
+    assert_eq!(state(&other_sent), ProposalState::Withdrawn);
+    // While the acceptance is under way a later withdrawal keeps it too.
+    let (withdrawn, kept, _) = store
+        .withdraw_open_after_deletion(&gone, 11, ACCEPT)
+        .unwrap();
+    assert!(
+        withdrawn.is_empty() && kept.len() == 1,
+        "{withdrawn:?} {kept:?}"
+    );
+    assert_eq!(state(&sent), ProposalState::HeldForReview);
+    // Ended without a seal: the proposal is withdrawn, and the people who held it are told. (A new acceptance of it begins nothing.)
+    store
+        .finish_acceptance(&AcceptanceResult {
+            acceptance: under_way.id.clone(),
+            outcome: AcceptanceOutcome::Failed {
+                word: "acceptance.failed".to_owned(),
+            },
+            at: 12,
+        })
+        .unwrap();
+    let (withdrawn, kept, _) = store
+        .withdraw_open_after_deletion(&gone, 13, ACCEPT)
+        .unwrap();
+    assert_eq!(withdrawn, vec![(w.id.clone(), sent.id.clone())]);
+    assert!(kept.is_empty());
+    assert_eq!(state(&sent), ProposalState::Withdrawn);
+    let last = store.transitions(&sent.id, None).unwrap().pop().unwrap();
+    assert_eq!(
+        (last.op, last.actor),
+        (ProposalOp::Withdraw, Doer::Operator)
+    );
+    assert_eq!(
+        store.begin_acceptance(&acceptance(&sent)),
+        Err(StoreError::StateChanged)
+    );
+    // An account that is not deleted has nothing withdrawn this way.
+    let (alive, _) = (signs_in(&store, "alive"), ());
+    assert!(
+        store
+            .withdraw_open_after_deletion(&alive, 14, ACCEPT)
+            .is_err()
+    );
+}
+
+/// **RM-O2: a sealed acceptance keeps its proposal open**: neither step 1 nor a later withdrawal takes it.
+#[test]
+fn a_proposal_whose_acceptance_sealed_is_never_withdrawn() {
+    use inklkunn_store::{
+        AcceptanceId, AcceptanceOutcome, AcceptanceRecord, AcceptanceResult, AcceptanceStore,
+    };
+    let store = SqliteStore::open_in_memory().unwrap();
+    let w = wiki(&store, "notes");
+    let (admin, gone) = (signs_in(&store, "admin"), signs_in(&store, "gone"));
+    grant(&store, &admin, &w.id, Role::Admin);
+    grant(&store, &gone, &w.id, Role::Contributor);
+    let draft = open_draft(&store, &w.id, &gone, 3);
+    let sent = submit(&store, &draft, 4);
+    let record = AcceptanceRecord {
+        id: AcceptanceId::new(),
+        proposal: sent.id.clone(),
+        revision: 1,
+        wiki: w.id.clone(),
+        view: "heads/main".to_owned(),
+        acceptor: admin.clone(),
+        acceptor_role: Role::Admin,
+        policy_version: "bootstrap-1".to_owned(),
+        policy_block: None,
+        hatch: false,
+        proposer: gone.clone(),
+        digest: "0".repeat(64),
+        bytes: 1,
+        created_at: 7,
+    };
+    store.begin_acceptance(&record).unwrap();
+    store
+        .finish_acceptance(&AcceptanceResult {
+            acceptance: record.id.clone(),
+            outcome: AcceptanceOutcome::Sealed {
+                block_id: "a".repeat(64),
+                patch_id: "b".repeat(64),
+            },
+            at: 8,
+        })
+        .unwrap();
+    let AccountDeleteStep::Done(step) = store.delete_account(&gone, 10, ACCEPT).unwrap() else {
+        panic!("deleted");
+    };
+    assert!(
+        step.withdrawn.is_empty() && step.kept.len() == 1,
+        "{step:?}"
+    );
+    let (withdrawn, kept, _) = store
+        .withdraw_open_after_deletion(&gone, 11, ACCEPT)
+        .unwrap();
+    assert!(withdrawn.is_empty() && kept.len() == 1);
+}

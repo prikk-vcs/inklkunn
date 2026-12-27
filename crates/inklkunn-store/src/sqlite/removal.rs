@@ -473,6 +473,121 @@ impl SqliteStore {
     }
 }
 
+/// Is `account` marked deleted? A store that has no deletion table has none deleted.
+pub(super) fn is_deleted_account(conn: &Connection, account: &str) -> Result<bool> {
+    if !has(conn, "account_deletions")? {
+        return Ok(false);
+    }
+    conn.query_row(
+        "SELECT 1 FROM account_deletions WHERE account_id = ?1",
+        params![account],
+        |_| Ok(true),
+    )
+    .optional()
+    .map_err(backend)
+    .map(|found| found.unwrap_or(false))
+}
+
+/// An open proposal of an account: its id, wiki and state, whether it was ever sent for review, and whether an acceptance of it is **under
+/// way or sealed** (no acceptance of it ended *failed*): a proposal the operator's withdrawal must not touch (RM-O2).
+type OpenProposal = (ProposalId, WikiId, crate::ProposalState, bool, bool);
+
+/// The proposals of `account` that are open (a draft, held for review, needing revision), oldest first.
+fn open_proposals_of(tx: &Transaction<'_>, account: &str) -> Result<Vec<OpenProposal>> {
+    let mut statement = tx
+        .prepare(
+            "SELECT id, wiki_id, state, submitted_at IS NOT NULL, \
+                    EXISTS (SELECT 1 FROM acceptances a WHERE a.proposal_id = proposals.id AND NOT EXISTS \
+                            (SELECT 1 FROM acceptance_results r WHERE r.acceptance_id = a.id AND r.outcome = 'failed')) \
+             FROM proposals WHERE author = ?1 AND state IN ('draft', 'held-for-review', 'needs-revision') ORDER BY wiki_id, seq",
+        )
+        .map_err(backend)?;
+    statement
+        .query_map(params![account], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, bool>(3)?,
+                r.get::<_, bool>(4)?,
+            ))
+        })
+        .map_err(backend)?
+        .map(|row| {
+            let (proposal, wiki, state, sent, under_way) = row.map_err(backend)?;
+            Ok((
+                ProposalId::parse(&proposal)
+                    .ok_or_else(|| refused("a proposal's id is not one"))?,
+                WikiId::parse(&wiki).ok_or_else(|| refused("a wiki's id is not a wiki id"))?,
+                crate::ProposalState::parse(&state).ok_or_else(|| refused("a state is not one"))?,
+                sent,
+                under_way,
+            ))
+        })
+        .collect()
+}
+
+/// Withdraw the open proposals of `account` as the operator's step and tell the people who held each, **except those with an acceptance under
+/// way or sealed** (RM-O2). Returns what was withdrawn, what was kept, and the events written.
+#[allow(clippy::type_complexity)]
+fn withdraw_open(
+    tx: &Transaction<'_>,
+    account: &AccountId,
+    at: i64,
+    accept_from: crate::access::Role,
+    open: &[OpenProposal],
+) -> Result<(Vec<(WikiId, ProposalId)>, Vec<(WikiId, ProposalId)>, usize)> {
+    let mut told = 0usize;
+    let mut withdrawn = Vec::new();
+    let mut kept = Vec::new();
+    for (proposal, wiki, state, sent, under_way) in open {
+        if *under_way {
+            kept.push((wiki.clone(), proposal.clone()));
+            continue;
+        }
+        let holders = if *sent {
+            holders_of(tx, proposal, wiki, account, accept_from)?
+        } else {
+            Vec::new()
+        };
+        super::proposal::apply_change(
+            tx,
+            &crate::ProposalChange {
+                transition: crate::ProposalTransition {
+                    proposal: proposal.clone(),
+                    op: crate::ProposalOp::Withdraw,
+                    from: Some(*state),
+                    to: crate::ProposalState::Withdrawn,
+                    actor: crate::Doer::Operator,
+                    reason: None,
+                    at,
+                },
+                text: None,
+                revision: None,
+                superseded_by: None,
+            },
+        )?;
+        for to in holders {
+            tx.execute(
+                "INSERT INTO inbox_events (id, seq, account_id, wiki_id, proposal_id, kind, actor, created_at, read_at) \
+                 VALUES (?1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM inbox_events), ?2, ?3, ?4, ?5, NULL, ?6, NULL)",
+                params![
+                    crate::InboxEventId::new().as_str(),
+                    to,
+                    wiki.as_str(),
+                    proposal.as_str(),
+                    crate::inbox::InboxEventKind::WithdrawnAccountDeleted.as_str(),
+                    at
+                ],
+            )
+            .map_err(backend)?;
+            told += 1;
+        }
+        withdrawn.push((wiki.clone(), proposal.clone()));
+    }
+    Ok((withdrawn, kept, told))
+}
+
 /// Clear the hidden person's id from the other rows of the item (RM-M1): for a proposal, from the steps in its log that the person made, the
 /// comments the person wrote on it and the inbox events about it with the person as the actor; for a comment, from the inbox events
 /// about its proposal with the person as the actor (a page masks the actor of an event by the comment's mark). Each row is recorded.
@@ -1377,34 +1492,7 @@ impl SqliteStore {
             )
             .map_err(backend)?;
             // The proposals it holds open, and who held each, are read before anything is changed.
-            let open: Vec<(ProposalId, WikiId, crate::ProposalState, bool)> = {
-                let mut statement = tx
-                    .prepare(
-                        "SELECT id, wiki_id, state, submitted_at IS NOT NULL FROM proposals \
-                         WHERE author = ?1 AND state IN ('draft', 'held-for-review', 'needs-revision') ORDER BY wiki_id, seq",
-                    )
-                    .map_err(backend)?;
-                statement
-                    .query_map(params![id], |r| {
-                        Ok((
-                            r.get::<_, String>(0)?,
-                            r.get::<_, String>(1)?,
-                            r.get::<_, String>(2)?,
-                            r.get::<_, bool>(3)?,
-                        ))
-                    })
-                    .map_err(backend)?
-                    .map(|row| {
-                        let (proposal, wiki, state, sent) = row.map_err(backend)?;
-                        Ok((
-                            ProposalId::parse(&proposal).ok_or_else(|| refused("a proposal's id is not one"))?,
-                            WikiId::parse(&wiki).ok_or_else(|| refused("a wiki's id is not a wiki id"))?,
-                            crate::ProposalState::parse(&state).ok_or_else(|| refused("a state is not one"))?,
-                            sent,
-                        ))
-                    })
-                    .collect::<Result<_>>()?
-            };
+            let open = open_proposals_of(&tx, id)?;
             for sql in [
                 "DELETE FROM sessions WHERE account_id = ?1",
                 "DELETE FROM account_identities WHERE account_id = ?1",
@@ -1439,56 +1527,49 @@ impl SqliteStore {
                 )?;
             }
             // The open proposals, withdrawn by the operator, and the people who held them told.
-            let mut told = 0usize;
-            let mut withdrawn = Vec::new();
-            for (proposal, wiki, state, sent) in &open {
-                let holders = if *sent {
-                    holders_of(&tx, proposal, wiki, account, accept_from)?
-                } else {
-                    Vec::new()
-                };
-                super::proposal::apply_change(
-                    &tx,
-                    &crate::ProposalChange {
-                        transition: crate::ProposalTransition {
-                            proposal: proposal.clone(),
-                            op: crate::ProposalOp::Withdraw,
-                            from: Some(*state),
-                            to: crate::ProposalState::Withdrawn,
-                            actor: crate::Doer::Operator,
-                            reason: None,
-                            at,
-                        },
-                        text: None,
-                        revision: None,
-                        superseded_by: None,
-                    },
-                )?;
-                for to in holders {
-                    tx.execute(
-                        "INSERT INTO inbox_events (id, seq, account_id, wiki_id, proposal_id, kind, actor, created_at, read_at) \
-                         VALUES (?1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM inbox_events), ?2, ?3, ?4, ?5, NULL, ?6, NULL)",
-                        params![
-                            crate::InboxEventId::new().as_str(),
-                            to,
-                            wiki.as_str(),
-                            proposal.as_str(),
-                            crate::inbox::InboxEventKind::WithdrawnAccountDeleted.as_str(),
-                            at
-                        ],
-                    )
-                    .map_err(backend)?;
-                    told += 1;
-                }
-                withdrawn.push((wiki.clone(), proposal.clone()));
-            }
+            let (withdrawn, kept, told) = withdraw_open(&tx, account, at, accept_from, &open)?;
             tx.commit().map_err(backend)?;
             Ok(crate::AccountDeleteStep::Done(crate::StepOne {
                 tag,
                 roles: held,
                 withdrawn,
+                kept,
                 told,
             }))
+        })
+    }
+
+    /// **The open proposals of a deleted account that step 1 left because an acceptance of each was under way** (RM-O2), withdrawn as step 1
+    /// withdraws them (the operator's step, the holders told) **now that the acceptance of each has ended without a seal**. A proposal whose
+    /// acceptance is still under way, or sealed, is left and named in `kept`. One transaction; the account must be deleted.
+    pub fn withdraw_open_after_deletion(
+        &self,
+        account: &AccountId,
+        at: i64,
+        accept_from: crate::access::Role,
+    ) -> Result<(Vec<(WikiId, ProposalId)>, Vec<(WikiId, ProposalId)>, usize)> {
+        self.with(|conn| {
+            run_pragmas(conn)?;
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(backend)?;
+            ensure_version(&tx)?;
+            let deleted: bool = tx
+                .query_row(
+                    "SELECT 1 FROM account_deletions WHERE account_id = ?1",
+                    params![account.as_str()],
+                    |_| Ok(true),
+                )
+                .optional()
+                .map_err(backend)?
+                .unwrap_or(false);
+            if !deleted {
+                return Err(refused("the account is not deleted"));
+            }
+            let open = open_proposals_of(&tx, account.as_str())?;
+            let done = withdraw_open(&tx, account, at, accept_from, &open)?;
+            tx.commit().map_err(backend)?;
+            Ok(done)
         })
     }
 

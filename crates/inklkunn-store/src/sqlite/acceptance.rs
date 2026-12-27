@@ -184,6 +184,12 @@ impl AcceptanceStore for SqliteStore {
             if !held {
                 return Err(StoreError::StateChanged);
             }
+            // **Nor one whose author's account was deleted** (RM-O2): step 1 leaves such a proposal open only while an acceptance of it is
+            // under way, and a later run withdraws it; a new acceptance would put a change that names the account into a wiki the deletion
+            // may already have recorded done.
+            if super::removal::is_deleted_account(&tx, a.proposer.as_str())? {
+                return Err(StoreError::StateChanged);
+            }
             tx.execute(
                 "INSERT INTO acceptances (id, seq, proposal_id, revision, wiki_id, view, acceptor, \
                  acceptor_role, policy_version, proposer, digest, bytes, created_at, policy_block, hatch) \
