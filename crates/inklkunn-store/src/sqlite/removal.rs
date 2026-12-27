@@ -547,6 +547,36 @@ fn clear_companions(
             touched.insert(((*table).to_owned(), row_key(std::slice::from_ref(&key))));
         }
     }
+    // **The events addressed to the hidden person about the item go** (RM-N12): an event in their own inbox links them to the proposal as
+    // surely as the author column does. For a proposal, every event they were told about it; for a comment, those that were about a
+    // reply or a mention of them (the others are about the proposal, not about what they wrote). Each is recorded.
+    let kinds = if unlink.table == "proposals" {
+        ""
+    } else {
+        " AND kind IN ('replied', 'mentioned')"
+    };
+    let doomed: Vec<String> = {
+        let mut statement = tx
+            .prepare(&format!(
+                "SELECT id FROM inbox_events WHERE account_id = ?1 AND proposal_id = ?2 AND wiki_id = ?3{kinds}"
+            ))
+            .map_err(backend)?;
+        statement
+            .query_map(params![person, proposal, rewrite.wiki.as_str()], |r| {
+                r.get(0)
+            })
+            .map_err(backend)?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(backend)?
+    };
+    for id in doomed {
+        tx.execute("DELETE FROM inbox_events WHERE id = ?1", params![id])
+            .map_err(backend)?;
+        touched.insert((
+            "inbox_events".to_owned(),
+            row_key(std::slice::from_ref(&id)),
+        ));
+    }
     Ok(())
 }
 

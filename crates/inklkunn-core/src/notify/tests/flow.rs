@@ -334,7 +334,6 @@ fn a_decline_whose_actor_was_removed_is_not_read_as_a_decline_by_moderation() {
 /// its author's deletion withdrew) writes no event into the inbox step 1 cleared.
 #[test]
 fn an_account_that_was_deleted_is_told_nothing_after() {
-    use inklkunn_store::InboxStore;
     let w = World::sqlite();
     let p = w.held(&w.author, "Fix a typo in the intro");
     let sqlite = w.sqlite.as_ref().expect("the sqlite world");

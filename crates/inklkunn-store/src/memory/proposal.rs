@@ -796,6 +796,14 @@ impl MemoryStore {
         // A page masks the actor of an inbox event of the proposal by the comment's mark; the event goes with it.
         if let Some((proposal, person)) = cleared {
             self.clear_event_actors(Some(&proposal), &person);
+            self.drop_events_to(
+                &proposal,
+                &person,
+                Some(&[
+                    crate::InboxEventKind::Replied,
+                    crate::InboxEventKind::Mentioned,
+                ]),
+            );
         }
     }
 
@@ -830,6 +838,7 @@ impl MemoryStore {
         };
         if let Some(person) = person {
             self.clear_event_actors(Some(proposal), &person);
+            self.drop_events_to(proposal, &person, None);
         }
     }
 }

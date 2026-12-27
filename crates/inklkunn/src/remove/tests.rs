@@ -1229,6 +1229,21 @@ mod real {
                 read_at: None,
             })
             .unwrap();
+        // **An event told to the hidden author about the item** (RM-N12) links them as the author column does: it goes with the link.
+        w.store
+            .push_event(&inklkunn_store::InboxEvent {
+                id: inklkunn_store::InboxEventId::new(),
+                account: writer.clone(),
+                wiki: record.id.clone(),
+                proposal: Some(proposal.clone()),
+                kind: inklkunn_store::InboxEventKind::Declined,
+                actor: Some(rey.clone()),
+                actor_removed: false,
+                created_at: 11,
+                read_at: None,
+            })
+            .unwrap();
+        assert_eq!(w.store.inbox(&writer, false, 10).unwrap().len(), 1);
         let (code, plan, err) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
         assert_eq!(code, 0, "{plan}{err}");
         assert!(
@@ -1266,6 +1281,14 @@ mod real {
         assert!(
             comments.iter().any(|c| c.author == Author::Removed),
             "the hidden author's own comment reads as removed"
+        );
+        assert!(
+            w.store.inbox(&writer, false, 10).unwrap().is_empty(),
+            "no event in the hidden author's own inbox is about the item"
+        );
+        assert!(
+            plan.contains("`acceptances.proposer`"),
+            "the plan says what it does not reach: {plan}"
         );
         let told = w.store.inbox(&rey, false, 10).unwrap();
         assert_eq!(told.len(), 1);

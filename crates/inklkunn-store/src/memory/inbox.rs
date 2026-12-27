@@ -22,6 +22,20 @@ impl MemoryStore {
 }
 
 impl MemoryStore {
+    /// The events of `person`'s own inbox about `proposal` go (RM-N12): they link them to it. `only` limits them to these kinds.
+    pub(super) fn drop_events_to(
+        &self,
+        proposal: &crate::ProposalId,
+        person: &AccountId,
+        only: Option<&[crate::InboxEventKind]>,
+    ) {
+        self.inbox_lock().events.retain(|e| {
+            !(e.account == *person
+                && e.proposal.as_ref() == Some(proposal)
+                && only.is_none_or(|kinds| kinds.contains(&e.kind)))
+        });
+    }
+
     /// An inbox event about `proposal` (any, for `None`) with `person` as the actor names nobody after a removal that hid them (RM-M1).
     pub(super) fn clear_event_actors(
         &self,
