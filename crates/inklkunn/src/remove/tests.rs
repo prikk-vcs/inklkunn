@@ -22,6 +22,23 @@ fn list_parses_and_anything_else_is_a_usage_error_that_shows_the_usage() {
     }
 }
 
+/// **RM-N3: a scrub that missed a form of the name is found out by the check, and nothing is written**: the check asks the whole text, not
+/// the entries the scrub split. (The scrub is given as a parameter so that one that misses can be tried; the product's does not.)
+#[test]
+fn a_report_that_still_holds_the_name_after_the_scrub_is_refused() {
+    use inklkunn_core::removal::{SecretName, scrub_report};
+    let missing = |text: &str, _: &SecretName| text.to_owned();
+    for name in ["Doe, Jane", &format!("{}!", "x".repeat(129))] {
+        let name = SecretName::parse(name).unwrap();
+        let written = inklkunn_core::import::bundle::shown(name.as_str());
+        let text = format!("people named: 2\n  Ann, {written}\n");
+        let refused = run::scrubbed_report(&text, &name, missing).unwrap_err();
+        assert!(refused.contains("still lists the name"), "{refused}");
+        let done = run::scrubbed_report(&text, &name, scrub_report).unwrap();
+        assert_eq!(done, "people named: 2\n  Ann, (name removed)\n");
+    }
+}
+
 // ---- against a real prikk, a real key store and a real SQLite store ----
 
 mod real {
@@ -1469,7 +1486,10 @@ mod real {
     /// writes it (`O\'Brien`, a soft hyphen as `\u{ad}`), and the run takes that out; where it could not, the run refuses before it writes.
     #[test]
     fn the_imports_report_is_scrubbed_of_a_name_as_the_report_writes_it() {
-        for (n, name) in ["Ann O'Brien", "Zoe\u{ad}Lee"].into_iter().enumerate() {
+        for (n, name) in ["Ann O'Brien", "Zoe\u{ad}Lee", "Doe, Jane"]
+            .into_iter()
+            .enumerate()
+        {
             let Some(w) = world(&format!("rm-imported-report-{n}")) else {
                 return;
             };
@@ -1509,9 +1529,11 @@ mod real {
             let report = w.layout().import_report(&record.id);
             // The report as the import writes it names the person with the name escaped as `{:?}` writes it, inside the quotes' absence.
             let shown = name.escape_debug().to_string();
+            // As the import writes it (`safe::shown`), and as `escape_debug` does (an older reading of it).
+            let written = inklkunn_core::import::bundle::shown(name);
             std::fs::write(
                 &report,
-                format!("people the source named:\n  {shown}, another\n  Bea Other\n"),
+                format!("people the source named:\n  {written}, {shown}, another\n  Bea Other\n"),
             )
             .unwrap();
             let stdin = format!("{name}\n");
@@ -1543,7 +1565,7 @@ mod real {
             assert_eq!(code, 0, "{n}: {out}{err}");
             let after = std::fs::read_to_string(&report).unwrap();
             assert!(
-                !after.contains(&shown) && !after.contains(name),
+                !after.contains(&shown) && !after.contains(&written) && !after.contains(name),
                 "{n}: the name is still in the report: {after}"
             );
             assert!(after.contains("Bea Other"), "{n}: the rest stays: {after}");

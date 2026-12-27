@@ -178,12 +178,78 @@ fn split_line(line: &str) -> (String, Vec<&str>, &str) {
     (indent.to_owned(), list.split(", ").collect(), tail)
 }
 
+/// **Every form the report may write the name in** (RM-N3): as the import's report writes a person (`safe::shown`: a backslash and a
+/// hidden character escaped, cut at its length with a count of what was left out), as the name is, and as Rust's `escape_debug` writes
+/// it. None is empty.
+fn forms(name: &SecretName) -> Vec<String> {
+    let mut out = vec![
+        crate::import::bundle::shown(name.as_str()),
+        name.as_str().to_owned(),
+        name.as_str().escape_debug().to_string(),
+    ];
+    out.retain(|f| !f.is_empty());
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Where `form` stands in `text` **as an entry of the report's list**, by its ends alone and with no splitting of the line: after the
+/// line's start (and its indent) or a `, `, and before a `, `, the ` … and N more` tail or the line's end. A name that holds `, `
+/// (*Doe, Jane*) is found as the entry it is.
+fn bounded(text: &str, form: &str) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text.get(from..).and_then(|rest| rest.find(form)) {
+        let start = from + at;
+        let end = start + form.len();
+        let before = text.get(..start).unwrap_or("");
+        let line = before.rsplit('\n').next().unwrap_or("");
+        let opens = line.trim_matches(' ').is_empty() || before.ends_with(", ");
+        let after = text.get(end..).unwrap_or("");
+        let closes = after.is_empty()
+            || after.starts_with(['\n', '\r'])
+            || after.starts_with(", ")
+            || after.starts_with(" … and ");
+        if opens && closes {
+            found.push((start, end));
+        }
+        from = start + form.len().max(1);
+        while !text.is_char_boundary(from) {
+            from += 1;
+        }
+    }
+    found
+}
+
 /// **The report an import kept beside the repository** (`<id>.import-report.txt`) lists the people the source named, as text. A
 /// removal of an imported author's name takes it out of that list too: the entry that **is** the name (whole; never a part of another
-/// name), **as the report writes it** (RM-M9: escaped, `O\'Brien`, `\u{ad}`) or as it is, and as the measure reads names (so that a
+/// name), **as the report writes it** (RM-N3: its exact written form, escaped and cut, found as an entry by its ends so that a name
+/// with a `, ` in it is found as one; RM-M9: or escaped by `escape_debug`) or as it is, and as the measure reads names (so that a
 /// full-width or composed form of it is the same entry).
 #[must_use]
 pub fn scrub_report(text: &str, name: &SecretName) -> String {
+    let by_entry = scrub_entries(text, name);
+    let mut found: Vec<(usize, usize)> = forms(name)
+        .iter()
+        .flat_map(|form| bounded(&by_entry, form))
+        .collect();
+    found.sort_unstable();
+    let mut out = String::with_capacity(by_entry.len());
+    let mut at = 0;
+    for (start, end) in found {
+        if start < at {
+            continue;
+        }
+        out.push_str(by_entry.get(at..start).unwrap_or(""));
+        out.push_str(NAME_REMOVED_IN_REPORT);
+        at = end;
+    }
+    out.push_str(by_entry.get(at..).unwrap_or(""));
+    out
+}
+
+/// The scrub by the entries of each line (split at `, `).
+fn scrub_entries(text: &str, name: &SecretName) -> String {
     let name = name.as_str();
     let folded = super::measure::fold_name(name);
     let mut out = String::with_capacity(text.len());
@@ -210,18 +276,20 @@ pub fn scrub_report(text: &str, name: &SecretName) -> String {
     out
 }
 
-/// Does the report **still** list the name, after [`scrub_report`] (RM-M9)? A run that finds it so is refused before anything is
-/// done: a name the scrub cannot find is a name it cannot promise to have taken out.
+/// Does the report **still** list the name, after [`scrub_report`] (RM-M9, RM-N3)? **Asked of the whole text, with no splitting**: the
+/// name in any form it may be written in, standing as an entry by its ends; and by the entries too. A run that finds it so is refused
+/// before anything is done: a name the scrub cannot find is a name it cannot promise to have taken out.
 #[must_use]
 pub fn report_lists(text: &str, name: &SecretName) -> bool {
-    let name = name.as_str();
-    let folded = super::measure::fold_name(name);
-    text.split_inclusive('\n').any(|line| {
-        split_line(line)
-            .1
-            .iter()
-            .any(|e| is_the_name(e, name, &folded))
-    })
+    let raw = name.as_str();
+    let folded = super::measure::fold_name(raw);
+    forms(name).iter().any(|f| !bounded(text, f).is_empty())
+        || text.split_inclusive('\n').any(|line| {
+            split_line(line)
+                .1
+                .iter()
+                .any(|e| is_the_name(e, raw, &folded))
+        })
 }
 
 #[cfg(test)]
@@ -288,6 +356,42 @@ mod tests {
             scrub_report("  a\\\\nb, Ann\n", &plain),
             "  (name removed), Ann\n"
         );
+    }
+
+    /// **RM-N3: the report's exact written form** is found, so that a name the entries cannot find still goes: one with `, ` in it, and one
+    /// over the report's length, which it writes cut with a count; and the check that follows asks the whole text, with no splitting.
+    #[test]
+    fn a_name_is_found_in_the_form_the_report_writes_it_even_with_a_comma_in_it_or_cut() {
+        let comma = SecretName::parse("Doe, Jane").unwrap();
+        let said = "people named: 3\n  by kind: 3 person\n  Ann, Doe, Jane, Bob\n";
+        assert!(report_lists(said, &comma), "the check asks the whole text");
+        let scrubbed = scrub_report(said, &comma);
+        assert_eq!(
+            scrubbed,
+            "people named: 3\n  by kind: 3 person\n  Ann, (name removed), Bob\n"
+        );
+        assert!(!report_lists(&scrubbed, &comma));
+        // The entries themselves stay: `Doe` and `Jane` alone are other names, and no part of a name is taken.
+        let alone = SecretName::parse("Doe").unwrap();
+        assert!(!report_lists("  Ann, Doe Smith, Bob\n", &alone));
+
+        let long = SecretName::parse(&format!("{}!", "x".repeat(129))).unwrap();
+        let written = crate::import::bundle::shown(long.as_str());
+        assert!(written.contains("more character(s)"), "{written}");
+        let said = format!("people named: 2\n  Ann, {written}\n");
+        assert!(report_lists(&said, &long));
+        let scrubbed = scrub_report(&said, &long);
+        assert_eq!(scrubbed, "people named: 2\n  Ann, (name removed)\n");
+        assert!(!report_lists(&scrubbed, &long));
+        // …and at the end of the list, before the tail.
+        let said = format!("  Ann, {written} … and 3 more\n");
+        assert_eq!(
+            scrub_report(&said, &long),
+            "  Ann, (name removed) … and 3 more\n"
+        );
+        // A name that is a part of another entry is not found by the check.
+        let ann = SecretName::parse("Ann").unwrap();
+        assert!(!report_lists("people named: 1\n  Hannah, Ann Lee\n", &ann));
     }
 
     #[test]

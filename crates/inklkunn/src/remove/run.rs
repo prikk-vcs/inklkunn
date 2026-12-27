@@ -323,6 +323,21 @@ fn take_lease(world: &World) -> Result<inklkunn_core::WriteLease, String> {
         })
 }
 
+/// The report with `name` taken out by `scrub`, **or the refusal if the whole text still has it** (RM-M9, RM-N3): the check asks the text
+/// itself, with no splitting, so that a scrub that missed a form is found out here and nothing is written. (`scrub` is a parameter so
+/// that a test can give it one that misses.)
+pub(super) fn scrubbed_report(
+    text: &str,
+    name: &inklkunn_core::removal::SecretName,
+    scrub: impl Fn(&str, &inklkunn_core::removal::SecretName) -> String,
+) -> Result<String, String> {
+    let scrubbed = scrub(text, name);
+    if inklkunn_core::removal::report_lists(&scrubbed, name) {
+        return Err("the import's report still lists the name after it was taken out of it; nothing was changed".to_owned());
+    }
+    Ok(scrubbed)
+}
+
 /// Take `name` out of the import's report, owner-only and in one rename; nothing is done where there is no report or it does not hold the
 /// name.
 fn scrub_import_report(
@@ -342,11 +357,7 @@ fn scrub_import_report(
             ));
         }
     };
-    let scrubbed = inklkunn_core::removal::scrub_report(&text, name);
-    // **A name the scrub cannot take out is refused before anything is written** (RM-M9): the run does not promise what it cannot do.
-    if inklkunn_core::removal::report_lists(&scrubbed, name) {
-        return Err("the import's report still lists the name after it was taken out of it; nothing was changed".to_owned());
-    }
+    let scrubbed = scrubbed_report(&text, name, inklkunn_core::removal::scrub_report)?;
     if scrubbed == text {
         return Ok(());
     }
