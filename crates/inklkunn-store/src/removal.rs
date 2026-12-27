@@ -274,7 +274,7 @@ pub struct StepOne {
     /// The open proposals withdrawn.
     pub withdrawn: Vec<(crate::WikiId, ProposalId)>,
     /// The open proposals **left as they are** because an acceptance of each is under way or sealed (RM-O2): withdrawing one would leave
-    /// a change in the history whose proposal reads *withdrawn*. [`SqliteStore::withdraw_open_after_deletion`] withdraws them once the
+    /// a change in the history whose proposal reads *withdrawn*. [`crate::SqliteStore::withdraw_open_after_deletion`] withdraws them once the
     /// acceptance has ended without a seal.
     pub kept: Vec<(crate::WikiId, ProposalId)>,
     /// The inbox events written to the people who held them.
