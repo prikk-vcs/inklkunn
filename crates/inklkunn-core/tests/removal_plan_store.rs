@@ -1626,7 +1626,7 @@ fn accepted_as_b1(r: &Rig) {
         HIDDEN,
         "made the change",
         "A revision.\n",
-        ProposalState::Declined,
+        ProposalState::HeldForReview,
     );
     let acceptance = AcceptanceRecord {
         id: AcceptanceId::new(),
@@ -1665,6 +1665,20 @@ fn accepted_as_b1(r: &Rig) {
                 patch_id: "a1".to_owned(),
             },
             at: 12,
+        })
+        .unwrap();
+    // Accepted: only a proposal held for review begins an acceptance (RM-N7), and the proposal is taken in after the change is sealed.
+    r.store
+        .change_proposal(&ProposalChange {
+            transition: step(
+                HIDDEN,
+                ProposalOp::Accept,
+                Some(ProposalState::HeldForReview),
+                ProposalState::Accepted,
+            ),
+            text: None,
+            revision: None,
+            superseded_by: None,
         })
         .unwrap();
 }

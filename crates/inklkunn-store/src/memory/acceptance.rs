@@ -81,6 +81,11 @@ impl AcceptanceStore for MemoryStore {
         if let Some(e) = standing {
             return Ok(AcceptanceBegin::Existing(Box::new(e)));
         }
+        // **Only a proposal still held for review is accepted** (RM-N7): one that was withdrawn, declined or taken in since the acceptance
+        // was judged (an account's deletion withdraws the proposals it held) begins nothing.
+        if self.proposal_state(&acceptance.proposal) != Some(crate::ProposalState::HeldForReview) {
+            return Err(StoreError::StateChanged);
+        }
         d.acceptances.push(acceptance.clone());
         Ok(AcceptanceBegin::Started)
     }

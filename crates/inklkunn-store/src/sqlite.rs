@@ -1691,6 +1691,45 @@ BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
 CREATE TRIGGER api_tokens_deleted BEFORE INSERT ON api_tokens
 WHEN EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.account_id)
 BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+-- **No path brings it back** (RM-N9): not an insert that replaces its row, not a session, token or identity moved to it or taken from it,
+-- and not a token that was revoked made live again.
+CREATE TRIGGER accounts_deleted_no_replace BEFORE INSERT ON accounts
+WHEN EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+CREATE TRIGGER sessions_deleted_update BEFORE UPDATE ON sessions
+WHEN EXISTS (SELECT 1 FROM account_deletions WHERE account_id IN (NEW.account_id, OLD.account_id))
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+CREATE TRIGGER api_tokens_deleted_update BEFORE UPDATE ON api_tokens
+WHEN (EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.account_id)
+        AND (NEW.revoked_at IS NULL OR NEW.account_id <> OLD.account_id))
+  OR (EXISTS (SELECT 1 FROM account_deletions WHERE account_id = OLD.account_id) AND NEW.account_id <> OLD.account_id)
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+CREATE TRIGGER account_identities_deleted_update BEFORE UPDATE ON account_identities
+WHEN EXISTS (SELECT 1 FROM account_deletions WHERE account_id IN (NEW.account_id, OLD.account_id))
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+-- **A write authorised before step 1 does not land after it** (RM-N7): the store refuses, for an account that was deleted, a proposal, a
+-- revision or a working copy of one, a comment and a watch (the way a role, a session and a token already are).
+CREATE TRIGGER proposals_deleted_insert BEFORE INSERT ON proposals
+WHEN NEW.author IS NOT NULL AND EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.author)
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+CREATE TRIGGER proposal_revisions_deleted_insert BEFORE INSERT ON proposal_revisions
+WHEN EXISTS (SELECT 1 FROM account_deletions d JOIN proposals p ON p.author = d.account_id WHERE p.id = NEW.proposal_id)
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+CREATE TRIGGER proposal_drafts_deleted_insert BEFORE INSERT ON proposal_drafts
+WHEN EXISTS (SELECT 1 FROM account_deletions d JOIN proposals p ON p.author = d.account_id WHERE p.id = NEW.proposal_id)
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+CREATE TRIGGER proposal_drafts_deleted_update BEFORE UPDATE ON proposal_drafts
+WHEN EXISTS (SELECT 1 FROM account_deletions d JOIN proposals p ON p.author = d.account_id WHERE p.id = NEW.proposal_id)
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+CREATE TRIGGER proposal_comments_deleted_insert BEFORE INSERT ON proposal_comments
+WHEN NEW.author IS NOT NULL AND EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.author)
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+CREATE TRIGGER claim_comments_deleted_insert BEFORE INSERT ON claim_comments
+WHEN NEW.author IS NOT NULL AND EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.author)
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+CREATE TRIGGER watches_deleted_insert BEFORE INSERT ON watches
+WHEN EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
 CREATE TABLE account_deletion_wikis (
     account_id TEXT NOT NULL REFERENCES account_deletions(account_id),
     wiki_id    TEXT NOT NULL REFERENCES wikis(id),

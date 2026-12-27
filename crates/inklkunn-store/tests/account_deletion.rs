@@ -242,3 +242,178 @@ fn a_disabled_sole_administrator_is_not_the_last_administrator_who_can_sign_in()
     let step = store.delete_account(&sole, 10, ACCEPT).unwrap();
     assert!(matches!(step, AccountDeleteStep::Done(_)), "{step:?}");
 }
+
+/// **RM-N7: a write that was authorised before step 1 does not land after it.** The store refuses, for an account that was deleted, a proposal,
+/// a comment and a watch (a role, a session and a token already were refused), and an acceptance of a proposal that is no longer held for
+/// review (the deletion withdrew it).
+#[test]
+fn nothing_is_written_for_an_account_that_was_deleted_and_a_withdrawn_proposal_is_not_accepted() {
+    use inklkunn_store::{
+        AcceptanceId, AcceptanceRecord, AcceptanceStore, CommentId, CommentRecord, InboxStore,
+        WatchRecord, WatchTarget,
+    };
+    use support::{content, draft_record, step};
+    let store = SqliteStore::open_in_memory().unwrap();
+    let w = wiki(&store, "notes");
+    let (admin, gone, other) = (
+        signs_in(&store, "admin"),
+        signs_in(&store, "gone"),
+        signs_in(&store, "other"),
+    );
+    grant(&store, &admin, &w.id, Role::Admin);
+    let theirs = open_draft(&store, &w.id, &other, 5);
+    let held = submit(&store, &theirs, 6);
+    let mine = open_draft(&store, &w.id, &gone, 7);
+    let sent = submit(&store, &mine, 8);
+    assert!(matches!(
+        store.delete_account(&gone, 10, ACCEPT).unwrap(),
+        AccountDeleteStep::Done(_)
+    ));
+    // A proposal (a session that read the account before the deletion and writes after it).
+    let record = draft_record(&w.id, &gone, 11);
+    let created = step(
+        &record.id,
+        ProposalOp::Create,
+        None,
+        ProposalState::Draft,
+        &gone,
+        None,
+        11,
+    );
+    assert_eq!(
+        store.create_proposal(&record, &content(1, "text"), &created),
+        Err(StoreError::AccountDeleted)
+    );
+    // A comment, on a proposal that is another person's and held.
+    let comment = CommentRecord {
+        id: CommentId::new(),
+        proposal: held.id.clone(),
+        revision: 1,
+        author: gone.clone().into(),
+        parent: None,
+        body: "Why this word?".to_owned(),
+        anchor: None,
+        created_at: 12,
+    };
+    assert_eq!(
+        store.add_comment(&comment, &[ProposalState::HeldForReview]),
+        Err(StoreError::AccountDeleted)
+    );
+    // A watch.
+    assert_eq!(
+        store.watch(&WatchRecord {
+            account: gone.clone(),
+            wiki: w.id.clone(),
+            target: WatchTarget::Page("pages/Home.md".to_owned()),
+            created_at: 13,
+        }),
+        Err(StoreError::AccountDeleted)
+    );
+    assert!(store.watches_of(&gone).unwrap().is_empty());
+    // An acceptance of the proposal the deletion withdrew begins nothing; one of a proposal still held does.
+    let acceptance = |p: &inklkunn_store::ProposalRecord, proposer: &AccountId| AcceptanceRecord {
+        id: AcceptanceId::new(),
+        proposal: p.id.clone(),
+        revision: 1,
+        wiki: w.id.clone(),
+        view: "heads/main".to_owned(),
+        acceptor: admin.clone(),
+        acceptor_role: Role::Admin,
+        policy_version: "bootstrap-1".to_owned(),
+        policy_block: None,
+        hatch: false,
+        proposer: proposer.clone(),
+        digest: "0".repeat(64),
+        bytes: 1,
+        created_at: 14,
+    };
+    assert_eq!(
+        store.proposal(&sent.id, None).unwrap().unwrap().state,
+        ProposalState::Withdrawn
+    );
+    assert_eq!(
+        store.begin_acceptance(&acceptance(&sent, &gone)),
+        Err(StoreError::StateChanged)
+    );
+    assert_eq!(
+        store.begin_acceptance(&acceptance(&held, &other)),
+        Ok(inklkunn_store::AcceptanceBegin::Started)
+    );
+}
+
+/// **RM-N9: no path brings a deleted account back.** Not an insert that replaces its row, a token that was revoked made live again, nor a
+/// session, token or identity moved to it.
+#[test]
+fn no_statement_brings_a_deleted_account_back_or_moves_something_to_it() {
+    let tmp = support::temp("deleted-fence");
+    let db = tmp.0.join("store.sqlite");
+    let store = SqliteStore::open(&db).unwrap();
+    let (gone, other) = (signs_in(&store, "gone"), signs_in(&store, "other"));
+    store
+        .add_token(&TokenRecord {
+            id: TokenId::new(),
+            hash: "sha256$cc".to_owned(),
+            account: gone.clone(),
+            scope: inklkunn_store::access::Scope::Read,
+            label: "ci".to_owned(),
+            created_at: 1,
+            expires_at: None,
+            revoked_at: None,
+        })
+        .unwrap();
+    store
+        .add_session(&SessionRecord {
+            id_hash: "sha256$dd".to_owned(),
+            account: other.clone(),
+            csrf: "c".to_owned(),
+            created_at: 1,
+            expires_at: 4_000_000_000,
+        })
+        .unwrap();
+    store
+        .link_identity(
+            &other,
+            &ExternalIdentity::new("https://idp.example", "sub-y").unwrap(),
+            2,
+        )
+        .unwrap();
+    assert!(matches!(
+        store.delete_account(&gone, 10, ACCEPT).unwrap(),
+        AccountDeleteStep::Done(_)
+    ));
+    let raw = rusqlite::Connection::open(&db).unwrap();
+    raw.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+    let id = gone.as_str();
+    for (what, sql) in [
+        (
+            "an insert that replaces the row",
+            format!(
+                "INSERT OR REPLACE INTO accounts (id, display_name, created_at, disabled) VALUES ('{id}', 'Back', 1, 0)"
+            ),
+        ),
+        (
+            "a token made live again",
+            format!("UPDATE api_tokens SET revoked_at = NULL WHERE account_id = '{id}'"),
+        ),
+        (
+            "a session moved to it",
+            format!("UPDATE sessions SET account_id = '{id}'"),
+        ),
+        (
+            "an identity moved to it",
+            format!("UPDATE account_identities SET account_id = '{id}'"),
+        ),
+        (
+            "a token moved to another account",
+            format!(
+                "UPDATE api_tokens SET account_id = '{}' WHERE account_id = '{id}'",
+                other.as_str()
+            ),
+        ),
+    ] {
+        let why = raw.execute_batch(&sql).expect_err(what).to_string();
+        assert!(why.contains("the account was deleted"), "{what}: {why}");
+    }
+    let read = store.account(&gone).unwrap().unwrap();
+    assert!(read.disabled && read.local.is_none());
+}

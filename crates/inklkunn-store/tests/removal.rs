@@ -760,7 +760,7 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         claim_reconfirmations: change_id claim by_id
         decision_claims: decision_id claim
         grant_decisions: id seq wiki_id at actor actor_rung target rung_before rung_after appeal_id
-        inbox_events: id seq account_id wiki_id proposal_id kind actor created_at read_at
+        inbox_events: id seq account_id wiki_id proposal_id kind actor actor_removed created_at read_at
         intent_completions: intent_id how at
         intents: id seq acceptance_id wiki_id view created_at
         invitation_uses: invitation_id account_id at

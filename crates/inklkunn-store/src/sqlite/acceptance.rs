@@ -173,6 +173,17 @@ impl AcceptanceStore for SqliteStore {
             if let Some(e) = standing {
                 return Ok(AcceptanceBegin::Existing(Box::new(e)));
             }
+            // **Only a proposal still held for review is accepted** (RM-N7): one that was withdrawn, declined or taken in since the
+            // acceptance was judged (an account's deletion withdraws the proposals it held) begins nothing, in the transaction that
+            // would have begun it.
+            let held = probe(
+                &tx,
+                "SELECT 1 FROM proposals WHERE id = ?1 AND state = 'held-for-review'",
+                &[a.proposal.as_str()],
+            )?;
+            if !held {
+                return Err(StoreError::StateChanged);
+            }
             tx.execute(
                 "INSERT INTO acceptances (id, seq, proposal_id, revision, wiki_id, view, acceptor, \
                  acceptor_role, policy_version, proposer, digest, bytes, created_at, policy_block, hatch) \

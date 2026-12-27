@@ -842,6 +842,13 @@ impl MemoryStore {
 }
 
 impl MemoryStore {
+    /// The state of a proposal (whoever may see it).
+    pub(super) fn proposal_state(&self, id: &ProposalId) -> Option<ProposalState> {
+        self.proposals_lock().find(id).map(|p| p.state)
+    }
+}
+
+impl MemoryStore {
     /// Is there a revision with this number in this proposal?
     pub(super) fn revision_exists(&self, id: &ProposalId, seq: u32) -> bool {
         self.proposals_lock()
