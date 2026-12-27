@@ -5,7 +5,6 @@
 //! which of the two it is**, not the decoded one: a title that begins with `~` is written `%7E…`, so it can
 //! never be taken for a view, and a view is always a literal `~`.
 
-/// Decode `%XX` escapes; the bytes must be UTF-8. A `+` stays a plus (this is a path, not a form).
 /// Is `text` a block id: 64 lower-case hex characters? **What a link built from a request's own text must be** before the text is put in
 /// an address (RM-M13): the end of a diff that did not move is the request's word, and it leads the reader on only as an id.
 pub(crate) fn is_block_id(text: &str) -> bool {
@@ -15,6 +14,7 @@ pub(crate) fn is_block_id(text: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// Decode `%XX` escapes; the bytes must be UTF-8. A `+` stays a plus (this is a path, not a form).
 pub(crate) fn decode(raw: &str) -> Option<String> {
     let bytes = raw.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
