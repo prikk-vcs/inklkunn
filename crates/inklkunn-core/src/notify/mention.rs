@@ -33,7 +33,7 @@ pub fn mentions(text: &str) -> Vec<LoginName> {
         let rest = text.get(at + 1..).unwrap_or("");
         let word: String = rest.chars().take_while(|c| name_char(*c)).collect();
         let name = word.trim_end_matches(['.', '-', '_']);
-        if let Ok(login) = LoginName::parse(name)
+        if let Ok(login) = LoginName::read_back(name)
             && !out.contains(&login)
         {
             out.push(login);

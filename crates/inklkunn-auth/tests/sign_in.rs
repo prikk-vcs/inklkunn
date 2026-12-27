@@ -1009,3 +1009,40 @@ fn no_debug_output_carries_a_secret() {
     }
     assert!(!shown.contains("argon2id"), "no password hash either");
 }
+
+/// **RM-N10: a sign-in name made before sign-in names were kept from an account id's shape still signs in.** The shape is refused for the
+/// names made from now on; a name that is read back from the store is never refused for it, and neither is a person who types it.
+#[test]
+fn a_sign_in_name_written_like_an_id_that_was_made_before_the_rule_still_signs_in() {
+    let w = world();
+    let old = AccountId::new();
+    let alice = w
+        .store
+        .account(&w.alice.id)
+        .unwrap()
+        .unwrap()
+        .local
+        .unwrap();
+    // Alice's credential, under a name that is written like an id.
+    w.store
+        .set_local_credential(
+            &w.alice.id,
+            Some(&LocalCredential {
+                login: LoginName::read_back(old.as_str()).unwrap(),
+                password_hash: alice.password_hash,
+            }),
+        )
+        .unwrap();
+    assert!(
+        LoginName::parse(old.as_str()).is_err(),
+        "no new account can be given it"
+    );
+    let signed = w
+        .auth
+        .sign_in(old.as_str(), ALICE_PASSWORD, &ip("203.0.113.9"), NOW)
+        .expect("the person whose name was made before the rule signs in");
+    assert_eq!(
+        signed.principal,
+        Principal::session(&IdentityAuthority::for_tests(), id(&w.alice))
+    );
+}

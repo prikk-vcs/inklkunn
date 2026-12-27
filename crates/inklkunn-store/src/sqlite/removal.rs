@@ -505,9 +505,15 @@ fn clear_companions(
         if keys.is_empty() {
             continue;
         }
+        // An inbox event's cleared actor is its own state (RM-N4), so that it is never read as an event that names nobody.
+        let also = if *table == "inbox_events" {
+            ", actor_removed = 1"
+        } else {
+            ""
+        };
         tx.execute(
             &format!(
-                "UPDATE {table} SET {column} = NULL WHERE {of} = ?1 AND {column} = ?2 AND {}",
+                "UPDATE {table} SET {column} = NULL{also} WHERE {of} = ?1 AND {column} = ?2 AND {}",
                 scope(table).replace("?1", "?3")
             ),
             params![proposal, person, rewrite.wiki.as_str()],

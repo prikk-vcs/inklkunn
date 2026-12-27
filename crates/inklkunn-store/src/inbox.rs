@@ -125,6 +125,9 @@ pub struct InboxEvent {
     pub kind: InboxEventKind,
     /// Who did it, when a person did.
     pub actor: Option<AccountId>,
+    /// **A removal took out who did it** (RM-N4): the link was cleared, and the event says so in its own state. It is not an event that
+    /// names nobody (a decline by moderation does), and the two are never read as each other. Never set by a write: a removal sets it.
+    pub actor_removed: bool,
     /// Unix seconds.
     pub created_at: i64,
     /// When the recipient read it; the only field that ever changes.

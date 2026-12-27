@@ -89,6 +89,7 @@ pub fn tell(
             proposal: Some(proposal.id.clone()),
             kind,
             actor: by.cloned(),
+            actor_removed: false,
             created_at: at,
             read_at: None,
         })

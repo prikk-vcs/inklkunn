@@ -1428,6 +1428,9 @@ CREATE TABLE proposal_transitions (
     at          INTEGER NOT NULL,
     operator    INTEGER NOT NULL DEFAULT 0 CHECK (operator IN (0, 1) AND (operator = 0 OR actor IS NULL))
 );
+-- **An inbox event whose actor a removal took out** (RM-N4) is its own state: `actor` is `NULL` in it and in an event that names nobody (a
+-- decline by moderation), and `actor_removed` tells them apart.
+ALTER TABLE inbox_events ADD COLUMN actor_removed INTEGER NOT NULL DEFAULT 0 CHECK (actor_removed IN (0, 1));
 INSERT INTO proposal_transitions (seq, proposal_id, op, from_state, to_state, actor, reason, at)
     SELECT seq, proposal_id, op, from_state, to_state, actor, reason, at FROM keep_proposal_transitions;
 CREATE INDEX proposal_transitions_proposal ON proposal_transitions(proposal_id, seq);

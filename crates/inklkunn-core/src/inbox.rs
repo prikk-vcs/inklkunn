@@ -119,6 +119,8 @@ pub enum About {
         /// The display name of the person who did it, when a person did. Untrusted text. Empty when the person's name is
         /// hidden by moderation ([`About::Readable::actor_hidden`]).
         actor: Option<inklkunn_store::AccountName>,
+        /// A removal took out who did it (RM-N4): said with the word for nobody, as the proposal's page says it of a step.
+        actor_removed: bool,
         /// The person's name is hidden by moderation: they wrote a hidden comment, or the proposal whose author is hidden.
         actor_hidden: Option<Box<crate::tombstone::Mark>>,
         /// The event is a decline by moderation (an event of kind *declined* that names nobody): said as such, with no name.
@@ -289,20 +291,22 @@ impl Inbox {
             .filter(|_| actor_hidden.is_none())
             .and_then(|a| self.accounts.account(a).ok().flatten())
             .map(|a| a.display_name);
-        // A decline that names nobody is a decline by moderation (see `Notifier::declined_by_moderation`).
-        let by_moderation =
-            (event.kind == InboxEventKind::Declined && event.actor.is_none()).then(|| {
-                ByModeration {
-                    category: proposal
-                        .as_ref()
-                        .and_then(|p| self.moderation_category(&event.wiki, &p.id, viewer)),
-                }
+        // A decline that names nobody is a decline by moderation (see `Notifier::declined_by_moderation`); **one whose actor a removal took
+        // out is not** (RM-N4): it is a decline by a person, said with the word for nobody.
+        let by_moderation = (event.kind == InboxEventKind::Declined
+            && event.actor.is_none()
+            && !event.actor_removed)
+            .then(|| ByModeration {
+                category: proposal
+                    .as_ref()
+                    .and_then(|p| self.moderation_category(&event.wiki, &p.id, viewer)),
             });
         About::Readable {
             slug: wiki.slug.as_str().to_owned(),
             wiki: wiki.display_name.as_str().to_owned(),
             proposal,
             actor,
+            actor_removed: event.actor_removed,
             actor_hidden,
             by_moderation,
         }

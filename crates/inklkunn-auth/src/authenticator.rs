@@ -506,7 +506,8 @@ impl Authenticator {
     ) -> Result<Account, AuthError> {
         let key = login_key(login_name);
         self.verify_against(&key, password, client, now, || {
-            match LoginName::parse(login_name.trim()) {
+            // **Read back, not parsed** (RM-N10): a name made before sign-in names were kept from an id's shape is a name that signs in.
+            match LoginName::read_back(login_name.trim()) {
                 Ok(name) => self.accounts.account_by_login(&name),
                 Err(_) => Ok(None),
             }

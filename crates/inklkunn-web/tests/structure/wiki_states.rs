@@ -110,6 +110,7 @@ fn events(w: &World) {
             proposal: None,
             kind: InboxEventKind::Mentioned,
             actor: None,
+            actor_removed: false,
             created_at: NOW - 200,
             read_at: None,
         })

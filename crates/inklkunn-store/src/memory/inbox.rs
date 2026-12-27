@@ -33,6 +33,7 @@ impl MemoryStore {
                 && (proposal.is_none() || e.proposal.as_ref() == proposal)
             {
                 e.actor = None;
+                e.actor_removed = true;
             }
         }
     }

@@ -1224,6 +1224,7 @@ mod real {
                 proposal: Some(proposal.clone()),
                 kind: inklkunn_store::InboxEventKind::Declined,
                 actor: Some(writer.clone()),
+                actor_removed: false,
                 created_at: 12,
                 read_at: None,
             })
@@ -1269,6 +1270,8 @@ mod real {
         let told = w.store.inbox(&rey, false, 10).unwrap();
         assert_eq!(told.len(), 1);
         assert_eq!(told.first().and_then(|e| e.actor.clone()), None);
+        // **Its own state** (RM-N4): the event says a removal took out who did it, so it is never read as a decline by moderation.
+        assert!(told.first().is_some_and(|e| e.actor_removed), "{told:?}");
         let removed = w.store.removed_hides(&record.id).unwrap();
         assert!(removed.contains_key(&act), "{removed:?}");
         // **A link that is clear is not cleared again** (RM-M12): the same act planned again says so, and does not count it among the links

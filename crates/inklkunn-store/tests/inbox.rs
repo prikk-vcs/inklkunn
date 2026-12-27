@@ -24,6 +24,7 @@ fn event(
         proposal: p.cloned(),
         kind,
         actor: None,
+        actor_removed: false,
         created_at: at,
         read_at: None,
     }

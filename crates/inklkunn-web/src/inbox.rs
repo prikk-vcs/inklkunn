@@ -72,6 +72,7 @@ fn sentence(t: T, entry: &Entry) -> Rich {
         wiki,
         proposal,
         actor,
+        actor_removed,
         actor_hidden,
         by_moderation,
     } = &entry.about
@@ -91,7 +92,7 @@ fn sentence(t: T, entry: &Entry) -> Rich {
         InboxEventKind::WatchedPageChanged => Key::InboxEventWatched,
     };
     // A person whose authorship is hidden is named nowhere (RFC 006 D-8).
-    let person = if actor_hidden.is_some() {
+    let person = if actor_hidden.is_some() || *actor_removed {
         crate::tombstone::author_word(t)
     } else {
         actor.as_ref().map_or_else(

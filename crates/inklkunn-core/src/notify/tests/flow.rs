@@ -34,6 +34,7 @@ fn the_proposers_inbox_has_the_decline_with_what_it_is_about() {
             proposal,
             actor,
             actor_hidden: _,
+            actor_removed: _,
             by_moderation,
         } = &entry.about
         else {
@@ -291,4 +292,40 @@ fn all_unread_events_can_be_marked_read_at_once() {
             3
         );
     });
+}
+
+/// **RM-N4: a decline whose actor a removal took out is not a decline by moderation.** The two have no actor in the store; the event's own
+/// state tells them apart, and the inbox says of the first that a person declined it (with no name), and of the second that moderation did.
+#[test]
+fn a_decline_whose_actor_was_removed_is_not_read_as_a_decline_by_moderation() {
+    use inklkunn_store::{InboxEvent, InboxEventId, InboxStore};
+    let w = World::memory();
+    let p = w.held(&w.author, "Fix a typo in the intro");
+    let event = |removed: bool| InboxEvent {
+        id: InboxEventId::new(),
+        account: w.author.id.clone(),
+        wiki: w.wiki.id.clone(),
+        proposal: Some(p.id.clone()),
+        kind: Kind::Declined,
+        actor: None,
+        actor_removed: removed,
+        created_at: 50,
+        read_at: None,
+    };
+    for (removed, by_moderation) in [(true, false), (false, true)] {
+        w.store.push_event(&event(removed)).unwrap();
+        let entries = w.inbox.entries(&w.author.principal, false).unwrap();
+        let About::Readable {
+            by_moderation: found,
+            actor,
+            actor_removed,
+            ..
+        } = &entries.first().expect("an entry").about
+        else {
+            panic!("readable");
+        };
+        assert_eq!(found.is_some(), by_moderation, "removed: {removed}");
+        assert_eq!(*actor_removed, removed);
+        assert!(actor.is_none());
+    }
 }

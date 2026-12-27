@@ -189,6 +189,7 @@ impl Notifier {
             proposal: Some(proposal.clone()),
             kind,
             actor: actor.cloned(),
+            actor_removed: false,
             created_at: (self.clock)(),
             read_at: None,
         };

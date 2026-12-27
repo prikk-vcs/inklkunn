@@ -39,6 +39,7 @@ fn row_to_event(row: &Row<'_>) -> rusqlite::Result<InboxEvent> {
         actor: actor
             .map(|s| AccountId::parse(&s).ok_or_else(|| invalid("actor")))
             .transpose()?,
+        actor_removed: row.get::<_, i64>(8)? != 0,
         created_at: row.get(6)?,
         read_at: row.get(7)?,
     })
@@ -190,12 +191,21 @@ impl InboxStore for SqliteStore {
     ) -> Result<Vec<InboxEvent>> {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         self.with(|conn| {
+            // The column is the store's of version 20 (made on demand): a store without it has no event that a removal touched.
+            let removed: bool = conn
+                .query_row(
+                    "SELECT EXISTS (SELECT 1 FROM pragma_table_info('inbox_events') WHERE name = 'actor_removed')",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(backend)?;
             let mut stmt = conn
-                .prepare(
-                    "SELECT id, account_id, wiki_id, proposal_id, kind, actor, created_at, read_at \
+                .prepare(&format!(
+                    "SELECT id, account_id, wiki_id, proposal_id, kind, actor, created_at, read_at, {} \
                      FROM inbox_events WHERE account_id = ?1 AND (?2 = 0 OR read_at IS NULL) \
                      ORDER BY seq DESC LIMIT ?3",
-                )
+                    if removed { "actor_removed" } else { "0" }
+                ))
                 .map_err(backend)?;
             let rows = stmt
                 .query_map(params![account.as_str(), unread_only, limit], row_to_event)
