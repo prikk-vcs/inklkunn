@@ -704,6 +704,48 @@ fn a_wiki_that_cannot_be_rebuilt_after_step_one_is_named_and_the_others_go_on() 
     assert!(out.contains("is deleted"), "{out}");
 }
 
+/// **RM-O1: a wiki that never named the account and is in a format no prikk makes from scratch is recorded done.** Its plan has the format
+/// refusal and never clears; the deletion would otherwise say, for good, that the wiki may still carry the account's name. (The marker is
+/// rewritten to 11 where the plan reads it; the wiki's history is not read through it.)
+#[test]
+fn a_wiki_in_a_format_no_prikk_makes_that_never_named_the_account_is_recorded_done() {
+    use inklkunn_store::WikiStore;
+    let Some(world) = World::new("account-delete-format-11") else {
+        return;
+    };
+    let _ = accepted_and_planned(&world, Running::start(&world));
+    let (code, _, err) = world.cli(&["wiki", "create", "other", "--name", "Other"]);
+    assert_eq!(code, 0, "{err}");
+    let other = world
+        .store
+        .by_slug(&inklkunn_store::Slug::new("other").unwrap())
+        .unwrap();
+    let layout = inklkunn_store::RootLayout::new(world.settings.wikis_root());
+    let marker = layout.repo_dir(&other.id).join(".prikk/FORMAT");
+    assert!(marker.exists(), "{marker:?}");
+    std::fs::write(&marker, "11\n").unwrap();
+    let noor = world.account_of("noor");
+    let (code, plan, err) = world.cli(&["account", "delete", "noor", "--plan"]);
+    assert_eq!(code, 0, "{plan}\n{err}");
+    assert!(
+        plan.contains("no change of its history names the account"),
+        "{plan}"
+    );
+    let (code, out, err) = world.cli(&[
+        "account",
+        "delete",
+        "noor",
+        "--plan-digest",
+        &token_of(&plan),
+    ]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    let marked = world.store.account_deletion(&noor).unwrap().unwrap();
+    assert!(
+        marked.wikis.contains(&other.id),
+        "the wiki that names no one is recorded done: {out}"
+    );
+}
+
 /// **RM-N2: an acceptance in flight across step 1 is not lost.** An acceptance that begins after the plan and before step 1 (its record is
 /// open, its change not sealed) holds the message it means to seal, which names the proposer; it may seal after any read of the wiki. The wiki
 /// is planned again after step 1, under its own lease, and the plan refuses it (it needs recovery): the run names it, **does not record it

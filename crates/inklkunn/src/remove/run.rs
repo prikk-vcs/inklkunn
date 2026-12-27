@@ -475,12 +475,9 @@ pub(super) fn run_with(
     let (key, mac) = match given {
         Some(given) => given,
         None => {
-            // Only a plan with no refusal says *nothing to rebuild*: a wiki that needs recovery may still receive a change that names the account.
-            if selection.acts.is_empty()
-                && made.refusals.is_empty()
-                && made.people.read
-                && made.people.changes() == 0
-            {
+            // **One predicate, before step 1 and after it** (RM-O1): `holds_no_name` says *nothing to rebuild*; a wiki that needs recovery may still
+            // receive a change that names the account, and a wiki in a format no prikk makes (that never named it) has nothing to rebuild.
+            if selection.acts.is_empty() && made.holds_no_name() {
                 done()?;
                 return Ok(RunEnd::NothingNamed);
             }

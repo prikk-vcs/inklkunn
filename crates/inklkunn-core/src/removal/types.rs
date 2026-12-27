@@ -376,6 +376,20 @@ impl PeoplePlan {
 }
 
 impl Plan {
+    /// Does this wiki **hold no name and can none arrive** (RM-O1)? The history was read whole, no change of it names the people the
+    /// selection names, and **no refusal** of the plan says that the wiki may still receive or hold one: a recovery flag (a change may
+    /// still be sealed), an unfinished removal or retirement, a message or a change the plan could not read. **Only the refusals about the
+    /// format are let through**: a repository in a format no prikk makes (11) cannot be rebuilt, and a wiki that never named the person
+    /// has nothing to rebuild. The one predicate the deletion uses before step 1 (*not named*) and after it (*recorded done*).
+    pub fn holds_no_name(&self) -> bool {
+        self.people.read
+            && self.people.changes() == 0
+            && self
+                .refusals
+                .iter()
+                .all(|r| matches!(r, Refusal::FormatNotMade { .. } | Refusal::Format { .. }))
+    }
+
     /// May the run go ahead on this plan? Nothing refuses it, and it removes something.
     pub fn is_runnable(&self) -> bool {
         self.refusals.is_empty() && (!self.acts.is_empty() || self.people.changes() > 0)

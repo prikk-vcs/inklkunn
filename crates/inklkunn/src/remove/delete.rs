@@ -212,7 +212,7 @@ fn read_wikis(
             match World::open(settings, record.id.as_str(), err)
                 .and_then(|world| world.plan(&selection, None))
             {
-                Ok(plan) if plan.people.read && plan.people.changes() == 0 => History::NotNamed,
+                Ok(plan) if plan.holds_no_name() => History::NotNamed,
                 Ok(plan) => History::Planned(Box::new(plan)),
                 Err(why) => History::Unplanned(why),
             }

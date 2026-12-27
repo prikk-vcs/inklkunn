@@ -1818,6 +1818,15 @@ fn people_stand() -> Stand {
 }
 
 fn make_selection(r: &Rig, storage: &dyn Storage, selection: &Selection) -> Plan {
+    make_selection_with(r, storage, selection, |_| {})
+}
+
+fn make_selection_with(
+    r: &Rig,
+    storage: &dyn Storage,
+    selection: &Selection,
+    tweak: impl FnOnce(&mut PlanInputs<'_>),
+) -> Plan {
     let repo = PathBuf::from("/nowhere");
     let sealed: BTreeSet<String> = [B0, B1, B2, B3, B4]
         .iter()
@@ -1838,6 +1847,8 @@ fn make_selection(r: &Rig, storage: &dyn Storage, selection: &Selection) -> Plan
         repository_format: Some(10),
         made_format: None,
     };
+    let mut inputs = inputs;
+    tweak(&mut inputs);
     plan_selection(&inputs, selection).unwrap()
 }
 
@@ -2094,4 +2105,51 @@ fn a_hidden_comment_the_wiki_does_not_have_is_refused_at_the_plan() {
             made.refusals
         );
     }
+}
+
+/// **RM-O1: one predicate says *this wiki holds no name and none can arrive*.** A wiki that never named the account and is in format 11
+/// (no prikk makes it from scratch: its plan has the format refusal and never clears) holds no name, so the deletion records it done; a wiki
+/// that needs recovery, with an unfinished removal or retirement, or with a message the plan cannot read, may still receive a change that
+/// names the account, and does not. A wiki that names the account is never without a name.
+#[test]
+fn a_wiki_that_names_no_one_holds_no_name_whatever_its_format_and_not_while_it_may_still_receive_one()
+ {
+    let r = rig();
+    let stand = people_stand();
+    let nobody = deleted(&AccountId::new().to_string());
+    let plain = make_selection(&r, &stand, &nobody);
+    assert!(
+        plain.refusals.is_empty() && plain.holds_no_name(),
+        "{:?}",
+        plain.refusals
+    );
+    // Format 11, and 7 on a prikk that no longer makes it: the plan refuses the rebuild and the wiki holds no name all the same.
+    for format in [11, 7] {
+        let p = make_selection_with(&r, &stand, &nobody, |i| i.repository_format = Some(format));
+        assert!(
+            p.refusals
+                .iter()
+                .any(|f| matches!(f, Refusal::FormatNotMade { .. })),
+            "{format}: {:?}",
+            p.refusals
+        );
+        assert!(p.holds_no_name(), "{format}: {:?}", p.refusals);
+    }
+    // A wiki that may still receive a change.
+    let flagged = make_selection_with(&r, &stand, &nobody, |i| i.flagged = true);
+    assert!(flagged.refusals.contains(&Refusal::Flagged));
+    assert!(
+        !flagged.holds_no_name(),
+        "a recovery flag: a change may still be sealed"
+    );
+    let retiring = make_selection_with(&r, &stand, &nobody, |i| i.unfinished_retirement = true);
+    assert!(!retiring.holds_no_name(), "an unfinished retirement");
+    // The same wiki once it is cleared holds no name again.
+    let cleared = make_selection_with(&r, &stand, &nobody, |i| i.flagged = false);
+    assert!(cleared.holds_no_name());
+    // A wiki whose history names the account does not, whatever else it is.
+    let named = make_selection_with(&r, &stand, &deleted(KIM), |i| {
+        i.repository_format = Some(11)
+    });
+    assert!(!named.holds_no_name());
 }
