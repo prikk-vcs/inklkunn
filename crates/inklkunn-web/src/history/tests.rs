@@ -5,7 +5,7 @@
 use inklkunn_core::read::{ImportedRevision, Said, SourceName, Who};
 use inklkunn_store::{AccountId, is_former_member_form};
 
-use super::{account_name, former_member, imported_sentence, who_text};
+use super::{account_name, former_member_text, imported_sentence, who_text};
 use crate::catalog::{EN, Key, Lang, T};
 
 fn languages() -> [T; 2] {
@@ -53,9 +53,18 @@ fn a_taken_out_name_of_an_imported_author_is_said_to_be_this_wikis_doing() {
 fn what_a_former_member_is_shown_as_cannot_be_a_display_name() {
     let id = AccountId::parse("019a0000-0000-7000-8000-0000000000a1").expect("id");
     for t in languages() {
-        let shown = former_member(t, &id);
+        let shown = former_member_text(t, "000000a1");
         assert!(shown.ends_with("000000a1"), "{shown}");
-        assert_eq!(who_text(t, &Who::Former { id: id.clone() }), shown);
+        assert_eq!(
+            who_text(
+                t,
+                &Who::Former {
+                    id: id.clone(),
+                    tag: "000000a1".to_owned()
+                }
+            ),
+            shown
+        );
         assert!(is_former_member_form(&shown), "{shown}");
         assert!(is_former_member_form(&shown.to_uppercase()), "{shown}");
         assert!(!t.get(Key::AccountFormNameReserved).contains('{'));
@@ -89,7 +98,7 @@ fn a_name_that_looks_like_the_former_members_label_is_a_name_and_the_former_memb
     let living = AccountId::parse("019a0000-0000-7000-8000-0000000000b2").expect("id");
     let gone = AccountId::parse("019a0000-0000-7000-8000-0000000000a1").expect("id");
     let t = T::new(EN);
-    let label = former_member(t, &gone);
+    let label = former_member_text(t, "000000a1");
     let twin = look_alike(&label);
     assert_ne!(twin, label, "{label}");
     // Not the reserved form (it is not the label: its letters are not the Latin ones), so an account may take the name.
@@ -98,7 +107,10 @@ fn a_name_that_looks_like_the_former_members_label_is_a_name_and_the_former_memb
         id: living,
         name: twin.clone(),
     };
-    let dead = Who::Former { id: gone };
+    let dead = Who::Former {
+        id: gone,
+        tag: "000000a1".to_owned(),
+    };
     assert_eq!(who_text(t, &alive), twin);
     assert_eq!(who_text(t, &dead), label);
     // Who is who is decided by the id: neither takes the other's place, whatever they look like.

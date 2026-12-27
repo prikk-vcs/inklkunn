@@ -113,11 +113,14 @@ pub enum Person {
     Former {
         /// The account's stable id.
         id: AccountId,
+        /// The tag of its deletion's mark (RM-N5): what a surface says, never made again from the id.
+        tag: String,
     },
 }
 
-impl From<&Actor> for Person {
-    fn from(actor: &Actor) -> Self {
+impl Person {
+    /// The person an actor of a message is, a deleted account by the tag `tag` gives for it.
+    pub(crate) fn of(actor: &Actor, tag: &dyn Fn(&AccountId) -> String) -> Self {
         match actor {
             Actor::Account { id, name } => Person::Account {
                 id: id.clone(),
@@ -126,19 +129,20 @@ impl From<&Actor> for Person {
             Actor::Anonymous(p) => Person::Anonymous(p.as_str().to_owned()),
             Actor::System(l) => Person::Service(l.as_str().to_owned()),
             Actor::Removed => Person::Hidden,
-            Actor::Deleted(id) => Person::Former { id: id.clone() },
+            Actor::Deleted(id) => Person::Former {
+                id: id.clone(),
+                tag: tag(id),
+            },
         }
     }
-}
 
-impl Person {
     /// Is `other` the same person? **By account id, never by name** (RM-T0 (f)): two accounts may share a display name.
     #[must_use]
     pub fn is_same_person(&self, other: &Person) -> bool {
         match (self, other) {
             (
-                Person::Account { id, .. } | Person::Former { id },
-                Person::Account { id: other, .. } | Person::Former { id: other },
+                Person::Account { id, .. } | Person::Former { id, .. },
+                Person::Account { id: other, .. } | Person::Former { id: other, .. },
             ) => id == other,
             _ => self == other,
         }
@@ -260,7 +264,7 @@ struct Described {
 /// The longest summary taken from a message that is not the service's.
 const FOREIGN_SUMMARY_CHARS: usize = 120;
 
-fn describe(block: &HistoryBlock) -> Described {
+fn describe(block: &HistoryBlock, tag: &dyn Fn(&AccountId) -> String) -> Described {
     for patch in &block.patch_messages {
         if let Ok(message) = Message::parse(&patch.message) {
             return Described {
@@ -273,8 +277,8 @@ fn describe(block: &HistoryBlock) -> Described {
                     Kind::System => ChangeKind::System,
                 },
                 summary: message.summary().as_str().to_owned(),
-                proposed_by: Some(Person::from(message.proposed_by())),
-                accepted_by: Some(Person::from(message.accepted_by())),
+                proposed_by: Some(Person::of(message.proposed_by(), tag)),
+                accepted_by: Some(Person::of(message.accepted_by(), tag)),
             };
         }
     }
@@ -540,7 +544,7 @@ impl ReadService {
         let flags = self.flags_of(
             ordered
                 .iter()
-                .filter_map(|(_, c)| describe(&c.block).proposal),
+                .filter_map(|(_, c)| describe(&c.block, &|id| self.former_tag(id)).proposal),
             filter.automated != Tri::Any || filter.minor != Tri::Any,
         )?;
 
@@ -548,7 +552,7 @@ impl ReadService {
         let mut pages_missing = false;
         let mut cut = false;
         for (first_seen, c) in ordered {
-            let head = describe(&c.block);
+            let head = describe(&c.block, &|id| self.former_tag(id));
             let rollback = c.block.rollback_block || head.kind == ChangeKind::Rollback;
             let flagged = head
                 .proposal

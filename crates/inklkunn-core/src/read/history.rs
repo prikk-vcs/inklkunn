@@ -100,6 +100,8 @@ pub enum Who {
     Former {
         /// The account's stable id.
         id: AccountId,
+        /// The tag of its deletion's mark (RM-N5): what a surface says, never made again from the id.
+        tag: String,
     },
 }
 
@@ -110,8 +112,8 @@ impl Who {
     pub fn is_same_person(&self, other: &Who) -> bool {
         match (self, other) {
             (
-                Who::Person { id, .. } | Who::Former { id },
-                Who::Person { id: other, .. } | Who::Former { id: other },
+                Who::Person { id, .. } | Who::Former { id, .. },
+                Who::Person { id: other, .. } | Who::Former { id: other, .. },
             ) => id == other,
             _ => self == other,
         }
@@ -706,7 +708,7 @@ fn one_line(text: &str) -> String {
     cut
 }
 
-fn who(actor: &Actor) -> Who {
+fn who(actor: &Actor, tag: &dyn Fn(&AccountId) -> String) -> Who {
     match actor {
         Actor::Account { id, name } => Who::Person {
             id: id.clone(),
@@ -717,14 +719,18 @@ fn who(actor: &Actor) -> Who {
         },
         Actor::System(_) => Who::Service,
         Actor::Removed => Who::Hidden,
-        Actor::Deleted(id) => Who::Former { id: id.clone() },
+        Actor::Deleted(id) => Who::Former {
+            id: id.clone(),
+            tag: tag(id),
+        },
     }
 }
 
 /// Are the two actors of a message the same person? The one answer for pages, lists and exports of *is the acceptance
 /// hidden with the author* (RM-T0 (f)): by account id, never by name.
 pub(crate) fn same_person(a: &Actor, b: &Actor) -> bool {
-    who(a).is_same_person(&who(b))
+    let none = |_: &AccountId| String::new();
+    who(a, &none).is_same_person(&who(b, &none))
 }
 
 /// The reserved path of a rebuilt change that has nothing left to write (RFC 013 D-4).
@@ -745,7 +751,7 @@ pub(super) fn only_no_effect(change: &PrikkChange) -> bool {
         })
 }
 
-fn provenance(message: &Message) -> Provenance {
+fn provenance(message: &Message, tag: &dyn Fn(&AccountId) -> String) -> Provenance {
     Provenance::Recorded {
         kind: match message.kind() {
             MessageKind::Proposal => ChangeKind::Proposal,
@@ -753,8 +759,8 @@ fn provenance(message: &Message) -> Provenance {
             MessageKind::Import => ChangeKind::Import,
             MessageKind::System => ChangeKind::System,
         },
-        proposed_by: who(message.proposed_by()),
-        accepted_by: who(message.accepted_by()),
+        proposed_by: who(message.proposed_by(), tag),
+        accepted_by: who(message.accepted_by(), tag),
         imported: imported_of(message).map(Box::new),
     }
 }
@@ -791,12 +797,15 @@ pub(super) fn imported_of(message: &Message) -> Option<Imported> {
 
 /// The summary, the people and the proposal of a block: from the first of its patch messages that is in CT-03
 /// form, else the first line of the first message with the people *not recorded* and no proposal.
-fn read_messages(messages: &[PatchMessage]) -> (String, Provenance, Option<String>) {
+fn read_messages(
+    messages: &[PatchMessage],
+    tag: &dyn Fn(&AccountId) -> String,
+) -> (String, Provenance, Option<String>) {
     for pm in messages {
         if let Ok(message) = Message::parse(&pm.message) {
             return (
                 message.summary().as_str().to_owned(),
-                provenance(&message),
+                provenance(&message, tag),
                 message.proposal_id().map(|p| p.as_str().to_owned()),
             );
         }
@@ -807,12 +816,12 @@ fn read_messages(messages: &[PatchMessage]) -> (String, Provenance, Option<Strin
 
 /// The changes of a log, newest first, each read once: the raw log (with every message whole) is not kept, only
 /// what the pages show, so a held window is small however long the messages are.
-fn infos_of(blocks: &[HistoryBlock]) -> Vec<ChangeInfo> {
+fn infos_of(blocks: &[HistoryBlock], tag: &dyn Fn(&AccountId) -> String) -> Vec<ChangeInfo> {
     blocks
         .iter()
         .enumerate()
         .map(|(at, block)| {
-            let (summary, provenance, proposal) = read_messages(&block.patch_messages);
+            let (summary, provenance, proposal) = read_messages(&block.patch_messages, tag);
             let first = block.kind == "Root" || block.previous_ref_state_id.is_none();
             ChangeInfo {
                 block_id: block.block_id.clone(),
@@ -1109,7 +1118,7 @@ impl ReadService {
                 .iter()
                 .map(|b| !matches!(b.kind.as_str(), "Root" | "Normal") || b.rollback_block)
                 .collect(),
-            blocks: infos_of(&log.blocks),
+            blocks: infos_of(&log.blocks, &|id| self.former_tag(id)),
         });
         if hold == Hold::Once {
             return Ok(window);

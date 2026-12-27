@@ -4,6 +4,11 @@ use inklkunn_prikk::PatchMessage;
 
 use super::*;
 
+/// What a block says, with no accounts to ask for a deleted one's tag.
+fn describe(block: &HistoryBlock) -> Described {
+    super::describe(block, &|_| String::new())
+}
+
 fn block(messages: &[&str]) -> HistoryBlock {
     HistoryBlock {
         block_id: "b".repeat(64),

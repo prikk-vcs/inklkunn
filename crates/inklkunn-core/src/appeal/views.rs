@@ -143,7 +143,7 @@ impl AppealService {
             AppealState::Upheld(d) | AppealState::Overturned(d, _) => Some(DecisionRow {
                 outcome: outcome_of(record).unwrap_or(Outcome::Upheld),
                 at: d.at,
-                by: self.name_of(&d.by),
+                by: self.name_of(&d.by)?,
                 reason: d.reason.clone(),
                 rung: d.rung,
                 policy_block: d.policy_block.clone(),
@@ -155,8 +155,12 @@ impl AppealService {
             action: record.action.clone(),
             proposal,
             appellant: record.appellant.clone(),
-            appellant_name: self.name_of(&record.appellant),
-            action_by: record.action_actor.as_ref().map(|a| self.name_of(a)),
+            appellant_name: self.name_of(&record.appellant)?,
+            action_by: record
+                .action_actor
+                .as_ref()
+                .map(|a| self.name_of(a))
+                .transpose()?,
             text: record.text.clone(),
             decision,
         })

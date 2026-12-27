@@ -288,10 +288,17 @@ impl AppealService {
     }
 
     /// The name a person is shown by.
-    pub(super) fn name_of(&self, account: &AccountId) -> inklkunn_store::AccountName {
+    ///
+    /// The account's own; an account the store does not have by its id (what is known of it); **and an account that could not be read
+    /// is a refusal that says so** (RM-N nit), never an id shown as a name.
+    pub(super) fn name_of(
+        &self,
+        account: &AccountId,
+    ) -> Result<inklkunn_store::AccountName, AppealError> {
         match self.accounts.account(account) {
-            Ok(Some(found)) => found.display_name,
-            _ => inklkunn_store::AccountName::by_id(account),
+            Ok(Some(found)) => Ok(found.display_name),
+            Ok(None) => Ok(inklkunn_store::AccountName::by_id(account)),
+            Err(e) => Err(unavailable(e)),
         }
     }
 

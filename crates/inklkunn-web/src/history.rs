@@ -271,16 +271,11 @@ fn who_text(t: T, who: &Who) -> String {
         Who::Anonymous { token } => t.msg(Key::PeopleAnonymous).with("token", token).text(),
         Who::Service => t.get(Key::PeopleService),
         Who::Hidden => crate::tombstone::author_word(t),
-        Who::Former { id } => former_member(t, id),
+        Who::Former { tag, .. } => former_member_text(t, tag),
     }
 }
 
-/// A deleted account, as a status in the reader's language (RFC 013 Q-5): never a name, never a link.
-pub(crate) fn former_member(t: T, id: &inklkunn_store::AccountId) -> String {
-    former_member_text(t, inklkunn_store::former_member_tag(id))
-}
-
-/// [`former_member`], for the tag of a mark already read.
+/// A deleted account, as a status in the reader's language (RFC 13 Q-5): never a name, never a link. The tag is the mark's (RM-N5).
 pub(crate) fn former_member_text(t: T, tag: &str) -> String {
     t.msg(Key::PeopleFormerMember).with("id", tag).text()
 }

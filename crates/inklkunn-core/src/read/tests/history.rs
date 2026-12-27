@@ -948,7 +948,13 @@ fn what_a_removal_took_out_of_a_message_is_hidden_and_a_deleted_account_is_a_for
     );
     let (summary, proposed, _) = provenance_of(&w, 3);
     assert_eq!(summary, "A change");
-    assert_eq!(proposed, Who::Former { id: gone });
+    assert_eq!(
+        proposed,
+        Who::Former {
+            tag: inklkunn_store::former_member_tag(&gone).to_owned(),
+            id: gone
+        }
+    );
 }
 
 /// When the history was rebuilt, as a store would say it.
@@ -1075,4 +1081,55 @@ fn the_list_of_changes_marks_the_ones_a_removal_left_with_nothing_to_do() {
         .collect();
     assert_eq!(marked, vec![2]);
     assert_eq!(list.rows.len(), 3);
+}
+
+/// **RM-N5: a deleted account is told by the tag of its mark**, not by one made again from its id. Two deleted accounts whose ids end alike
+/// are two labels: the second one's deletion lengthened its tag, and the history says that one.
+#[test]
+fn two_deleted_accounts_whose_ids_end_alike_are_two_labels_in_the_history() {
+    use inklkunn_store::{
+        Account, AccountDeleteStep, AccountId, AccountName, AccountStore, DisplayName, SqliteStore,
+    };
+    let store = SqliteStore::open_in_memory().expect("store");
+    let ids = [
+        AccountId::parse("019a0000-0000-7000-8000-0000000000a1").expect("id"),
+        AccountId::parse("019a0001-0000-7000-8000-0000000000a1").expect("id"),
+    ];
+    for (n, id) in ids.iter().enumerate() {
+        store
+            .add_account(&Account {
+                id: id.clone(),
+                display_name: DisplayName::new(&format!("Person {n}"))
+                    .expect("name")
+                    .into(),
+                local: None,
+                created_at: 1,
+                disabled: false,
+            })
+            .expect("account");
+    }
+    for id in &ids {
+        let step = store
+            .delete_account(id, 5, inklkunn_store::access::Role::Maintainer)
+            .expect("deleted");
+        assert!(matches!(step, AccountDeleteStep::Done(_)), "{step:?}");
+    }
+    let tags: Vec<String> = ids
+        .iter()
+        .map(|id| crate::read::tag_from(Some(&store), id))
+        .collect();
+    assert_ne!(tags.first(), tags.get(1), "{tags:?}");
+    for (id, tag) in ids.iter().zip(&tags) {
+        let Some(found) = store.account(id).expect("read") else {
+            panic!("the account");
+        };
+        assert_eq!(
+            found.display_name,
+            AccountName::FormerMember { tag: tag.clone() }
+        );
+        assert!(id.as_str().ends_with(tag.as_str()), "{tag}");
+    }
+    // A service that was given no accounts says the tag an id has by default: the same label for both, and the reason it is given them.
+    assert_eq!(crate::read::tag_from(None, &ids[0]), "000000a1");
+    assert_eq!(crate::read::tag_from(None, &ids[1]), "000000a1");
 }

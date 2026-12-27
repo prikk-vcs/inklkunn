@@ -394,6 +394,23 @@ pub enum PageOutcome {
 
 /// What becomes of an author's raw HTML under a profile whose raw-HTML subset is `subset`: escaped to text while
 /// it is empty, handed to the sanitizer (whose allowlist is then that subset) when it is not.
+/// The tag of a deleted account: the mark's (RM-N5), or, where the account is not read as deleted (no accounts given, not found, not
+/// deleted, unreadable), the tag an id has by default: a status that names no one, never an id shown as a name.
+pub(crate) fn tag_from(
+    accounts: Option<&dyn inklkunn_store::AccountStore>,
+    id: &inklkunn_store::AccountId,
+) -> String {
+    match accounts.and_then(|a| a.account(id).ok().flatten()) {
+        Some(account) => match account.display_name {
+            inklkunn_store::AccountName::FormerMember { tag } => tag,
+            inklkunn_store::AccountName::Named(_) => {
+                inklkunn_store::former_member_tag(id).to_owned()
+            }
+        },
+        None => inklkunn_store::former_member_tag(id).to_owned(),
+    }
+}
+
 fn author_html_for(subset: &[&str]) -> AuthorHtml {
     if subset.is_empty() {
         AuthorHtml::Escape
@@ -471,6 +488,8 @@ pub struct ReadService {
     /// What a permanent removal recorded, asked for when the history was rebuilt (RFC 013); `None` until
     /// [`ReadService::with_removals`] gives it.
     removals: Option<Arc<dyn RemovalStore>>,
+    /// The accounts, read for the tag of a deleted one (RM-N5): the tag is the mark's, never made again from an id.
+    accounts: Option<Arc<dyn inklkunn_store::AccountStore>>,
     /// Whether a wiki's reads are paused (a permanent removal's marker stands): **nothing held in memory for a paused wiki is served**
     /// (RFC 013 D-11; RM-H11). `None` until [`ReadService::with_pause`] gives it.
     paused: Option<Paused>,
@@ -558,6 +577,7 @@ impl ReadService {
             titles_filter_runs: AtomicU64::new(0),
             governance: None,
             removals: None,
+            accounts: None,
             paused: None,
             tombstones: None,
             limits: crate::governance::PlatformLimits::default(),
@@ -674,6 +694,20 @@ impl ReadService {
     pub fn with_removals(mut self, removals: Arc<dyn RemovalStore>) -> Self {
         self.removals = Some(removals);
         self
+    }
+
+    /// Read the accounts for the tag of a deleted one (RM-N5, RFC 013 D-9): **the tag a surface shows is the one the account's deletion
+    /// recorded**, lengthened where another deleted account's id ends as this one's does. A service given none says the tag an id has by
+    /// default, which is the same except where two deleted accounts' ids end alike.
+    #[must_use]
+    pub fn with_accounts(mut self, accounts: Arc<dyn inklkunn_store::AccountStore>) -> Self {
+        self.accounts = Some(accounts);
+        self
+    }
+
+    /// The tag of a deleted account, from its mark.
+    pub(crate) fn former_tag(&self, id: &inklkunn_store::AccountId) -> String {
+        tag_from(self.accounts.as_deref(), id)
     }
 
     /// Ask `paused` whether a wiki's reads are paused (a permanent removal's marker stands). **While it says so, nothing this service

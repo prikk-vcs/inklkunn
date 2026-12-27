@@ -644,7 +644,7 @@ fn a_change_accepted_after_the_plan_was_made_does_not_stop_the_run() {
 /// the wiki can be rebuilt. (The first wiki's repository is out of its place while the run reaches it.)
 #[test]
 fn a_wiki_that_cannot_be_rebuilt_after_step_one_is_named_and_the_others_go_on() {
-    use inklkunn_store::{AccountStore, WikiStore};
+    use inklkunn_store::WikiStore;
     let Some(world) = World::new("account-delete-blocked") else {
         return;
     };

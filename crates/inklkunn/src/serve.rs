@@ -219,6 +219,7 @@ fn prepare_probing(
         )
         .with_tombstones(tombstones.clone())
         .with_removals(store.clone())
+        .with_accounts(store.clone())
         // A wiki whose removal's marker stands is read from nothing, **memory included**: a held tip or index is not served (RM-H11).
         .with_pause({
             let layout = layout.clone();

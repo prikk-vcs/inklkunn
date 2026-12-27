@@ -298,7 +298,7 @@ fn all_unread_events_can_be_marked_read_at_once() {
 /// state tells them apart, and the inbox says of the first that a person declined it (with no name), and of the second that moderation did.
 #[test]
 fn a_decline_whose_actor_was_removed_is_not_read_as_a_decline_by_moderation() {
-    use inklkunn_store::{InboxEvent, InboxEventId, InboxStore};
+    use inklkunn_store::{InboxEvent, InboxEventId};
     let w = World::memory();
     let p = w.held(&w.author, "Fix a typo in the intro");
     let event = |removed: bool| InboxEvent {

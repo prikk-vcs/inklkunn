@@ -235,14 +235,18 @@ fn a_look_alike_of_the_former_members_label_is_an_account_with_a_name_and_the_fo
     use inklkunn_store::AccountId;
     let living = AccountId::parse("019a0000-0000-7000-8000-0000000000b2").expect("id");
     let gone = AccountId::parse("019a0000-0000-7000-8000-0000000000a1").expect("id");
-    let label = crate::history::former_member(crate::catalog::T::new(crate::catalog::EN), &gone);
+    let label =
+        crate::history::former_member_text(crate::catalog::T::new(crate::catalog::EN), "000000a1");
     let twin = look_alike(&label);
     let alive = who(&Who::Person {
         id: living.clone(),
         name: twin.clone(),
     });
     assert_eq!(alive, serde_json::json!({"kind": "account", "name": twin}));
-    let dead = who(&Who::Former { id: gone.clone() });
+    let dead = who(&Who::Former {
+        id: gone.clone(),
+        tag: "000000a1".to_owned(),
+    });
     assert_eq!(dead.get("kind"), Some(&serde_json::json!("former-member")));
     assert_eq!(dead.get("name"), Some(&serde_json::Value::Null));
     assert!(!dead.to_string().contains(&label), "{dead}");
@@ -252,7 +256,10 @@ fn a_look_alike_of_the_former_members_label_is_an_account_with_a_name_and_the_fo
         name: twin.clone(),
     });
     assert_eq!(alive.get("name"), Some(&serde_json::json!(twin)));
-    let dead = person(&Person::Former { id: gone });
+    let dead = person(&Person::Former {
+        id: gone,
+        tag: "000000a1".to_owned(),
+    });
     assert_eq!(dead.get("kind"), Some(&serde_json::json!("former-member")));
     assert_eq!(dead.get("name"), Some(&serde_json::Value::Null));
 }

@@ -1356,7 +1356,11 @@ impl ModerationService {
                     revealed.text = Some(found.body);
                 }
                 if event.parts.author {
-                    revealed.author = found.author.account().map(|a| self.name_of(a).into());
+                    revealed.author = found
+                        .author
+                        .account()
+                        .map(|a| self.name_of(a).map(Into::into))
+                        .transpose()?;
                 }
             }
             Item::ClaimComment { claim, comment } => {
@@ -1376,8 +1380,12 @@ impl ModerationService {
                             revealed.text = Some(row.comment.body.clone());
                         }
                         if event.parts.author {
-                            revealed.author =
-                                row.comment.author.account().map(|a| self.name_of(a).into());
+                            revealed.author = row
+                                .comment
+                                .author
+                                .account()
+                                .map(|a| self.name_of(a).map(Into::into))
+                                .transpose()?;
                         }
                         break 'pages;
                     }
@@ -1393,7 +1401,11 @@ impl ModerationService {
                     revealed.text = Some(record.summary.clone());
                 }
                 if event.parts.author {
-                    revealed.author = record.author.account().map(|a| self.name_of(a).into());
+                    revealed.author = record
+                        .author
+                        .account()
+                        .map(|a| self.name_of(a).map(Into::into))
+                        .transpose()?;
                 }
                 if event.parts.content {
                     revealed.files = self
@@ -1436,11 +1448,9 @@ impl ModerationService {
                             ..
                         } => RevealedAuthor::Text(token.clone()),
                         crate::read::Provenance::Recorded {
-                            proposed_by: crate::read::Who::Former { id },
+                            proposed_by: crate::read::Who::Former { tag, .. },
                             ..
-                        } => RevealedAuthor::FormerMember {
-                            tag: inklkunn_store::former_member_tag(id).to_owned(),
-                        },
+                        } => RevealedAuthor::FormerMember { tag: tag.clone() },
                         _ => RevealedAuthor::Text(String::new()),
                     });
                 }
@@ -1456,10 +1466,13 @@ impl ModerationService {
         Ok(revealed)
     }
 
-    fn name_of(&self, account: &AccountId) -> inklkunn_store::AccountName {
+    /// The name a person is shown by: the account's own; an account the store does not have by its id (what is known of it); **and an
+    /// account that could not be read is a refusal that says so** (RM-N nit), never an id shown as a name.
+    fn name_of(&self, account: &AccountId) -> Result<inklkunn_store::AccountName, ModerationError> {
         match self.accounts.account(account) {
-            Ok(Some(found)) => found.display_name,
-            _ => inklkunn_store::AccountName::by_id(account),
+            Ok(Some(found)) => Ok(found.display_name),
+            Ok(None) => Ok(inklkunn_store::AccountName::by_id(account)),
+            Err(e) => Err(unavailable(e)),
         }
     }
 
