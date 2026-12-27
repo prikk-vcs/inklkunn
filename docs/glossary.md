@@ -1909,6 +1909,8 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `mine.intro` | the first paragraph of that page | "These are the appeals you made in this wiki, and what you can contest now. Only you and the people who decide appeals can read what you wrote." | "この Wiki でのあなたの申し立てと、いま申し立てができる決定です。書いた内容を読めるのは、あなたと、申し立てを決定する人だけです。" |
 | `mine.contest_heading` | the heading of the list of what a person can contest | "What you can contest" | "申し立てができる決定" |
 | `mine.contest_none` | under that heading when there is nothing | "Nothing that affects you can be contested now." | "いま申し立てができる決定はありません。" |
+| `mine.removed_heading` | the heading of the list of a person's hidings whose content a permanent removal removed | "Removed for good" | "完全に削除されたもの" |
+| `mine.removed` | one such hiding, said as removed; `{part}` is what was hidden, `{category}` the reason's category, `{date}` when it was hidden, `{removed}` when it was removed | "Something you wrote was hidden by moderation: {part}. Reason: {category}. Date: {date}. What it hid was later removed from this server for good, on {removed}. There is nothing to contest." | "あなたが書いたものがモデレーションにより非表示になりました: {part}。理由: {category}。日時: {date}。非表示にしていたものは、その後 {removed} にこのサーバーから完全に削除されました。申し立てできる内容はありません。" |
 | `mine.appeals_heading` | the heading of the list of a person's appeals | "Your appeals" | "あなたの申し立て" |
 | `mine.appeals_none` | under that heading when there is none | "You have not made an appeal in this wiki." | "この Wiki で申し立てをしたことはありません。" |
 | `mine.filed_on` | in a row of a person's appeals; `{kind}` is what it is against | "Appeal against {kind}, filed on {date}." | "申し立ての対象: {kind}。申し立てた日時: {date}。" |

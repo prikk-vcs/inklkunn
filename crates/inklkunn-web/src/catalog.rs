@@ -2134,6 +2134,8 @@ keys! {
     MineIntro => "mine.intro",
     MineContestHeading => "mine.contest_heading",
     MineContestNone => "mine.contest_none",
+    MineRemovedHeading => "mine.removed_heading",
+    MineRemoved => "mine.removed",
     MineAppealsHeading => "mine.appeals_heading",
     MineAppealsNone => "mine.appeals_none",
     MineFiledOn => "mine.filed_on",

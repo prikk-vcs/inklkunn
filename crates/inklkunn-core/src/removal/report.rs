@@ -19,6 +19,7 @@ pub const NOT_REACHED: &[&str] = &[
     "The store file's free pages, until `inklkunn compact` has run (with `serve` stopped).",
     "What this plan lists: shared lines, near copies and the strings found, each by place. An edited copy that shares neither a whole line nor eight words in a row (twenty letters in a row, in a script written without spaces) is not found.",
     "The author of a hidden proposal that is still open: the store keeps the link to the account (an id), because it is whose proposal this is; the text is redacted. Close the proposal and plan again to clear it.",
+    "The moderation record keeps the account id of the person a hiding was about (`tombstones.affected`) and of the person who appealed (`appeals.appellant`). They are the record of a decision about that person, and how they see, on their own page, what was done to their writing: a hiding whose content was removed is shown there as removed, and nothing in them is a name.",
     "An imported change's source: `Imported-From`, `Imported-Rev` and `Imported-At` stay, and the source names its author.",
     "A name written in free text by someone else, and the same person under an imported history: inklkunn cannot tell them apart.",
     "Old block ids stay in `Rebuilt-From:` and the id map. They commit to the old history but say nothing without it.",

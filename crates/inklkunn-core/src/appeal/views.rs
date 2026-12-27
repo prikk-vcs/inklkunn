@@ -112,9 +112,25 @@ pub struct Contestable {
     pub filed: Option<AppealId>,
 }
 
+/// **A hiding of what the person wrote that a permanent removal removed** (RFC 013 D-8; RM-O5): it is the moderation record of what was done to
+/// their writing, so it stays in their list, **as removed**, and there is nothing to contest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovedHiding {
+    /// Which parts were hidden.
+    pub parts: HiddenParts,
+    /// Why, in the closed set.
+    pub category: Option<ReasonCategory>,
+    /// When it was hidden.
+    pub at: i64,
+    /// When the removal removed what it hid.
+    pub removed_at: i64,
+}
+
 /// A person's own appeals and what they may contest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MineView {
+    /// The hidings of what they wrote that a removal removed: said as removed, nothing to contest.
+    pub removed: Vec<RemovedHiding>,
     /// Their appeals, newest first.
     pub appeals: Vec<AppealRow>,
     /// What they may contest now.
@@ -230,6 +246,7 @@ impl AppealService {
             .map(|r| self.row_of(wiki, r))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(MineView {
+            removed: self.removed_hidings(wiki, &acting.account)?,
             appeals,
             contestable: self.contestable(
                 wiki,
@@ -237,6 +254,37 @@ impl AppealService {
                 acting.holding.restriction.as_ref(),
             )?,
         })
+    }
+
+    /// The hidings of what `person` wrote that a permanent removal removed, among the wiki's latest moderation records (RM-O5).
+    fn removed_hidings(
+        &self,
+        wiki: &WikiRecord,
+        person: &AccountId,
+    ) -> Result<Vec<RemovedHiding>, AppealError> {
+        let mut out = Vec::new();
+        for event in self
+            .governance
+            .tombstone_log(&wiki.id, None, LOG_SCAN)
+            .map_err(unavailable)?
+        {
+            if event.act != TombstoneAct::Hide || event.affected.as_ref() != Some(person) {
+                continue;
+            }
+            if let Some(removed_at) = self
+                .tombstones
+                .removed_at(&wiki.id, &event.act_id)
+                .map_err(unavailable)?
+            {
+                out.push(RemovedHiding {
+                    parts: event.parts,
+                    category: event.category,
+                    at: event.at,
+                    removed_at,
+                });
+            }
+        }
+        Ok(out)
     }
 
     /// The open appeal of `person` against the action, if they have one.

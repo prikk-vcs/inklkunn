@@ -4430,6 +4430,11 @@ pub const CATALOG: &[Entry] = &[
         "mine.contest_none",
         "Nothing that affects you can be contested now.",
     ),
+    msg("mine.removed_heading", "Removed for good"),
+    msg(
+        "mine.removed",
+        "Something you wrote was hidden by moderation: {part}. Reason: {category}. Date: {date}. What it hid was later removed from this server for good, on {removed}. There is nothing to contest.",
+    ),
     msg("mine.appeals_heading", "Your appeals"),
     msg(
         "mine.appeals_none",

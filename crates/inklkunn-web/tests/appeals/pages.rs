@@ -265,3 +265,62 @@ async fn a_stranger_to_a_closed_wiki_is_answered_as_if_the_wiki_were_not_there()
     .await;
     assert_eq!(a.status, StatusCode::NOT_FOUND);
 }
+
+/// **RM-O5: a hiding that a removal removed is on the person's own page, as removed**, with nothing to contest, in both languages.
+#[tokio::test]
+async fn a_hiding_a_removal_removed_is_on_the_persons_page_as_removed_and_has_no_contest_link() {
+    use inklkunn_store::governance::Actor;
+    use inklkunn_store::{
+        HiddenItem, HiddenItemKind, HiddenParts, ReasonCategory, TombstoneAct, TombstoneActId,
+        TombstoneEvent, TombstoneEventId,
+    };
+    let e = env();
+    let act = TombstoneActId::new();
+    e.w.store
+        .record_tombstone_event(&TombstoneEvent {
+            id: TombstoneEventId::new(),
+            wiki: e.w.wiki.id.clone(),
+            at: 1_700_000_000,
+            act: TombstoneAct::Hide,
+            act_id: act.clone(),
+            item: HiddenItem {
+                kind: HiddenItemKind::ProposalComment,
+                id: inklkunn_store::CommentId::new().to_string(),
+                reference: None,
+            },
+            parts: HiddenParts {
+                content: true,
+                summary: false,
+                author: false,
+            },
+            category: Some(ReasonCategory::Harassment),
+            note: None,
+            affected: Some(e.contributor.clone()),
+            by: Actor {
+                account: e.maintainer.clone(),
+                rung: Role::Maintainer,
+            },
+            policy_block: None,
+            of_event: None,
+            appeal: None,
+            declined_transition: None,
+        })
+        .unwrap();
+    let before = main_of(&as_(&e, &e.contributor, "/handbook/-/appeals/mine").await);
+    assert!(!before.contains("Removed for good"), "{before}");
+    e.w.store
+        .record_removed_hide(&e.w.wiki.id, &act, 1_900_000_000);
+    let mine = main_of(&as_(&e, &e.contributor, "/handbook/-/appeals/mine").await);
+    assert!(mine.contains("Removed for good"), "{mine}");
+    assert!(
+        mine.contains("removed from this server for good")
+            && mine.contains("There is nothing to contest."),
+        "{mine}"
+    );
+    assert!(!mine.contains("/appeals/new?"), "no contest link: {mine}");
+    let ja = main_of(&as_ja(&e, &e.contributor, "/handbook/-/appeals/mine").await);
+    assert!(ja.contains("完全に削除されたもの"), "{ja}");
+    // Another person's page does not have it.
+    let other = main_of(&as_(&e, &e.bystander, "/handbook/-/appeals/mine").await);
+    assert!(!other.contains("Removed for good"), "{other}");
+}

@@ -250,3 +250,30 @@ fn the_log_mark_of_a_hide_says_that_it_was_appealed_and_how_it_ended_and_nothing
         );
     }
 }
+
+/// **RM-O5: a hide a removal removed stays in the person's list, as removed.** It is the moderation record of what was done to their writing
+/// (the RFC keeps the act and its events); the person sees it under their own page, with when it was removed, and there is nothing to
+/// contest. Another person's list does not have it, and a hide that stands is still the contestable one.
+#[test]
+fn a_hiding_that_a_removal_removed_is_listed_as_removed_and_is_not_contestable() {
+    for kind in KINDS {
+        let w = World::new(kind);
+        let admin = w.person("Dee", Some(Role::Admin));
+        let author = w.person("Aki", Some(Role::Contributor));
+        let bystander = w.person("Bo", Some(Role::Contributor));
+        let (standing, _) = w.hide(&admin, &author);
+        let (removed, _) = w.hide(&admin, &author);
+        w.remove_hide(&removed, now() + 5);
+        let mine = w.appeals.mine(&author.principal, &w.wiki).unwrap();
+        assert_eq!(mine.removed.len(), 1, "{:?}", mine.removed);
+        assert_eq!(mine.removed.first().map(|r| r.removed_at), Some(now() + 5));
+        assert!(
+            mine.contestable.iter().all(|c| c.contest != removed),
+            "nothing to contest: {:?}",
+            mine.contestable
+        );
+        assert!(mine.contestable.iter().any(|c| c.contest == standing));
+        let other = w.appeals.mine(&bystander.principal, &w.wiki).unwrap();
+        assert!(other.removed.is_empty(), "not another person's");
+    }
+}

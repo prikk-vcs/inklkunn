@@ -65,7 +65,9 @@ pub use service::{
     AppealError, AppealFiled, AppealService, DeciderRefusal, OverturnMade, OverturnRefusal,
 };
 pub use text::{MAX_TEXT_BYTES, TextFault, clean_text};
-pub use views::{AppealsView, ContestWhat, Contestable, MineView, QUEUE_BOUND, Queued};
+pub use views::{
+    AppealsView, ContestWhat, Contestable, MineView, QUEUE_BOUND, Queued, RemovedHiding,
+};
 
 pub use inklkunn_store::{AppealId, AppealedAction, AppealedKind};
 

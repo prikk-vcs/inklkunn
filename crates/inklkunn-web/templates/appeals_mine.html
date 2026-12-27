@@ -18,7 +18,13 @@
 {% endif %}</li>
 {% endfor %}</ul>
 {% endif %}</section>
-<section aria-labelledby="my-appeals">
+{% if !removed.is_empty() %}<section aria-labelledby="removed">
+<h2 id="removed">{{ removed_heading }}</h2>
+<ul class="appeals">
+{% for line in removed %}<li><p>{{ line }}</p></li>
+{% endfor %}</ul>
+</section>
+{% endif %}<section aria-labelledby="my-appeals">
 <h2 id="my-appeals">{{ appeals_heading }}</h2>
 {% if appeals.is_empty() %}<p>{{ appeals_none }}</p>
 {% else %}<ol class="appeals">

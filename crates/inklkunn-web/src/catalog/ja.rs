@@ -4471,6 +4471,11 @@ pub const CATALOG: &[Entry] = &[
         "mine.contest_none",
         "いま申し立てができる決定はありません。",
     ),
+    msg("mine.removed_heading", "完全に削除されたもの"),
+    msg(
+        "mine.removed",
+        "あなたが書いたものがモデレーションにより非表示になりました: {part}。理由: {category}。日時: {date}。非表示にしていたものは、その後 {removed} にこのサーバーから完全に削除されました。申し立てできる内容はありません。",
+    ),
     msg("mine.appeals_heading", "あなたの申し立て"),
     msg(
         "mine.appeals_none",

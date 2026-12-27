@@ -52,6 +52,8 @@ struct MineTpl<'a> {
     contest_heading: String,
     contest_none: String,
     contestable: Vec<ContestView>,
+    removed_heading: String,
+    removed: Vec<String>,
     appeals_heading: String,
     appeals_none: String,
     appeals: Vec<AppealView>,
@@ -134,6 +136,24 @@ pub(crate) async fn mine_page(
                 .contestable
                 .iter()
                 .map(|c| contest_view(t, slug, c))
+                .collect(),
+            removed_heading: t.get(Key::MineRemovedHeading),
+            removed: view
+                .removed
+                .iter()
+                .map(|r| {
+                    t.msg(Key::MineRemoved)
+                        .with("part", crate::tombstone::part_words(t, r.parts).join(", "))
+                        .with(
+                            "category",
+                            r.category.map_or_else(String::new, |c| {
+                                crate::tombstone::category_word(t, c)
+                            }),
+                        )
+                        .with("date", utc_minutes(r.at))
+                        .with("removed", utc_minutes(r.removed_at))
+                        .text()
+                })
                 .collect(),
             appeals_heading: t.get(Key::MineAppealsHeading),
             appeals_none: t.get(Key::MineAppealsNone),
