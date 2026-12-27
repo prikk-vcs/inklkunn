@@ -422,7 +422,7 @@ fn accepted(e: &Env, bytes: u64, at: i64, failed: bool) {
         acceptor: e.maintainer.id.clone(),
         acceptor_role: Role::Maintainer,
         policy_version: "default-1".into(),
-        proposer: e.author.id.clone(),
+        proposer: e.author.id.clone().into(),
         digest: "d".repeat(64),
         bytes,
         created_at: at,

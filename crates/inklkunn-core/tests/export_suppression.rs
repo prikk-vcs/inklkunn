@@ -581,7 +581,7 @@ fn accepted(r: &Rig, proposal: &str, proposer: &str, block_id: &str) {
         policy_version: "bootstrap-1".to_owned(),
         policy_block: None,
         hatch: false,
-        proposer: author,
+        proposer: author.into(),
         digest: "0".repeat(64),
         bytes: 1,
         created_at: 1,

@@ -93,7 +93,7 @@ fn an_acceptance_whose_base_is_the_tip_is_signed_with_every_record_in_place() {
         "the token is the acceptance's id"
     );
     assert_eq!(entry.acceptance.acceptor, maintainer_id);
-    assert_eq!(entry.acceptance.proposer, author_id);
+    assert_eq!(entry.acceptance.proposer, author_id.clone().into());
     assert_eq!(entry.acceptance.acceptor_role, Role::Maintainer);
     assert_eq!(entry.acceptance.policy_version, POLICY_VERSION);
     assert!(matches!(
@@ -1155,7 +1155,7 @@ fn an_intent_whose_message_is_not_the_one_its_digest_was_made_from_is_refused_by
         acceptor: AccountId::new(),
         acceptor_role: Role::Maintainer,
         policy_version: POLICY_VERSION.to_owned(),
-        proposer: q.author.account().expect("an account").clone(),
+        proposer: q.author.account().expect("an account").clone().into(),
         digest: "0".repeat(64),
         bytes: 1,
         created_at: 1,

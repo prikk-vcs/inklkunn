@@ -439,7 +439,12 @@ fn redact(
 /// The tables whose rows a clearing of this table's author link also clears (the triggers of each are dropped for the rewrite).
 pub(super) fn companion_tables(table: &str) -> &'static [&'static str] {
     match table {
-        "proposals" => &["proposal_comments", "proposal_transitions", "inbox_events"],
+        "proposals" => &[
+            "acceptances",
+            "proposal_comments",
+            "proposal_transitions",
+            "inbox_events",
+        ],
         "proposal_comments" => &["inbox_events"],
         _ => &[],
     }
@@ -618,6 +623,7 @@ fn clear_companions(
             ("proposal_comments", "author", "proposal_id"),
             ("proposal_transitions", "actor", "proposal_id"),
             ("inbox_events", "actor", "proposal_id"),
+            ("acceptances", "proposer", "proposal_id"),
         ]
     } else {
         &[("inbox_events", "actor", "proposal_id")]

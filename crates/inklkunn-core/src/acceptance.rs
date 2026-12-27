@@ -1410,7 +1410,7 @@ impl ProposalAcceptor {
             .to_owned(),
             policy_block: judged.policy_block.clone(),
             hatch: judged.hatch,
-            proposer: proposer.clone(),
+            proposer: proposer.clone().into(),
             digest: change.digest().to_hex(),
             bytes,
             created_at: (self.clock)(),

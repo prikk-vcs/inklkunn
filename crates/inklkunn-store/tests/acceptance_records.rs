@@ -31,7 +31,7 @@ fn acceptance(
         acceptor: acceptor.clone(),
         acceptor_role: Role::Maintainer,
         policy_version: "default-1".to_owned(),
-        proposer: p.author.account().expect("an account").clone(),
+        proposer: p.author.account().expect("an account").clone().into(),
         digest: "d".repeat(64),
         bytes,
         created_at: at,

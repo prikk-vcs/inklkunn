@@ -59,7 +59,10 @@ impl AcceptanceStore for MemoryStore {
         {
             return Err(StoreError::NotFound);
         }
-        if !self.has_account(&acceptance.acceptor) || !self.has_account(&acceptance.proposer) {
+        let Some(proposer) = acceptance.proposer.account() else {
+            return Err(StoreError::AccountNotFound);
+        };
+        if !self.has_account(&acceptance.acceptor) || !self.has_account(proposer) {
             return Err(StoreError::AccountNotFound);
         }
         let mut d = self.acceptances_lock();
@@ -179,7 +182,7 @@ impl AcceptanceStore for MemoryStore {
         let mut out: Vec<(i64, u64)> = d
             .acceptances
             .iter()
-            .filter(|a| a.wiki == *wiki && a.proposer == *proposer && a.created_at >= since)
+            .filter(|a| a.wiki == *wiki && a.proposer.is(proposer) && a.created_at >= since)
             .filter(|a| {
                 !d.results.iter().any(|r| {
                     r.acceptance == a.id && matches!(r.outcome, AcceptanceOutcome::Failed { .. })

@@ -19,7 +19,6 @@ pub const NOT_REACHED: &[&str] = &[
     "The store file's free pages, until `inklkunn compact` has run (with `serve` stopped).",
     "What this plan lists: shared lines, near copies and the strings found, each by place. An edited copy that shares neither a whole line nor eight words in a row (twenty letters in a row, in a script written without spaces) is not found.",
     "The author of a hidden proposal that is still open: the store keeps the link to the account (an id), because it is whose proposal this is; the text is redacted. Close the proposal and plan again to clear it.",
-    "The record of an acceptance of a hidden proposal (`acceptances.proposer`) keeps the author's account id: the store counts a person's acceptances in a window by it and cannot hold it empty. It holds no name, and the proposal's own link to the account is cleared once it is closed.",
     "An imported change's source: `Imported-From`, `Imported-Rev` and `Imported-At` stay, and the source names its author.",
     "A name written in free text by someone else, and the same person under an imported history: inklkunn cannot tell them apart.",
     "Old block ids stay in `Rebuilt-From:` and the id map. They commit to the old history but say nothing without it.",
@@ -285,7 +284,7 @@ pub fn report(
         match a.author_link {
             AuthorLink::NotInQuestion => {}
             AuthorLink::Cleared => out.push(
-                "    author: the link to the account is cleared in the store; the item reads as removed. What else of the item names the person is cleared with it: the steps they took in its log, the comments they wrote on it and the actor of its inbox events; the events told to them about it (about a comment: those about replies to it) are deleted"
+                "    author: the link to the account is cleared in the store; the item reads as removed. What else of the item names the person is cleared with it: the steps they took in its log, the comments they wrote on it, the actor of its inbox events and the proposer of each acceptance of it; the events told to them about it (about a comment: those about replies to it) are deleted"
                     .to_owned(),
             ),
             AuthorLink::AlreadyClear => out.push(

@@ -12,7 +12,7 @@ use crate::acceptance::{
     SealedAcceptance,
 };
 use crate::access::Role;
-use crate::record::{AcceptanceId, AccountId, IntentId, ProposalId, WikiId};
+use crate::record::{AcceptanceId, AccountId, Author, IntentId, ProposalId, WikiId};
 use crate::{Result, StoreError};
 
 const ACCEPTANCE_COLUMNS: &str = "a.id, a.proposal_id, a.revision, a.wiki_id, a.view, a.acceptor, \
@@ -25,7 +25,7 @@ fn row_to_entry(row: &Row<'_>) -> rusqlite::Result<AcceptanceEntry> {
     let wiki: String = row.get(3)?;
     let acceptor: String = row.get(5)?;
     let role: String = row.get(6)?;
-    let proposer: String = row.get(8)?;
+    let proposer: Option<String> = row.get(8)?;
     let bytes: i64 = row.get(10)?;
     let outcome: Option<String> = row.get(12)?;
     let acceptance = AcceptanceId::parse(&id).ok_or_else(|| invalid("id"))?;
@@ -58,7 +58,8 @@ fn row_to_entry(row: &Row<'_>) -> rusqlite::Result<AcceptanceEntry> {
             policy_version: row.get(7)?,
             policy_block: row.get(17)?,
             hatch: row.get::<_, i64>(18)? != 0,
-            proposer: AccountId::parse(&proposer).ok_or_else(|| invalid("proposer"))?,
+            proposer: Author::from_stored(proposer.as_deref())
+                .ok_or_else(|| invalid("proposer"))?,
             digest: row.get(9)?,
             bytes: u64::try_from(bytes).map_err(|_| invalid("bytes"))?,
             created_at: row.get(11)?,
@@ -149,7 +150,11 @@ impl AcceptanceStore for SqliteStore {
             if !known {
                 return Err(StoreError::NotFound);
             }
-            for who in [&a.acceptor, &a.proposer] {
+            // The proposer is an account: an acceptance is never begun for a link a removal cleared.
+            let Some(proposer) = a.proposer.account() else {
+                return Err(StoreError::AccountNotFound);
+            };
+            for who in [&a.acceptor, proposer] {
                 if !probe(&tx, "SELECT 1 FROM accounts WHERE id = ?1", &[who.as_str()])? {
                     return Err(StoreError::AccountNotFound);
                 }
@@ -187,7 +192,7 @@ impl AcceptanceStore for SqliteStore {
             // **Nor one whose author's account was deleted** (RM-O2): step 1 leaves such a proposal open only while an acceptance of it is
             // under way, and a later run withdraws it; a new acceptance would put a change that names the account into a wiki the deletion
             // may already have recorded done.
-            if super::removal::is_deleted_account(&tx, a.proposer.as_str())? {
+            if super::removal::is_deleted_account(&tx, proposer.as_str())? {
                 return Err(StoreError::StateChanged);
             }
             tx.execute(
@@ -204,7 +209,7 @@ impl AcceptanceStore for SqliteStore {
                     a.acceptor.as_str(),
                     a.acceptor_role.as_str(),
                     a.policy_version,
-                    a.proposer.as_str(),
+                    proposer.as_str(),
                     a.digest,
                     i64::try_from(a.bytes).unwrap_or(i64::MAX),
                     a.created_at,

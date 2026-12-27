@@ -15,7 +15,7 @@
 
 use crate::Result;
 use crate::access::Role;
-use crate::record::{AcceptanceId, AccountId, IntentId, ProposalId, WikiId};
+use crate::record::{AcceptanceId, AccountId, Author, IntentId, ProposalId, WikiId};
 
 /// The start of an acceptance: written before the intent and before the signer is asked, so a crash at any
 /// later step leaves this behind to be found.
@@ -45,8 +45,10 @@ pub struct AcceptanceRecord {
     /// whatever the policy and the constitution say. The record names it so that nobody reads an approval-free acceptance
     /// as the rules' own.
     pub hatch: bool,
-    /// Who proposed (kept so the day's accepted bytes per proposer are one query).
-    pub proposer: AccountId,
+    /// Who proposed (kept so the day's accepted bytes per proposer are one query). **A removal that hid the proposal's author clears it**
+    /// (RM-O4): [`Author::Removed`] then, and the acceptance no longer counts in that person's window. An acceptance is never begun with a
+    /// cleared one.
+    pub proposer: Author,
     /// The digest of the merged content, as the acceptance token carries it.
     pub digest: String,
     /// The size of the merged content, for the accepted-bytes quota.

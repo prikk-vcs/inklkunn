@@ -1320,6 +1320,25 @@ fn an_author_link_is_cleared_for_a_comment_and_a_closed_proposal_and_never_for_a
             .unwrap(),
         1
     );
+    // The acceptances too (RM-O4): the table was made again with its rows, the proposer nullable, and the write-once triggers back.
+    assert_eq!(
+        world
+            .raw()
+            .query_row(
+                "SELECT COUNT(*) FROM acceptances WHERE proposer = ?1",
+                [world.author.as_str()],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        1
+    );
+    assert!(
+        world
+            .raw()
+            .execute("UPDATE acceptances SET bytes = 2", [])
+            .is_err(),
+        "the acceptances are still written once"
+    );
     // Closed, the proposal's link goes, and so does the comment's; the same rewrite twice is refused for a link already clear.
     world
         .raw_planting()
@@ -1484,14 +1503,25 @@ fn clearing_the_link_of_a_closed_proposal_leaves_no_row_of_the_item_that_holds_t
             "SELECT (SELECT COUNT(*) FROM proposal_transitions WHERE proposal_id = 'proposal-a' AND actor = ?1) \
               + (SELECT COUNT(*) FROM proposal_comments WHERE proposal_id = 'proposal-a' AND author = ?1) \
               + (SELECT COUNT(*) FROM inbox_events WHERE proposal_id = 'proposal-a' AND actor = ?1) \
+              + (SELECT COUNT(*) FROM acceptances WHERE proposal_id = 'proposal-a' AND proposer = ?1) \
               + (SELECT COUNT(*) FROM proposals WHERE id = 'proposal-a' AND author = ?1)",
             who,
         )
     };
     assert_eq!(
         in_item(author),
-        4,
-        "the seed: the step, the comment, the event and the proposal"
+        5,
+        "the seed: the step, the comment, the event, the acceptance's proposer and the proposal"
+    );
+    // The acceptance of it counts in the author's window of accepted bytes while the link stands, and not after (RM-O4).
+    use inklkunn_store::AcceptanceStore as _;
+    assert_eq!(
+        world
+            .store
+            .accepted_bytes_since(&world.wiki, &world.author, 0)
+            .unwrap()
+            .len(),
+        1
     );
     let mut rewrite = world.rewrite_of("act-1");
     rewrite.unlinks = vec![AuthorUnlink {
@@ -1499,6 +1529,14 @@ fn clearing_the_link_of_a_closed_proposal_leaves_no_row_of_the_item_that_holds_t
         id: "proposal-a".to_owned(),
     }];
     world.store.rewrite_for_removal(&rewrite).unwrap();
+    assert!(
+        world
+            .store
+            .accepted_bytes_since(&world.wiki, &world.author, 0)
+            .unwrap()
+            .is_empty(),
+        "a cleared proposer no longer counts in that person's window"
+    );
     assert_eq!(
         in_item(author),
         0,

@@ -846,6 +846,12 @@ impl MemoryStore {
         if let Some(person) = person {
             self.clear_event_actors(Some(proposal), &person);
             self.drop_events_to(proposal, &person, None, None);
+            // The record of each acceptance of the proposal names the proposer (RM-O4).
+            for a in &mut self.acceptances_lock().acceptances {
+                if a.proposal == *proposal && a.proposer.is(&person) {
+                    a.proposer = Author::Removed;
+                }
+            }
         }
     }
 }

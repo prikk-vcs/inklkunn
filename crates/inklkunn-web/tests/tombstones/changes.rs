@@ -72,7 +72,7 @@ fn accept_revision(
             acceptor: by.clone(),
             acceptor_role: Role::Maintainer,
             policy_version: "bootstrap".to_owned(),
-            proposer: proposer.clone(),
+            proposer: proposer.clone().into(),
             digest: "d".repeat(64),
             bytes: 10,
             created_at: NOW,

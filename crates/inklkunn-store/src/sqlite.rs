@@ -1372,6 +1372,7 @@ CREATE TEMP TABLE keep_proposal_comments AS SELECT * FROM proposal_comments;
 CREATE TEMP TABLE keep_claim_comments AS SELECT * FROM claim_comments;
 CREATE TEMP TABLE keep_proposal_transitions AS SELECT * FROM proposal_transitions;
 CREATE TEMP TABLE keep_accounts AS SELECT * FROM accounts;
+CREATE TEMP TABLE keep_acceptances AS SELECT * FROM acceptances;
 DROP TABLE proposal_transitions;
 DROP TABLE proposal_comments;
 DROP TABLE claim_comments;
@@ -1492,6 +1493,43 @@ CREATE TRIGGER claim_comments_reply_in_thread BEFORE INSERT ON claim_comments
 WHEN NEW.parent IS NOT NULL AND NOT EXISTS (SELECT 1 FROM claim_comments
     WHERE id = NEW.parent AND wiki_id = NEW.wiki_id AND claim_id = NEW.claim_id)
 BEGIN SELECT RAISE(ABORT, 'a reply is in the thread of the comment it answers'); END;
+-- **An acceptance's proposer can go** (RM-O4): the record keeps who proposed so that the accepted bytes per proposer are one query, and a
+-- removal that hides the proposal's author clears it, as it clears the proposal's own link. The tables that point at an acceptance are
+-- checked at the commit, as the others are.
+DROP TABLE acceptances;
+CREATE TABLE acceptances (
+    id             TEXT PRIMARY KEY,
+    seq            INTEGER NOT NULL,
+    proposal_id    TEXT NOT NULL REFERENCES proposals(id),
+    revision       INTEGER NOT NULL,
+    wiki_id        TEXT NOT NULL REFERENCES wikis(id),
+    view           TEXT NOT NULL,
+    acceptor       TEXT NOT NULL REFERENCES accounts(id),
+    acceptor_role  TEXT NOT NULL,
+    policy_version TEXT NOT NULL,
+    proposer       TEXT REFERENCES accounts(id),
+    digest         TEXT NOT NULL,
+    bytes          INTEGER NOT NULL,
+    created_at     INTEGER NOT NULL,
+    policy_block   TEXT
+        CHECK (policy_block IS NULL OR (length(policy_block) BETWEEN 1 AND 128 AND policy_block NOT GLOB '*[^0-9a-f]*')),
+    hatch          INTEGER NOT NULL DEFAULT 0 CHECK (hatch IN (0, 1)),
+    FOREIGN KEY (proposal_id, revision) REFERENCES proposal_revisions(proposal_id, seq)
+);
+INSERT INTO acceptances (id, seq, proposal_id, revision, wiki_id, view, acceptor, acceptor_role, policy_version, proposer, digest,
+                         bytes, created_at, policy_block, hatch)
+    SELECT id, seq, proposal_id, revision, wiki_id, view, acceptor, acceptor_role, policy_version, proposer, digest, bytes,
+           created_at, policy_block, hatch FROM keep_acceptances;
+CREATE INDEX acceptances_revision ON acceptances(proposal_id, revision);
+CREATE INDEX acceptances_proposer ON acceptances(wiki_id, proposer, created_at);
+CREATE TRIGGER acceptances_no_update BEFORE UPDATE ON acceptances
+BEGIN SELECT RAISE(ABORT, 'acceptances are append-only'); END;
+CREATE TRIGGER acceptances_no_delete BEFORE DELETE ON acceptances
+BEGIN SELECT RAISE(ABORT, 'acceptances are append-only'); END;
+CREATE TRIGGER acceptances_no_replace BEFORE INSERT ON acceptances
+WHEN EXISTS (SELECT 1 FROM acceptances WHERE id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'acceptances are append-only'); END;
+DROP TABLE keep_acceptances;
 DROP TABLE keep_proposals;
 DROP TABLE keep_proposal_comments;
 DROP TABLE keep_proposal_transitions;

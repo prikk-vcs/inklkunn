@@ -33,7 +33,7 @@ fn acceptance(
         policy_version: "governance-1".to_owned(),
         policy_block: block.map(str::to_owned),
         hatch,
-        proposer: p.author.account().expect("an account").clone(),
+        proposer: p.author.account().expect("an account").clone().into(),
         digest: "d".repeat(64),
         bytes: 10,
         created_at: 20,

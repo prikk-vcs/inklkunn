@@ -583,7 +583,7 @@ fn sealed_by_an_acceptance(r: &Rig, proposal_number: u64, block: &str, at: i64) 
         policy_version: "bootstrap-1".to_owned(),
         policy_block: None,
         hatch: false,
-        proposer: author,
+        proposer: author.into(),
         digest: "0".repeat(64),
         bytes: 1,
         created_at: at - 1,

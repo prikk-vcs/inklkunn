@@ -570,6 +570,18 @@ fn a_hide_of_the_author_of_an_accepted_proposals_revision_is_taken_out_of_the_ch
         "the store's copy of the message: {:?}",
         cells(&world)
     );
+    // **RM-O4: the record of the acceptance does not hold her id either**: the proposer is cleared with the proposal's link.
+    {
+        use inklkunn_store::AcceptanceStore;
+        let sealed = world.store.sealed_acceptances(&world.wiki.id).unwrap();
+        assert_eq!(sealed.len(), 1);
+        assert!(
+            sealed
+                .iter()
+                .all(|s| s.acceptance.proposer == inklkunn_store::Author::Removed),
+            "{sealed:?}"
+        );
+    }
 }
 
 /// Two people, her proposal accepted (the history names her), the plan made, the server stopped; the second person is an administrator. What
@@ -833,7 +845,7 @@ fn in_flight(world: &World, named: bool) {
                         policy_version: "bootstrap-1".to_owned(),
                         policy_block: None,
                         hatch: false,
-                        proposer: proposer.clone(),
+                        proposer: proposer.clone().into(),
                         digest: "0".repeat(64),
                         bytes: 1,
                         created_at: 100,

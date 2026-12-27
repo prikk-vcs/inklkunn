@@ -1452,7 +1452,7 @@ pub fn accept_by_hand_under(
             acceptor: acceptor.clone(),
             acceptor_role: if hatch { Role::Admin } else { Role::Maintainer },
             policy_version: "bootstrap".to_owned(),
-            proposer: proposer.clone(),
+            proposer: proposer.clone().into(),
             digest: "d".repeat(64),
             bytes: 10,
             created_at: NOW,

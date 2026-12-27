@@ -1289,8 +1289,9 @@ mod real {
             "no event in the hidden author's own inbox is about the item"
         );
         assert!(
-            plan.contains("`acceptances.proposer`"),
-            "the plan says what it does not reach: {plan}"
+            plan.contains("the proposer of each acceptance of it")
+                && !plan.contains("`acceptances.proposer`"),
+            "the plan says the proposer of an acceptance is cleared with the link, and no longer that it is kept: {plan}"
         );
         let told = w.store.inbox(&rey, false, 10).unwrap();
         assert_eq!(told.len(), 1);
