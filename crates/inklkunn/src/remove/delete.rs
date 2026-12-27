@@ -635,34 +635,63 @@ fn run_command(
             return Err(run::kill_words("between-wikis"));
         }
     }
-    if still.is_empty() && kept.is_empty() {
-        trail
-            .finish(ACTION, &resource, AuditOutcome::Allowed, "done")
-            .map_err(|e| {
-                stopped(format!(
-                    "the end of the deletion could not be recorded ({e})"
-                ))
-            })?;
-        let _ = writeln!(
-            out,
-            "The account {} is deleted. Backups, exports and archives made before now still hold what they held (see the plan's list); `inklkunn compact` is due (with `serve` stopped).",
-            account.id
+    match what_is_left(&still, kept.len()) {
+        None => {
+            trail
+                .finish(ACTION, &resource, AuditOutcome::Allowed, "done")
+                .map_err(|e| {
+                    stopped(format!(
+                        "the end of the deletion could not be recorded ({e})"
+                    ))
+                })?;
+            let _ = writeln!(
+                out,
+                "The account {} is deleted. Backups, exports and archives made before now still hold what they held (see the plan's list); `inklkunn compact` is due (with `serve` stopped).",
+                account.id
+            );
+            Ok(())
+        }
+        Some(why) => Err(stopped(why)),
+    }
+}
+
+/// **Is the deletion finished?** (RM-O2) `None` when no wiki is left that may still carry the account's name **and** no open proposal of the
+/// account is left whose acceptance is under way or sealed: either one, alone, and it is not reported finished, and the words say which.
+fn what_is_left(still: &[String], kept: usize) -> Option<String> {
+    let mut why = Vec::new();
+    if !still.is_empty() {
+        why.push(format!(
+            "the history of wiki(s) {} may still carry the account's name",
+            still.join(", ")
+        ));
+    }
+    if kept > 0 {
+        why.push(format!(
+            "{kept} open proposal(s) of the account have an acceptance under way (the server's recovery ends it; the proposal is withdrawn when it ended without a seal, and its wiki is rebuilt when it sealed)"
+        ));
+    }
+    (!why.is_empty()).then(|| why.join("; and "))
+}
+
+#[cfg(test)]
+mod finish_tests {
+    use super::what_is_left;
+
+    /// **RM-O2: the deletion is finished only when nothing is left, and each thing left says so alone.**
+    #[test]
+    fn the_deletion_is_not_finished_while_a_wiki_or_a_proposal_is_left() {
+        assert_eq!(what_is_left(&[], 0), None);
+        let wiki = what_is_left(&["handbook".to_owned()], 0).expect("a wiki is left");
+        assert!(
+            wiki.contains("wiki(s) handbook") && !wiki.contains("acceptance"),
+            "{wiki}"
         );
-        Ok(())
-    } else {
-        let mut why = Vec::new();
-        if !still.is_empty() {
-            why.push(format!(
-                "the history of wiki(s) {} may still carry the account's name",
-                still.join(", ")
-            ));
-        }
-        if !kept.is_empty() {
-            why.push(format!(
-                "{} open proposal(s) of the account have an acceptance under way (the server's recovery ends it; the proposal is withdrawn when it ended without a seal, and its wiki is rebuilt when it sealed)",
-                kept.len()
-            ));
-        }
-        Err(stopped(why.join("; and ")))
+        let proposal = what_is_left(&[], 2).expect("proposals are left");
+        assert!(
+            proposal.contains("2 open proposal(s)") && !proposal.contains("wiki(s)"),
+            "{proposal}"
+        );
+        let both = what_is_left(&["a".to_owned()], 1).expect("both");
+        assert!(both.contains("; and "), "{both}");
     }
 }
