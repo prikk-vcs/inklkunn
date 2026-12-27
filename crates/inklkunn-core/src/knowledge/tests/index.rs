@@ -323,6 +323,7 @@ fn rebuilt_with_the_derived_store_cleared_it_is_the_same_index() {
         w.counting.clone(),
         fresh.clone(),
         w.store.clone(),
+        w.store.clone(),
         w.layout.clone(),
         config(),
         None,
@@ -404,6 +405,7 @@ fn a_title_index_stored_before_the_knowledge_index_existed_gets_one_on_demand() 
     let service = ReadService::new(
         w.counting.clone(),
         upgraded.clone(),
+        w.store.clone(),
         w.store.clone(),
         w.layout.clone(),
         config(),

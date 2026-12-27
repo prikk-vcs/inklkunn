@@ -987,6 +987,7 @@ fn a_policy_above_a_platform_limit_is_refused_naming_the_limit_and_one_within_it
             rig.fake.clone(),
             rig.store.clone(),
             rig.store.clone(),
+            rig.store.clone(),
             rig.layout.clone(),
             crate::read::ReadConfig::default(),
             None,

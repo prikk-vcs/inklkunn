@@ -936,6 +936,7 @@ fn import_folder(
         Arc::new(env.storage.clone()),
         store.clone(),
         store.clone(),
+        store.clone(),
         env.layout.clone(),
         read_config,
         None,
@@ -1469,6 +1470,7 @@ fn export(
     // carry of a revision is what it gives and nothing else.
     let reads = ReadService::new(
         Arc::new(env.storage.clone()),
+        store.clone(),
         store.clone(),
         store.clone(),
         env.layout.clone(),

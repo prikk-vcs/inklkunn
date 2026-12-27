@@ -409,6 +409,7 @@ fn a_derived_store_that_is_down_costs_speed_and_never_a_page() {
         w.counting.clone(),
         Arc::new(BrokenStore),
         w.store.clone(),
+        w.store.clone(),
         w.layout.clone(),
         ReadConfig {
             tip_ttl: Duration::from_secs(3600),
@@ -447,6 +448,7 @@ fn a_derived_store_that_is_down_never_lets_a_text_through_while_anything_is_hidd
     let reading = ReadService::new(
         w.counting.clone(),
         Arc::new(BrokenStore),
+        w.store.clone(),
         w.store.clone(),
         w.layout.clone(),
         ReadConfig {
@@ -536,6 +538,7 @@ fn the_stores_size_is_walked_once_per_tip_and_the_driver_is_hinted() {
     let hints = SizeHints::new();
     let service = ReadService::new(
         counting.clone(),
+        store.clone(),
         store.clone(),
         store.clone(),
         layout,

@@ -238,6 +238,7 @@ fn open_services(paths: &Paths, holder: &str, create: bool) -> Services {
             storage.clone(),
             store.clone(),
             store.clone(),
+            store.clone(),
             layout.clone(),
             ReadConfig::default(),
             None,

@@ -208,6 +208,7 @@ fn rig_rules(rig: &Rig, limits: PlatformLimits) -> Arc<crate::governance::Rules>
         rig.fake.clone(),
         rig.store.clone(),
         rig.store.clone(),
+        rig.store.clone(),
         rig.layout.clone(),
         crate::read::ReadConfig::default(),
         None,
@@ -222,6 +223,7 @@ fn acceptor_under(rig: &Rig, limits: PlatformLimits) -> ProposalAcceptor {
     parts.reads = Arc::new(
         ReadService::new(
             rig.fake.clone(),
+            rig.store.clone(),
             rig.store.clone(),
             rig.store.clone(),
             rig.layout.clone(),

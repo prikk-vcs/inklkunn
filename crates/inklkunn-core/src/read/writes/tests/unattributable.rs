@@ -184,6 +184,7 @@ fn the_head_of_the_moderation_log_moves_with_every_act_and_a_service_without_the
         r.w.counting.clone(),
         r.w.store.clone(),
         r.w.store.clone(),
+        r.w.store.clone(),
         r.w.layout.clone(),
         config(),
         None,

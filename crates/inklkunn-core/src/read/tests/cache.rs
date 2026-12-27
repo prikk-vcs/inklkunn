@@ -80,6 +80,7 @@ fn the_cache_cleared_and_every_view_rebuilt_yields_identical_pages() {
     let restarted = ReadService::new(
         w.counting.clone(),
         fresh.clone(),
+        fresh.clone(),
         fresh,
         w.layout.clone(),
         ReadConfig::default(),

@@ -141,6 +141,7 @@ impl ImportStaging {
             storage,
             self.store.clone(),
             self.store.clone(),
+            self.store.clone(),
             layout,
             config,
             None,

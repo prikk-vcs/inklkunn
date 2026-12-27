@@ -1118,7 +1118,15 @@ impl ReadService {
                 .iter()
                 .map(|b| !matches!(b.kind.as_str(), "Root" | "Normal") || b.rollback_block)
                 .collect(),
-            blocks: infos_of(&log.blocks, &|id| self.former_tag(id)),
+            blocks: {
+                // A deleted account's tag that cannot be read fails the read (RM-O6); nothing is held with one made from an id.
+                let failure = std::cell::RefCell::new(None);
+                let infos = infos_of(&log.blocks, &|id| self.former_tag_noting(id, &failure));
+                if let Some(e) = failure.into_inner() {
+                    return Err(e);
+                }
+                infos
+            },
         });
         if hold == Hold::Once {
             return Ok(window);

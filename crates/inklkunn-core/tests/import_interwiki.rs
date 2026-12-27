@@ -83,6 +83,7 @@ fn reads_of(w: &replay::World) -> ReadService {
         w.storage.clone(),
         w.store.clone(),
         w.store.clone(),
+        w.store.clone(),
         w.layout.clone(),
         ReadConfig::default(),
         None,

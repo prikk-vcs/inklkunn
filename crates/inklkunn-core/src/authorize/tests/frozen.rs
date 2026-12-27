@@ -355,6 +355,7 @@ fn criterion_1_holds_through_the_loader_over_a_repository_with_no_governance() {
             fake.clone(),
             table.store.clone(),
             table.store.clone(),
+            table.store.clone(),
             inklkunn_store::RootLayout::new(dir.0.join("root")),
             ReadConfig::default(),
             None,

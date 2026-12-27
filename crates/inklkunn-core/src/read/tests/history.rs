@@ -1116,7 +1116,7 @@ fn two_deleted_accounts_whose_ids_end_alike_are_two_labels_in_the_history() {
     }
     let tags: Vec<String> = ids
         .iter()
-        .map(|id| crate::read::tag_from(Some(&store), id))
+        .map(|id| crate::read::tag_from(&store, id).expect("a tag"))
         .collect();
     assert_ne!(tags.first(), tags.get(1), "{tags:?}");
     for (id, tag) in ids.iter().zip(&tags) {
@@ -1129,7 +1129,149 @@ fn two_deleted_accounts_whose_ids_end_alike_are_two_labels_in_the_history() {
         );
         assert!(id.as_str().ends_with(tag.as_str()), "{tag}");
     }
-    // A service that was given no accounts says the tag an id has by default: the same label for both, and the reason it is given them.
-    assert_eq!(crate::read::tag_from(None, &ids[0]), "000000a1");
-    assert_eq!(crate::read::tag_from(None, &ids[1]), "000000a1");
+    // An account the store does not have says the tag an id has by default: the same label for both, which is why the marks' tags are read.
+    let empty = inklkunn_store::MemoryStore::new();
+    assert_eq!(
+        crate::read::tag_from(&empty, &ids[0]).expect("a tag"),
+        "000000a1"
+    );
+    assert_eq!(
+        crate::read::tag_from(&empty, &ids[1]).expect("a tag"),
+        "000000a1"
+    );
+}
+
+/// A store of accounts that cannot be read while `failing` is set; everything else is the memory store's.
+struct UnreadableAccounts {
+    inner: std::sync::Arc<inklkunn_store::MemoryStore>,
+    failing: std::sync::atomic::AtomicBool,
+}
+
+impl inklkunn_store::AccountStore for UnreadableAccounts {
+    fn add_account(&self, a: &inklkunn_store::Account) -> inklkunn_store::Result<()> {
+        self.inner.add_account(a)
+    }
+    fn account(
+        &self,
+        id: &inklkunn_store::AccountId,
+    ) -> inklkunn_store::Result<Option<inklkunn_store::Account>> {
+        if self.failing.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(inklkunn_store::StoreError::Backend("unreadable".to_owned()));
+        }
+        self.inner.account(id)
+    }
+    fn account_by_login(
+        &self,
+        login: &inklkunn_store::LoginName,
+    ) -> inklkunn_store::Result<Option<inklkunn_store::Account>> {
+        self.inner.account_by_login(login)
+    }
+    fn account_by_identity(
+        &self,
+        identity: &inklkunn_store::ExternalIdentity,
+    ) -> inklkunn_store::Result<Option<inklkunn_store::Account>> {
+        self.inner.account_by_identity(identity)
+    }
+    fn link_identity(
+        &self,
+        id: &inklkunn_store::AccountId,
+        identity: &inklkunn_store::ExternalIdentity,
+        at: i64,
+    ) -> inklkunn_store::Result<()> {
+        self.inner.link_identity(id, identity, at)
+    }
+    fn add_account_with_identity(
+        &self,
+        a: &inklkunn_store::Account,
+        identity: &inklkunn_store::ExternalIdentity,
+        at: i64,
+    ) -> inklkunn_store::Result<()> {
+        self.inner.add_account_with_identity(a, identity, at)
+    }
+    fn set_local_credential(
+        &self,
+        id: &inklkunn_store::AccountId,
+        c: Option<&inklkunn_store::LocalCredential>,
+    ) -> inklkunn_store::Result<()> {
+        self.inner.set_local_credential(id, c)
+    }
+    fn set_disabled(
+        &self,
+        id: &inklkunn_store::AccountId,
+        disabled: bool,
+    ) -> inklkunn_store::Result<()> {
+        self.inner.set_disabled(id, disabled)
+    }
+    fn set_display_name(
+        &self,
+        id: &inklkunn_store::AccountId,
+        name: &inklkunn_store::DisplayName,
+    ) -> inklkunn_store::Result<()> {
+        self.inner.set_display_name(id, name)
+    }
+}
+
+/// **RM-O6: an account that cannot be read is no tag.** A history or a list of changes whose change names a deleted account reads the account's
+/// mark; when the account cannot be read the read fails and says so, and nothing is held with a tag made from the id (which, where two deleted
+/// accounts' ids end alike, would show one person under another's tag until the tip moved). Read again once it can be, the tag is there.
+#[test]
+fn a_deleted_accounts_tag_that_cannot_be_read_fails_the_read_and_nothing_is_held() {
+    use crate::message::{BlockId, Message};
+    use inklkunn_store::AccountId;
+    let gone = AccountId::parse("019a0000-0000-7000-8000-0000000000a1").expect("id");
+    let person = |id: &AccountId, name: &str| Actor::Account {
+        id: id.clone(),
+        name: inklkunn_store::DisplayName::new(name).expect("a name"),
+    };
+    let original = Message::proposal(
+        Summary::from_text("Reword the intro").expect("a summary"),
+        inklkunn_store::ProposalId::new(),
+        person(&gone, "Noor Contributor"),
+        person(&AccountId::new(), "Maya Maintainer"),
+        BlockId::new(&block_id(1)).expect("a block"),
+    )
+    .expect("a message");
+    // As a rebuild writes it once the account was deleted: the id stays and the name is gone.
+    let text = original
+        .rebuilt(
+            &crate::message::Removal {
+                deleted: Some(&gone),
+                ..crate::message::Removal::default()
+            },
+            BlockId::new(&block_id(2)).expect("a block"),
+            Some(BlockId::new(&block_id(1)).expect("a block")),
+        )
+        .expect("rebuilt")
+        .to_text();
+    let w = wiki_with(&[(&text, vec![op("edit-text", &["pages/Home.md"])])]);
+    let accounts = std::sync::Arc::new(UnreadableAccounts {
+        inner: w.store.clone(),
+        failing: std::sync::atomic::AtomicBool::new(true),
+    });
+    let service = ReadService::new(
+        w.counting.clone(),
+        w.store.clone(),
+        w.store.clone(),
+        accounts.clone(),
+        w.layout.clone(),
+        ttl_zero(),
+        None,
+    );
+    let refused = service.changes(&w.wiki, &ChangeFilter::default(), 10);
+    assert!(
+        matches!(refused, Err(ReadError::CouldNotBeReadNow(Cause::Store(_)))),
+        "{refused:?}"
+    );
+    let refused = service.page_history(&w.wiki, None, "Home", None);
+    assert!(
+        matches!(refused, Err(ReadError::CouldNotBeReadNow(Cause::Store(_)))),
+        "{refused:?}"
+    );
+    accounts
+        .failing
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(
+        service.page_history(&w.wiki, None, "Home", None).is_ok(),
+        "read again once the account can be, the history is there"
+    );
 }

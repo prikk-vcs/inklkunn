@@ -777,6 +777,7 @@ impl World {
             counting.clone(),
             store.clone(),
             store.clone(),
+            store.clone(),
             layout.clone(),
             config,
             None,

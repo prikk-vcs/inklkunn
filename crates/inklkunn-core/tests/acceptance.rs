@@ -180,6 +180,7 @@ impl World {
                 storage.clone(),
                 store.clone(),
                 store.clone(),
+                store.clone(),
                 layout.clone(),
                 ReadConfig::default(),
                 None,
@@ -2783,6 +2784,7 @@ fn a_reconfirm_reads_the_pages_of_the_tip_the_acceptance_prepared_on() {
     let fresh_reads = Arc::new(
         ReadService::new(
             w.storage.clone(),
+            w.store.clone(),
             w.store.clone(),
             w.store.clone(),
             w.layout.clone(),

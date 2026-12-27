@@ -415,6 +415,7 @@ impl Rig {
                 fake.clone(),
                 store.clone(),
                 store.clone(),
+                store.clone(),
                 layout.clone(),
                 ReadConfig::default(),
                 None,

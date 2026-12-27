@@ -133,6 +133,7 @@ impl Real {
             counting.clone(),
             store.clone(),
             store.clone(),
+            store.clone(),
             layout.clone(),
             ReadConfig {
                 tip_ttl: Duration::from_secs(3600),
@@ -513,6 +514,7 @@ fn a_real_historys_writers_are_what_prikks_show_says_and_a_hide_hides_exactly_wh
 
         let reading = ReadService::new(
             w.counting.clone(),
+            w.store.clone(),
             w.store.clone(),
             w.store.clone(),
             w.layout.clone(),

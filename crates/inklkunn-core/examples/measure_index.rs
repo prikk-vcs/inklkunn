@@ -130,6 +130,7 @@ fn run() -> Result<(), String> {
             counting.clone() as Arc<dyn Storage>,
             fresh,
             store.clone(),
+            store.clone(),
             layout.clone(),
             ReadConfig {
                 tip_ttl: ttl,

@@ -657,6 +657,7 @@ fn reads_of(r: &Rig, stand: &Stand) -> ReadService {
         Arc::new(stand.clone()),
         r.store.clone(),
         r.store.clone(),
+        r.store.clone(),
         r.layout.clone(),
         ReadConfig::default(),
         None,

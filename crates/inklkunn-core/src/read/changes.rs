@@ -541,10 +541,13 @@ impl ReadService {
         let mut indexes: Vec<(String, Option<std::sync::Arc<super::index::TitleIndex>>)> =
             Vec::new();
 
+        // A deleted account's tag that cannot be read fails the read (RM-O6).
+        let failure = std::cell::RefCell::new(None);
+        let tag = |id: &AccountId| self.former_tag_noting(id, &failure);
         let flags = self.flags_of(
             ordered
                 .iter()
-                .filter_map(|(_, c)| describe(&c.block, &|id| self.former_tag(id)).proposal),
+                .filter_map(|(_, c)| describe(&c.block, &tag).proposal),
             filter.automated != Tri::Any || filter.minor != Tri::Any,
         )?;
 
@@ -552,7 +555,10 @@ impl ReadService {
         let mut pages_missing = false;
         let mut cut = false;
         for (first_seen, c) in ordered {
-            let head = describe(&c.block, &|id| self.former_tag(id));
+            let head = describe(&c.block, &tag);
+            if let Some(e) = failure.take() {
+                return Err(e);
+            }
             let rollback = c.block.rollback_block || head.kind == ChangeKind::Rollback;
             let flagged = head
                 .proposal

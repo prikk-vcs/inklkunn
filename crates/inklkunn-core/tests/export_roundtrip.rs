@@ -1392,6 +1392,7 @@ fn reads_of(w: &World) -> ReadService {
         Arc::new(w.storage.clone()),
         w.store.clone(),
         w.store.clone(),
+        w.store.clone(),
         w.layout.clone(),
         ReadConfig::default(),
         None,

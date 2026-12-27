@@ -267,6 +267,7 @@ fn reads_of(r: &Rig, stand: &Stand) -> ReadService {
         Arc::new(stand.clone()),
         r.store.clone(),
         r.store.clone(),
+        r.store.clone(),
         r.layout.clone(),
         ReadConfig::default(),
         None,
@@ -635,6 +636,7 @@ fn reads_with(r: &Rig, storage: Arc<dyn Storage>, derived: Arc<dyn DerivedStore>
     ReadService::new(
         storage,
         derived,
+        r.store.clone(),
         r.store.clone(),
         r.layout.clone(),
         ReadConfig::default(),

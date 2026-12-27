@@ -1229,6 +1229,7 @@ fn a_service_without_the_record_of_what_moderation_hides_does_not_serve_the_text
         r.w.counting.clone(),
         r.w.store.clone(),
         r.w.store.clone(),
+        r.w.store.clone(),
         r.w.layout.clone(),
         config(),
         None,

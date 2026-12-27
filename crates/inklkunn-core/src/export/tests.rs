@@ -20,6 +20,7 @@ fn reads_over_nothing() -> (
         std::sync::Arc::new(Unreachable),
         store.clone(),
         store.clone(),
+        store.clone(),
         RootLayout::new(std::env::temp_dir().join("inklkunn-export-unreachable")),
         crate::read::ReadConfig::default(),
         None,

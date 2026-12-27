@@ -960,6 +960,7 @@ fn assemble_shared(
         storage.clone(),
         store.clone(),
         store.clone(),
+        store.clone(),
         layout.clone(),
         ReadConfig {
             tip_ttl: std::time::Duration::ZERO,
@@ -970,7 +971,6 @@ fn assemble_shared(
     )
     .with_revision_flags(store.clone())
     .with_removals(store.clone())
-    .with_accounts(store.clone())
     .with_tombstones(tombstones.clone())
     .with_content_origin("http://localhost:8081")
     .with_clock(|| NOW);
