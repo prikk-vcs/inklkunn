@@ -35,6 +35,7 @@ fn the_proposers_inbox_has_the_decline_with_what_it_is_about() {
             actor,
             actor_hidden: _,
             actor_removed: _,
+            author_hidden: _,
             by_moderation,
         } = &entry.about
         else {

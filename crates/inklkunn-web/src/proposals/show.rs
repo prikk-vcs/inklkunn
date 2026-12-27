@@ -766,7 +766,13 @@ pub(crate) fn draw(
         }
         // The operator withdrew it when its author's account was deleted: no person did it and there is no reason text (RFC 013 D-9).
         if tr.op == ProposalOp::Withdraw && tr.actor == inklkunn_store::Doer::Operator {
-            notes.push(t.msg(Key::ReasonAccountDeleted).html());
+            // **A hidden author is not told apart by the reason** (RM-N13): the sentence says only that the operator withdrew it.
+            let key = if r.hidden.author.is_some() {
+                Key::ReasonWithdrawnByOperator
+            } else {
+                Key::ReasonAccountDeleted
+            };
+            notes.push(t.msg(key).html());
             continue;
         }
         let key = match tr.op {

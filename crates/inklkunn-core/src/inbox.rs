@@ -119,6 +119,8 @@ pub enum About {
         /// The display name of the person who did it, when a person did. Untrusted text. Empty when the person's name is
         /// hidden by moderation ([`About::Readable::actor_hidden`]).
         actor: Option<inklkunn_store::AccountName>,
+        /// The proposal's author is hidden by moderation (RM-N13): an event about it says nothing that tells who they were.
+        author_hidden: bool,
         /// A removal took out who did it (RM-N4): said with the word for nobody, as the proposal's page says it of a step.
         actor_removed: bool,
         /// The person's name is hidden by moderation: they wrote a hidden comment, or the proposal whose author is hidden.
@@ -250,6 +252,7 @@ impl Inbox {
             return About::Unreadable;
         };
         let mut actor_hidden = None;
+        let mut proposal_author_hidden = false;
         let proposal = match &event.proposal {
             Some(id) => match self.proposals.proposal(id, viewer) {
                 Ok(Some(p)) if p.wiki == event.wiki => {
@@ -258,6 +261,7 @@ impl Inbox {
                         // What is hidden cannot be read now: nothing of the proposal is named.
                         Err(()) => return About::Unreadable,
                     };
+                    proposal_author_hidden = hidden_author.is_some();
                     if hidden_author.is_some() && p.author.is_viewer(event.actor.as_ref()) {
                         actor_hidden = hidden_author.map(Box::new);
                     }
@@ -307,6 +311,7 @@ impl Inbox {
             proposal,
             actor,
             actor_removed: event.actor_removed,
+            author_hidden: proposal_author_hidden,
             actor_hidden,
             by_moderation,
         }

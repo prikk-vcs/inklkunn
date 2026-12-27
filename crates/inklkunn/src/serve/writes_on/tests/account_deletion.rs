@@ -820,3 +820,100 @@ fn an_acceptance_in_flight_across_step_one_leaves_the_wiki_named_and_not_done() 
         "a wiki that may still receive a change that names the account is not recorded done"
     );
 }
+
+/// **RM-N13: a hidden author is not told apart by the reason a proposal was withdrawn.** The author's account is deleted while their authorship
+/// of the open proposal is hidden: the page and the inbox say only that the operator withdrew it, not that the author's account was deleted
+/// (which, with the same moment's role decisions, would say which former member the hidden proposer was).
+#[test]
+fn the_withdrawal_of_a_proposal_whose_author_is_hidden_says_only_that_the_operator_did_it() {
+    use inklkunn_store::governance::Actor as GovernanceActor;
+    use inklkunn_store::{
+        GovernanceStore, HiddenItem, HiddenItemKind, HiddenParts, ReasonCategory, TombstoneAct,
+        TombstoneActId, TombstoneEvent, TombstoneEventId,
+    };
+    let Some(world) = World::new("account-delete-hidden-author") else {
+        return;
+    };
+    let running = Running::start(&world);
+    let mut maya = join(
+        &world,
+        &running,
+        "maya",
+        "Maya Maintainer",
+        Role::Maintainer,
+    );
+    let mut noor = join(
+        &world,
+        &running,
+        "noor",
+        "Noor Contributor",
+        Role::Contributor,
+    );
+    let p2 = propose_edit(&mut noor, "Help", "Reword the brackets", reword_reading);
+    // Maya has a say in it (a comment), so she is told of its withdrawal.
+    assert_eq!(comment(&mut maya, &p2, "Looks fine.").status, 303);
+    running.stop();
+    let (code, _, err) = world.cli(&["account", "grant", "maya", "admin", "handbook"]);
+    assert_eq!(code, 0, "{err}");
+    let maya_id = world.account_of("maya");
+    world
+        .store
+        .record_tombstone_event(&TombstoneEvent {
+            id: TombstoneEventId::new(),
+            wiki: world.wiki.id.clone(),
+            at: 1_700_000_100,
+            act: TombstoneAct::Hide,
+            act_id: TombstoneActId::new(),
+            item: HiddenItem {
+                kind: HiddenItemKind::ProposalRevision,
+                id: p2.clone(),
+                reference: Some("1".to_owned()),
+            },
+            parts: HiddenParts {
+                content: false,
+                summary: false,
+                author: true,
+            },
+            category: Some(ReasonCategory::PersonalData),
+            note: None,
+            affected: None,
+            by: GovernanceActor {
+                account: maya_id,
+                rung: Role::Maintainer,
+            },
+            policy_block: None,
+            of_event: None,
+            appeal: None,
+            declined_transition: None,
+        })
+        .unwrap();
+    let (code, plan, err) = world.cli(&["account", "delete", "noor", "--plan"]);
+    assert_eq!(code, 0, "{plan}\n{err}");
+    let (code, out, err) = world.cli(&[
+        "account",
+        "delete",
+        "noor",
+        "--plan-digest",
+        &token_of(&plan),
+    ]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    let running = Running::start(&world);
+    let mut maya = {
+        let mut browser = running.browser();
+        sign_in(&mut browser, "maya", &password_for("maya"), "/");
+        browser
+    };
+    let page = page_text(&mut maya, &proposal_page(&p2));
+    assert!(
+        page.contains("was withdrawn by the person who runs this server"),
+        "{page}"
+    );
+    assert!(!page.contains("account was deleted"), "{page}");
+    let inbox = page_text(&mut maya, "/-/inbox");
+    assert!(
+        inbox.contains("was withdrawn by the person who runs this server"),
+        "{inbox}"
+    );
+    assert!(!inbox.contains("account was deleted"), "{inbox}");
+    running.stop();
+}

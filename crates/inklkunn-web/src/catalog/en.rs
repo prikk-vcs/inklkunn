@@ -1216,6 +1216,10 @@ pub const CATALOG: &[Entry] = &[
         "The proposal {proposal} in {wiki} was withdrawn when its author's account was deleted.",
     ),
     msg(
+        "inbox.event_withdrawn_by_operator",
+        "The proposal {proposal} in {wiki} was withdrawn by the person who runs this server.",
+    ),
+    msg(
         "inbox.event_superseded",
         "{person} replaced your proposal {proposal} in {wiki} with a later one.",
     ),
@@ -1355,6 +1359,10 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "proposal.reason_account_deleted",
         "This proposal was withdrawn when its author's account was deleted.",
+    ),
+    msg(
+        "proposal.reason_withdrawn_by_operator",
+        "This proposal was withdrawn by the person who runs this server.",
     ),
     msg("outcome.signed", "Signed into the history"),
     msg("outcome.overlap", "Stopped: changes overlap"),

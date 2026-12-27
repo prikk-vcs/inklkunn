@@ -73,6 +73,7 @@ fn sentence(t: T, entry: &Entry) -> Rich {
         proposal,
         actor,
         actor_removed,
+        author_hidden,
         actor_hidden,
         by_moderation,
     } = &entry.about
@@ -85,6 +86,10 @@ fn sentence(t: T, entry: &Entry) -> Rich {
         InboxEventKind::Declined => Key::InboxEventDeclined,
         InboxEventKind::NeedsRevision => Key::InboxEventNeedsRevision,
         InboxEventKind::Withdrawn => Key::InboxEventWithdrawn,
+        // **A hidden author is not told apart by the reason** (RM-N13).
+        InboxEventKind::WithdrawnAccountDeleted if *author_hidden => {
+            Key::InboxEventWithdrawnByOperator
+        }
         InboxEventKind::WithdrawnAccountDeleted => Key::InboxEventWithdrawnAccountDeleted,
         InboxEventKind::Superseded => Key::InboxEventSuperseded,
         InboxEventKind::Replied => Key::InboxEventReplied,
