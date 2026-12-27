@@ -583,6 +583,66 @@ fn the_store_backed_source_reads_the_wiki_record_and_the_role_grants() {
     );
 }
 
+/// **RM-O8: who may read a proposal is core's rule, asked in one place** that the operator's account deletion uses to tell the people who held an
+/// open proposal. In a restricted wiki it is a person who holds a role there, whatever else they held; in a public one any enabled account; and it
+/// is never a consequential act (nothing is recorded by asking).
+#[test]
+fn an_account_may_read_a_proposal_where_the_wiki_lets_it_and_asking_records_nothing() {
+    let store = Arc::new(MemoryStore::new());
+    let audit = Arc::new(MemoryAudit::new());
+    let a = Authorizer::new(
+        Arc::new(StoreAuthz::new(store.clone(), store.clone())),
+        audit.clone(),
+    );
+    let person = |name: &str| {
+        let id = account();
+        store
+            .add_account(&Account {
+                id: id.clone(),
+                display_name: DisplayName::new(name).unwrap().into(),
+                local: None,
+                created_at: 1,
+                disabled: false,
+            })
+            .unwrap();
+        id
+    };
+    let (member, stranger) = (person("Member"), person("Stranger"));
+    for (visibility, member_reads, stranger_reads) in [
+        (Visibility::Restricted, true, false),
+        (Visibility::Internal, true, true),
+        (Visibility::Public, true, true),
+    ] {
+        let mut new = NewWiki::new(
+            Slug::new(&format!("read-{}", visibility.as_str())).unwrap(),
+            DisplayName::new("Read").unwrap(),
+        );
+        new.visibility = visibility;
+        let wiki = store.create(new).unwrap();
+        store
+            .grant(RoleGrant {
+                account: member.clone(),
+                wiki: wiki.id.clone(),
+                role: Role::Observer,
+                granted_by: None,
+                granted_at: 1,
+            })
+            .unwrap();
+        let proposal = inklkunn_store::ProposalId::new();
+        assert_eq!(
+            a.account_may_read_proposal(&member, &wiki.id, &proposal),
+            member_reads,
+            "{visibility:?}: a member"
+        );
+        assert_eq!(
+            a.account_may_read_proposal(&stranger, &wiki.id, &proposal),
+            stranger_reads,
+            "{visibility:?}: a stranger"
+        );
+    }
+    assert!(audit.events().is_empty(), "{:?}", audit.events());
+}
+
 #[test]
 fn audit_names_carry_ids_and_never_titles() {
     let wiki = WikiId::new();
