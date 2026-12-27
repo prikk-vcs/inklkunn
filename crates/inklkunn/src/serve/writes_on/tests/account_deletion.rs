@@ -725,15 +725,9 @@ fn in_flight(world: &World, named: bool) {
         AcceptanceId, AcceptanceRecord, AcceptanceStore, IntentId, IntentRecord, ProposalId,
     };
     let running = Running::start(world);
-    let mut maya = join(
-        &world,
-        &running,
-        "maya",
-        "Maya Maintainer",
-        Role::Maintainer,
-    );
+    let mut maya = join(world, &running, "maya", "Maya Maintainer", Role::Maintainer);
     let mut noor = join(
-        &world,
+        world,
         &running,
         "noor",
         "Noor Contributor",
