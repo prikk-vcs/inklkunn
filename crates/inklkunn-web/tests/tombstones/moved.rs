@@ -186,3 +186,28 @@ async fn the_api_answers_an_old_id_with_a_moved_problem_that_names_the_new_id_an
     assert!(to.contains(&format!("to={}", change(3))), "{to}");
     assert_eq!(read(&e, &to, None).await.status, StatusCode::OK);
 }
+
+/// **RM-M13: the end of a diff that did not move goes into `Location` only as an id.** A text that is not an id is answered as a change that
+/// is not there, not copied into an address.
+#[tokio::test]
+async fn the_unmoved_end_of_a_diff_is_an_id_or_the_answer_is_not_found() {
+    let e = with_map().await;
+    for bad in ["../../x", "not-an-id", "%0d%0aSet-Cookie:x", "abc"] {
+        let a = read(&e, &format!("/handbook/-/diff/{}/{bad}/Home", old(1)), None).await;
+        assert_eq!(a.status, StatusCode::NOT_FOUND, "{bad}: {}", a.body());
+        assert!(a.header("location").is_none(), "{bad}: {:?}", a.headers);
+        let a = read(
+            &e,
+            &format!("/handbook/-/api/v1/diff?path=Home&from={}&to={bad}", old(1)),
+            None,
+        )
+        .await;
+        // The API refuses a parameter that is no id before it looks (400), or finds no such change (404): never an address.
+        assert!(
+            a.status == StatusCode::BAD_REQUEST || a.status == StatusCode::NOT_FOUND,
+            "{bad}: {}",
+            a.body()
+        );
+        assert!(a.header("location").is_none(), "{bad}: {:?}", a.headers);
+    }
+}

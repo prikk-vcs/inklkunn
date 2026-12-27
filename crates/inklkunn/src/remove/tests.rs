@@ -1465,6 +1465,91 @@ mod real {
         }
     }
 
+    /// **The import's report is scrubbed of the name as the report writes it** (RM-M9): the report holds each name as Rust's `escape_debug`
+    /// writes it (`O\'Brien`, a soft hyphen as `\u{ad}`), and the run takes that out; where it could not, the run refuses before it writes.
+    #[test]
+    fn the_imports_report_is_scrubbed_of_a_name_as_the_report_writes_it() {
+        for (n, name) in ["Ann O'Brien", "Zoe\u{ad}Lee"].into_iter().enumerate() {
+            let Some(w) = world(&format!("rm-imported-report-{n}")) else {
+                return;
+            };
+            let bundle = w.tmp.0.join("bundle");
+            std::fs::create_dir_all(bundle.join("pages")).unwrap();
+            std::fs::create_dir_all(bundle.join("history")).unwrap();
+            std::fs::write(
+                bundle.join("wiki-bundle.yaml"),
+                "format: portable-wiki-bundle\nversion: '0.4'\nlicense: CC-BY-SA-4.0\n",
+            )
+            .unwrap();
+            let page = |n: u32| format!("---\ntitle: Home\nid: home\n---\n\nRevision {n}.\n");
+            std::fs::write(bundle.join("pages/Home.md"), page(2)).unwrap();
+            let lines: Vec<String> = (1..=2)
+                .map(|n| {
+                    serde_json::json!({
+                        "rev": format!("r{n}"),
+                        "parent": if n == 1 { serde_json::Value::Null } else { format!("r{}", n - 1).into() },
+                        "type": "edit", "at": format!("2025-01-0{n}T00:00:00Z"),
+                        "author": {"id": "ann", "name": name},
+                        "content": page(n),
+                    })
+                    .to_string()
+                })
+                .collect();
+            std::fs::write(bundle.join("history/home.jsonl"), lines.join("\n") + "\n").unwrap();
+            let (code, out, err) = w.cli(&[
+                "wiki",
+                "import-bundle",
+                "orchard",
+                bundle.to_str().unwrap(),
+                "--name",
+                "Orchard",
+            ]);
+            assert_eq!(code, 0, "{out}{err}");
+            let record = w.store.by_slug(&Slug::new("orchard").unwrap()).unwrap();
+            let report = w.layout().import_report(&record.id);
+            // The report as the import writes it names the person with the name escaped as `{:?}` writes it, inside the quotes' absence.
+            let shown = name.escape_debug().to_string();
+            std::fs::write(
+                &report,
+                format!("people the source named:\n  {shown}, another\n  Bea Other\n"),
+            )
+            .unwrap();
+            let stdin = format!("{name}\n");
+            let (code, plan, err) = w.cli_stdin(
+                &stdin,
+                &[
+                    "wiki",
+                    "remove",
+                    "orchard",
+                    "--plan",
+                    "--imported-name",
+                    "-",
+                ],
+            );
+            assert_eq!(code, 0, "{plan}{err}");
+            let token = token_of(&plan);
+            let (code, out, err) = w.cli_stdin(
+                &stdin,
+                &[
+                    "wiki",
+                    "remove",
+                    "orchard",
+                    "--imported-name",
+                    "-",
+                    "--plan-digest",
+                    &token,
+                ],
+            );
+            assert_eq!(code, 0, "{n}: {out}{err}");
+            let after = std::fs::read_to_string(&report).unwrap();
+            assert!(
+                !after.contains(&shown) && !after.contains(name),
+                "{n}: the name is still in the report: {after}"
+            );
+            assert!(after.contains("Bea Other"), "{n}: the rest stays: {after}");
+        }
+    }
+
     #[test]
     fn a_marker_of_a_finished_removal_is_removed_by_each_command_and_by_the_start() {
         use crate::remove::{Settled, settle_on_start};

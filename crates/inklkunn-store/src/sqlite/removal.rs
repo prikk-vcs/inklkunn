@@ -1224,7 +1224,7 @@ impl SqliteStore {
     ///
     /// - **the last administrator is asked again**, with the write lock held: for each wiki where the account is an administrator, another
     ///   must be one who can sign in (enabled, with a sign-in name or a linked identity); if one is not, nothing is changed
-    ///   ([`AccountDeleteStep::LastAdministrator`]);
+    ///   ([`AccountDeleteStep::LastAdministrator`](crate::AccountDeleteStep::LastAdministrator));
     /// - the mark (with the tag the account is a former member by), and the account made disabled, with **no name** (`NULL`: the mark says what it
     ///   is), sign-in name, password, linked identity, session, watch, inbox or working copy of a draft, and its API tokens revoked with
     ///   their labels cleared;

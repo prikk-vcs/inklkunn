@@ -182,10 +182,20 @@ async fn a_removed_hide_has_no_unhide_and_no_show_and_an_unhide_posted_anyway_is
         .await;
         assert_eq!(a.status, StatusCode::NOT_FOUND, "{}", a.body());
     }
+    // The refusal is in the trail as the refusal it is (as an unhide's is), and nothing was recorded as an act that was done.
+    for ev in e.w.audit.events().into_iter().skip(audit_before) {
+        assert!(
+            ev.outcome != inklkunn_store::AuditOutcome::Allowed || !ev.detail.starts_with("show"),
+            "a refused show leaves no line of one that was allowed: {ev:?}"
+        );
+    }
     assert_eq!(
-        e.w.audit.events().len(),
-        audit_before,
-        "a refused show leaves no audit line of one that was allowed"
+        e.w.store
+            .tombstone_log(&e.w.wiki.id, None, 100)
+            .unwrap()
+            .len(),
+        events_before,
+        "no show was recorded"
     );
     // The hide beside it restores, as any hide does.
     for h in &of_three {
