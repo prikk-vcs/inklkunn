@@ -606,20 +606,41 @@ fn a_sign_in_name_is_never_written_like_an_id_and_text_that_is_both_names_no_acc
     let found = find_account(&store, alice.as_str());
     let why = found.expect_err("the text names two accounts");
     assert!(
-        why.contains("id of one account and the sign-in name of another"),
+        why.contains("id of one account (") && why.contains("sign-in name of another ("),
         "{why}"
     );
+    // **RM-N11: the refusal names the way out**: the form that is always an id, and the ids of the two accounts (ids, not names).
     assert!(
-        !why.contains(alice.as_str()),
-        "it does not echo the text: {why}"
+        why.contains("`id:<its id>`")
+            && why.contains(alice.as_str())
+            && why.contains(bruno.as_str()),
+        "{why}"
     );
     // A command that names it does nothing.
     let (status, _, err) = cli(&d, &format!("disable {alice}"), &[]);
     assert_eq!(status, 1, "{err}");
     assert!(!store.account(&alice).unwrap().unwrap().disabled);
     assert!(!store.account(&bruno).unwrap().unwrap().disabled);
-    // The other is still found by the id of its own.
-    assert_eq!(find_account(&store, bruno.as_str()).unwrap().id, bruno);
+    // Each account is found by its id in the form that cannot be mistaken, **whichever has no sign-in name worth the name** (RM-N11).
+    assert_eq!(
+        find_account(&store, &format!("id:{alice}")).unwrap().id,
+        alice
+    );
+    assert_eq!(
+        find_account(&store, &format!("id:{bruno}")).unwrap().id,
+        bruno
+    );
+    assert!(
+        find_account(&store, "id:nonsense")
+            .unwrap_err()
+            .contains("account id")
+    );
+    let missing = inklkunn_store::AccountId::new();
+    assert!(find_account(&store, &format!("id:{missing}")).is_err());
+    let (status, out, err) = cli(&d, &format!("disable id:{alice}"), &[]);
+    assert_eq!(status, 0, "{out}{err}");
+    assert!(store.account(&alice).unwrap().unwrap().disabled);
+    assert!(!store.account(&bruno).unwrap().unwrap().disabled);
 }
 
 /// **RM-M6: an account that was deleted cannot be enabled, given a role or an identity** by the commands that did those.

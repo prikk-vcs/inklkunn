@@ -220,3 +220,25 @@ fn open_proposals_are_withdrawn_by_the_operator_and_the_people_who_decide_are_to
     assert!(store.inbox(&author, false, 10).unwrap().is_empty());
     assert_eq!(step.told, 1);
 }
+
+/// **RM-N6: one rule, D-9's**: the account is refused only while **it** is the last administrator who can sign in. A disabled sole
+/// administrator is not one (the operator can still grant another); the plan's question and step 1's are the same question.
+#[test]
+fn a_disabled_sole_administrator_is_not_the_last_administrator_who_can_sign_in() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    let w = wiki(&store, "notes");
+    let (sole, other) = (signs_in(&store, "sole"), signs_in(&store, "other"));
+    grant(&store, &sole, &w.id, Role::Admin);
+    // Enabled and alone: the last. With a second who can sign in: not.
+    assert!(store.is_last_administrator(&sole, &w.id).unwrap());
+    grant(&store, &other, &w.id, Role::Admin);
+    assert!(!store.is_last_administrator(&sole, &w.id).unwrap());
+    assert!(!store.is_last_administrator(&other, &w.id).unwrap());
+    store.delete_account(&other, 9, ACCEPT).unwrap();
+    // The sole administrator is disabled: it cannot sign in, so it is not *the last administrator who can sign in*, and neither plan nor
+    // step 1 refuses it.
+    store.set_disabled(&sole, true).unwrap();
+    assert!(!store.is_last_administrator(&sole, &w.id).unwrap());
+    let step = store.delete_account(&sole, 10, ACCEPT).unwrap();
+    assert!(matches!(step, AccountDeleteStep::Done(_)), "{step:?}");
+}
