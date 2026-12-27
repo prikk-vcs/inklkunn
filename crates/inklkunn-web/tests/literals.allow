@@ -558,6 +558,9 @@ exact :: contest.rs :: limit :: a placeholder name of a catalog message
 exact :: mine.rs :: kind :: a placeholder name of a catalog message
 exact :: mine.rs :: date :: a placeholder name of a catalog message
 exact :: mine.rs :: wiki :: a placeholder name of a catalog message
+exact :: mine.rs :: part :: a placeholder name of a catalog message
+exact :: mine.rs :: category :: a placeholder name of a catalog message
+exact :: mine.rs :: removed :: a placeholder name of a catalog message
 exact :: page.rs :: person :: a placeholder name of a catalog message
 exact :: page.rs :: date :: a placeholder name of a catalog message
 exact :: page.rs :: limit :: a placeholder name of a catalog message
