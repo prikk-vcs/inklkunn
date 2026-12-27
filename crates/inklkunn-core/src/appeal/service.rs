@@ -95,6 +95,9 @@ pub enum OverturnRefusal {
     StillHidden,
     /// The hiding is not in force any more.
     HidingEnded,
+    /// **The account the action was about was deleted** (RM-N16): its role is not given back, and a proposal of its own is not reopened.
+    /// The appeal can still be decided as any other.
+    AccountDeleted,
 }
 
 impl std::fmt::Display for AppealError {
@@ -285,6 +288,15 @@ impl AppealService {
             holding,
             rules,
         })
+    }
+
+    /// Was the account deleted (RM-N16)? One the store does not have is not; one that cannot be read is a refusal that says so.
+    pub(super) fn is_deleted(&self, account: &AccountId) -> Result<bool, AppealError> {
+        match self.accounts.account(account) {
+            Ok(Some(found)) => Ok(found.display_name.named().is_none()),
+            Ok(None) => Ok(false),
+            Err(e) => Err(unavailable(e)),
+        }
     }
 
     /// The name a person is shown by.

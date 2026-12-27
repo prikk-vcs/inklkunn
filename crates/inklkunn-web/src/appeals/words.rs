@@ -197,6 +197,7 @@ pub(crate) fn overturn_refusal(t: T, why: &OverturnRefusal) -> String {
         OverturnRefusal::ProposalMovedOn => Key::AppealsMootProposal,
         OverturnRefusal::StillHidden => Key::AppealsMootHidden,
         OverturnRefusal::HidingEnded => Key::AppealsMootHiding,
+        OverturnRefusal::AccountDeleted => Key::AppealsMootAccountDeleted,
     })
 }
 

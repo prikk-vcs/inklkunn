@@ -68,3 +68,62 @@ fn an_open_appeal_of_a_deleted_account_stays_open_names_a_former_member_and_can_
         Some(Some("Dee"))
     );
 }
+
+/// **RM-N16: nothing is given back to an account that was deleted.** Overturning the decision that changed its role, or the decline of its
+/// proposal, is refused by name (*the account was deleted*), nothing is written, and the appeal can still be decided as any other.
+#[test]
+fn the_overturn_of_an_action_about_a_deleted_account_is_refused_by_name_and_the_appeal_can_still_be_decided()
+ {
+    use crate::appeal::{AppealError, OverturnRefusal};
+    for (kind, what) in [
+        (AppealedKind::Grant, "a role is not given back"),
+        (AppealedKind::Decline, "a proposal is not reopened"),
+    ] {
+        let w = World::new(Kind::Sqlite);
+        let admin = w.person("Dee", Some(Role::Admin));
+        let s = scene(&w, kind);
+        let filed = w
+            .appeals
+            .file(&s.appellant.principal, &w.wiki, &s.contest, WORDS)
+            .unwrap();
+        let sqlite = w.sqlite.as_ref().expect("a SQLite world");
+        sqlite
+            .delete_account(&s.appellant.id, 50, Role::Maintainer)
+            .unwrap();
+        let before = (
+            w.grant_of(&s.appellant),
+            w.store
+                .grant_decisions(&w.wiki.id, Some(&s.appellant.id), 10)
+                .unwrap()
+                .len(),
+        );
+        assert_eq!(
+            w.appeals
+                .decide(
+                    &admin.principal,
+                    &w.wiki,
+                    &filed.id,
+                    Outcome::Overturned,
+                    WHY
+                )
+                .unwrap_err(),
+            AppealError::Overturn(OverturnRefusal::AccountDeleted),
+            "{what}"
+        );
+        assert_eq!(w.appeal(&filed.id).state, AppealState::Open, "{what}");
+        assert_eq!(
+            before,
+            (
+                w.grant_of(&s.appellant),
+                w.store
+                    .grant_decisions(&w.wiki.id, Some(&s.appellant.id), 10)
+                    .unwrap()
+                    .len()
+            ),
+            "nothing was written: {what}"
+        );
+        w.appeals
+            .decide(&admin.principal, &w.wiki, &filed.id, Outcome::Upheld, WHY)
+            .expect("the appeal is decided as any other");
+    }
+}

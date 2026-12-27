@@ -4537,6 +4537,10 @@ pub const CATALOG: &[Entry] = &[
         "The proposal's latest text is still hidden by moderation, and a proposal nobody can read cannot be reviewed. Reverse that hiding first.",
     ),
     msg(
+        "appeals.moot_account_deleted",
+        "The account this action was about was deleted, so nothing can be given back to it. You can still decide that the action stands.",
+    ),
+    msg(
         "appeals.moot_hiding",
         "This hiding has been reversed already, so there is nothing to reverse. You can still decide that the action stands.",
     ),

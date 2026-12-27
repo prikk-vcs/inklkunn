@@ -112,6 +112,10 @@ impl AppealService {
             .map_err(unavailable)?
             .filter(|d| d.wiki == wiki.id)
             .ok_or(moot(OverturnRefusal::RoleChanged))?;
+        // A deleted account is given no role back (the store refuses it): said by name, before any other reason.
+        if self.is_deleted(&decision.target)? {
+            return Err(moot(OverturnRefusal::AccountDeleted));
+        }
         // The decision must still be the person's standing: a later decision (one or more) is theirs to keep, even when it put them
         // back where this one left them (A-3).
         if !self.is_latest_grant(wiki, &decision)? {
@@ -371,6 +375,12 @@ impl AppealService {
         if step.op != ProposalOp::Decline || last != Some(position) {
             return Ok(None);
         }
+        // The hide is still overturned; a proposal of a deleted account is not reopened with it (RM-N16).
+        if let Some(author) = record.author.account()
+            && self.is_deleted(author)?
+        {
+            return Ok(None);
+        }
         if self.latest_content_hidden_beyond(wiki, &proposal, ours)? {
             return Ok(None);
         }
@@ -418,6 +428,13 @@ impl AppealService {
             .find(wiki, &appeal.action)?
             .and_then(|f| f.proposal)
             .ok_or(moot(OverturnRefusal::ProposalMovedOn))?;
+        // A proposal of a deleted account is not reopened: it would be open again for a person who is not there to revise it.
+        if let Some(record) = self.proposals.proposal(&found, None).map_err(unavailable)?
+            && let Some(author) = record.author.account()
+            && self.is_deleted(author)?
+        {
+            return Err(moot(OverturnRefusal::AccountDeleted));
+        }
         // A proposal nobody can read cannot be reviewed: what hides it is what to overturn.
         if self.latest_content_hidden_beyond(wiki, &found, &[])? {
             return Err(moot(OverturnRefusal::StillHidden));

@@ -2180,6 +2180,7 @@ keys! {
     AppealsMootProposal => "appeals.moot_proposal",
     AppealsMootHidden => "appeals.moot_hidden",
     AppealsMootHiding => "appeals.moot_hiding",
+    AppealsMootAccountDeleted => "appeals.moot_account_deleted",
     LogAppealed => "log.appealed",
     LogAppealUpheld => "log.appeal_upheld",
     LogAppealOverturned => "log.appeal_overturned",
