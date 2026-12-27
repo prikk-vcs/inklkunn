@@ -72,7 +72,7 @@ fn refused(what: &str) -> StoreError {
 }
 
 /// **The people who held a proposal** (as the notifier counts them): who reviewed it, who commented on it, and whose role may accept in its wiki, not
-/// the account itself, never one that is disabled or deleted. Each once.
+/// the account itself, never one that is disabled or deleted, **and only those who may read it** (RM-N8). Each once.
 fn holders_of(
     tx: &Transaction<'_>,
     proposal: &ProposalId,
@@ -110,8 +110,32 @@ fn holders_of(
         }
     }
     who.remove(not.as_str());
+    // **Who may read it** (RM-N8), as the notifier asks before every other event: a role in the wiki, or a wiki that is not restricted
+    // (the rung that reads is the observer's, the lowest there is).
+    let restricted: bool = tx
+        .query_row(
+            "SELECT visibility = 'restricted' FROM wikis WHERE id = ?1",
+            params![wiki.as_str()],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(backend)?
+        .unwrap_or(true);
     let mut told = Vec::new();
     for account in who {
+        let reads = !restricted
+            || tx
+                .query_row(
+                    "SELECT 1 FROM role_grants WHERE account_id = ?1 AND wiki_id = ?2",
+                    params![account, wiki.as_str()],
+                    |_| Ok(true),
+                )
+                .optional()
+                .map_err(backend)?
+                .unwrap_or(false);
+        if !reads {
+            continue;
+        }
         let enabled: bool = tx
             .query_row(
                 "SELECT disabled = 0 FROM accounts WHERE id = ?1",

@@ -329,3 +329,29 @@ fn a_decline_whose_actor_was_removed_is_not_read_as_a_decline_by_moderation() {
         assert!(actor.is_none());
     }
 }
+
+/// **RM-N8: nothing is told to an account that was deleted.** An act that was judged before step 1 and tells after it (the decline of a proposal
+/// its author's deletion withdrew) writes no event into the inbox step 1 cleared.
+#[test]
+fn an_account_that_was_deleted_is_told_nothing_after() {
+    use inklkunn_store::InboxStore;
+    let w = World::sqlite();
+    let p = w.held(&w.author, "Fix a typo in the intro");
+    let sqlite = w.sqlite.as_ref().expect("the sqlite world");
+    assert!(matches!(
+        sqlite
+            .delete_account(&w.author.id, 5, inklkunn_store::access::Role::Maintainer)
+            .expect("deleted"),
+        inklkunn_store::AccountDeleteStep::Done(_)
+    ));
+    w.notifier.declined(&w.wiki, &p, &w.maintainer.id);
+    w.notifier.reviewed(&w.wiki, &p, &w.reviewer.id);
+    assert!(
+        w.store.inbox(&w.author.id, false, 10).unwrap().is_empty(),
+        "the deleted account's inbox stays empty"
+    );
+    // A living person is told as before.
+    let q = w.held(&w.reviewer, "Another");
+    w.notifier.declined(&w.wiki, &q, &w.maintainer.id);
+    assert_eq!(w.store.inbox(&w.reviewer.id, false, 10).unwrap().len(), 1);
+}

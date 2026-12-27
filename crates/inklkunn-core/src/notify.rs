@@ -163,6 +163,12 @@ impl Notifier {
         self.tell_as(wiki, to, kind, proposal, Some(actor))
     }
 
+    /// Is the account one that is told things? **A deleted account is not** (RM-N8): its inbox was cleared by step 1 and nothing is written
+    /// to it after; one that cannot be read is not told either (an event is not worth a guess).
+    fn is_told_things(&self, to: &AccountId) -> bool {
+        matches!(self.accounts.account(to), Ok(Some(found)) if found.display_name.named().is_some())
+    }
+
     /// [`Notifier::tell`] with an actor that may be none: an event that names nobody (a decline by moderation names no one,
     /// D-8).
     fn tell_as(
@@ -174,6 +180,7 @@ impl Notifier {
         actor: Option<&AccountId>,
     ) -> bool {
         if actor.is_some_and(|a| to == a)
+            || !self.is_told_things(to)
             || !self.authorizer.account_may(
                 to,
                 Action::Read,

@@ -417,3 +417,49 @@ fn no_statement_brings_a_deleted_account_back_or_moves_something_to_it() {
     let read = store.account(&gone).unwrap().unwrap();
     assert!(read.disabled && read.local.is_none());
 }
+
+/// **RM-N8: the people told of a withdrawal are those who may read the proposal**, as the notifier asks before every other event: in a wiki
+/// that is restricted, a person who held a say but holds no role there now (a commenter whose role was taken away) is not told.
+#[test]
+fn only_those_who_may_read_the_proposal_are_told_of_a_withdrawal() {
+    use inklkunn_store::{CommentId, CommentRecord, NewWiki, Slug, Visibility, WikiStore};
+    let store = SqliteStore::open_in_memory().unwrap();
+    let mut new = NewWiki::new(
+        Slug::new("vault").unwrap(),
+        DisplayName::new("vault").unwrap(),
+    );
+    new.visibility = Visibility::Restricted;
+    let w = store.create(new).unwrap();
+    let (author, maintainer, gone_member) = (
+        signs_in(&store, "author"),
+        signs_in(&store, "maya"),
+        signs_in(&store, "left"),
+    );
+    grant(&store, &maintainer, &w.id, Role::Maintainer);
+    grant(&store, &author, &w.id, Role::Contributor);
+    grant(&store, &gone_member, &w.id, Role::Questioner);
+    let sent = submit(&store, &open_draft(&store, &w.id, &author, 3), 4);
+    store
+        .add_comment(
+            &CommentRecord {
+                id: CommentId::new(),
+                proposal: sent.id.clone(),
+                revision: 1,
+                author: gone_member.clone().into(),
+                parent: None,
+                body: "A question.".to_owned(),
+                anchor: None,
+                created_at: 5,
+            },
+            &[ProposalState::HeldForReview],
+        )
+        .unwrap();
+    // Their role is taken away (the wiki is restricted: they read nothing there now).
+    store.revoke(&gone_member, &w.id).unwrap();
+    let AccountDeleteStep::Done(step) = store.delete_account(&author, 10, ACCEPT).unwrap() else {
+        panic!("deleted");
+    };
+    assert_eq!(step.told, 1, "only the maintainer");
+    assert_eq!(store.inbox(&maintainer, false, 10).unwrap().len(), 1);
+    assert!(store.inbox(&gone_member, false, 10).unwrap().is_empty());
+}
