@@ -165,6 +165,28 @@ async fn a_removed_hide_has_no_unhide_and_no_show_and_an_unhide_posted_anyway_is
         events_before,
         "no unhide was recorded"
     );
+    // **A show posted by hand is refused the same way** (RM-M11) and writes nothing: what a removal took out is not in the history or the
+    // store, and the act that shows it would be an act on what is not there.
+    let audit_before = e.w.audit.events().len();
+    for h in &of_two {
+        let a = post_form(
+            &e.w,
+            "/handbook/-/moderate/show",
+            Some(&e.maintainer),
+            &[
+                ("kind", "page-revision"),
+                ("block", &change(2)),
+                ("hide", h.id.as_str()),
+            ],
+        )
+        .await;
+        assert_eq!(a.status, StatusCode::NOT_FOUND, "{}", a.body());
+    }
+    assert_eq!(
+        e.w.audit.events().len(),
+        audit_before,
+        "a refused show leaves no audit line of one that was allowed"
+    );
     // The hide beside it restores, as any hide does.
     for h in &of_three {
         let a = post_form(

@@ -3,6 +3,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 mod decide;
+mod deleted;
 mod file;
 mod limits;
 mod overturn;

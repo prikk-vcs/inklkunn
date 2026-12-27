@@ -40,7 +40,10 @@ fn the_proposers_inbox_has_the_decline_with_what_it_is_about() {
             panic!("the proposer may read their own wiki: {:?}", entry.about);
         };
         assert_eq!((slug.as_str(), wiki.as_str()), ("notify", "Notify"));
-        assert_eq!(actor.as_deref(), Some("maintainer"));
+        assert_eq!(
+            actor.as_ref().and_then(|a| a.named_str()),
+            Some("maintainer")
+        );
         assert_eq!(
             *by_moderation, None,
             "a decline by a person names the person"

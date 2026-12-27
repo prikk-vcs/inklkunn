@@ -210,7 +210,7 @@ fn person(store: &MemoryStore, name: &str) -> AccountId {
     store
         .add_account(&Account {
             id: id.clone(),
-            display_name: DisplayName::new(name).unwrap(),
+            display_name: DisplayName::new(name).unwrap().into(),
             local: None,
             created_at: 1,
             disabled: false,
@@ -632,7 +632,7 @@ fn the_names_of_the_people_are_the_names_they_have_and_a_person_the_service_lost
     let comment = discussions.first().unwrap().comments.first().unwrap();
     let author = comment.author.as_ref().unwrap();
     assert_eq!(author.id, ann.as_str());
-    assert_eq!(author.name, "Ann");
+    assert_eq!(author.name.as_deref(), Some("Ann"));
     // Another store, where the account is not known: the comment is still carried, the name empty.
     let empty = MemoryStore::new();
     let none = claim_discussions(&*r.store, &empty, &Suppressions::default(), &r.wiki.id).unwrap();
@@ -645,8 +645,9 @@ fn the_names_of_the_people_are_the_names_they_have_and_a_person_the_service_lost
             .author
             .as_ref()
             .unwrap()
-            .name,
-        ""
+            .name
+            .as_deref(),
+        Some("")
     );
 }
 
@@ -661,6 +662,7 @@ fn reads_of(r: &Rig, stand: &Stand) -> ReadService {
         None,
     )
     .with_tombstones(Arc::new(inklkunn_core::tombstone::Tombstones::new(
+        r.store.clone(),
         r.store.clone(),
         r.store.clone(),
     )))
@@ -709,5 +711,8 @@ fn a_comment_whose_author_link_was_cleared_is_exported_with_no_author_and_keeps_
     let answer = thread.comments.get(1).unwrap();
     assert_eq!(answer.parent.as_deref(), Some(first.to_string().as_str()));
     assert_eq!(answer.id, reply.to_string());
-    assert_eq!(answer.author.as_ref().map(|a| a.name.as_str()), Some("Ben"));
+    assert_eq!(
+        answer.author.as_ref().and_then(|a| a.name.as_deref()),
+        Some("Ben")
+    );
 }

@@ -1371,6 +1371,7 @@ CREATE TEMP TABLE keep_proposals AS SELECT * FROM proposals;
 CREATE TEMP TABLE keep_proposal_comments AS SELECT * FROM proposal_comments;
 CREATE TEMP TABLE keep_claim_comments AS SELECT * FROM claim_comments;
 CREATE TEMP TABLE keep_proposal_transitions AS SELECT * FROM proposal_transitions;
+CREATE TEMP TABLE keep_accounts AS SELECT * FROM accounts;
 DROP TABLE proposal_transitions;
 DROP TABLE proposal_comments;
 DROP TABLE claim_comments;
@@ -1399,6 +1400,20 @@ CREATE INDEX proposals_wiki ON proposals(wiki_id, seq);
 CREATE INDEX proposals_author ON proposals(wiki_id, author);
 CREATE INDEX IF NOT EXISTS proposals_sent_at ON proposals(wiki_id, submitted_at, id);
 CREATE INDEX IF NOT EXISTS proposals_closed_at ON proposals(wiki_id, closed_at, id);
+-- **An account's name can go** (RM-M3): a deleted account holds no name, words or otherwise, and its row says so by `NULL`; the mark of the
+-- deletion (`account_deletions`, below) has the tag every surface says it by. Only a deletion makes one `NULL` (a trigger, below).
+DROP TABLE accounts;
+CREATE TABLE accounts (
+    id            TEXT PRIMARY KEY,
+    display_name  TEXT,
+    login         TEXT UNIQUE,
+    password_hash TEXT,
+    created_at    INTEGER NOT NULL,
+    disabled      INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1)),
+    CHECK ((login IS NULL) = (password_hash IS NULL))
+);
+INSERT INTO accounts (id, display_name, login, password_hash, created_at, disabled)
+    SELECT id, display_name, login, password_hash, created_at, disabled FROM keep_accounts;
 -- **The log's actor can go too** (RM-M1): a removal that hides a proposal's author clears the id from the steps that person made, as it
 -- does from the proposal's own row, and **the operator's own step** (a withdrawal made when its author's account was deleted) has
 -- no account at all: `actor` is `NULL` in both, and `operator` tells them apart.
@@ -1474,6 +1489,7 @@ BEGIN SELECT RAISE(ABORT, 'a reply is in the thread of the comment it answers');
 DROP TABLE keep_proposals;
 DROP TABLE keep_proposal_comments;
 DROP TABLE keep_proposal_transitions;
+DROP TABLE keep_accounts;
 DROP TABLE keep_claim_comments;
 CREATE TABLE rebuild_acts (
     id          TEXT PRIMARY KEY,
@@ -1645,6 +1661,33 @@ BEGIN SELECT RAISE(ABORT, 'account deletions are append-only'); END;
 CREATE TRIGGER account_deletions_no_replace BEFORE INSERT ON account_deletions
 WHEN EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.account_id)
 BEGIN SELECT RAISE(ABORT, 'account deletions are append-only'); END;
+-- **A deleted account stays so, whatever path asks** (RM-M6): it is not enabled, given a sign-in name or a password, linked to an identity,
+-- granted a role, given a session or a token, or given a name; and no account has no name unless it was deleted.
+CREATE TRIGGER accounts_deleted_stay BEFORE UPDATE ON accounts
+WHEN EXISTS (SELECT 1 FROM account_deletions WHERE account_id = OLD.id)
+ AND (NEW.disabled <> 1 OR NEW.login IS NOT NULL OR NEW.password_hash IS NOT NULL OR NEW.display_name IS NOT NULL OR NEW.id <> OLD.id)
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+CREATE TRIGGER accounts_named_insert BEFORE INSERT ON accounts
+WHEN NEW.display_name IS NULL
+BEGIN SELECT RAISE(ABORT, 'an account has a name'); END;
+CREATE TRIGGER accounts_named_update BEFORE UPDATE ON accounts
+WHEN NEW.display_name IS NULL AND NOT EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'an account has a name'); END;
+CREATE TRIGGER account_identities_deleted BEFORE INSERT ON account_identities
+WHEN EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+CREATE TRIGGER role_grants_deleted_insert BEFORE INSERT ON role_grants
+WHEN EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+CREATE TRIGGER role_grants_deleted_update BEFORE UPDATE ON role_grants
+WHEN EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+CREATE TRIGGER sessions_deleted BEFORE INSERT ON sessions
+WHEN EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+CREATE TRIGGER api_tokens_deleted BEFORE INSERT ON api_tokens
+WHEN EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
 CREATE TABLE account_deletion_wikis (
     account_id TEXT NOT NULL REFERENCES account_deletions(account_id),
     wiki_id    TEXT NOT NULL REFERENCES wikis(id),
@@ -1806,6 +1849,12 @@ pub(crate) fn backend(e: rusqlite::Error) -> StoreError {
         && message.contains(guard::MESSAGE)
     {
         return StoreError::UnderRemoval;
+    }
+    // A deleted account stays so (RM-M6): the triggers of version 20 say it in these words.
+    if let rusqlite::Error::SqliteFailure(_, Some(message)) = &e
+        && message.contains("the account was deleted")
+    {
+        return StoreError::AccountDeleted;
     }
     StoreError::Backend(e.to_string())
 }

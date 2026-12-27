@@ -30,7 +30,7 @@ fn summaries(records: Vec<&ProposalRecord>) -> Vec<(ProposalId, String)> {
         .collect()
 }
 
-fn on<S: Everything + GovernanceStore + 'static>(store: &Arc<S>) {
+fn on<S: Everything + GovernanceStore + inklkunn_store::RemovalStore + 'static>(store: &Arc<S>) {
     let e = Env::over(store.clone(), roomy());
     let writer = e.person(Some(Role::Contributor));
     set_now(T0 + 10);
@@ -131,7 +131,11 @@ fn on<S: Everything + GovernanceStore + 'static>(store: &Arc<S>) {
         e.bases.clone(),
         QuotaConfig::default(),
     )
-    .with_tombstones(Arc::new(Tombstones::new(store.clone(), store.clone())))
+    .with_tombstones(Arc::new(Tombstones::new(
+        store.clone(),
+        store.clone(),
+        store.clone(),
+    )))
     .with_clock(now);
     let anyone = &Principal::Anonymous;
     let listed = service.list_sent(anyone, &e.wiki, None, None, 10).unwrap();

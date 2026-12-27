@@ -24,7 +24,7 @@ use inklkunn_core::people::{PeopleError, PeopleView};
 use inklkunn_store::{Role, WikiRecord};
 
 use super::{fields, paths, sentences};
-use crate::catalog::Key;
+use crate::catalog::{Key, T};
 use crate::csrf::Decided;
 use crate::discover::Subject;
 use crate::logline::Line;
@@ -164,7 +164,7 @@ struct Typed {
 
 /// The name the people page shows for the account `id`, if the page shows it **to this person**: a form opens on a person
 /// the person who uses it can already see on the page, so that an id in a link tells no one who has an account.
-fn known(view: &PeopleView, id: &str) -> Option<String> {
+fn known(t: T, view: &PeopleView, id: &str) -> Option<String> {
     let named = view.rungs.iter().find_map(|row| match &row.holders {
         inklkunn_core::people::Holders::Named(people) => people
             .iter()
@@ -179,7 +179,7 @@ fn known(view: &PeopleView, id: &str) -> Option<String> {
                 .find(|r| r.account.as_str() == id)
                 .map(|r| r.name.clone())
         })
-        .map(|name| name.unwrap_or_default())
+        .map(|name| name.map_or_else(String::new, |n| crate::history::account_name(t, &n)))
 }
 
 fn roles_field(page: &Page, view: &PeopleView, typed: &Typed) -> Option<RolesField> {
@@ -426,7 +426,7 @@ async fn open(
             return response;
         }
         let person = account.as_deref().and_then(|id| {
-            known(&view, id).map(|name| PersonField {
+            known(page.t(), &view, id).map(|name| PersonField {
                 name,
                 id: id.to_owned(),
             })
@@ -520,7 +520,7 @@ async fn submit(
                 act,
                 &view,
                 &typed,
-                person_of(&view, &typed),
+                person_of(t, &view, &typed),
                 problems,
                 StatusCode::UNPROCESSABLE_ENTITY,
             )
@@ -583,8 +583,8 @@ async fn submit(
 }
 
 /// The person field for a form shown again: the same person, when the form was opened on one the page names.
-fn person_of(view: &PeopleView, typed: &Typed) -> Option<PersonField> {
-    known(view, typed.who.trim()).map(|name| PersonField {
+fn person_of(t: T, view: &PeopleView, typed: &Typed) -> Option<PersonField> {
+    known(t, view, typed.who.trim()).map(|name| PersonField {
         name,
         id: typed.who.trim().to_owned(),
     })

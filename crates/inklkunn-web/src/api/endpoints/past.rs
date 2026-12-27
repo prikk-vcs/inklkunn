@@ -226,7 +226,13 @@ fn diff_moved_or_not_found(
                 at = at.max(moved.at);
                 Some(moved.new_block.clone())
             }
-            None => params.text(name).map(str::to_owned),
+            // **The end that did not move is the request's own text**: it goes into `Location` only as an id (RM-M13).
+            None => match params.text(name) {
+                Some(text) if !crate::url::is_block_id(text) => {
+                    return Problem::new(Code::ChangeNotFound);
+                }
+                other => other.map(str::to_owned),
+            },
         };
         if let Some(id) = id {
             query.push(format!("{name}={id}"));

@@ -25,7 +25,7 @@ pub struct Person {
     /// The account.
     pub account: AccountId,
     /// The name the wiki shows, or `None` for an account that is not known.
-    pub name: Option<String>,
+    pub name: Option<inklkunn_store::AccountName>,
     /// Is this the person who is looking?
     pub is_you: bool,
     /// May the person who is looking change this person's rung (there is a form to offer)?
@@ -62,7 +62,7 @@ pub struct RestrictedRow {
     /// The account.
     pub account: AccountId,
     /// The name the wiki shows.
-    pub name: Option<String>,
+    pub name: Option<inklkunn_store::AccountName>,
     /// The reason the person was given.
     pub reason: String,
     /// When it ends, in Unix seconds.
@@ -162,13 +162,14 @@ impl PeopleService {
         } else {
             Vec::new()
         };
-        let name_of = |account: &AccountId| -> Result<Option<String>, PeopleError> {
-            Ok(self
-                .accounts
-                .account(account)
-                .map_err(|e| unavailable(&e))?
-                .map(|a| a.display_name.as_str().to_owned()))
-        };
+        let name_of =
+            |account: &AccountId| -> Result<Option<inklkunn_store::AccountName>, PeopleError> {
+                Ok(self
+                    .accounts
+                    .account(account)
+                    .map_err(|e| unavailable(&e))?
+                    .map(|a| a.display_name))
+            };
         // May the viewer change the rung this person holds through a grant? (The rule's own check over any new rung.)
         let may_change = |account: &AccountId, current: Role| -> bool {
             let Some(rung) = viewer_rung else {
@@ -209,7 +210,11 @@ impl PeopleService {
                         restricted_until: restricted.and_then(|r| r.expires_at),
                     });
                 }
-                people.sort_by_key(|p| p.name.as_deref().map(str::to_lowercase));
+                people.sort_by_key(|p| {
+                    p.name
+                        .as_ref()
+                        .map(|n| n.text_or(|_| String::new()).to_lowercase())
+                });
                 Holders::Named(people)
             } else {
                 Holders::Count(holders.len())

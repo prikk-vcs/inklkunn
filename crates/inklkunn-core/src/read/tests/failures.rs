@@ -458,6 +458,7 @@ fn a_derived_store_that_is_down_never_lets_a_text_through_while_anything_is_hidd
     .with_tombstones(Arc::new(crate::tombstone::Tombstones::new(
         w.store.clone(),
         w.store.clone(),
+        w.store.clone(),
     )));
     let block = super::super::testing::block_id(1);
     let text = || reading.text_at(&w.wiki, None, &block, "pages/Home.md");
@@ -467,7 +468,7 @@ fn a_derived_store_that_is_down_never_lets_a_text_through_while_anything_is_hidd
     w.store
         .add_account(&Account {
             id: moderator.clone(),
-            display_name: DisplayName::new("A moderator").expect("name"),
+            display_name: DisplayName::new("A moderator").expect("name").into(),
             local: None,
             created_at: 0,
             disabled: false,

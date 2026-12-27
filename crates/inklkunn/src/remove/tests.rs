@@ -55,7 +55,7 @@ mod real {
         w.store
             .add_account(&Account {
                 id: mona.clone(),
-                display_name: DisplayName::new("Mona").unwrap(),
+                display_name: DisplayName::new("Mona").unwrap().into(),
                 local: None,
                 created_at: 1,
                 disabled: false,
@@ -936,7 +936,7 @@ mod real {
         w.store
             .add_account(&Account {
                 id: author.clone(),
-                display_name: DisplayName::new("Writer").unwrap(),
+                display_name: DisplayName::new("Writer").unwrap().into(),
                 local: None,
                 created_at: 1,
                 disabled: false,
@@ -1027,7 +1027,7 @@ mod real {
         w.store
             .add_account(&Account {
                 id: mona.clone(),
-                display_name: DisplayName::new("Mona").unwrap(),
+                display_name: DisplayName::new("Mona").unwrap().into(),
                 local: None,
                 created_at: 1,
                 disabled: false,
@@ -1178,7 +1178,7 @@ mod real {
         w.store
             .add_account(&Account {
                 id: rey.clone(),
-                display_name: DisplayName::new("Rey").unwrap(),
+                display_name: DisplayName::new("Rey").unwrap().into(),
                 local: None,
                 created_at: 1,
                 disabled: false,
@@ -1556,7 +1556,7 @@ mod real {
         w.store
             .add_account(&Account {
                 id: author.clone(),
-                display_name: DisplayName::new("Writer").unwrap(),
+                display_name: DisplayName::new("Writer").unwrap().into(),
                 local: None,
                 created_at: 1,
                 disabled: false,

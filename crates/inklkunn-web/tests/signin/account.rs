@@ -78,7 +78,10 @@ async fn the_name_is_saved_shown_in_the_header_and_checked() {
     let a = post(&r, &s, "/-/account/name", &[("name", "  Alice Ångström  ")]).await;
     assert_eq!(a.status, 303);
     assert_eq!(a.header("location"), Some("/-/account?done=name"));
-    assert_eq!(r.account(&alice).display_name.as_str(), "Alice Ångström");
+    assert_eq!(
+        r.account(&alice).display_name.named_str(),
+        Some("Alice Ångström")
+    );
     let page = r
         .get("/-/account?done=name", &[("cookie", &s.cookie)])
         .await
@@ -97,7 +100,10 @@ async fn the_name_is_saved_shown_in_the_header_and_checked() {
         let a = post(&r, &s, "/-/account/name", &[("name", bad)]).await;
         assert_eq!(a.status, 422, "{bad:?}");
         assert!(a.body().contains(said), "{bad:?}: {}", a.body());
-        assert_eq!(r.account(&alice).display_name.as_str(), "Alice Ångström");
+        assert_eq!(
+            r.account(&alice).display_name.named_str(),
+            Some("Alice Ångström")
+        );
     }
     assert_eq!(
         post(&r, &s, "/-/account/name", &[("name", "アイコ")])
@@ -105,7 +111,7 @@ async fn the_name_is_saved_shown_in_the_header_and_checked() {
             .status,
         303
     );
-    assert_eq!(r.account(&alice).display_name.as_str(), "アイコ");
+    assert_eq!(r.account(&alice).display_name.named_str(), Some("アイコ"));
 }
 
 #[tokio::test]

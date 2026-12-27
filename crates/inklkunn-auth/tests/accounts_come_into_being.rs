@@ -97,7 +97,7 @@ fn the_person_who_opens_an_invitation_chooses_a_password_and_is_signed_in_with_t
         .unwrap();
     // The account exists with her display name and the password she chose, and holds the role.
     let account = w.store.account(&signed_in.account).unwrap().unwrap();
-    assert_eq!(account.display_name.as_str(), "Carol Q.");
+    assert_eq!(account.display_name.named_str(), Some("Carol Q."));
     assert_eq!(
         w.store.role(&account.id, &garden.id).unwrap(),
         Some(Role::Admin)
@@ -604,8 +604,8 @@ fn the_display_name_changes_and_is_checked() {
             .unwrap()
             .unwrap()
             .display_name
-            .as_str(),
-        "Alice A."
+            .named_str(),
+        Some("Alice A.")
     );
     assert!(matches!(
         w.auth.set_display_name(&w.alice.id, "  ").err(),

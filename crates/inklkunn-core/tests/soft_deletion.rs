@@ -148,7 +148,7 @@ impl World {
             LeaseConfig::default(),
         );
         // What moderation hides, asked by every surface through the one reader.
-        let tombstones = Arc::new(Tombstones::new(store.clone(), store.clone()));
+        let tombstones = Arc::new(Tombstones::new(store.clone(), store.clone(), store.clone()));
         // The same wiring as `serve`: the rules of each wiki read by the read service, through the derived store, under the
         // operator's limits; the authorizer reads them through it and nowhere else.
         let reads = Arc::new(
@@ -228,7 +228,7 @@ impl World {
             store
                 .add_account(&Account {
                     id: id.clone(),
-                    display_name: DisplayName::new(name).unwrap(),
+                    display_name: DisplayName::new(name).unwrap().into(),
                     local: None,
                     created_at: 1,
                     disabled: false,

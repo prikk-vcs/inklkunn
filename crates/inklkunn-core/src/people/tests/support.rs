@@ -262,7 +262,7 @@ impl World {
         self.store
             .add_account(&Account {
                 id: id.clone(),
-                display_name: DisplayName::new(name).expect("a name"),
+                display_name: DisplayName::new(name).expect("a name").into(),
                 local: None,
                 created_at: 0,
                 disabled: false,

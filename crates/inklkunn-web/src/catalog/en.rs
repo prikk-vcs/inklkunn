@@ -2115,6 +2115,10 @@ pub const CATALOG: &[Entry] = &[
         "A sign-in name uses letters a to z, digits, dots, underscores and hyphens, and starts with a letter or a digit.",
     ),
     msg(
+        "account_form.login_id_shape",
+        "A sign-in name cannot be written like an account id (eight, four, four, four and twelve letters a to f or digits, with hyphens). Choose another one.",
+    ),
+    msg(
         "account_form.name_length",
         "A name has 1 to 120 characters.",
     ),

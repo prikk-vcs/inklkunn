@@ -162,8 +162,11 @@ fn where_the_provider_may_make_accounts_a_first_sign_in_makes_one_with_no_passwo
         assert!(account.local.is_none(), "no password");
         assert!(!account.disabled);
         assert!(
-            account.display_name.as_str().starts_with("member-"),
-            "a placeholder, not anything the provider said: {}",
+            account
+                .display_name
+                .named_str()
+                .is_some_and(|n| n.starts_with("member-")),
+            "a placeholder, not anything the provider said: {:?}",
             account.display_name
         );
         // No role in any wiki: nothing beyond what a wiki gives everyone.

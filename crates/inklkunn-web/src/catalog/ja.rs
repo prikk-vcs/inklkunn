@@ -2182,6 +2182,10 @@ pub const CATALOG: &[Entry] = &[
         "account_form.login_characters",
         "サインイン名には、英字 a から z、数字、ドット、アンダースコア、ハイフンだけを使い、先頭は英字か数字にします。",
     ),
+    msg(
+        "account_form.login_id_shape",
+        "サインイン名を、アカウント ID と同じ書き方（ハイフンで区切った 8・4・4・4・12 文字の、英字 a から f と数字）にすることはできません。別の名前を選んでください。",
+    ),
     msg("account_form.name_length", "名前は 1 から 120 文字です。"),
     msg(
         "account_form.name_control",

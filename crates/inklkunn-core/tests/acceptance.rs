@@ -187,6 +187,7 @@ impl World {
             .with_tombstones(Arc::new(inklkunn_core::tombstone::Tombstones::new(
                 store.clone(),
                 store.clone(),
+                store.clone(),
             ))),
         );
         let proposals = Arc::new(ProposalService::new(
@@ -236,7 +237,7 @@ impl World {
             store
                 .add_account(&Account {
                     id: id.clone(),
-                    display_name: DisplayName::new(name).unwrap(),
+                    display_name: DisplayName::new(name).unwrap().into(),
                     local: None,
                     created_at: 1,
                     disabled: false,
@@ -2789,6 +2790,7 @@ fn a_reconfirm_reads_the_pages_of_the_tip_the_acceptance_prepared_on() {
             None,
         )
         .with_tombstones(Arc::new(inklkunn_core::tombstone::Tombstones::new(
+            w.store.clone(),
             w.store.clone(),
             w.store.clone(),
         ))),

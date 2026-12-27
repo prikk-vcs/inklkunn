@@ -17,7 +17,9 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use inklkunn_core::read::{LaterHolders, MAX_FOLLOWED_MOVES, MAX_HOLDER_CHECKS, MAX_HOLDER_PATHS};
-use inklkunn_core::tombstone::{Item, MAX_NOTE_CHARS, ModerationError, Preview, Revealed};
+use inklkunn_core::tombstone::{
+    Item, MAX_NOTE_CHARS, ModerationError, Preview, Revealed, RevealedAuthor,
+};
 use inklkunn_markup::path::path_to_title;
 use inklkunn_store::{HiddenParts, ReasonCategory, TombstoneEventId};
 
@@ -822,7 +824,10 @@ fn reveal_page(
         text_label: t.get(Key::ShowTextLabel),
         text: revealed.text.clone(),
         author_label: t.get(Key::ShowAuthorLabel),
-        author: revealed.author.clone(),
+        author: revealed.author.as_ref().map(|a| match a {
+            RevealedAuthor::Text(words) => words.clone(),
+            RevealedAuthor::FormerMember { tag } => crate::history::former_member_text(t, tag),
+        }),
         files_label: t.get(Key::ShowFilesLabel),
         files: revealed
             .files

@@ -211,7 +211,7 @@ fn rig(tag: &str) -> Rig {
         store
             .add_account(&Account {
                 id: AccountId::parse(id).unwrap(),
-                display_name: DisplayName::new(name).unwrap(),
+                display_name: DisplayName::new(name).unwrap().into(),
                 local: None,
                 created_at: 1,
                 disabled: false,
@@ -272,6 +272,7 @@ fn reads_of(r: &Rig, stand: &Stand) -> ReadService {
         None,
     )
     .with_tombstones(Arc::new(inklkunn_core::tombstone::Tombstones::new(
+        r.store.clone(),
         r.store.clone(),
         r.store.clone(),
     )))
@@ -640,6 +641,7 @@ fn reads_with(r: &Rig, storage: Arc<dyn Storage>, derived: Arc<dyn DerivedStore>
         None,
     )
     .with_tombstones(Arc::new(inklkunn_core::tombstone::Tombstones::new(
+        r.store.clone(),
         r.store.clone(),
         r.store.clone(),
     )))

@@ -88,7 +88,7 @@ pub struct DecisionRow {
     /// When: Unix seconds.
     pub at: i64,
     /// Who decided, by name.
-    pub by: String,
+    pub by: inklkunn_store::AccountName,
     /// Why.
     pub reason: String,
     /// The rung the decider held when they decided (criterion 12); `None` when the decision was recorded without it (*not recorded*).
@@ -111,9 +111,9 @@ pub struct AppealRow {
     /// Who appeals.
     pub appellant: AccountId,
     /// The appellant's name.
-    pub appellant_name: String,
+    pub appellant_name: inklkunn_store::AccountName,
     /// Who took the action, by name, when an account did (the operator's grants have no one).
-    pub action_by: Option<String>,
+    pub action_by: Option<inklkunn_store::AccountName>,
     /// What the appellant said.
     pub text: String,
     /// How it ended; `None` while it is open.

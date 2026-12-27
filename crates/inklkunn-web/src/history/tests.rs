@@ -5,7 +5,7 @@
 use inklkunn_core::read::{ImportedRevision, Said, SourceName, Who};
 use inklkunn_store::{AccountId, is_former_member_form};
 
-use super::{former_member, imported_sentence, who_text};
+use super::{account_name, former_member, imported_sentence, who_text};
 use crate::catalog::{EN, Key, Lang, T};
 
 fn languages() -> [T; 2] {
@@ -103,4 +103,29 @@ fn a_name_that_looks_like_the_former_members_label_is_a_name_and_the_former_memb
     assert_eq!(who_text(t, &dead), label);
     // Who is who is decided by the id: neither takes the other's place, whatever they look like.
     assert!(!alive.is_same_person(&dead) && !dead.is_same_person(&alive));
+}
+
+/// **RM-M3: the store holds no words for a deleted account, and every surface says it in its reader's language.** A name is words as the
+/// person wrote them; a former member is the tag of the mark, said as the page's own language says it.
+#[test]
+fn an_account_name_is_words_or_a_former_member_said_in_the_readers_language() {
+    use inklkunn_store::{AccountName, DisplayName};
+    let named = AccountName::Named(DisplayName::new("Mira").expect("a name"));
+    let gone = AccountName::FormerMember {
+        tag: "0000a1b2".to_owned(),
+    };
+    let [english, japanese] = languages();
+    assert_eq!(account_name(english, &named), "Mira");
+    assert_eq!(account_name(japanese, &named), "Mira");
+    let (en, ja) = (account_name(english, &gone), account_name(japanese, &gone));
+    assert!(
+        en.ends_with("0000a1b2") && en.starts_with("former member"),
+        "{en}"
+    );
+    assert!(
+        ja.ends_with("0000a1b2") && !ja.contains("former member"),
+        "{ja}"
+    );
+    assert_ne!(en, ja);
+    assert!(!en.contains('{') && !ja.contains('{'));
 }

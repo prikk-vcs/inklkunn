@@ -92,7 +92,7 @@ fn hide(w: &World, n: u64) -> TombstoneEventId {
     let by = content_moderator();
     let _ = w.store.add_account(&Account {
         id: by.account.clone(),
-        display_name: DisplayName::new("A moderator").unwrap(),
+        display_name: DisplayName::new("A moderator").unwrap().into(),
         local: None,
         created_at: 0,
         disabled: false,

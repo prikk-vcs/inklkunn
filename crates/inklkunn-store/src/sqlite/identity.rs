@@ -5,8 +5,9 @@ use rusqlite::{OptionalExtension, Row, TransactionBehavior, params};
 use super::{SqliteStore, backend};
 use crate::access::Scope;
 use crate::identity::{
-    Account, AccountStore, CredentialStore, ExternalIdentity, LocalCredential, LoginName,
-    SessionRecord, SessionStore, TokenRecord, TokenStore, clean_label, looks_like_an_argon2id_hash,
+    Account, AccountName, AccountStore, CredentialStore, ExternalIdentity, LocalCredential,
+    LoginName, SessionRecord, SessionStore, TokenRecord, TokenStore, clean_label,
+    looks_like_an_argon2id_hash,
 };
 use crate::record::{AccountId, DisplayName, TokenId};
 use crate::{Result, StoreError};
@@ -72,7 +73,12 @@ pub(super) fn insert_account(tx: &rusqlite::Transaction<'_>, account: &Account) 
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             account.id.as_str(),
-            account.display_name.as_str(),
+            // A deleted account is never written: the status is what a deletion leaves, not a name that is given.
+            account
+                .display_name
+                .named()
+                .ok_or(StoreError::AccountDeleted)?
+                .as_str(),
             login.map(LoginName::as_str),
             account.local.as_ref().map(|l| l.password_hash.as_str()),
             account.created_at,
@@ -119,17 +125,34 @@ pub(super) fn insert_link(
     Ok(())
 }
 
-const ACCOUNT_COLUMNS: &str = "id, display_name, login, password_hash, created_at, disabled";
+/// The columns of an account row, with **the tag of a deleted account's mark** where the store has the marks (version 20, made when the first
+/// removal or deletion ran): an account whose name is `NULL` is a former member, and the mark says which.
+fn account_columns(conn: &rusqlite::Connection) -> Result<&'static str> {
+    let marked: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'account_deletions')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(backend)?;
+    Ok(if marked {
+        "id, display_name, login, password_hash, created_at, disabled, \
+         (SELECT tag FROM account_deletions WHERE account_id = accounts.id)"
+    } else {
+        "id, display_name, login, password_hash, created_at, disabled, NULL"
+    })
+}
 
 fn row_to_account(row: &Row<'_>) -> rusqlite::Result<Account> {
     let id: String = row.get(0)?;
-    let display_name: String = row.get(1)?;
+    let display_name: Option<String> = row.get(1)?;
+    let tag: Option<String> = row.get(6)?;
     let login: Option<String> = row.get(2)?;
     let hash: Option<String> = row.get(3)?;
     let disabled: i64 = row.get(5)?;
     let local = match (login, hash) {
         (Some(login), Some(password_hash)) => Some(LocalCredential {
-            login: LoginName::parse(&login).map_err(|_| invalid("login"))?,
+            login: LoginName::read_back(&login).map_err(|_| invalid("login"))?,
             password_hash,
         }),
         (None, None) => None,
@@ -137,8 +160,14 @@ fn row_to_account(row: &Row<'_>) -> rusqlite::Result<Account> {
     };
     Ok(Account {
         id: AccountId::parse(&id).ok_or_else(|| invalid("id"))?,
-        display_name: DisplayName::from_record(&display_name)
-            .map_err(|_| invalid("display_name"))?,
+        // A name is `NULL` only where the account was deleted, and the mark has the tag: anything else is a row that is not ours.
+        display_name: match (display_name, tag) {
+            (Some(name), None) => AccountName::Named(
+                DisplayName::from_record(&name).map_err(|_| invalid("display_name"))?,
+            ),
+            (None, Some(tag)) => AccountName::FormerMember { tag },
+            _ => return Err(invalid("display_name")),
+        },
         local,
         created_at: row.get(4)?,
         disabled: disabled != 0,
@@ -166,7 +195,10 @@ impl SqliteStore {
     fn account_where(&self, clause: &str, value: &str) -> Result<Option<Account>> {
         self.with(|conn| {
             conn.query_row(
-                &format!("SELECT {ACCOUNT_COLUMNS} FROM accounts WHERE {clause}"),
+                &format!(
+                    "SELECT {} FROM accounts WHERE {clause}",
+                    account_columns(conn)?
+                ),
                 params![value],
                 row_to_account,
             )
@@ -204,8 +236,9 @@ impl AccountStore for SqliteStore {
         self.with(|conn| {
             conn.query_row(
                 &format!(
-                    "SELECT {ACCOUNT_COLUMNS} FROM accounts WHERE id = \
-                     (SELECT account_id FROM account_identities WHERE issuer = ?1 AND subject = ?2)"
+                    "SELECT {} FROM accounts WHERE id = \
+                     (SELECT account_id FROM account_identities WHERE issuer = ?1 AND subject = ?2)",
+                    account_columns(conn)?
                 ),
                 params![identity.issuer(), identity.subject()],
                 row_to_account,

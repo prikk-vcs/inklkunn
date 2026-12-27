@@ -94,15 +94,16 @@ fn rig_held(
     w.store
         .add_account(&Account {
             id: moderator().account,
-            display_name: DisplayName::new("A moderator").unwrap(),
+            display_name: DisplayName::new("A moderator").unwrap().into(),
             local: None,
             created_at: 0,
             disabled: false,
         })
         .unwrap();
     let service = adjust(
-        World::service_over(&w.counting, &w.store, &w.layout, config)
-            .with_tombstones(Arc::new(Tombstones::new(w.store.clone(), w.store.clone()))),
+        World::service_over(&w.counting, &w.store, &w.layout, config).with_tombstones(Arc::new(
+            Tombstones::new(w.store.clone(), w.store.clone(), w.store.clone()),
+        )),
     );
     Rig { w, service }
 }
@@ -115,8 +116,9 @@ fn config() -> ReadConfig {
 }
 
 pub(in crate::read) fn service_of(w: &World) -> ReadService {
-    World::service_over(&w.counting, &w.store, &w.layout, config())
-        .with_tombstones(Arc::new(Tombstones::new(w.store.clone(), w.store.clone())))
+    World::service_over(&w.counting, &w.store, &w.layout, config()).with_tombstones(Arc::new(
+        Tombstones::new(w.store.clone(), w.store.clone(), w.store.clone()),
+    ))
 }
 
 impl Rig {

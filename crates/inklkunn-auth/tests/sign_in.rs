@@ -51,7 +51,7 @@ fn every_sign_in_that_reaches_the_hasher_does_exactly_one_verification() {
     w.store
         .add_account(&Account {
             id: AccountId::new(),
-            display_name: DisplayName::new("Dave").unwrap(),
+            display_name: DisplayName::new("Dave").unwrap().into(),
             local: Some(LocalCredential {
                 login: LoginName::parse("dave").unwrap(),
                 password_hash:

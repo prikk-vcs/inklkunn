@@ -1002,6 +1002,7 @@ and every row names a catalog message. *Where it appears* is for the translators
 | `account_form.login_taken` | a problem: the sign-in name belongs to another account | "That sign-in name is taken. Choose another one." | "そのサインイン名は使われています。別の名前を選んでください。" |
 | `account_form.login_length` | a problem: the sign-in name is too short or too long | "A sign-in name has 3 to 64 characters." | "サインイン名は 3 から 64 文字です。" |
 | `account_form.login_characters` | a problem: the sign-in name has a character it may not | "A sign-in name uses letters a to z, digits, dots, underscores and hyphens, and starts with a letter or a digit." | "サインイン名には、英字 a から z、数字、ドット、アンダースコア、ハイフンだけを使い、先頭は英字か数字にします。" |
+| `account_form.login_id_shape` | a problem: the sign-in name is written like an account id | "A sign-in name cannot be written like an account id (eight, four, four, four and twelve letters a to f or digits, with hyphens). Choose another one." | "サインイン名を、アカウント ID と同じ書き方（ハイフンで区切った 8・4・4・4・12 文字の、英字 a から f と数字）にすることはできません。別の名前を選んでください。" |
 | `account_form.name_length` | a problem: the name is empty or too long | "A name has 1 to 120 characters." | "名前は 1 から 120 文字です。" |
 | `account_form.name_control` | a problem: the name has a line break or a control character | "A name cannot contain line breaks or control characters." | "名前に改行や制御文字は使えません。" |
 | `account_form.name_space` | a problem: the name starts or ends with a space | "A name cannot start or end with a space." | "名前の先頭と末尾に空白は使えません。" |

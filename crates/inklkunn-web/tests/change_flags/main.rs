@@ -105,7 +105,7 @@ fn world() -> World {
     w.store
         .add_account(&Account {
             id: who.clone(),
-            display_name: DisplayName::new("Aiko Tanaka").unwrap(),
+            display_name: DisplayName::new("Aiko Tanaka").unwrap().into(),
             local: None,
             created_at: NOW,
             disabled: false,

@@ -15,6 +15,7 @@ impl StoreError {
             StoreError::InvalidSlug(_) => "store.invalid-slug",
             StoreError::InvalidRequest(_) => "store.invalid-request",
             StoreError::AccountNotFound => "store.account-not-found",
+            StoreError::AccountDeleted => "store.account-deleted",
             StoreError::LoginTaken(_) => "store.login-taken",
             StoreError::IdentityTaken => "store.identity-taken",
             StoreError::InvalidCredential => "store.invalid-credential",

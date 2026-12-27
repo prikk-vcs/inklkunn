@@ -590,7 +590,7 @@ fn the_export_command_leaves_out_what_moderation_hid_and_says_so() {
         w.store
             .add_account(&Account {
                 id: id.clone(),
-                display_name: DisplayName::new(name).unwrap(),
+                display_name: DisplayName::new(name).unwrap().into(),
                 local: None,
                 created_at: 1,
                 disabled: false,
@@ -828,7 +828,7 @@ fn a_wiki_is_created_filled_exported_and_archived_through_the_commands_and_no_se
         w.store
             .add_account(&Account {
                 id: author.clone(),
-                display_name: DisplayName::new("Ann").unwrap(),
+                display_name: DisplayName::new("Ann").unwrap().into(),
                 local: None,
                 created_at: 1,
                 disabled: false,

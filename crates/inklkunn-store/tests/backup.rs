@@ -41,7 +41,7 @@ fn wiki(store: &SqliteStore, slug: &str) -> inklkunn_store::WikiRecord {
 fn account(store: &SqliteStore) -> AccountId {
     let account = Account {
         id: AccountId::new(),
-        display_name: DisplayName::new("Alice").unwrap(),
+        display_name: DisplayName::new("Alice").unwrap().into(),
         local: None,
         created_at: 100,
         disabled: false,

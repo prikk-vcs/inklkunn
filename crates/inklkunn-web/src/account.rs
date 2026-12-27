@@ -359,7 +359,11 @@ async fn draw(page: Page, acting: Acting, shown: Shown) -> Response {
     }
     let name = shown.typed_name.clone().unwrap_or_else(|| {
         match acting.services.accounts.account(&acting.account) {
-            Ok(Some(account)) => account.display_name.as_str().to_owned(),
+            Ok(Some(account)) => account
+                .display_name
+                .named_str()
+                .unwrap_or_default()
+                .to_owned(),
             _ => String::new(),
         }
     });

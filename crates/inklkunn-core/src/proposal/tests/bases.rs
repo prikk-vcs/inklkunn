@@ -73,7 +73,7 @@ fn a_new_proposal_is_written_against_the_tip_the_read_service_names() {
     store
         .add_account(&Account {
             id: id.clone(),
-            display_name: DisplayName::new("Somebody").unwrap(),
+            display_name: DisplayName::new("Somebody").unwrap().into(),
             local: None,
             created_at: 0,
             disabled: false,

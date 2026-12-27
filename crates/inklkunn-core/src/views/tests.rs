@@ -113,7 +113,9 @@ fn creator(w: &World) -> AccountId {
     w.store
         .add_account(&inklkunn_store::Account {
             id: id.clone(),
-            display_name: inklkunn_store::DisplayName::new("Rae Reviewer").unwrap(),
+            display_name: inklkunn_store::DisplayName::new("Rae Reviewer")
+                .unwrap()
+                .into(),
             local: None,
             created_at: 1,
             disabled: false,

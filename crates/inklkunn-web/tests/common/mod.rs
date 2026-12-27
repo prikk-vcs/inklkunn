@@ -951,10 +951,11 @@ fn assemble_shared(
     file_share: Option<u64>,
     file_max: Option<u64>,
 ) -> (Arc<Services>, Arc<MemoryAudit>, Arc<Mutex<Vec<String>>>) {
-    let tombstones = Arc::new(
-        inklkunn_core::tombstone::Tombstones::new(store.clone(), store.clone())
-            .with_removals(store.clone()),
-    );
+    let tombstones = Arc::new(inklkunn_core::tombstone::Tombstones::new(
+        store.clone(),
+        store.clone(),
+        store.clone(),
+    ));
     let mut read = ReadService::new(
         storage.clone(),
         store.clone(),
@@ -1263,7 +1264,7 @@ pub fn let_read(w: &World, account: &inklkunn_store::AccountId) {
     w.store
         .add_account(&Account {
             id: account.clone(),
-            display_name: DisplayName::new("A reader").unwrap(),
+            display_name: DisplayName::new("A reader").unwrap().into(),
             local: None,
             created_at: NOW,
             disabled: false,
@@ -1296,7 +1297,7 @@ pub fn add_person(
     w.store
         .add_account(&Account {
             id: id.clone(),
-            display_name: DisplayName::new(name).unwrap(),
+            display_name: DisplayName::new(name).unwrap().into(),
             local: None,
             created_at: NOW - 30 * 24 * 3600,
             disabled: false,

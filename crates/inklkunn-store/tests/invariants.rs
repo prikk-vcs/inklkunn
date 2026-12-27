@@ -15,7 +15,7 @@ use inklkunn_store::{
 fn real_account(store: &impl AccountStore) -> AccountId {
     let account = Account {
         id: AccountId::new(),
-        display_name: name("Somebody"),
+        display_name: name("Somebody").into(),
         local: None,
         created_at: 1,
         disabled: false,

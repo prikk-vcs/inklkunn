@@ -164,7 +164,11 @@ impl Identify for AuthIdentity {
             .noted(self.auth.principal_for_session(&secret, (self.clock)()))
             .flatten()?;
         let display_name = match self.accounts.account(&found.account) {
-            Ok(Some(account)) => account.display_name.as_str().to_owned(),
+            Ok(Some(account)) => account
+                .display_name
+                .named_str()
+                .unwrap_or_default()
+                .to_owned(),
             _ => return None,
         };
         Some(SessionView {

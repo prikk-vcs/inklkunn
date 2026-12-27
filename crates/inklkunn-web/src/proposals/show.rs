@@ -732,11 +732,21 @@ pub(crate) fn draw(
     let changes = build(t, &inputs, &placed);
 
     // The state, in words, and what has been said about it.
-    let mut notes = vec![
-        t.msg(words::state_note(record.state))
-            .with("author", &proposer)
-            .html(),
-    ];
+    // **Withdrawn by the operator** (the author's account was deleted) is not "withdrawn by its proposer": the reason below says what happened.
+    let by_operator = record.state == ProposalState::Withdrawn
+        && r.transitions
+            .iter()
+            .rev()
+            .find(|tr| tr.op == ProposalOp::Withdraw)
+            .is_some_and(|tr| tr.actor == inklkunn_store::Doer::Operator);
+    let mut notes = Vec::new();
+    if !by_operator {
+        notes.push(
+            t.msg(words::state_note(record.state))
+                .with("author", &proposer)
+                .html(),
+        );
+    }
     for tr in &r.transitions {
         // A decline that a hide made names no one and quotes nothing the moderator wrote: it says *by moderation* and why.
         if let Some(by_moderation) = r

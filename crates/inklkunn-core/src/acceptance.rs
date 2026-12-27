@@ -47,9 +47,9 @@ use inklkunn_signer::accept::{
 use inklkunn_signer::message::{Actor, BlockId, Message, MessageError, Summary};
 use inklkunn_store::{
     AcceptanceBegin, AcceptanceId, AcceptanceOutcome, AcceptanceRecord, AcceptanceResult,
-    AcceptanceStore, AccountId, AccountStore, ActStore, AuditSink, DisplayName, IntentCompletion,
-    IntentEnd, IntentId, IntentRecord, OverlapRecord, ProposalId, ProposalRecord, ProposalState,
-    RecoveryFlag, RecoveryReason, Role, RoleStore, RootLayout, StoreError, WikiRecord,
+    AcceptanceStore, AccountId, AccountStore, ActStore, AuditSink, IntentCompletion, IntentEnd,
+    IntentId, IntentRecord, OverlapRecord, ProposalId, ProposalRecord, ProposalState, RecoveryFlag,
+    RecoveryReason, Role, RoleStore, RootLayout, StoreError, WikiRecord,
 };
 
 use crate::authorize::{Principal, RestrictionNotice};
@@ -1177,11 +1177,13 @@ impl ProposalAcceptor {
             .accounts
             .account(id)?
             .ok_or(StoreError::AccountNotFound)?;
-        Ok(Actor::Account {
-            id: id.clone(),
-            name: DisplayName::from_record(account.display_name.as_str()).map_err(|_| {
-                AcceptFailure::Unavailable("an account's name is not usable".to_owned())
-            })?,
+        // A deleted account is a former member: its id stays in a message and its name is nowhere (RFC 013 D-5).
+        Ok(match account.display_name {
+            inklkunn_store::AccountName::Named(name) => Actor::Account {
+                id: id.clone(),
+                name,
+            },
+            inklkunn_store::AccountName::FormerMember { .. } => Actor::Deleted(id.clone()),
         })
     }
 

@@ -205,8 +205,8 @@ fn an_invitation_is_made_shown_once_audited_and_opens_an_account() {
             .unwrap()
             .unwrap()
             .display_name
-            .as_str(),
-        "Carol"
+            .named_str(),
+        Some("Carol")
     );
     assert!(!auth.invitation_usable(&secret, NOW + 61).unwrap(), "once");
     // Another invitation is another secret.
@@ -325,7 +325,7 @@ fn store_account(_d: &Dir, store: &SqliteStore, login: &str) -> inklkunn_store::
     use inklkunn_store::{Account, AccountId, LocalCredential, LoginName};
     let account = Account {
         id: AccountId::new(),
-        display_name: DisplayName::new(login).unwrap(),
+        display_name: DisplayName::new(login).unwrap().into(),
         local: Some(LocalCredential {
             login: LoginName::parse(login).unwrap(),
             password_hash: "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaC1mb3ItdGVzdHM1"
@@ -578,5 +578,88 @@ fn an_identity_is_linked_by_login_or_id_audited_and_one_identity_has_one_account
             format!("account:{bob} allowed"),
             format!("account:{bob} allowed"),
         ]
+    );
+}
+
+/// **RM-M7: a sign-in name is never written like an account id, and text that is the id of one account and the sign-in name of another
+/// is refused** (a name made before the rule): `account delete <login | id>` never takes one account for the other.
+#[test]
+fn a_sign_in_name_is_never_written_like_an_id_and_text_that_is_both_names_no_account() {
+    use inklkunn_store::{LoginName, LoginNameError};
+    let (d, store, _) = world("shape");
+    let alice = store_account(&d, &store, "alice");
+    let bruno = store_account(&d, &store, "bruno");
+    assert_eq!(
+        LoginName::parse(alice.as_str()),
+        Err(LoginNameError::IdShape),
+        "no new account can be given such a name"
+    );
+    assert!(LoginName::parse("alice-2").is_ok());
+    // A name made before the rule: bruno's sign-in name is alice's id.
+    rusqlite::Connection::open(d.0.join("store.sqlite"))
+        .unwrap()
+        .execute(
+            "UPDATE accounts SET login = ?1 WHERE id = ?2",
+            rusqlite::params![alice.as_str(), bruno.as_str()],
+        )
+        .unwrap();
+    let found = find_account(&store, alice.as_str());
+    let why = found.expect_err("the text names two accounts");
+    assert!(
+        why.contains("id of one account and the sign-in name of another"),
+        "{why}"
+    );
+    assert!(
+        !why.contains(alice.as_str()),
+        "it does not echo the text: {why}"
+    );
+    // A command that names it does nothing.
+    let (status, _, err) = cli(&d, &format!("disable {alice}"), &[]);
+    assert_eq!(status, 1, "{err}");
+    assert!(!store.account(&alice).unwrap().unwrap().disabled);
+    assert!(!store.account(&bruno).unwrap().unwrap().disabled);
+    // The other is still found by the id of its own.
+    assert_eq!(find_account(&store, bruno.as_str()).unwrap().id, bruno);
+}
+
+/// **RM-M6: an account that was deleted cannot be enabled, given a role or an identity** by the commands that did those.
+#[test]
+fn a_deleted_account_is_not_brought_back_by_enable_grant_or_link() {
+    let (d, store, _) = world("deleted-back");
+    let alice = store_account(&d, &store, "alice");
+    let keeper = store_account(&d, &store, "keeper");
+    store
+        .grant(inklkunn_store::RoleGrant {
+            account: keeper.clone(),
+            wiki: store.by_slug(&Slug::new("garden").unwrap()).unwrap().id,
+            role: Role::Admin,
+            granted_by: None,
+            granted_at: 1,
+        })
+        .unwrap();
+    assert!(matches!(
+        store.delete_account(&alice, NOW, Role::Maintainer).unwrap(),
+        inklkunn_store::AccountDeleteStep::Done(_)
+    ));
+    for args in [
+        format!("enable {alice}"),
+        format!("grant {alice} reviewer garden"),
+        format!("link {alice} https://idp.example sub-1"),
+    ] {
+        let (status, out, err) = cli(&d, &args, &[]);
+        assert_eq!(status, 1, "{args}: {out}{err}");
+        assert!(err.contains("deleted"), "{args}: {err}");
+    }
+    let read = store.account(&alice).unwrap().unwrap();
+    assert!(read.disabled);
+    assert!(!store.can_sign_in(&alice).unwrap());
+    assert_eq!(
+        store
+            .role(
+                &alice,
+                &store.by_slug(&Slug::new("garden").unwrap()).unwrap().id
+            )
+            .unwrap(),
+        None
     );
 }

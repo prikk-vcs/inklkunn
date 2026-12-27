@@ -277,23 +277,18 @@ fn who_text(t: T, who: &Who) -> String {
 
 /// A deleted account, as a status in the reader's language (RFC 013 Q-5): never a name, never a link.
 pub(crate) fn former_member(t: T, id: &inklkunn_store::AccountId) -> String {
-    t.msg(Key::PeopleFormerMember)
-        .with("id", inklkunn_store::former_member_tag(id))
-        .text()
+    former_member_text(t, inklkunn_store::former_member_tag(id))
+}
+
+/// [`former_member`], for the tag of a mark already read.
+pub(crate) fn former_member_text(t: T, tag: &str) -> String {
+    t.msg(Key::PeopleFormerMember).with("id", tag).text()
 }
 
 /// The name an account is shown by: its display name, and **for a deleted account the status in the reader's language**, never a
-/// name and never a link (RFC 013 D-9): the store keeps the English label (*former member 1a2b3c4d*), and the tag is read from it.
-pub(crate) fn account_name(t: T, name: &inklkunn_store::DisplayName) -> String {
-    account_name_text(t, name.as_str())
-}
-
-/// [`account_name`], for a name already read as text.
-pub(crate) fn account_name_text(t: T, name: &str) -> String {
-    match inklkunn_store::former_member_label_tag(name) {
-        Some(tag) => t.msg(Key::PeopleFormerMember).with("id", tag).text(),
-        None => name.to_owned(),
-    }
+/// name and never a link (RFC 013 D-9): the store holds no words for it, only the tag of its mark, and the words are said here.
+pub(crate) fn account_name(t: T, name: &inklkunn_store::AccountName) -> String {
+    name.text_or(|tag| former_member_text(t, tag))
 }
 
 /// The sentences about the people of a change, from what its message says and no more. (The read API gives
@@ -1156,6 +1151,13 @@ pub(crate) async fn diff(
                 let (a, b) = (one(&from), one(&to));
                 match (&a, &b) {
                     (None, None) => Err(Early::NoSuchChange(start.wiki)),
+                    // **The end that did not move is the request's own text**: it goes into the address only as an id (RM-M13).
+                    (Some(_), None) if !crate::url::is_block_id(&to) => {
+                        Err(Early::NoSuchChange(start.wiki))
+                    }
+                    (None, Some(_)) if !crate::url::is_block_id(&from) => {
+                        Err(Early::NoSuchChange(start.wiki))
+                    }
                     _ => {
                         let first = if a.is_some() { &from } else { &to };
                         let address = crate::url::diff_path(

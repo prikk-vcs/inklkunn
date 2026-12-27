@@ -45,7 +45,7 @@ fn account(w: &World, name: &str, role: Option<Role>) -> AccountId {
     w.store
         .add_account(&Account {
             id: id.clone(),
-            display_name: DisplayName::new(name).unwrap(),
+            display_name: DisplayName::new(name).unwrap().into(),
             local: None,
             created_at: NOW,
             disabled: false,

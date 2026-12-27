@@ -265,13 +265,37 @@ pub struct LogRow {
     pub by_appeal: bool,
 }
 
+/// Who a hidden author is, as *show hidden content* gives it: a name or an anonymous proposer's pseudonym as written, or **a
+/// former member** (RFC 013 D-9: a deleted account, by the tag of its id, never by words).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RevealedAuthor {
+    /// The words: a display name, or a pseudonym.
+    Text(String),
+    /// A deleted account: the tag that tells it apart from other deleted accounts.
+    FormerMember {
+        /// The end of the account's id.
+        tag: String,
+    },
+}
+
+impl From<inklkunn_store::AccountName> for RevealedAuthor {
+    fn from(name: inklkunn_store::AccountName) -> Self {
+        match name {
+            inklkunn_store::AccountName::Named(n) => RevealedAuthor::Text(n.as_str().to_owned()),
+            inklkunn_store::AccountName::FormerMember { tag } => {
+                RevealedAuthor::FormerMember { tag }
+            }
+        }
+    }
+}
+
 /// What *show hidden content* gives back: the hidden parts of one item, and only those.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Revealed {
     /// A comment's body, or a revision's summary line.
     pub text: Option<String>,
     /// The author's name, when the author is hidden.
-    pub author: Option<String>,
+    pub author: Option<RevealedAuthor>,
     /// The files of a revision, when its content is hidden: path and text.
     pub files: Vec<RevealedFile>,
     /// The note the moderator wrote, for the `moderate` rung.
@@ -1178,6 +1202,22 @@ impl ModerationService {
         }
     }
 
+    /// Refuse an act on a hide that a permanent removal removed (RFC 013 D-8).
+    fn refuse_removed(
+        &self,
+        wiki: &WikiRecord,
+        hide: &TombstoneEvent,
+    ) -> Result<(), ModerationError> {
+        match self
+            .tombstones
+            .removed_at(&wiki.id, &hide.act_id)
+            .map_err(|e| ModerationError::Unavailable(e.to_string()))?
+        {
+            Some(_) => Err(ModerationError::Removed),
+            None => Ok(()),
+        }
+    }
+
     /// **Unhide**: restore exactly what the hide `hide` hid. The same item, the same parts, once.
     pub fn unhide(
         &self,
@@ -1192,14 +1232,7 @@ impl ModerationService {
         };
         let hidden = self.in_force(wiki, hide)?;
         // **What a permanent removal took out is not restored** (RFC 013 D-8): the text is not in the history any more.
-        if self
-            .tombstones
-            .removed_at(&wiki.id, &hidden.act_id)
-            .map_err(|e| ModerationError::Unavailable(e.to_string()))?
-            .is_some()
-        {
-            return Err(ModerationError::Removed);
-        }
+        self.refuse_removed(wiki, &hidden)?;
         // A hide of one file is taken back with the hide of its sidecar that the same act made.
         let partners = self.partners_of(wiki, &hidden)?;
         let id = TombstoneEventId::new();
@@ -1285,6 +1318,9 @@ impl ModerationService {
         let acting = self.begin(principal, wiki)?;
         self.authorize(principal, wiki)?;
         let event = self.in_force(wiki, hide)?;
+        // **Nor is it shown** (RM-M11): what a removal took out is not in the history or the store, and a show that answered would be
+        // an answer from what is not there.
+        self.refuse_removed(wiki, &event)?;
         let found = self.find(wiki, item)?;
         if found.canonical.kind != event.item.kind || found.canonical.id != event.item.id {
             return Err(ModerationError::NoSuchHiding);
@@ -1320,7 +1356,7 @@ impl ModerationService {
                     revealed.text = Some(found.body);
                 }
                 if event.parts.author {
-                    revealed.author = found.author.account().map(|a| self.name_of(a));
+                    revealed.author = found.author.account().map(|a| self.name_of(a).into());
                 }
             }
             Item::ClaimComment { claim, comment } => {
@@ -1340,7 +1376,8 @@ impl ModerationService {
                             revealed.text = Some(row.comment.body.clone());
                         }
                         if event.parts.author {
-                            revealed.author = row.comment.author.account().map(|a| self.name_of(a));
+                            revealed.author =
+                                row.comment.author.account().map(|a| self.name_of(a).into());
                         }
                         break 'pages;
                     }
@@ -1356,7 +1393,7 @@ impl ModerationService {
                     revealed.text = Some(record.summary.clone());
                 }
                 if event.parts.author {
-                    revealed.author = record.author.account().map(|a| self.name_of(a));
+                    revealed.author = record.author.account().map(|a| self.name_of(a).into());
                 }
                 if event.parts.content {
                     revealed.files = self
@@ -1393,12 +1430,18 @@ impl ModerationService {
                         crate::read::Provenance::Recorded {
                             proposed_by: crate::read::Who::Person { name, .. },
                             ..
-                        } => name.clone(),
+                        } => RevealedAuthor::Text(name.clone()),
                         crate::read::Provenance::Recorded {
                             proposed_by: crate::read::Who::Anonymous { token },
                             ..
-                        } => token.clone(),
-                        _ => String::new(),
+                        } => RevealedAuthor::Text(token.clone()),
+                        crate::read::Provenance::Recorded {
+                            proposed_by: crate::read::Who::Former { id },
+                            ..
+                        } => RevealedAuthor::FormerMember {
+                            tag: inklkunn_store::former_member_tag(id).to_owned(),
+                        },
+                        _ => RevealedAuthor::Text(String::new()),
                     });
                 }
                 if event.parts.content {
@@ -1413,10 +1456,10 @@ impl ModerationService {
         Ok(revealed)
     }
 
-    fn name_of(&self, account: &AccountId) -> String {
+    fn name_of(&self, account: &AccountId) -> inklkunn_store::AccountName {
         match self.accounts.account(account) {
-            Ok(Some(found)) => found.display_name.as_str().to_owned(),
-            _ => account.to_string(),
+            Ok(Some(found)) => found.display_name,
+            _ => inklkunn_store::AccountName::by_id(account),
         }
     }
 

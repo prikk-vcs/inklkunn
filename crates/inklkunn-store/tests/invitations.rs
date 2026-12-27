@@ -27,7 +27,7 @@ fn phc(tag: &str) -> String {
 fn person(login: Option<&str>) -> Account {
     Account {
         id: AccountId::new(),
-        display_name: DisplayName::new("Newcomer").expect("a name"),
+        display_name: DisplayName::new("Newcomer").expect("a name").into(),
         local: login.map(|l| LocalCredential {
             login: LoginName::parse(l).expect("a login"),
             password_hash: phc(l),

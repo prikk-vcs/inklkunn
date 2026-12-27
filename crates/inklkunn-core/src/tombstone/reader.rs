@@ -122,8 +122,9 @@ pub fn claim_comment_item(comment: &CommentId) -> HiddenItem {
 pub struct Tombstones {
     governance: Arc<dyn GovernanceStore>,
     acceptances: Arc<dyn AcceptanceStore>,
-    /// What permanent removals removed (RFC 013 D-8); `None` until [`Tombstones::with_removals`] gives it: no tombstone says *removed*.
-    removals: Option<Arc<dyn RemovalStore>>,
+    /// What permanent removals removed (RFC 013 D-8). **Always given** (RM-M14): a reader that is not told cannot say *removed*, and
+    /// a tombstone that does not would let a hide a removal removed be taken back.
+    removals: Arc<dyn RemovalStore>,
 }
 
 impl std::fmt::Debug for Tombstones {
@@ -133,37 +134,29 @@ impl std::fmt::Debug for Tombstones {
 }
 
 impl Tombstones {
-    /// Over the moderation records, and the acceptance records that say which block a proposal's revision became.
+    /// Over the moderation records, the acceptance records that say which block a proposal's revision became, and what permanent
+    /// removals removed (RFC 013 D-8): a mark of a hide that a removal removed says so, with the date.
     pub fn new(
         governance: Arc<dyn GovernanceStore>,
         acceptances: Arc<dyn AcceptanceStore>,
+        removals: Arc<dyn RemovalStore>,
     ) -> Self {
         Tombstones {
             governance,
             acceptances,
-            removals: None,
+            removals,
         }
-    }
-
-    /// Read what permanent removals removed (RFC 013 D-8): a mark of a hide that a removal removed says so, with the date.
-    #[must_use]
-    pub fn with_removals(mut self, removals: Arc<dyn RemovalStore>) -> Self {
-        self.removals = Some(removals);
-        self
     }
 
     /// The hides a removal removed from `wiki`, each with when. **A store that cannot answer is an error**, as for every other record here.
     fn removed_hides(&self, wiki: &WikiId) -> Result<BTreeMap<String, i64>, Unreadable> {
-        match &self.removals {
-            Some(removals) => Ok(removals.removed_hides(wiki)?),
-            None => Ok(BTreeMap::new()),
-        }
+        Ok(self.removals.removed_hides(wiki)?)
     }
 
     /// `hidden` with the time of the removal on each mark a removal removed. Asked only when something is hidden: an item with no hide
     /// costs no query.
     fn stamp(&self, wiki: &WikiId, hidden: Hidden) -> Result<Hidden, Unreadable> {
-        if !hidden.is_hidden() || self.removals.is_none() {
+        if !hidden.is_hidden() {
             return Ok(hidden);
         }
         Ok(hidden.stamped(&self.removed_hides(wiki)?))
@@ -176,9 +169,6 @@ impl Tombstones {
         wiki: &WikiId,
         act: &inklkunn_store::TombstoneActId,
     ) -> Result<Option<i64>, Unreadable> {
-        if self.removals.is_none() {
-            return Ok(None);
-        }
         Ok(self.removed_hides(wiki)?.get(act.as_str()).copied())
     }
 
@@ -310,7 +300,7 @@ impl Tombstones {
         let events = self.change_events(wiki, block)?;
         let whole = self.of_change_from_events(wiki, block, proposal, &events)?;
         // Read once for the change: the marks of a file's own hide are stamped from it, in memory, whatever number of paths are asked.
-        let removed = if events.is_empty() || self.removals.is_none() {
+        let removed = if events.is_empty() {
             BTreeMap::new()
         } else {
             self.removed_hides(wiki)?

@@ -34,7 +34,7 @@ fn temp(tag: &str) -> TempDir {
 fn external_account() -> Account {
     Account {
         id: AccountId::new(),
-        display_name: DisplayName::new("Somebody").expect("a name"),
+        display_name: DisplayName::new("Somebody").expect("a name").into(),
         local: None,
         created_at: 1,
         disabled: false,

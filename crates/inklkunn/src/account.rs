@@ -225,11 +225,29 @@ fn open_store(get_env: &dyn Fn(&str) -> Option<OsString>) -> Result<SqliteStore,
 }
 
 /// The account a login or an id names.
+///
+/// **Text written like an account id that is also the sign-in name of another account is refused**, never read as either (a name
+/// made before sign-in names were kept from that shape): the operator names the account by the id then, which cannot be
+/// mistaken, and the other by a name that is not written like one.
 pub(crate) fn find_account(store: &SqliteStore, who: &str) -> Result<Account, String> {
+    let read = |e: inklkunn_store::StoreError| format!("the account could not be read: {e}");
     let found = match AccountId::parse(who) {
-        Some(id) => store.account(&id),
+        Some(id) => {
+            let by_id = store.account(&id).map_err(read)?;
+            let by_login = match LoginName::read_back(who) {
+                Ok(login) => store.account_by_login(&login).map_err(read)?,
+                Err(_) => None,
+            };
+            match (by_id, by_login) {
+                (Some(a), Some(b)) if a.id != b.id => {
+                    return Err("that text is the id of one account and the sign-in name of another: nothing was done; name the account some other way".to_owned());
+                }
+                (Some(a), _) => Some(a),
+                (None, b) => b,
+            }
+        }
         None => match LoginName::parse(who) {
-            Ok(login) => store.account_by_login(&login),
+            Ok(login) => store.account_by_login(&login).map_err(read)?,
             Err(_) => {
                 return Err(format!(
                     "`{who}` is neither an account id nor a sign-in name"
@@ -237,9 +255,7 @@ pub(crate) fn find_account(store: &SqliteStore, who: &str) -> Result<Account, St
             }
         },
     };
-    found
-        .map_err(|e| format!("the account could not be read: {e}"))?
-        .ok_or_else(|| format!("no account `{who}`"))
+    found.ok_or_else(|| format!("no account `{who}`"))
 }
 
 /// The address of an invitation: under the application origin when the operator's environment names it,

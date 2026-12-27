@@ -162,7 +162,7 @@ fn table() -> Table {
         store
             .add_account(&Account {
                 id: id.clone(),
-                display_name: DisplayName::new("Someone").unwrap(),
+                display_name: DisplayName::new("Someone").unwrap().into(),
                 local: None,
                 created_at: 1,
                 disabled: false,

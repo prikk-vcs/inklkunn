@@ -288,10 +288,10 @@ impl AppealService {
     }
 
     /// The name a person is shown by.
-    pub(super) fn name_of(&self, account: &AccountId) -> String {
+    pub(super) fn name_of(&self, account: &AccountId) -> inklkunn_store::AccountName {
         match self.accounts.account(account) {
-            Ok(Some(found)) => found.display_name.as_str().to_owned(),
-            _ => account.to_string(),
+            Ok(Some(found)) => found.display_name,
+            _ => inklkunn_store::AccountName::by_id(account),
         }
     }
 

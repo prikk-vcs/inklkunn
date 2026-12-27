@@ -237,6 +237,30 @@ pub trait RemovalStore: Send + Sync {
     }
 }
 
+/// **What step 1 of an account deletion did** (RFC 013 D-9), or why it did nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AccountDeleteStep {
+    /// The one transaction committed.
+    Done(StepOne),
+    /// **The account is the last administrator who can sign in of this wiki, as the transaction read it**: nothing was changed. (The plan
+    /// refuses it too; this is the same rule asked again with the write lock held, where a demotion or another deletion cannot slip
+    /// between the plan and the write.)
+    LastAdministrator(crate::WikiId),
+}
+
+/// What step 1 changed, by counts and ids only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepOne {
+    /// The tag the account is a former member by.
+    pub tag: String,
+    /// The roles taken away, each recorded as the operator's decision.
+    pub roles: Vec<(crate::WikiId, crate::access::Role)>,
+    /// The open proposals withdrawn.
+    pub withdrawn: Vec<(crate::WikiId, ProposalId)>,
+    /// The inbox events written to the people who held them.
+    pub told: usize,
+}
+
 /// The rebuild act of one removal of one wiki (RFC 013 D-4): written once, before anything else of the run, and what the
 /// signer's rebuild is bound to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -353,7 +377,7 @@ pub struct CellWas {
 }
 
 /// The tables whose `author` column is the link to an account that a removal can clear (RFC 013 D-1, D-8): the column is nullable in version 20,
-/// and `NULL` reads as [`AccountId::removed`].
+/// and `NULL` reads as [`Author::Removed`](crate::Author::Removed).
 pub const AUTHOR_TABLES: &[&str] = &["claim_comments", "proposal_comments", "proposals"];
 
 /// One author link a removal clears: the row of a store item whose author the act hid (a comment's id, a claim comment's id, a proposal's id).

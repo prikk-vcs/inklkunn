@@ -17,7 +17,7 @@ use inklkunn_store::{
     Account, AccountId, AccountStore, AuthorUnlink, Base, BaseMove, CellWas, ContentRedaction,
     DisplayName, FileChange, GovernanceStore, HiddenItemKind, MovedBlock, REMOVED_TEXT, RebuildAct,
     RebuildBlock, RebuildEnd, RebuildState, Redaction, RemovalStore, RevisionContent, Rewrite,
-    SqliteStore, StoreError, WikiId, former_member_label_tag, hidden_parts, message_digest,
+    SqliteStore, StoreError, WikiId, hidden_parts, message_digest,
 };
 use rusqlite::Connection;
 use rusqlite::types::Value;
@@ -1865,12 +1865,69 @@ fn deleting_an_account_clears_what_is_private_in_one_step_and_the_row_and_the_id
         drafts(&conn) > 0,
         "the seed has a working copy of a draft of the account's"
     );
+    // The seed's proposals have ids no proposal has (the withdrawal of a real one is tested end to end): they are closed here.
+    conn.execute("UPDATE proposals SET state = 'declined'", [])
+        .unwrap();
+    // The account is an administrator of the wiki, and so is another that cannot sign in (no sign-in name, no identity): **the last
+    // administrator who can** is refused with the write lock held, and nothing is changed.
+    for who in [id, world.reviewer.as_str()] {
+        insert(
+            &conn,
+            "role_grants",
+            &[
+                ("wiki_id", text(world.wiki.as_str())),
+                ("account_id", text(who)),
+                ("role", text("admin")),
+                ("granted_at", num(1)),
+                ("seq", num(if who == id { 1 } else { 2 })),
+            ],
+        );
+    }
     drop(conn);
-
-    world.store.delete_account(&world.author, 21).unwrap();
+    let accept = inklkunn_store::access::Role::Maintainer;
+    assert_eq!(
+        world.store.delete_account(&world.author, 21, accept),
+        Ok(inklkunn_store::AccountDeleteStep::LastAdministrator(
+            world.wiki.clone()
+        ))
+    );
+    assert!(
+        world
+            .store
+            .account(&world.author)
+            .unwrap()
+            .unwrap()
+            .display_name
+            .named()
+            .is_some(),
+        "nothing was changed"
+    );
+    assert_eq!(world.store.account_deletion(&world.author).unwrap(), None);
+    // The other can sign in once it has a sign-in name: the deletion runs.
+    world
+        .raw()
+        .execute(
+            "UPDATE accounts SET login = 'rev', password_hash = ?2 WHERE id = ?1",
+            rusqlite::params![
+                world.reviewer.as_str(),
+                "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"
+            ],
+        )
+        .unwrap();
+    let done = world
+        .store
+        .delete_account(&world.author, 21, accept)
+        .unwrap();
+    let inklkunn_store::AccountDeleteStep::Done(step) = done else {
+        panic!("{done:?}")
+    };
+    assert_eq!(
+        step.roles,
+        vec![(world.wiki.clone(), inklkunn_store::access::Role::Admin)]
+    );
 
     let conn = world.raw();
-    let (name, login, hash, disabled, made): (String, Option<String>, Option<String>, i64, i64) = conn
+    let (name, login, hash, disabled, made): (Option<String>, Option<String>, Option<String>, i64, i64) = conn
         .query_row(
             "SELECT display_name, login, password_hash, disabled, created_at FROM accounts WHERE id = ?1",
             [id],
@@ -1878,8 +1935,26 @@ fn deleting_an_account_clears_what_is_private_in_one_step_and_the_row_and_the_id
         )
         .unwrap();
     let tag = &id[id.len() - 8..];
-    assert_eq!(name, format!("former member {tag}"));
+    assert_eq!(name, None, "no name, no words, in the row");
     assert_eq!((login, hash, disabled, made), (None, None, 1, 1));
+    // The role is gone, as a decision of the operator's (no one acting).
+    assert_eq!(
+        conn.query_row(
+            "SELECT COUNT(*) FROM role_grants WHERE account_id = ?1",
+            [id],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    let decision: (Option<String>, String, Option<String>, Option<String>) = conn
+        .query_row(
+            "SELECT actor, rung_before, rung_after, reason FROM grant_decisions WHERE target = ?1 AND at = 21",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(decision, (None, "admin".to_owned(), None, None));
     let count = |sql: &str, who: &str| -> i64 { conn.query_row(sql, [who], |r| r.get(0)).unwrap() };
     for table in ["sessions", "account_identities", "watches", "inbox_events"] {
         assert_eq!(
@@ -1918,20 +1993,18 @@ fn deleting_an_account_clears_what_is_private_in_one_step_and_the_row_and_the_id
             .unwrap();
         assert_eq!(hits, 0, "{needle}");
     }
-    // The reader gives the label (its tag is the id's last eight characters), the mark holds the tag, and a second deletion is refused.
+    // The reader says it is a former member by the tag of the mark (the id's last eight characters), and a second deletion is refused.
     let read = world.store.account(&world.author).unwrap().unwrap();
-    assert_eq!(
-        former_member_label_tag(read.display_name.as_str()),
-        Some(tag)
-    );
+    assert_eq!(read.display_name.former_member_tag(), Some(tag));
+    assert_eq!(read.display_name.named(), None);
     assert!(read.disabled && read.local.is_none());
     assert!(!world.store.can_sign_in(&world.author).unwrap());
     assert_eq!(
-        world.store.delete_account(&world.author, 22),
+        world.store.delete_account(&world.author, 22, accept),
         Err(StoreError::AlreadyRecorded)
     );
     assert_eq!(
-        world.store.delete_account(&AccountId::new(), 22),
+        world.store.delete_account(&AccountId::new(), 22, accept),
         Err(StoreError::AccountNotFound)
     );
     // The account is still the author of what it did: the row is there for the id to point at.
@@ -1953,7 +2026,7 @@ fn two_former_members_whose_ids_end_alike_get_labels_that_differ() {
     let make = |id: &str| {
         let account = Account {
             id: AccountId::parse(id).unwrap(),
-            display_name: DisplayName::new("Somebody").unwrap(),
+            display_name: DisplayName::new("Somebody").unwrap().into(),
             local: None,
             created_at: 1,
             disabled: false,
@@ -1963,8 +2036,9 @@ fn two_former_members_whose_ids_end_alike_get_labels_that_differ() {
     };
     let first = make("019a0000-0000-7000-8000-0001deadbeef");
     let second = make("019a0000-0000-7000-8000-0002deadbeef");
-    world.store.delete_account(&first, 5).unwrap();
-    world.store.delete_account(&second, 6).unwrap();
+    let accept = inklkunn_store::access::Role::Maintainer;
+    world.store.delete_account(&first, 5, accept).unwrap();
+    world.store.delete_account(&second, 6, accept).unwrap();
     let label = |id: &AccountId| {
         world
             .store
@@ -1972,11 +2046,12 @@ fn two_former_members_whose_ids_end_alike_get_labels_that_differ() {
             .unwrap()
             .unwrap()
             .display_name
-            .as_str()
+            .former_member_tag()
+            .unwrap()
             .to_owned()
     };
-    assert_eq!(label(&first), "former member deadbeef");
-    assert_eq!(label(&second), "former member 2deadbeef");
+    assert_eq!(label(&first), "deadbeef");
+    assert_eq!(label(&second), "2deadbeef");
     assert_ne!(label(&first), label(&second));
 }
 

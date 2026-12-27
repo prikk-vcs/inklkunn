@@ -174,7 +174,7 @@ impl AccountStore for MemoryStore {
     }
 
     fn set_display_name(&self, id: &AccountId, display_name: &DisplayName) -> Result<()> {
-        self.identities().account_mut(id)?.display_name = display_name.clone();
+        self.identities().account_mut(id)?.display_name = display_name.clone().into();
         Ok(())
     }
 }

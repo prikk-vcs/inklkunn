@@ -786,6 +786,7 @@ impl World {
         .with_tombstones(Arc::new(crate::tombstone::Tombstones::new(
             store.clone(),
             store.clone(),
+            store.clone(),
         )))
     }
 

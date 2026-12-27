@@ -522,7 +522,7 @@ fn the_store_backed_source_reads_the_wiki_record_and_the_role_grants() {
     store
         .add_account(&Account {
             id: member.clone(),
-            display_name: DisplayName::new("Member").unwrap(),
+            display_name: DisplayName::new("Member").unwrap().into(),
             local: None,
             created_at: 1,
             disabled: false,

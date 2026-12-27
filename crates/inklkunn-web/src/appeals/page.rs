@@ -81,14 +81,17 @@ struct PageTpl<'a> {
 fn facts(t: T, row: &AppealRow) -> Vec<String> {
     let mut out = vec![
         t.msg(Key::AppealsFiledBy)
-            .with("person", row.appellant_name.as_str())
+            .with(
+                "person",
+                crate::history::account_name(t, &row.appellant_name),
+            )
             .with("date", utc_minutes(row.at))
             .text(),
     ];
     out.push(match &row.action_by {
         Some(name) => t
             .msg(Key::AppealsActionBy)
-            .with("person", name.as_str())
+            .with("person", crate::history::account_name(t, name))
             .text(),
         None => t.get(Key::AppealsActionByOperator),
     });
@@ -125,7 +128,10 @@ fn row_view(t: T, slug: &str, row: &AppealRow, queued: Option<&Queued>) -> RowVi
     RowView {
         head: t
             .msg(Key::AppealsRowHead)
-            .with("person", row.appellant_name.as_str())
+            .with(
+                "person",
+                crate::history::account_name(t, &row.appellant_name),
+            )
             .with("action", words::kind_label(t, row.action.kind))
             .text(),
         facts: facts(t, row),

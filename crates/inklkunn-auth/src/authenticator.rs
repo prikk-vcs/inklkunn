@@ -782,7 +782,7 @@ impl Authenticator {
             .map_err(|_| OidcSignInError::Auth(AuthError::BadCredentials))?;
         Ok(Account {
             id,
-            display_name,
+            display_name: display_name.into(),
             local: None,
             created_at: now,
             disabled: false,
@@ -955,7 +955,7 @@ impl Authenticator {
         let password_hash = self.hash_new_password(password)?;
         Ok(Account {
             id: AccountId::new(),
-            display_name,
+            display_name: display_name.into(),
             local: Some(LocalCredential {
                 login,
                 password_hash,
@@ -1096,7 +1096,7 @@ impl Authenticator {
     pub fn register_external(&self, display_name: &str, now: i64) -> Result<Account, AccountError> {
         let account = Account {
             id: AccountId::new(),
-            display_name: account_name(display_name)?,
+            display_name: account_name(display_name)?.into(),
             local: None,
             created_at: now,
             disabled: false,

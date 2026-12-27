@@ -41,7 +41,7 @@ pub fn wiki(store: &impl WikiStore, slug: &str) -> WikiRecord {
 pub fn account(store: &impl AccountStore) -> AccountId {
     let account = Account {
         id: AccountId::new(),
-        display_name: DisplayName::new("Somebody").expect("a name"),
+        display_name: DisplayName::new("Somebody").expect("a name").into(),
         local: None,
         created_at: 1,
         disabled: false,

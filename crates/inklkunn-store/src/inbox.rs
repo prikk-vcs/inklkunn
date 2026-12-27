@@ -60,6 +60,9 @@ pub enum InboxEventKind {
     NeedsRevision,
     /// The recipient's proposal was withdrawn (told to the acceptors who held it).
     Withdrawn,
+    /// The proposal was withdrawn **by the operator, when its author's account was deleted** (told to the people who held it): no
+    /// person did it, so the event has no actor.
+    WithdrawnAccountDeleted,
     /// The recipient's proposal was superseded.
     Superseded,
     /// Someone replied to the recipient's comment.
@@ -72,12 +75,13 @@ pub enum InboxEventKind {
 
 impl InboxEventKind {
     /// Every kind.
-    pub const ALL: [InboxEventKind; 9] = [
+    pub const ALL: [InboxEventKind; 10] = [
         InboxEventKind::Reviewed,
         InboxEventKind::Accepted,
         InboxEventKind::Declined,
         InboxEventKind::NeedsRevision,
         InboxEventKind::Withdrawn,
+        InboxEventKind::WithdrawnAccountDeleted,
         InboxEventKind::Superseded,
         InboxEventKind::Replied,
         InboxEventKind::Mentioned,
@@ -92,6 +96,7 @@ impl InboxEventKind {
             InboxEventKind::Declined => "declined",
             InboxEventKind::NeedsRevision => "needs-revision",
             InboxEventKind::Withdrawn => "withdrawn",
+            InboxEventKind::WithdrawnAccountDeleted => "withdrawn-account-deleted",
             InboxEventKind::Superseded => "superseded",
             InboxEventKind::Replied => "replied",
             InboxEventKind::Mentioned => "mentioned",

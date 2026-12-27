@@ -144,8 +144,9 @@ pub fn is_checkpoint_not_recorded(e: &StorageError) -> bool {
 pub struct CommentAuthor {
     /// The account id.
     pub id: String,
-    /// The name as the account has it now.
-    pub name: String,
+    /// The name as the account has it now; `None` where the account was deleted, which the bundle says as `deleted: true` and no words
+    /// (RFC 013 D-9).
+    pub name: Option<String>,
 }
 
 /// One comment of a claim's thread, as the bundle's knowledge extension carries it. **What moderation hides is not held
@@ -193,8 +194,8 @@ pub struct ViewCreation {
     pub from_block: String,
     /// The account that created it.
     pub author_id: String,
-    /// That account's name as it has it now.
-    pub author_name: String,
+    /// That account's name as it has it now; `None` where the account was deleted (`deleted: true`, no words).
+    pub author_name: Option<String>,
     /// Unix seconds.
     pub at: i64,
 }
@@ -216,11 +217,13 @@ pub struct KnowledgeRecords {
 /// The names accounts have, remembered for the people of one export.
 struct Names<'a> {
     accounts: &'a dyn AccountStore,
-    seen: HashMap<String, String>,
+    seen: HashMap<String, Option<String>>,
 }
 
 impl Names<'_> {
-    fn of(&mut self, id: &inklkunn_store::AccountId) -> Result<String, ExportError> {
+    /// The name the account has, `None` for a deleted account (it has none: the export says *deleted*), and an empty name for one this
+    /// store does not have.
+    fn of(&mut self, id: &inklkunn_store::AccountId) -> Result<Option<String>, ExportError> {
         let key = id.to_string();
         if let Some(name) = self.seen.get(&key) {
             return Ok(name.clone());
@@ -229,7 +232,10 @@ impl Names<'_> {
             .accounts
             .account(id)
             .map_err(|_| ExportError::Io("an account could not be read".to_owned()))?
-            .map_or_else(String::new, |a| a.display_name.as_str().to_owned());
+            .map_or_else(
+                || Some(String::new()),
+                |a| a.display_name.named().map(|n| n.as_str().to_owned()),
+            );
         self.seen.insert(key, name.clone());
         Ok(name)
     }
@@ -969,9 +975,12 @@ fn build(
     // The knowledge extension's records (RFC 005 part 2 D-11, D-12), not under `discussions/`: a claim's thread is not a
     // page's discussion. The people who wrote or created join the accounts of users.yaml.
     let mut accounts = h.accounts;
-    let mut remember = |id: &str, name: &str| {
+    let mut remember = |id: &str, name: Option<&str>| {
         let names = accounts.entry(id.to_owned()).or_default();
-        if !name.is_empty() && !names.iter().any(|n| n == name) {
+        if let Some(name) = name
+            && !name.is_empty()
+            && !names.iter().any(|n| n == name)
+        {
             names.push(name.to_owned());
         }
     };
@@ -987,10 +996,13 @@ fn build(
             if let Some(members) = line.as_object_mut() {
                 // What is hidden was never given to this function (`claim_discussions`), and what is not given is not written.
                 if let Some(author) = &c.author {
-                    remember(&author.id, &author.name);
+                    remember(&author.id, author.name.as_deref());
                     members.insert(
                         "author".to_owned(),
-                        serde_json::json!({"id": author.id, "name": author.name}),
+                        match &author.name {
+                            Some(name) => serde_json::json!({"id": author.id, "name": name}),
+                            None => serde_json::json!({"id": author.id, "deleted": true}),
+                        },
                     );
                 }
                 if let Some(body) = &c.body {
@@ -1014,7 +1026,7 @@ fn build(
     if !views.is_empty() {
         let mut text = String::new();
         for v in views {
-            remember(&v.author_id, &v.author_name);
+            remember(&v.author_id, v.author_name.as_deref());
             text.push_str(
                 &serde_json::json!({
                     "id": v.id,
@@ -1023,7 +1035,10 @@ fn build(
                     "forked_from": v.forked_from,
                     "from_block": v.from_block,
                     "at": inklkunn_store::record::rfc3339(v.at),
-                    "created_by": {"id": v.author_id, "name": v.author_name},
+                    "created_by": match &v.author_name {
+                        Some(name) => serde_json::json!({"id": v.author_id, "name": name}),
+                        None => serde_json::json!({"id": v.author_id, "deleted": true}),
+                    },
                 })
                 .to_string(),
             );

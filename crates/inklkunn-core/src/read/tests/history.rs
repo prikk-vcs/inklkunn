@@ -752,7 +752,7 @@ fn hide_the_author_of(w: &World, block: u64) {
     let moderator = account("ff");
     let _ = w.store.add_account(&Account {
         id: moderator.clone(),
-        display_name: DisplayName::new("A moderator").expect("name"),
+        display_name: DisplayName::new("A moderator").expect("name").into(),
         local: None,
         created_at: 0,
         disabled: false,

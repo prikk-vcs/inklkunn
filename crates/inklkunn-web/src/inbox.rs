@@ -84,6 +84,7 @@ fn sentence(t: T, entry: &Entry) -> Rich {
         InboxEventKind::Declined => Key::InboxEventDeclined,
         InboxEventKind::NeedsRevision => Key::InboxEventNeedsRevision,
         InboxEventKind::Withdrawn => Key::InboxEventWithdrawn,
+        InboxEventKind::WithdrawnAccountDeleted => Key::InboxEventWithdrawnAccountDeleted,
         InboxEventKind::Superseded => Key::InboxEventSuperseded,
         InboxEventKind::Replied => Key::InboxEventReplied,
         InboxEventKind::Mentioned => Key::InboxEventMentioned,
@@ -93,7 +94,10 @@ fn sentence(t: T, entry: &Entry) -> Rich {
     let person = if actor_hidden.is_some() {
         crate::tombstone::author_word(t)
     } else {
-        actor.clone().unwrap_or_else(|| t.get(Key::InboxSomeone))
+        actor.as_ref().map_or_else(
+            || t.get(Key::InboxSomeone),
+            |a| crate::history::account_name(t, a),
+        )
     };
     // The proposal is named by its summary, linked to its own page; an event with none names the wiki. A hidden summary is
     // told as hidden.

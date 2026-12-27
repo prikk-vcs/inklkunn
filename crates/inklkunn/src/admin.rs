@@ -921,9 +921,10 @@ fn import_folder(
         have = wiki_state(&env.storage, &env.layout, &record, &read_config);
     }
     // A file with a hide in force is not written again: the hide is bound to the change that wrote it (RFC 011 D-6).
-    let hidden_files = inklkunn_core::tombstone::Tombstones::new(store.clone(), store.clone())
-        .hidden_file_paths(&record.id)
-        .map_err(|e| e.to_string())?;
+    let hidden_files =
+        inklkunn_core::tombstone::Tombstones::new(store.clone(), store.clone(), store.clone())
+            .hidden_file_paths(&record.id)
+            .map_err(|e| e.to_string())?;
     let have = have
         .map_err(|e| e.to_string())?
         .with_hidden_files(hidden_files);
@@ -1475,6 +1476,7 @@ fn export(
         None,
     )
     .with_tombstones(Arc::new(inklkunn_core::tombstone::Tombstones::new(
+        store.clone(),
         store.clone(),
         store.clone(),
     )));

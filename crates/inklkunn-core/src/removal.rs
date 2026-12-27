@@ -21,5 +21,5 @@ pub use acts::hide_acts as hide_acts_for_tests;
 pub use acts::{ActRow, AppealStanding, HideAct, appeal_standing, hide_acts, list_acts};
 pub use plan::{MAX_FILE, PlanError, PlanInputs, plan, plan_selection, sealed_blocks};
 pub use report::{NOT_REACHED, digest, digest_of_facts, report};
-pub use selection::{SecretName, Selection, scrub_report};
+pub use selection::{SecretName, Selection, report_lists, scrub_report};
 pub use types::{AuthorLink, PeoplePlan, Plan, Refusal};

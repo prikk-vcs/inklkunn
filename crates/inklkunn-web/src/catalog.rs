@@ -1199,6 +1199,7 @@ keys! {
     AccountFormLoginTaken => "account_form.login_taken",
     AccountFormLoginLength => "account_form.login_length",
     AccountFormLoginCharacters => "account_form.login_characters",
+    AccountFormLoginIdShape => "account_form.login_id_shape",
     AccountFormNameLength => "account_form.name_length",
     AccountFormNameControl => "account_form.name_control",
     AccountFormNameSpace => "account_form.name_space",

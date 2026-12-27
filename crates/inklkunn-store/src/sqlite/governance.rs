@@ -169,7 +169,7 @@ fn grant_of(row: &Row<'_>) -> rusqlite::Result<GrantDecisionRecord> {
     })
 }
 
-fn insert_grant_decision(tx: &Transaction<'_>, d: &GrantDecisionRecord) -> Result<()> {
+pub(super) fn insert_grant_decision(tx: &Transaction<'_>, d: &GrantDecisionRecord) -> Result<()> {
     d.validate()?;
     require_wiki(tx, &d.wiki)?;
     require_actor(tx, d.by.as_ref())?;

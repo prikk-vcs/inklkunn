@@ -110,7 +110,7 @@ fn accepted(
 fn person(w: &World) -> AccountId {
     let account = Account {
         id: AccountId::new(),
-        display_name: DisplayName::new("Ren Sato").expect("name"),
+        display_name: DisplayName::new("Ren Sato").expect("name").into(),
         local: None,
         created_at: 1,
         disabled: false,

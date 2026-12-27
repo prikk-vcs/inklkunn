@@ -440,6 +440,7 @@ fn export_bundle(
     .with_tombstones(Arc::new(inklkunn_core::tombstone::Tombstones::new(
         store.clone(),
         store.clone(),
+        store.clone(),
     )));
     export_bundle_with(
         storage,

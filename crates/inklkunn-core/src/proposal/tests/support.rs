@@ -283,7 +283,7 @@ impl Env {
         self.store
             .add_account(&Account {
                 id: id.clone(),
-                display_name: DisplayName::new("Somebody").expect("name"),
+                display_name: DisplayName::new("Somebody").expect("name").into(),
                 local: None,
                 created_at,
                 disabled: false,

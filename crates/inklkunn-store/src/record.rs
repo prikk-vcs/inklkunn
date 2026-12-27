@@ -182,7 +182,9 @@ uuid_id! {
 /// **Who wrote a store item** (RFC 013 D-1, D-8): an account, or nobody, because a permanent removal cleared the link to the account where
 /// the act hid the author (the column is `NULL`). **It is not an [`AccountId`] and not an `Option`**: an id always names an account, and
 /// an `Option` compared with the viewer's `Option` is true for a visitor who is signed out (`None == None`). It has no equality with either;
-/// ask [`Author::is`] (false for a cleared link, whoever asks) or [`Author::account`] (nothing to tell, nothing to look up).
+/// ask [`Author::is`] (false for a cleared link, whoever asks) or [`Author::account`] (nothing to tell, nothing to look up). **The
+/// derived equality is for the records that hold one (two records are equal when their fields are): no decision compares authors with
+/// it**, and `Removed == Removed` is true there as it is for any two equal values.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Author {
     /// An account wrote it.
@@ -511,11 +513,6 @@ impl DisplayName {
         Ok(DisplayName(s.to_owned()))
     }
 
-    /// The label a deleted account's display name holds (*former member 1a2b3c4d*): never chosen, never refused when read.
-    pub fn former_member(tag: &str) -> Self {
-        DisplayName(format!("{FORMER_MEMBER_ENGLISH} {tag}"))
-    }
-
     /// The text form.
     pub fn as_str(&self) -> &str {
         &self.0
@@ -545,17 +542,8 @@ impl From<DisplayName> for String {
 /// member 1a2b3c4d*. The catalog's messages say the same; a test there holds the two together.
 const FORMER_MEMBER_WORDS: &[&str] = &[FORMER_MEMBER_ENGLISH, "元メンバー"];
 
-/// The English words of a deleted account's label: what the store keeps in its display name, and what a surface with no language of
-/// its own shows.
+/// The English words of the status: **kept to compare a chosen name with**, never to show or store.
 const FORMER_MEMBER_ENGLISH: &str = "former member";
-
-/// The tag in the label a deleted account's display name holds (*former member 1a2b3c4d* gives `1a2b3c4d`), or `None` for any
-/// other name. **A name chosen is never of this form** ([`is_former_member_form`]), so a name that is, is a deleted account's.
-pub fn former_member_label_tag(name: &str) -> Option<&str> {
-    name.strip_prefix(FORMER_MEMBER_ENGLISH)
-        .and_then(|rest| rest.strip_prefix(' '))
-        .filter(|tag| tag.len() >= 8 && tag.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
-}
 
 /// The tag of a deleted account, as short as it can be and at least [`former_member_tag`]'s: **lengthened until no other deleted
 /// account's id ends with it** (RFC 013 D-9), so two former members are never one label.

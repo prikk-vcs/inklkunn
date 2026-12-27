@@ -155,7 +155,7 @@ pub(crate) fn decision_line(t: T, decision: &DecisionRow) -> String {
         Outcome::Overturned => Key::AppealsDecisionOverturned,
     })
     .with("date", utc_minutes(decision.at))
-    .with("person", decision.by.as_str())
+    .with("person", crate::history::account_name(t, &decision.by))
     .with("reason", decision.reason.as_str())
     .text()
 }

@@ -145,6 +145,7 @@ impl World {
             .with_tombstones(Arc::new(inklkunn_core::tombstone::Tombstones::new(
                 store.clone(),
                 store.clone(),
+                store.clone(),
             ))),
         );
         let authorizer = || {
@@ -182,7 +183,7 @@ impl World {
             store
                 .add_account(&Account {
                     id: id.clone(),
-                    display_name: DisplayName::new(name).unwrap(),
+                    display_name: DisplayName::new(name).unwrap().into(),
                     local: None,
                     created_at: 1,
                     disabled: false,

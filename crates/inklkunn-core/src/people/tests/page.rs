@@ -16,7 +16,13 @@ fn names(row: &RungRow) -> Vec<String> {
     match &row.holders {
         Holders::Named(people) => people
             .iter()
-            .map(|p| p.name.clone().unwrap_or_default())
+            .map(|p| {
+                p.name
+                    .as_ref()
+                    .and_then(|n| n.named_str())
+                    .unwrap_or_default()
+                    .to_owned()
+            })
             .collect(),
         Holders::Count(n) => panic!("only a count: {n}"),
     }
@@ -190,7 +196,7 @@ fn what_a_person_may_do_on_the_page_follows_their_rung_and_the_reach_of_a_mainta
             };
             people
                 .iter()
-                .find(|p| p.name.as_deref() == Some(who))
+                .find(|p| p.name.as_ref().and_then(|n| n.named_str()) == Some(who))
                 .cloned()
                 .expect("a person")
         };

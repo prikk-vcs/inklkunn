@@ -124,7 +124,7 @@ fn rig() -> Rig {
         store
             .add_account(&Account {
                 id: AccountId::parse(id).unwrap(),
-                display_name: DisplayName::new(name).unwrap(),
+                display_name: DisplayName::new(name).unwrap().into(),
                 local: None,
                 created_at: 1,
                 disabled: false,
@@ -1890,4 +1890,116 @@ fn an_imported_authors_name_is_found_as_the_message_holds_it_and_is_said_nowhere
         assert!(p.refusals.contains(&Refusal::NameNotFound), "{wrong}");
         assert!(!p.is_runnable(), "{wrong}");
     }
+}
+
+/// **RM-M5: the plan finds a deleted account by id in the store's own copies of a message**, not only in the sealed history: a failed
+/// acceptance's intent holds the message it meant to seal (`Proposed-By: <id> (<name>)`), and no sealed change says so. The copy is
+/// counted, it is redacted by structure (the name goes, the id stays), and the plan can run on it.
+#[test]
+fn a_failed_acceptances_copy_of_the_message_names_the_account_and_is_found_and_redacted() {
+    use inklkunn_store::{
+        AcceptanceBegin, AcceptanceId, AcceptanceOutcome, AcceptanceRecord, AcceptanceResult,
+        AcceptanceStore, IntentId, IntentRecord,
+    };
+    let r = rig();
+    propose(
+        &r,
+        OPEN,
+        "an open one",
+        "Nothing.\n",
+        ProposalState::HeldForReview,
+    );
+    let message = Message::proposal(
+        Summary::from_text("Mona edits the page").unwrap(),
+        ProposalId::parse(OPEN).unwrap(),
+        account(MONA, "Mona Secretname"),
+        account(BEN, "Ben"),
+        BlockId::new(B3).unwrap(),
+    )
+    .unwrap()
+    .to_text();
+    let acceptance = AcceptanceRecord {
+        id: AcceptanceId::new(),
+        proposal: ProposalId::parse(OPEN).unwrap(),
+        revision: 1,
+        wiki: r.wiki.id.clone(),
+        view: "heads/main".to_owned(),
+        acceptor: AccountId::parse(BEN).unwrap(),
+        acceptor_role: Role::Maintainer,
+        policy_version: "bootstrap-1".to_owned(),
+        policy_block: None,
+        hatch: false,
+        proposer: AccountId::parse(MONA).unwrap(),
+        digest: "d".repeat(64),
+        bytes: 10,
+        created_at: 20,
+    };
+    assert_eq!(
+        r.store.begin_acceptance(&acceptance).unwrap(),
+        AcceptanceBegin::Started
+    );
+    r.store
+        .record_intent(&IntentRecord {
+            id: IntentId::new(),
+            acceptance: acceptance.id.clone(),
+            wiki: r.wiki.id.clone(),
+            view: "heads/main".to_owned(),
+            base_block: B3.to_owned(),
+            message_digest: inklkunn_store::message_digest(&message),
+            message: message.clone(),
+            created_at: 21,
+        })
+        .unwrap();
+    r.store
+        .finish_acceptance(&AcceptanceResult {
+            acceptance: acceptance.id.clone(),
+            outcome: AcceptanceOutcome::Failed {
+                word: "wiki-busy".to_owned(),
+            },
+            at: 22,
+        })
+        .unwrap();
+
+    let repo = PathBuf::from("/nowhere");
+    let storage = stand();
+    let inputs = PlanInputs {
+        own_act: None,
+        wiki: &r.wiki,
+        repo: Path::new(&repo),
+        storage: &storage,
+        gov: &r.store,
+        proposals: &r.store,
+        removals: &r.store,
+        sealed: &r.sealed,
+        flagged: false,
+        unfinished_retirement: false,
+        prikk: "prikk 0.67.0".to_owned(),
+        repository_format: Some(10),
+        made_format: None,
+    };
+    let selection = Selection {
+        deleted: Some(AccountId::parse(MONA).unwrap()),
+        ..Selection::default()
+    };
+    let p = plan_selection(&inputs, &selection).unwrap();
+    assert_eq!(p.people.account_changes, 0, "no sealed change names Mona");
+    assert_eq!(p.people.copies, 1, "{}", words(&p));
+    assert!(p.is_runnable(), "{}", words(&p));
+    let hit = p
+        .cells
+        .iter()
+        .find(|c| c.table == "intents" && c.column == "message")
+        .expect("the copy is a cell of the plan");
+    assert!(hit.redacted, "{hit:?}");
+    let value = value_of(&p, "intents", "message").expect("redacted");
+    assert!(!value.contains("Secretname"), "{value}");
+    assert!(value.contains(MONA), "the id stays: {value}");
+    // And a person who is named nowhere finds nothing of the sort.
+    let nobody = Selection {
+        deleted: Some(AccountId::new()),
+        ..Selection::default()
+    };
+    let none = plan_selection(&inputs, &nobody).unwrap();
+    assert_eq!(none.people.copies, 0);
+    assert!(!none.is_runnable());
 }

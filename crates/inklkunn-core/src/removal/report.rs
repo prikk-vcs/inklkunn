@@ -25,7 +25,9 @@ pub const NOT_REACHED: &[&str] = &[
 ];
 
 fn place(p: &Place) -> String {
-    if p.view.is_empty() {
+    if p.block.is_empty() {
+        "a stored copy of a message no change was made of".to_owned()
+    } else if p.view.is_empty() {
         p.block.clone()
     } else {
         format!("{} (change {} of {})", p.block, p.number, p.view)
@@ -245,6 +247,12 @@ pub fn report(
         out.push(format!(
             "A deleted account's name: {} change(s) name it by id; the name goes out of each message, the id stays",
             plan.people.account_changes
+        ));
+    }
+    if plan.people.copies > 0 {
+        out.push(format!(
+            "A deleted account's name: {} stored copy(ies) of a message that no change was made of (an acceptance that failed or did not finish) name it by id; the name goes out of each copy",
+            plan.people.copies
         ));
     }
     if plan.people.imported_changes > 0 {

@@ -53,8 +53,11 @@ fn the_person_an_action_affects_files_an_appeal_against_each_of_the_five_kinds_a
             assert_eq!(queued.row.id, filed.id);
             assert_eq!(queued.row.text, WORDS);
             assert_eq!(queued.row.appellant, s.appellant.id);
-            assert_eq!(queued.row.appellant_name, "Pat");
-            assert_eq!(queued.row.action_by.as_deref(), Some(s.actor.display()));
+            assert_eq!(queued.row.appellant_name.named_str(), Some("Pat"));
+            assert_eq!(
+                queued.row.action_by.as_ref().and_then(|n| n.named_str()),
+                Some(s.actor.display())
+            );
             assert_eq!(queued.blocked, None);
 
             let mine = w.appeals.mine(&s.appellant.principal, &w.wiki).unwrap();

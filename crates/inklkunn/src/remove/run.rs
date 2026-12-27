@@ -343,6 +343,10 @@ fn scrub_import_report(
         }
     };
     let scrubbed = inklkunn_core::removal::scrub_report(&text, name);
+    // **A name the scrub cannot take out is refused before anything is written** (RM-M9): the run does not promise what it cannot do.
+    if inklkunn_core::removal::report_lists(&scrubbed, name) {
+        return Err("the import's report still lists the name after it was taken out of it; nothing was changed".to_owned());
+    }
     if scrubbed == text {
         return Ok(());
     }
@@ -357,6 +361,11 @@ fn scrub_import_report(
     file.write_all(scrubbed.as_bytes())
         .and_then(|()| file.sync_all())
         .and_then(|()| std::fs::rename(&temp, &path))
+        // The rename is in the directory: it is made durable there (RM-M9).
+        .and_then(|()| match path.parent() {
+            Some(dir) => std::fs::File::open(dir).and_then(|d| d.sync_all()),
+            None => Ok(()),
+        })
         .map_err(|e| format!("the import's report could not be written ({})", e.kind()))
 }
 

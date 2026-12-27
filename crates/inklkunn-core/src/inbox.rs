@@ -118,7 +118,7 @@ pub enum About {
         proposal: Option<ProposalLine>,
         /// The display name of the person who did it, when a person did. Untrusted text. Empty when the person's name is
         /// hidden by moderation ([`About::Readable::actor_hidden`]).
-        actor: Option<String>,
+        actor: Option<inklkunn_store::AccountName>,
         /// The person's name is hidden by moderation: they wrote a hidden comment, or the proposal whose author is hidden.
         actor_hidden: Option<Box<crate::tombstone::Mark>>,
         /// The event is a decline by moderation (an event of kind *declined* that names nobody): said as such, with no name.
@@ -288,7 +288,7 @@ impl Inbox {
             .as_ref()
             .filter(|_| actor_hidden.is_none())
             .and_then(|a| self.accounts.account(a).ok().flatten())
-            .map(|a| a.display_name.as_str().to_owned());
+            .map(|a| a.display_name);
         // A decline that names nobody is a decline by moderation (see `Notifier::declined_by_moderation`).
         let by_moderation =
             (event.kind == InboxEventKind::Declined && event.actor.is_none()).then(|| {

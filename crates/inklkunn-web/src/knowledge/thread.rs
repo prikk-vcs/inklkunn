@@ -83,7 +83,7 @@ pub(crate) struct Read {
     reply: Option<ClaimCommentRow>,
     can_comment: bool,
     /// The display names of the people who wrote, by account id; `None` for one the service does not know.
-    names: HashMap<String, Option<String>>,
+    names: HashMap<String, Option<inklkunn_store::AccountName>>,
     /// Where a comment this page answers is, when it is on an earlier page, by its place in the thread.
     parents: HashMap<u32, Parent>,
     /// What moderation hides of the comments of this page (RFC 006 D-8), by comment: the body, or the author.
@@ -194,7 +194,7 @@ pub(crate) fn read(
             page.as_ref()
                 .and_then(|p| p.rows.iter().find(|r| r.comment.id == id).cloned())
         });
-    let mut names: HashMap<String, Option<String>> = HashMap::new();
+    let mut names: HashMap<String, Option<inklkunn_store::AccountName>> = HashMap::new();
     for row in page.iter().flat_map(|p| p.rows.iter()) {
         // A cleared link names nobody: no name is asked for.
         let Some(author) = row.comment.author.account() else {
@@ -202,7 +202,7 @@ pub(crate) fn read(
         };
         names.entry(author.to_string()).or_insert_with(|| {
             match services.accounts.account(author) {
-                Ok(Some(account)) => Some(account.display_name.as_str().to_owned()),
+                Ok(Some(account)) => Some(account.display_name),
                 _ => None,
             }
         });
@@ -271,7 +271,7 @@ pub(crate) fn section(
         .account()
         .and_then(|a| read.names.get(a.as_str()))
     {
-        Some(Some(name)) => crate::history::account_name_text(t, name),
+        Some(Some(name)) => crate::history::account_name(t, name),
         _ => t.get(Key::PersonUnknown),
     };
     // The sentence that names the comment a reply answers, linked to it: on this page by a fragment, on an earlier page by

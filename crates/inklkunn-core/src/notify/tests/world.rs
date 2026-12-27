@@ -246,7 +246,9 @@ impl World {
         self.store
             .add_account(&Account {
                 id: id.clone(),
-                display_name: DisplayName::new(login.unwrap_or("Somebody")).expect("name"),
+                display_name: DisplayName::new(login.unwrap_or("Somebody"))
+                    .expect("name")
+                    .into(),
                 local: login.map(|l| LocalCredential {
                     login: LoginName::parse(l).expect("a login"),
                     password_hash:

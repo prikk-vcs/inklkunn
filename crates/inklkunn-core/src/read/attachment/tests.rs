@@ -907,7 +907,8 @@ fn a_sidecar_written_after_its_files_hide_is_hidden_with_the_file_wherever_it_is
 fn the_records_of_a_change_read_once_answer_for_every_path_as_the_one_path_question_does() {
     let r = rig_with_import();
     r.hide_path(1, "attachments/tray.png");
-    let tombstones = crate::tombstone::Tombstones::new(r.w.store.clone(), r.w.store.clone());
+    let tombstones =
+        crate::tombstone::Tombstones::new(r.w.store.clone(), r.w.store.clone(), r.w.store.clone());
     let wiki = &r.w.wiki.id;
     let records = tombstones.change_records(wiki, &block_id(1), None).unwrap();
     for (path, hidden) in [

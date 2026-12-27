@@ -145,6 +145,8 @@ pub(super) struct World {
     /// The hides a permanent removal removed (RFC 013 D-8), as the reader of what is hidden is told: a test adds one with
     /// [`World::remove_hide`].
     pub(super) removed: Arc<Removed>,
+    /// The SQLite store of a [`Kind::Sqlite`] world, as the concrete store (what only it does: an account's deletion).
+    pub(super) sqlite: Option<Arc<SqliteStore>>,
 }
 
 impl World {
@@ -215,13 +217,12 @@ impl World {
                 limits,
                 clock,
             ),
-            Kind::Sqlite => World::over(
-                Arc::new(SqliteStore::open_in_memory().expect("a store")),
-                visibility,
-                rules,
-                limits,
-                clock,
-            ),
+            Kind::Sqlite => {
+                let store = Arc::new(SqliteStore::open_in_memory().expect("a store"));
+                let mut world = World::over(store.clone(), visibility, rules, limits, clock);
+                world.sqlite = Some(store);
+                world
+            }
         }
     }
 
@@ -249,8 +250,11 @@ impl World {
             .with_clock(clock)
             .with_protections(store.clone(), platform);
         let removed = Arc::new(Removed::default());
-        let tombstones =
-            Arc::new(Tombstones::new(store.clone(), store.clone()).with_removals(removed.clone()));
+        let tombstones = Arc::new(Tombstones::new(
+            store.clone(),
+            store.clone(),
+            removed.clone(),
+        ));
         let appeals = AppealService::new(
             authorizer.clone(),
             store.clone(),
@@ -270,6 +274,7 @@ impl World {
             authority: IdentityAuthority::for_tests(),
             tombstones,
             removed,
+            sqlite: None,
         }
     }
 
@@ -279,7 +284,7 @@ impl World {
         self.store
             .add_account(&Account {
                 id: id.clone(),
-                display_name: DisplayName::new(name).expect("a name"),
+                display_name: DisplayName::new(name).expect("a name").into(),
                 local: None,
                 created_at: 0,
                 disabled: false,

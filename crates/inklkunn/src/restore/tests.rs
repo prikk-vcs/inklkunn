@@ -150,7 +150,7 @@ pub(super) fn live_state(world: &World) -> (AccountId, TokenId, TokenId) {
     let store = world.store();
     let account = Account {
         id: AccountId::new(),
-        display_name: DisplayName::new("Alice").unwrap(),
+        display_name: DisplayName::new("Alice").unwrap().into(),
         local: None,
         created_at: 100,
         disabled: false,

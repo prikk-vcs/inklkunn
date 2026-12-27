@@ -77,7 +77,7 @@ async fn an_invitation_makes_an_account_once_signs_the_person_in_and_grants_the_
             .account_by_login(&LoginName::parse("carol").unwrap())
             .unwrap()
             .unwrap();
-    assert_eq!(carol.display_name.as_str(), "Carol Q.");
+    assert_eq!(carol.display_name.named_str(), Some("Carol Q."));
     assert_eq!(
         r.w.store.role(&carol.id, &r.w.wiki.id).unwrap(),
         Some(Role::Admin)

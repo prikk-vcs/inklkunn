@@ -568,6 +568,7 @@ fn refusal_of(page: &Page, error: &AccountError) -> Option<(StatusCode, String)>
             Some((StatusCode::CONFLICT, page.get(Key::AccountFormLoginTaken)))
         }
         AccountError::Login(LoginNameError::Length) => say(Key::AccountFormLoginLength),
+        AccountError::Login(LoginNameError::IdShape) => say(Key::AccountFormLoginIdShape),
         AccountError::Login(_) => say(Key::AccountFormLoginCharacters),
         AccountError::DisplayName(DisplayNameError::Length) => say(Key::AccountFormNameLength),
         AccountError::DisplayName(DisplayNameError::Control) => say(Key::AccountFormNameControl),

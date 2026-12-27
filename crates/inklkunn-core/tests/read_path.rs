@@ -427,7 +427,7 @@ fn hide_content(w: &Real, block: &str) {
     w.store
         .add_account(&Account {
             id: moderator.clone(),
-            display_name: DisplayName::new("A moderator").expect("name"),
+            display_name: DisplayName::new("A moderator").expect("name").into(),
             local: None,
             created_at: 0,
             disabled: false,
@@ -523,6 +523,7 @@ fn a_real_historys_writers_are_what_prikks_show_says_and_a_hide_hides_exactly_wh
             None,
         )
         .with_tombstones(Arc::new(inklkunn_core::tombstone::Tombstones::new(
+            w.store.clone(),
             w.store.clone(),
             w.store.clone(),
         )));

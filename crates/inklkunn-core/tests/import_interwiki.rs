@@ -90,6 +90,7 @@ fn reads_of(w: &replay::World) -> ReadService {
     .with_tombstones(Arc::new(inklkunn_core::tombstone::Tombstones::new(
         w.store.clone(),
         w.store.clone(),
+        w.store.clone(),
     )))
 }
 

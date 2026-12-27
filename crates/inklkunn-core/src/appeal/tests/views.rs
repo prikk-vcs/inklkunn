@@ -70,10 +70,11 @@ fn an_appeal_s_text_is_read_by_the_appellant_and_the_deciding_rung_and_by_no_one
         };
         assert_eq!(decided.text, WORDS);
         assert_eq!(
-            decided
-                .decision
-                .as_ref()
-                .map(|d| (d.outcome, d.by.as_str(), d.reason.as_str())),
+            decided.decision.as_ref().map(|d| (
+                d.outcome,
+                d.by.named_str().unwrap_or(""),
+                d.reason.as_str()
+            )),
             Some((Outcome::Upheld, "Dee", "It stands."))
         );
     }

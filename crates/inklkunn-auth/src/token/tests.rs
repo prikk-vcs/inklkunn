@@ -10,7 +10,7 @@ fn setup() -> (Arc<MemoryStore>, Tokens, AccountId) {
     store
         .add_account(&Account {
             id: id.clone(),
-            display_name: DisplayName::new("Alice").unwrap(),
+            display_name: DisplayName::new("Alice").unwrap().into(),
             local: None,
             created_at: 1,
             disabled: false,
@@ -91,7 +91,7 @@ fn only_the_owner_can_revoke_and_only_once() {
     store
         .add_account(&Account {
             id: other.clone(),
-            display_name: DisplayName::new("Bob").unwrap(),
+            display_name: DisplayName::new("Bob").unwrap().into(),
             local: None,
             created_at: 1,
             disabled: false,

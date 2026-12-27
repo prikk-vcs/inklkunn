@@ -408,6 +408,7 @@ impl Rig {
         let tombstones = Arc::new(crate::tombstone::Tombstones::new(
             store.clone(),
             store.clone(),
+            store.clone(),
         ));
         let reads = Arc::new(
             ReadService::new(
@@ -479,7 +480,9 @@ impl Rig {
         self.store
             .add_account(&Account {
                 id: id.clone(),
-                display_name: DisplayName::new(name).unwrap_or_else(|e| panic!("{e}")),
+                display_name: DisplayName::new(name)
+                    .unwrap_or_else(|e| panic!("{e}"))
+                    .into(),
                 local: None,
                 created_at: 1,
                 disabled: false,

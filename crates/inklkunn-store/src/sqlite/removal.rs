@@ -71,6 +71,63 @@ fn refused(what: &str) -> StoreError {
     StoreError::Backend(format!("the removal's rewrite was refused: {what}"))
 }
 
+/// **The people who held a proposal** (as the notifier counts them): who reviewed it, who commented on it, and whose role may accept in its wiki, not
+/// the account itself, never one that is disabled or deleted. Each once.
+fn holders_of(
+    tx: &Transaction<'_>,
+    proposal: &ProposalId,
+    wiki: &WikiId,
+    not: &AccountId,
+    accept_from: crate::access::Role,
+) -> Result<Vec<String>> {
+    let mut who: BTreeSet<String> = BTreeSet::new();
+    for sql in [
+        "SELECT reviewer FROM proposal_decisions WHERE proposal_id = ?1",
+        "SELECT author FROM proposal_comments WHERE proposal_id = ?1 AND author IS NOT NULL",
+    ] {
+        let mut statement = tx.prepare(sql).map_err(backend)?;
+        let rows = statement
+            .query_map(params![proposal.as_str()], |r| r.get::<_, String>(0))
+            .map_err(backend)?;
+        for row in rows {
+            who.insert(row.map_err(backend)?);
+        }
+    }
+    {
+        let mut statement = tx
+            .prepare("SELECT account_id, role FROM role_grants WHERE wiki_id = ?1")
+            .map_err(backend)?;
+        let rows = statement
+            .query_map(params![wiki.as_str()], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(backend)?;
+        for row in rows {
+            let (account, role) = row.map_err(backend)?;
+            if crate::access::Role::parse(&role).is_some_and(|r| r >= accept_from) {
+                who.insert(account);
+            }
+        }
+    }
+    who.remove(not.as_str());
+    let mut told = Vec::new();
+    for account in who {
+        let enabled: bool = tx
+            .query_row(
+                "SELECT disabled = 0 FROM accounts WHERE id = ?1",
+                params![account],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(backend)?
+            .unwrap_or(false);
+        if enabled {
+            told.push(account);
+        }
+    }
+    Ok(told)
+}
+
 /// Write the mark of a deleted account, with the tag its label has; the tag.
 fn mark_in(tx: &Transaction<'_>, account: &AccountId, at: i64) -> Result<String> {
     let others: Vec<AccountId> = {
@@ -1162,37 +1219,113 @@ impl SqliteStore {
         })
     }
 
-    /// **Step 1 of an account deletion** (RFC 013 D-9), in one immediate transaction, so a kill leaves the account as it was or as
-    /// deleted, never between: the mark; the account disabled, with no sign-in name, password or linked identity and its sessions
-    /// ended; its API tokens revoked and their labels cleared; its watches, its inbox and the working copies of its drafts cleared; and **its display name replaced
-    /// by the label a former member is shown with** (*former member 1a2b3c4d*), so no surface holds a name. The row, the id and
-    /// the time it was made stay. [`StoreError`] when the account is not there or is already deleted (nothing changes).
-    pub fn delete_account(&self, account: &AccountId, at: i64) -> Result<()> {
+    /// **Step 1 of an account deletion** (RFC 013 D-9), **in one immediate transaction**, so that a kill leaves the account as it was or as
+    /// deleted, never between, and no other write comes between its parts:
+    ///
+    /// - **the last administrator is asked again**, with the write lock held: for each wiki where the account is an administrator, another
+    ///   must be one who can sign in (enabled, with a sign-in name or a linked identity); if one is not, nothing is changed
+    ///   ([`AccountDeleteStep::LastAdministrator`]);
+    /// - the mark (with the tag the account is a former member by), and the account made disabled, with **no name** (`NULL`: the mark says what it
+    ///   is), sign-in name, password, linked identity, session, watch, inbox or working copy of a draft, and its API tokens revoked with
+    ///   their labels cleared;
+    /// - **every role it holds at this moment** taken away, each as a decision of the operator's (no one acting);
+    /// - **every open proposal of its own withdrawn** as the operator's own step (no account did it, and no reason text is stored), and the
+    ///   people who held each told: those who reviewed or commented on it and those whose role may accept (`accept_from`), but not the account.
+    ///
+    /// The row, the id and the time the account was made stay. [`StoreError`] when the account is not there or is already deleted (nothing
+    /// changes).
+    pub fn delete_account(
+        &self,
+        account: &AccountId,
+        at: i64,
+        accept_from: crate::access::Role,
+    ) -> Result<crate::AccountDeleteStep> {
+        use crate::access::Role;
         self.with(|conn| {
             run_pragmas(conn)?;
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(backend)?;
             ensure_version(&tx)?;
+            let id = account.as_str();
             let known: bool = tx
-                .query_row(
-                    "SELECT 1 FROM accounts WHERE id = ?1",
-                    params![account.as_str()],
-                    |_| Ok(true),
-                )
+                .query_row("SELECT 1 FROM accounts WHERE id = ?1", params![id], |_| Ok(true))
                 .optional()
                 .map_err(backend)?
                 .unwrap_or(false);
             if !known {
                 return Err(StoreError::AccountNotFound);
             }
+            // The roles it holds now (not the plan's snapshot), and whether each wiki keeps an administrator who can sign in.
+            let held: Vec<(WikiId, Role)> = {
+                let mut statement = tx
+                    .prepare("SELECT wiki_id, role FROM role_grants WHERE account_id = ?1 ORDER BY wiki_id")
+                    .map_err(backend)?;
+                statement
+                    .query_map(params![id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                    .map_err(backend)?
+                    .map(|row| {
+                        let (wiki, role) = row.map_err(backend)?;
+                        Ok((
+                            WikiId::parse(&wiki).ok_or_else(|| refused("a wiki's id is not a wiki id"))?,
+                            Role::parse(&role).ok_or_else(|| refused("a role is not one"))?,
+                        ))
+                    })
+                    .collect::<Result<_>>()?
+            };
+            for (wiki, role) in &held {
+                if *role != Role::Admin {
+                    continue;
+                }
+                let others: i64 = tx
+                    .query_row(
+                        "SELECT COUNT(*) FROM role_grants g JOIN accounts a ON a.id = g.account_id \
+                         WHERE g.wiki_id = ?1 AND g.role = 'admin' AND g.account_id <> ?2 AND a.disabled = 0 \
+                         AND (a.login IS NOT NULL OR EXISTS (SELECT 1 FROM account_identities i WHERE i.account_id = a.id))",
+                        params![wiki.as_str(), id],
+                        |r| r.get(0),
+                    )
+                    .map_err(backend)?;
+                if others == 0 {
+                    return Ok(crate::AccountDeleteStep::LastAdministrator(wiki.clone()));
+                }
+            }
             let tag = mark_in(&tx, account, at)?;
-            let id = account.as_str();
+            // **No name, words or otherwise**: the mark has the tag, and every surface says it in its reader's language.
             tx.execute(
-                "UPDATE accounts SET display_name = ?2, login = NULL, password_hash = NULL, disabled = 1 WHERE id = ?1",
-                params![id, crate::DisplayName::former_member(&tag).as_str()],
+                "UPDATE accounts SET display_name = NULL, login = NULL, password_hash = NULL, disabled = 1 WHERE id = ?1",
+                params![id],
             )
             .map_err(backend)?;
+            // The proposals it holds open, and who held each, are read before anything is changed.
+            let open: Vec<(ProposalId, WikiId, crate::ProposalState, bool)> = {
+                let mut statement = tx
+                    .prepare(
+                        "SELECT id, wiki_id, state, submitted_at IS NOT NULL FROM proposals \
+                         WHERE author = ?1 AND state IN ('draft', 'held-for-review', 'needs-revision') ORDER BY wiki_id, seq",
+                    )
+                    .map_err(backend)?;
+                statement
+                    .query_map(params![id], |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                            r.get::<_, bool>(3)?,
+                        ))
+                    })
+                    .map_err(backend)?
+                    .map(|row| {
+                        let (proposal, wiki, state, sent) = row.map_err(backend)?;
+                        Ok((
+                            ProposalId::parse(&proposal).ok_or_else(|| refused("a proposal's id is not one"))?,
+                            WikiId::parse(&wiki).ok_or_else(|| refused("a wiki's id is not a wiki id"))?,
+                            crate::ProposalState::parse(&state).ok_or_else(|| refused("a state is not one"))?,
+                            sent,
+                        ))
+                    })
+                    .collect::<Result<_>>()?
+            };
             for sql in [
                 "DELETE FROM sessions WHERE account_id = ?1",
                 "DELETE FROM account_identities WHERE account_id = ?1",
@@ -1208,7 +1341,75 @@ impl SqliteStore {
                 params![id, at],
             )
             .map_err(backend)?;
-            tx.commit().map_err(backend)
+            // The roles, each a recorded decision of the operator's.
+            for (wiki, role) in &held {
+                super::governance::insert_grant_decision(
+                    &tx,
+                    &crate::governance::GrantDecisionRecord {
+                        id: crate::GrantDecisionId::new(),
+                        wiki: wiki.clone(),
+                        at,
+                        by: None,
+                        policy_block: None,
+                        target: account.clone(),
+                        before: Some(*role),
+                        after: None,
+                        reason: None,
+                        appeal: None,
+                    },
+                )?;
+            }
+            // The open proposals, withdrawn by the operator, and the people who held them told.
+            let mut told = 0usize;
+            let mut withdrawn = Vec::new();
+            for (proposal, wiki, state, sent) in &open {
+                let holders = if *sent {
+                    holders_of(&tx, proposal, wiki, account, accept_from)?
+                } else {
+                    Vec::new()
+                };
+                super::proposal::apply_change(
+                    &tx,
+                    &crate::ProposalChange {
+                        transition: crate::ProposalTransition {
+                            proposal: proposal.clone(),
+                            op: crate::ProposalOp::Withdraw,
+                            from: Some(*state),
+                            to: crate::ProposalState::Withdrawn,
+                            actor: crate::Doer::Operator,
+                            reason: None,
+                            at,
+                        },
+                        text: None,
+                        revision: None,
+                        superseded_by: None,
+                    },
+                )?;
+                for to in holders {
+                    tx.execute(
+                        "INSERT INTO inbox_events (id, seq, account_id, wiki_id, proposal_id, kind, actor, created_at, read_at) \
+                         VALUES (?1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM inbox_events), ?2, ?3, ?4, ?5, NULL, ?6, NULL)",
+                        params![
+                            crate::InboxEventId::new().as_str(),
+                            to,
+                            wiki.as_str(),
+                            proposal.as_str(),
+                            crate::inbox::InboxEventKind::WithdrawnAccountDeleted.as_str(),
+                            at
+                        ],
+                    )
+                    .map_err(backend)?;
+                    told += 1;
+                }
+                withdrawn.push((wiki.clone(), proposal.clone()));
+            }
+            tx.commit().map_err(backend)?;
+            Ok(crate::AccountDeleteStep::Done(crate::StepOne {
+                tag,
+                roles: held,
+                withdrawn,
+                told,
+            }))
         })
     }
 

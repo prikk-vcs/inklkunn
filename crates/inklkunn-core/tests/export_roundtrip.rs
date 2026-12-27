@@ -1250,7 +1250,7 @@ fn what_moderation_hides_of_a_real_revision_is_not_in_the_bundle_and_the_import_
         w.store
             .add_account(&Account {
                 id: moderator.clone(),
-                display_name: DisplayName::new("Mona Moderator").unwrap(),
+                display_name: DisplayName::new("Mona Moderator").unwrap().into(),
                 local: None,
                 created_at: 1,
                 disabled: false,
@@ -1397,6 +1397,7 @@ fn reads_of(w: &World) -> ReadService {
         None,
     )
     .with_tombstones(Arc::new(inklkunn_core::tombstone::Tombstones::new(
+        w.store.clone(),
         w.store.clone(),
         w.store.clone(),
     )))

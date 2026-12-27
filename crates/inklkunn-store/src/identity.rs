@@ -28,6 +28,9 @@ pub enum LoginNameError {
     /// A character other than `a-z`, `0-9`, `.`, `_`, `-` (after folding), or a start that is not a letter
     /// or a digit.
     Characters,
+    /// Written like an account id: **a sign-in name is never another account's id** (RFC 013; `account delete <login | id>` takes
+    /// either, and must never take one for the other).
+    IdShape,
 }
 
 impl fmt::Display for LoginNameError {
@@ -37,6 +40,9 @@ impl fmt::Display for LoginNameError {
             LoginNameError::Characters => f.write_str(
                 "a sign-in name uses letters a to z, digits, `.`, `_` and `-`, and starts with a letter or a digit",
             ),
+            LoginNameError::IdShape => {
+                f.write_str("a sign-in name cannot be written like an account id")
+            }
         }
     }
 }
@@ -49,6 +55,16 @@ impl LoginName {
 
     /// Validate (and fold) a sign-in name.
     pub fn parse(s: &str) -> std::result::Result<Self, LoginNameError> {
+        let name = Self::read_back(s)?;
+        if AccountId::parse(name.as_str()).is_some() {
+            return Err(LoginNameError::IdShape);
+        }
+        Ok(name)
+    }
+
+    /// A sign-in name as it may already be stored: [`parse`](Self::parse) **without the refusal of an id's shape**, which holds
+    /// for the names made from now on and not for one made before it (a name that is read back is never refused for that).
+    pub fn read_back(s: &str) -> std::result::Result<Self, LoginNameError> {
         if !Self::LENGTH.contains(&s.chars().count()) {
             return Err(LoginNameError::Length);
         }
@@ -193,14 +209,84 @@ impl fmt::Debug for LocalCredential {
     }
 }
 
+/// **What an account is called** (RFC 013 D-9): the name its person chose, or the status of a deleted account. The status is a *kind of
+/// value*, never words kept in the store or in history: the store holds no name for a deleted account (the column is `NULL`, and the
+/// deletion mark has the tag), and **every surface says it in its own language** through one catalog key (`people.former_member`),
+/// from the tag. A name chosen can never take the form of the status ([`crate::is_former_member_form`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AccountName {
+    /// The name the person chose.
+    Named(DisplayName),
+    /// The account was deleted: shown as a status, never as a name or a link. `tag` is what tells two former members apart: the last
+    /// 8 characters of the account's id, lengthened where another deleted account's id ends alike.
+    FormerMember {
+        /// The tag.
+        tag: String,
+    },
+}
+
+impl AccountName {
+    /// The name the person chose, when the account is not deleted.
+    #[must_use]
+    pub fn named(&self) -> Option<&DisplayName> {
+        match self {
+            AccountName::Named(name) => Some(name),
+            AccountName::FormerMember { .. } => None,
+        }
+    }
+
+    /// The tag of a deleted account.
+    #[must_use]
+    pub fn former_member_tag(&self) -> Option<&str> {
+        match self {
+            AccountName::Named(_) => None,
+            AccountName::FormerMember { tag } => Some(tag),
+        }
+    }
+
+    /// The name as a person who chose it wrote it, or `render` of the tag where the account is deleted: **the one place that decides how a
+    /// former member is said** where there is no language of the reader's (a command's own English, a log line).
+    pub fn text_or(&self, former_member: impl FnOnce(&str) -> String) -> String {
+        match self {
+            AccountName::Named(name) => name.as_str().to_owned(),
+            AccountName::FormerMember { tag } => former_member(tag),
+        }
+    }
+}
+
+impl AccountName {
+    /// The words of a name a person chose; `None` for a former member.
+    #[must_use]
+    pub fn named_str(&self) -> Option<&str> {
+        self.named().map(DisplayName::as_str)
+    }
+
+    /// How an account that is not there is called: by its id, as a name (the id is what is known of it).
+    #[must_use]
+    pub fn by_id(id: &AccountId) -> Self {
+        DisplayName::from_record(id.as_str()).map_or_else(
+            |_| AccountName::FormerMember {
+                tag: crate::former_member_tag(id).to_owned(),
+            },
+            AccountName::Named,
+        )
+    }
+}
+
+impl From<DisplayName> for AccountName {
+    fn from(name: DisplayName) -> Self {
+        AccountName::Named(name)
+    }
+}
+
 /// An account (RFC 002 D-1): who signs in, never what they may do (that is a role grant) and never what
 /// they are called in a signed message (that is the id).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
     /// The opaque id.
     pub id: AccountId,
-    /// The free-text name readers see.
-    pub display_name: DisplayName,
+    /// What readers see it called: the name chosen, or the status of a deleted account.
+    pub display_name: AccountName,
     /// The local password, if the account has one. An account may have this, a linked external identity, or
     /// both.
     pub local: Option<LocalCredential>,

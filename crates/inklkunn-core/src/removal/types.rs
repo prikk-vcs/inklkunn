@@ -14,6 +14,17 @@ pub struct Place {
     pub number: u64,
 }
 
+impl Place {
+    /// **No change of the history**: a copy of a message the store keeps of an act that did not seal one.
+    pub fn copy() -> Self {
+        Place {
+            block: String::new(),
+            view: String::new(),
+            number: 0,
+        }
+    }
+}
+
 /// A later (or earlier) revision that holds the removed text: it refuses the run unless hidden by an act the run names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Holder {
@@ -311,8 +322,9 @@ pub struct Plan {
     pub inner: Option<Box<Inner>>,
 }
 
-/// What a plan keeps for the run (never printed).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What a plan keeps for the run (never printed). **It holds the folded imported name** (`needles`) and the texts of cells, so its `Debug`
+/// says what it holds in counts and nothing else (RM-M16): a `{:?}` of a plan, in a log or a panic, prints no name.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Inner {
     /// The history, read whole.
     pub whole: super::history::Whole,
@@ -328,6 +340,16 @@ pub struct Inner {
     pub cells: Vec<inklkunn_store::TextCell>,
 }
 
+impl std::fmt::Debug for Inner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Inner")
+            .field("removed", &self.removed.len())
+            .field("needles", &self.needles.len())
+            .field("cells", &self.cells.len())
+            .finish_non_exhaustive()
+    }
+}
+
 /// What a deleted account or an imported author's name selects of the history (RFC 013 D-9): **counts, never a name**.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PeoplePlan {
@@ -337,12 +359,15 @@ pub struct PeoplePlan {
     pub account_changes: usize,
     /// How many changes carry the imported author name that was given.
     pub imported_changes: usize,
+    /// How many of the store's copies of a message (a failed or unfinished acceptance's intent) name the deleted account by id: **no
+    /// change of the history is made of them**, and the name is taken out of each copy in the store (RM-M5).
+    pub copies: usize,
 }
 
 impl PeoplePlan {
     /// How many changes the selection of people touches.
     pub fn changes(&self) -> usize {
-        self.account_changes + self.imported_changes
+        self.account_changes + self.imported_changes + self.copies
     }
 }
 

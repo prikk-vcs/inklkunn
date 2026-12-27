@@ -82,7 +82,7 @@ pub use governance::{
     hidden_parts,
 };
 pub use identity::{
-    Account, AccountStore, CredentialStore, ExternalIdentity, ExternalIdentityError,
+    Account, AccountName, AccountStore, CredentialStore, ExternalIdentity, ExternalIdentityError,
     LocalCredential, LoginName, LoginNameError, SessionRecord, SessionStore, TokenRecord,
     TokenStore,
 };
@@ -100,13 +100,14 @@ pub use record::{
     DisplayName, DisplayNameError, GrantDecisionId, InboxEventId, IntentId, InvitationId, NewWiki,
     NewWikiError, NotRun, PrikkVersion, ProposalId, ProtectionEventId, RecoveryActId,
     RestrictionEventId, Slug, SlugError, SystemActId, TokenId, TombstoneActId, TombstoneEventId,
-    Verification, VerificationState, ViewActId, Visibility, WikiId, WikiRecord,
-    former_member_label_tag, former_member_tag, former_member_tag_among, is_former_member_form,
+    Verification, VerificationState, ViewActId, Visibility, WikiId, WikiRecord, former_member_tag,
+    former_member_tag_among, is_former_member_form,
 };
 pub use removal::{
-    AUTHOR_TABLES, AccountDeletion, AuthorUnlink, CellWas, CleanUp, ContentRedaction, MovedBlock,
-    REMOVED_TEXT, RebuildAct, RebuildBlock, RebuildEnd, RebuildEntry, RebuildState, Redaction,
-    RemovalStore, Rewrite, TextCell, message_digest, with_new_bases,
+    AUTHOR_TABLES, AccountDeleteStep, AccountDeletion, AuthorUnlink, CellWas, CleanUp,
+    ContentRedaction, MovedBlock, REMOVED_TEXT, RebuildAct, RebuildBlock, RebuildEnd, RebuildEntry,
+    RebuildState, Redaction, RemovalStore, Rewrite, StepOne, TextCell, message_digest,
+    with_new_bases,
 };
 pub use review::{ClaimHow, ClaimOutcome, ClaimReview};
 pub use root::RootLayout;
@@ -170,6 +171,9 @@ pub enum StoreError {
     /// accepts no write to a row of the wiki but the removal's own. Nothing was changed. The web, the API and the commands say the
     /// maintenance sentence.
     UnderRemoval,
+    /// **The account was deleted** (RFC 013 D-9): it is not enabled again, given a sign-in, linked to an identity, granted a role or
+    /// named, by anything. Nothing was changed.
+    AccountDeleted,
     /// The backing store failed; the text is the backend's, without content.
     Backend(String),
 }
@@ -183,6 +187,7 @@ impl std::fmt::Display for StoreError {
             StoreError::InvalidSlug(e) => write!(f, "invalid slug: {e}"),
             StoreError::InvalidRequest(e) => write!(f, "invalid request: {e}"),
             StoreError::AccountNotFound => write!(f, "no such account"),
+            StoreError::AccountDeleted => write!(f, "the account was deleted"),
             StoreError::LoginTaken(s) => write!(f, "the sign-in name `{s}` is taken"),
             StoreError::IdentityTaken => {
                 write!(f, "that external identity is linked to another account")

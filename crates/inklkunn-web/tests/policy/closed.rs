@@ -114,7 +114,11 @@ fn with_flaky_tombstones(e: Env) -> (Env, Arc<Flaky>) {
             QuotaConfig::default(),
         )
         .with_roles(store.clone())
-        .with_tombstones(Arc::new(Tombstones::new(store, flaky.clone())))
+        .with_tombstones(Arc::new(Tombstones::new(
+            store.clone(),
+            flaky.clone(),
+            store,
+        )))
         .with_clock(|| NOW),
     );
     let e = Env {

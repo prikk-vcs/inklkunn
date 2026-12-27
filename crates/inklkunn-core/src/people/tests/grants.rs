@@ -94,7 +94,7 @@ fn a_person_is_found_by_account_id_or_by_sign_in_name_and_an_unknown_one_is_one_
         w.store
             .add_account(&Account {
                 id: id.clone(),
-                display_name: DisplayName::new("Lena").unwrap(),
+                display_name: DisplayName::new("Lena").unwrap().into(),
                 local: Some(LocalCredential {
                     login: LoginName::parse("lena.k").unwrap(),
                     password_hash: "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaGhhc2g".to_owned(),

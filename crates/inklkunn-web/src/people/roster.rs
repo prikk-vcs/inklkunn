@@ -110,12 +110,15 @@ fn done_sentence(t: T, word: Option<&str>) -> Option<String> {
     }))
 }
 
-fn person_name(t: T, name: Option<&str>) -> String {
-    name.map_or_else(|| t.get(Key::PersonUnknown), str::to_owned)
+fn person_name(t: T, name: Option<&inklkunn_store::AccountName>) -> String {
+    name.map_or_else(
+        || t.get(Key::PersonUnknown),
+        |n| crate::history::account_name(t, n),
+    )
 }
 
 fn person_row(t: T, slug: &str, person: &Person) -> PersonRow {
-    let mut line = person_name(t, person.name.as_deref());
+    let mut line = person_name(t, person.name.as_ref());
     if person.is_you {
         line = t.msg(Key::PeopleIsYou).with("person", line).text();
     }
@@ -126,7 +129,7 @@ fn person_row(t: T, slug: &str, person: &Person) -> PersonRow {
             .with("date", utc_minutes(until))
             .text();
     }
-    let who = person_name(t, person.name.as_deref());
+    let who = person_name(t, person.name.as_ref());
     let id = person.account.to_string();
     let mut links = Vec::new();
     if person.may_change {
@@ -201,7 +204,7 @@ fn restricted_rows(t: T, slug: &str, view: &PeopleView) -> Vec<RestrictedItem> {
     view.restricted
         .iter()
         .map(|row| {
-            let who = person_name(t, row.name.as_deref());
+            let who = person_name(t, row.name.as_ref());
             let id = row.account.to_string();
             let mut links = Vec::new();
             if row.may_act {

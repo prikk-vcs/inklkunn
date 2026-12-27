@@ -25,7 +25,7 @@ fn phc(tag: &str) -> String {
 fn account(name: &str, with_login: Option<&str>) -> Account {
     Account {
         id: AccountId::new(),
-        display_name: DisplayName::new(name).expect("a display name"),
+        display_name: DisplayName::new(name).expect("a display name").into(),
         local: with_login.map(|l| LocalCredential {
             login: login(l),
             password_hash: phc(l),
@@ -651,7 +651,7 @@ fn account_page_invariants(store: &(impl AccountStore + SessionStore)) {
         .expect("rename");
     assert_eq!(
         store.account(&alice.id).unwrap().unwrap().display_name,
-        new_name
+        new_name.clone().into()
     );
     assert_eq!(
         store
@@ -659,8 +659,9 @@ fn account_page_invariants(store: &(impl AccountStore + SessionStore)) {
             .unwrap()
             .unwrap()
             .display_name
-            .as_str(),
-        "Bob"
+            .named()
+            .map(inklkunn_store::DisplayName::as_str),
+        Some("Bob")
     );
     assert_eq!(
         store.set_display_name(&AccountId::new(), &new_name).err(),

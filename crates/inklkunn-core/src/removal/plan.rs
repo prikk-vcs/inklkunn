@@ -24,7 +24,7 @@ use super::types::{
     ActPlan, AuthorLink, CellHit, Holder, Inner, Partial, PeoplePlan, Place, Plan, RebuildPlan,
     Refusal, StringHit, StringPlace, ViewPlan,
 };
-use crate::message::Actor;
+use crate::message::{Actor, Message};
 use crate::reconcile::RecordedActs;
 
 /// The largest file the plan reads. A larger one is a revision that could not be checked, and refuses.
@@ -450,6 +450,8 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
         }
     }
 
+    // The store's own free text and copies of messages, read once.
+    let cells = inputs.removals.text_cells(wiki)?;
     p.people.read = true;
     // **People** (RFC 013 D-9): the changes that name the deleted account **by id** (whatever name it carried then) and those whose
     // imported author carries the given name, as a message says it. Only ids and counts are a fact the digest covers.
@@ -464,6 +466,32 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
                     let name = fold_name(&name);
                     if !name.is_empty() {
                         people_needles.push((place_of(&whole, id), name));
+                    }
+                }
+            }
+        }
+        // **The store's own copies of a message find the account too, by id** (RM-M5): a failed acceptance's intent holds the message it
+        // meant to seal (`Proposed-By: <id> (<name>)`), and no sealed change says so. A copy the rewrite replaces with the rebuilt
+        // message (an act that sealed a block of the wiki) is that block's, counted there.
+        for cell in &cells {
+            if cell.replaced || !super::redact::MESSAGE_COPIES.contains(&(cell.table, cell.column))
+            {
+                continue;
+            }
+            let Ok(m) = Message::parse(&cell.raw) else {
+                continue;
+            };
+            if names_account(&m, account) {
+                p.people.copies += 1;
+                facts.push(format!(
+                    "account named in a copy {} {}",
+                    cell.table,
+                    cell.key.join("/")
+                ));
+                for name in names_of_account(&m, account) {
+                    let name = fold_name(&name);
+                    if !name.is_empty() {
+                        people_needles.push((Place::copy(), name));
                     }
                 }
             }
@@ -649,7 +677,6 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
     // What the store's items said: a comment's body, a revision's pages. They are removed text like a page's, and a page that holds
     // it holds it. **Only the column the hide covers** (never an anchor's path or block id), and **a revision's pages against its
     // base**, as a page revision's are: a revision that edits one line of a page removes that line (RM-I3, RM-I5).
-    let cells = inputs.removals.text_cells(wiki)?;
     for e in &store_items {
         if !e.parts.content {
             continue;
@@ -921,7 +948,7 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
     let touches_history = !removal.content.is_empty()
         || !removal.summary.is_empty()
         || !removal.author.is_empty()
-        || p.people.changes() > 0;
+        || p.people.account_changes + p.people.imported_changes > 0;
     let rebuild = touches_history.then(|| {
         let changes = rebuilt(&whole, &removal, &digests);
         let no_effect: Vec<Place> = changes

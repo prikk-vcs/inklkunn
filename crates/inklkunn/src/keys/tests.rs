@@ -673,7 +673,7 @@ fn a_wiki_retired_the_old_way_is_rebuilt_on_a_later_prikk_or_refused_in_the_remo
     w.store
         .add_account(&Account {
             id: mona.clone(),
-            display_name: DisplayName::new("Mona").unwrap(),
+            display_name: DisplayName::new("Mona").unwrap().into(),
             local: None,
             created_at: 1,
             disabled: false,

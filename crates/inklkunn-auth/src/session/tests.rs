@@ -10,7 +10,7 @@ fn store_with_account() -> (Arc<MemoryStore>, AccountId) {
     store
         .add_account(&Account {
             id: id.clone(),
-            display_name: DisplayName::new("Alice").unwrap(),
+            display_name: DisplayName::new("Alice").unwrap().into(),
             local: None,
             created_at: 1,
             disabled: false,
@@ -211,7 +211,7 @@ fn an_account_holds_at_most_a_hundred_live_sessions_and_the_oldest_end_not_the_s
     store
         .add_account(&Account {
             id: other.clone(),
-            display_name: DisplayName::new("Bob").unwrap(),
+            display_name: DisplayName::new("Bob").unwrap().into(),
             local: None,
             created_at: 1,
             disabled: false,
