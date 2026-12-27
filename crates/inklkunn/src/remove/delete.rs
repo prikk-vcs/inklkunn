@@ -674,6 +674,7 @@ fn what_is_left(still: &[String], kept: usize) -> Option<String> {
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used)]
 mod finish_tests {
     use super::what_is_left;
 
