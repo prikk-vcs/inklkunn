@@ -331,22 +331,6 @@ fn accept_recording(
             .proposal(id, Some(&s.writer))
             .unwrap()
             .expect("a proposal");
-    s.w.store
-        .change_proposal(&ProposalChange {
-            transition: ProposalTransition {
-                proposal: id.clone(),
-                op: ProposalOp::Accept,
-                from: Some(inklkunn_store::ProposalState::HeldForReview),
-                to: inklkunn_store::ProposalState::Accepted,
-                actor: person(4).into(),
-                reason: None,
-                at: 5,
-            },
-            text: None,
-            revision: None,
-            superseded_by: None,
-        })
-        .unwrap();
     let acceptance = AcceptanceId::new();
     s.w.store
         .begin_acceptance(&AcceptanceRecord {
@@ -382,6 +366,23 @@ fn accept_recording(
                 patch_id: "c".repeat(64),
             },
             at: 6,
+        })
+        .unwrap();
+    // The proposal is taken in after the change is sealed: only a proposal held for review begins an acceptance (RM-N7).
+    s.w.store
+        .change_proposal(&ProposalChange {
+            transition: ProposalTransition {
+                proposal: id.clone(),
+                op: ProposalOp::Accept,
+                from: Some(inklkunn_store::ProposalState::HeldForReview),
+                to: inklkunn_store::ProposalState::Accepted,
+                actor: person(4).into(),
+                reason: None,
+                at: 5,
+            },
+            text: None,
+            revision: None,
+            superseded_by: None,
         })
         .unwrap();
     acceptance

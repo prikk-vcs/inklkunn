@@ -1434,8 +1434,8 @@ fn clearing_the_link_of_a_closed_proposal_leaves_no_row_of_the_item_that_holds_t
     );
     assert_eq!(
         in_item(reviewer),
-        2,
-        "the reviewer's own step and the event told to the author are the reviewer's"
+        1,
+        "the reviewer's own step stays; the event told to the author went with the link (RM-N12)"
     );
     assert_eq!(
         held(

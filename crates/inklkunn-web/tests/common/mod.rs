@@ -1439,22 +1439,6 @@ pub fn accept_by_hand_under(
         AcceptanceId, AcceptanceOutcome, AcceptanceRecord, AcceptanceResult, AcceptanceStore,
         ProposalChange, ProposalOp, ProposalState, ProposalStore, ProposalTransition, Role,
     };
-    w.store
-        .change_proposal(&ProposalChange {
-            transition: ProposalTransition {
-                proposal: proposal.clone(),
-                op: ProposalOp::Accept,
-                from: Some(ProposalState::HeldForReview),
-                to: ProposalState::Accepted,
-                actor: acceptor.clone().into(),
-                reason: None,
-                at: NOW,
-            },
-            text: None,
-            revision: None,
-            superseded_by: None,
-        })
-        .unwrap();
     let id = AcceptanceId::new();
     w.store
         .begin_acceptance(&AcceptanceRecord {
@@ -1482,6 +1466,23 @@ pub fn accept_by_hand_under(
                 patch_id: "a".repeat(64),
             },
             at: NOW,
+        })
+        .unwrap();
+    // The proposal is taken in after the change is sealed: only a proposal held for review begins an acceptance (RM-N7).
+    w.store
+        .change_proposal(&ProposalChange {
+            transition: ProposalTransition {
+                proposal: proposal.clone(),
+                op: ProposalOp::Accept,
+                from: Some(ProposalState::HeldForReview),
+                to: ProposalState::Accepted,
+                actor: acceptor.clone().into(),
+                reason: None,
+                at: NOW,
+            },
+            text: None,
+            revision: None,
+            superseded_by: None,
         })
         .unwrap();
 }

@@ -59,22 +59,6 @@ fn accept_revision(
     proposer: &AccountId,
     revision: u32,
 ) {
-    w.store
-        .change_proposal(&ProposalChange {
-            transition: ProposalTransition {
-                proposal: id.clone(),
-                op: ProposalOp::Accept,
-                from: Some(ProposalState::HeldForReview),
-                to: ProposalState::Accepted,
-                actor: by.clone().into(),
-                reason: None,
-                at: NOW,
-            },
-            text: None,
-            revision: None,
-            superseded_by: None,
-        })
-        .unwrap();
     let acceptance = AcceptanceId::new();
     w.store
         .begin_acceptance(&AcceptanceRecord {
@@ -102,6 +86,23 @@ fn accept_revision(
                 patch_id: "a".repeat(64),
             },
             at: NOW,
+        })
+        .unwrap();
+    // Taken in after the change is sealed: only a proposal held for review begins an acceptance (RM-N7).
+    w.store
+        .change_proposal(&ProposalChange {
+            transition: ProposalTransition {
+                proposal: id.clone(),
+                op: ProposalOp::Accept,
+                from: Some(ProposalState::HeldForReview),
+                to: ProposalState::Accepted,
+                actor: by.clone().into(),
+                reason: None,
+                at: NOW,
+            },
+            text: None,
+            revision: None,
+            superseded_by: None,
         })
         .unwrap();
 }
