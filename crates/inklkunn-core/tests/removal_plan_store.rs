@@ -2068,3 +2068,30 @@ fn a_failed_acceptances_copy_of_the_message_names_the_account_and_is_found_and_r
     assert_eq!(none.people.copies, 0);
     assert!(!none.is_runnable());
 }
+
+/// **RM-N14: a comment the wiki does not have is refused at the plan**, as a proposal it does not have is: not planned as a link to clear that the
+/// run would be refused at after the rebuild.
+#[test]
+fn a_hidden_comment_the_wiki_does_not_have_is_refused_at_the_plan() {
+    const AUTHOR_ONLY: HiddenParts = HiddenParts {
+        content: false,
+        summary: false,
+        author: true,
+    };
+    let r = rig();
+    let missing = "019a0000-0000-7000-8000-0000000000e9";
+    for kind in [
+        HiddenItemKind::ProposalComment,
+        HiddenItemKind::ClaimComment,
+    ] {
+        let act = hide(&r, item(kind, missing, None), AUTHOR_ONLY);
+        let made = make(&r, &stand(), &[&act]);
+        assert!(
+            made.refusals
+                .iter()
+                .any(|f| matches!(f, Refusal::ItemNotFound { item, .. } if item == missing)),
+            "{kind:?}: {:?}",
+            made.refusals
+        );
+    }
+}

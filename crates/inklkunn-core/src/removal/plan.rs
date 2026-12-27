@@ -358,7 +358,17 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
                     .author_cleared(wiki, table, &first.item.id)?
                 {
                     Some(true) => AuthorLink::AlreadyClear,
-                    _ => AuthorLink::Cleared,
+                    Some(false) => AuthorLink::Cleared,
+                    // **A comment the wiki does not have is refused at the plan** (RM-N14), as a proposal is: the run would reach phase 3 and
+                    // be refused there, after the rebuild.
+                    None => {
+                        p.refusals.push(Refusal::ItemNotFound {
+                            act: a.id.as_str().to_owned(),
+                            kind: first.item.kind,
+                            item: first.item.id.clone(),
+                        });
+                        AuthorLink::NotInQuestion
+                    }
                 }
             };
             facts.push(format!("author link {} {author_link:?}", a.id));
