@@ -1,6 +1,6 @@
 # RFC 013 — Permanent removal and account deletion: a wiki that can forget, and says what it cannot
 
-**Status.** **Accepted by the owner 2026-12-08** (R-2: Q-1 – Q-6 as recommended, after the re-check at the owner's request). **Corrected by the owner's ruling of 2026-12-13** (D-6, D-10: the store file's free pages; one offline step, `inklkunn compact`), **and by the architect's corrections of 2026-12-13 and 12-14** (D-6: the search index's merge, and where a summary or a name is redacted; D-11: when reads pause), each with the claim unchanged. Proposed the same day as 0.7.0's R-1 (`docs/releases/0.7.0-plan.md`,
+**Status.** **Accepted by the owner 2026-12-08** (R-2: Q-1 – Q-6 as recommended, after the re-check at the owner's request). **Corrected by the owner's ruling of 2026-12-13** (D-6, D-10: the store file's free pages; one offline step, `inklkunn compact`), **and by the architect's corrections of 2026-12-13, 12-14 and 12-27** (D-6: the search index's merge, and where a summary or a name is redacted; D-11: when reads pause; D-1: a hide on an accepted proposal revision reaches the change it became), each with the claim unchanged. Proposed the same day as 0.7.0's R-1 (`docs/releases/0.7.0-plan.md`,
 authorized 2026-12-04 with P-1 – P-4). Checked against the owner's philosophy three times: by the architect against the
 code; by an independent, code-grounded review (15 points, all taken); and, at the owner's request (*"almost accepted;
 verify carefully"*), each question again, by the architect and a second independent reviewer (the review record is at
@@ -66,6 +66,7 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
     | a page revision's summary, or author | signed history | taken out of the rebuilt message (D-5) |
     | a file (RFC 011 D-6), with its sidecar | signed history | the change that wrote it writes neither path; later operations on them are dropped |
     | an unaccepted proposal revision's content, summary or author | the store | redacted (D-6); no rebuild |
+    | **an accepted** proposal revision's content, summary or author (the reader masks the change it was accepted as through that hide) | the store **and** signed history | redacted in the store (D-6), **and** taken out of the change it was accepted as, as a page revision's part is (D-4, D-5); the history is rebuilt (architect's correction, 2026-12-27, RM-N1) |
     | a comment's body or author (proposal or claim thread) | the store | redacted (D-6); no rebuild |
 
     A removal that touches only the store **rebuilds nothing, and no id changes**. Its plan says so.
