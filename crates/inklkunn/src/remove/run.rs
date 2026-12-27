@@ -475,7 +475,12 @@ pub(super) fn run_with(
     let (key, mac) = match given {
         Some(given) => given,
         None => {
-            if selection.acts.is_empty() && made.people.read && made.people.changes() == 0 {
+            // Only a plan with no refusal says *nothing to rebuild*: a wiki that needs recovery may still receive a change that names the account.
+            if selection.acts.is_empty()
+                && made.refusals.is_empty()
+                && made.people.read
+                && made.people.changes() == 0
+            {
                 done()?;
                 return Ok(RunEnd::NothingNamed);
             }
