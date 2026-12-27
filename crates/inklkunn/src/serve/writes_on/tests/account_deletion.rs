@@ -437,6 +437,21 @@ fn a_run_that_stops_names_the_wikis_not_done_and_the_account_by_its_id() {
             && again.contains("marked deleted since"),
         "{again}"
     );
+    // **RM-O11: every word that stops a run after step 1 names the id**, the digest that no longer fits among them: the plan of before
+    // the deletion is not the plan of now.
+    let (code, _, err) = world.cli(&[
+        "account",
+        "delete",
+        noor_id.as_str(),
+        "--plan-digest",
+        &token,
+    ]);
+    assert_eq!(code, 1, "{err}");
+    assert!(
+        err.contains("what the plan covered has changed")
+            && err.contains(&format!("inklkunn account delete id:{noor_id} --plan")),
+        "{err}"
+    );
 }
 
 /// **RM-N1: a hide of the author of a proposal's revision, made before the proposal was accepted, reaches the change it was accepted as.**

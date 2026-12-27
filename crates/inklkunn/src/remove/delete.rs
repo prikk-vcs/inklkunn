@@ -428,7 +428,19 @@ fn run_command(
         .as_ref()
         .map(|d| d.wikis.iter().cloned().collect())
         .unwrap_or_default();
-    let wikis = read_wikis(settings, &store, &account, &done, err)?;
+    // **A run that goes on after step 1 names the account by its id in every word that stops it** (RM-O11): the sign-in name is gone then.
+    let resumed = deletion.is_some();
+    let by_id = |why: String| -> String {
+        if resumed {
+            format!(
+                "{why}. The account is deleted in the store and its sign-in name is gone: name it as {ID_FORM}{id} (`inklkunn account delete {ID_FORM}{id} --plan`)",
+                id = account.id
+            )
+        } else {
+            why
+        }
+    };
+    let wikis = read_wikis(settings, &store, &account, &done, err).map_err(&by_id)?;
     let refusals: Vec<String> = wikis
         .iter()
         .flat_map(|w| w.refusals(deletion.is_some()))
@@ -437,10 +449,12 @@ fn run_command(
         for line in &refusals {
             let _ = writeln!(out, "{line}");
         }
-        return Err("the deletion is refused; the plan says why".to_owned());
+        return Err(by_id(
+            "the deletion is refused; the plan says why".to_owned(),
+        ));
     }
     if digest_of_facts(key, &facts_of(&account, deletion.is_some(), &wikis)) != mac {
-        return Err("what the plan covered has changed since it was made: nothing was done; make a new plan".to_owned());
+        return Err(by_id("what the plan covered has changed since it was made: nothing was done; make a new plan".to_owned()));
     }
     let resource = format!("account:{}", account.id);
     let trail = Trail::new(&store as &dyn AuditSink, now);
@@ -622,7 +636,13 @@ fn run_command(
         }
     }
     if still.is_empty() && kept.is_empty() {
-        trail.finish(ACTION, &resource, AuditOutcome::Allowed, "done")?;
+        trail
+            .finish(ACTION, &resource, AuditOutcome::Allowed, "done")
+            .map_err(|e| {
+                stopped(format!(
+                    "the end of the deletion could not be recorded ({e})"
+                ))
+            })?;
         let _ = writeln!(
             out,
             "The account {} is deleted. Backups, exports and archives made before now still hold what they held (see the plan's list); `inklkunn compact` is due (with `serve` stopped).",
