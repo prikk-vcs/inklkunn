@@ -622,7 +622,13 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
                             .as_deref()
                             .and_then(|s| s.parse::<u32>().ok());
                         for (n, block) in inputs.removals.blocks_of_proposal(wiki, &proposal)? {
+                            // A change the proposal was sealed as that the history does not have is refused as the change of a hide is (RM-O9),
+                            // never skipped: the part would stay in a history the plan did not know.
                             if !whole.blocks.contains_key(&block) {
+                                p.refusals.push(Refusal::NotInHistory {
+                                    act: act.id.as_str().to_owned(),
+                                    block,
+                                });
                                 continue;
                             }
                             let own = seq == Some(n);

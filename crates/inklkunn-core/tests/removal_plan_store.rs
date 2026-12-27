@@ -1617,6 +1617,11 @@ fn an_act_that_hid_the_author_of_an_open_proposal_is_planned_again_once_it_has_c
 
 /// The proposal `HIDDEN`, held and then accepted as `B1` (its revision 1), by the store's own records.
 fn accepted_as_b1(r: &Rig) {
+    accepted_as(r, B1);
+}
+
+/// The same, accepted as `block` (a change the store's records say the proposal was sealed as).
+fn accepted_as(r: &Rig, block: &str) {
     use inklkunn_store::{
         AcceptanceId, AcceptanceOutcome, AcceptanceRecord, AcceptanceResult, AcceptanceStore,
         IntentId, IntentRecord,
@@ -1661,7 +1666,7 @@ fn accepted_as_b1(r: &Rig) {
         .finish_acceptance(&AcceptanceResult {
             acceptance: acceptance.id,
             outcome: AcceptanceOutcome::Sealed {
-                block_id: B1.to_owned(),
+                block_id: block.to_owned(),
                 patch_id: "a1".to_owned(),
             },
             at: 12,
@@ -1727,6 +1732,33 @@ fn a_hide_of_a_revision_of_an_accepted_proposal_reaches_the_change_it_became_as_
         // Another plan of the same act is the same plan.
         assert_eq!(make(&r, &stand(), &[&act]).facts, made.facts, "{what}");
     }
+}
+
+/// **A hide of a revision of a proposal whose sealed change the history does not have is refused, never skipped** (RM-O9), as the hide of a change
+/// the history lacks is: a part the plan did not follow would stay in a history it did not know.
+#[test]
+fn a_proposal_sealed_as_a_change_the_history_lacks_is_refused_as_not_in_the_history() {
+    let r = rig();
+    const GONE: &str = "b10c0000000000000000000000000000000000000000000000000000000000ff";
+    accepted_as(&r, GONE);
+    let act = hide(
+        &r,
+        item(HiddenItemKind::ProposalRevision, HIDDEN, Some("1")),
+        HiddenParts {
+            content: false,
+            summary: false,
+            author: true,
+        },
+    );
+    let made = make(&r, &stand(), &[&act]);
+    assert!(
+        made.refusals
+            .iter()
+            .any(|f| matches!(f, Refusal::NotInHistory { block, .. } if block == GONE)),
+        "{:?}",
+        made.refusals
+    );
+    assert!(!made.holds_no_name());
 }
 
 /// **A change of the history whose author was hidden takes the proposal's link with it** (RM-M1): the proposal whose acceptance made the
