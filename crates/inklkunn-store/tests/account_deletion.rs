@@ -17,6 +17,16 @@ const HASH: &str =
     "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg";
 const ACCEPT: Role = Role::Maintainer;
 
+/// What core's authorizer would answer if everyone could read: every person who held an open proposal of `account`.
+fn everyone(store: &SqliteStore, account: &AccountId) -> inklkunn_store::Readers {
+    store
+        .holders_of_open_proposals(account, ACCEPT)
+        .unwrap()
+        .into_iter()
+        .flat_map(|(_, proposal, who)| who.into_iter().map(move |w| (proposal.clone(), w)))
+        .collect()
+}
+
 /// An account that can sign in (it has a sign-in name and a password).
 fn signs_in(store: &SqliteStore, login: &str) -> AccountId {
     let id = account(store);
@@ -55,10 +65,14 @@ fn two_deletions_cannot_take_a_wikis_last_two_administrators() {
     grant(&store, &a, &w.id, Role::Admin);
     grant(&store, &b, &w.id, Role::Admin);
 
-    let first = store.delete_account(&a, 10, ACCEPT).unwrap();
+    let first = store
+        .delete_account(&a, 10, ACCEPT, &inklkunn_store::Readers::new())
+        .unwrap();
     assert!(matches!(first, AccountDeleteStep::Done(_)), "{first:?}");
     // The second one's plan was made while the first still stood; the transaction reads what is held now.
-    let second = store.delete_account(&b, 11, ACCEPT).unwrap();
+    let second = store
+        .delete_account(&b, 11, ACCEPT, &inklkunn_store::Readers::new())
+        .unwrap();
     assert_eq!(second, AccountDeleteStep::LastAdministrator(w.id.clone()));
     assert_eq!(store.account_deletion(&b).unwrap(), None, "no mark");
     assert_eq!(store.role(&b, &w.id).unwrap(), Some(Role::Admin));
@@ -77,7 +91,10 @@ fn every_role_held_at_that_moment_is_taken_away() {
     grant(&store, &admin, &w2.id, Role::Admin);
     grant(&store, &a, &w1.id, Role::Reviewer);
     grant(&store, &a, &w2.id, Role::Contributor);
-    let AccountDeleteStep::Done(step) = store.delete_account(&a, 10, ACCEPT).unwrap() else {
+    let AccountDeleteStep::Done(step) = store
+        .delete_account(&a, 10, ACCEPT, &inklkunn_store::Readers::new())
+        .unwrap()
+    else {
         panic!("deleted");
     };
     assert_eq!(step.roles.len(), 2);
@@ -94,7 +111,9 @@ fn a_deleted_account_cannot_be_enabled_linked_named_granted_or_given_a_session()
     let (admin, gone) = (signs_in(&store, "admin"), signs_in(&store, "gone"));
     grant(&store, &admin, &w.id, Role::Admin);
     assert!(matches!(
-        store.delete_account(&gone, 10, ACCEPT).unwrap(),
+        store
+            .delete_account(&gone, 10, ACCEPT, &inklkunn_store::Readers::new())
+            .unwrap(),
         AccountDeleteStep::Done(_)
     ));
     let refused = |what: &str, result: Result<(), StoreError>| {
@@ -194,7 +213,10 @@ fn open_proposals_are_withdrawn_by_the_operator_and_the_people_who_decide_are_to
     grant(&store, &author, &w.id, Role::Contributor);
     let draft = open_draft(&store, &w.id, &author, 3);
     let sent = submit(&store, &draft, 4);
-    let AccountDeleteStep::Done(step) = store.delete_account(&author, 10, ACCEPT).unwrap() else {
+    let AccountDeleteStep::Done(step) = store
+        .delete_account(&author, 10, ACCEPT, &everyone(&store, &author))
+        .unwrap()
+    else {
         panic!("deleted");
     };
     assert_eq!(step.withdrawn, vec![(w.id.clone(), sent.id.clone())]);
@@ -234,12 +256,16 @@ fn a_disabled_sole_administrator_is_not_the_last_administrator_who_can_sign_in()
     grant(&store, &other, &w.id, Role::Admin);
     assert!(!store.is_last_administrator(&sole, &w.id).unwrap());
     assert!(!store.is_last_administrator(&other, &w.id).unwrap());
-    store.delete_account(&other, 9, ACCEPT).unwrap();
+    store
+        .delete_account(&other, 9, ACCEPT, &inklkunn_store::Readers::new())
+        .unwrap();
     // The sole administrator is disabled: it cannot sign in, so it is not *the last administrator who can sign in*, and neither plan nor
     // step 1 refuses it.
     store.set_disabled(&sole, true).unwrap();
     assert!(!store.is_last_administrator(&sole, &w.id).unwrap());
-    let step = store.delete_account(&sole, 10, ACCEPT).unwrap();
+    let step = store
+        .delete_account(&sole, 10, ACCEPT, &inklkunn_store::Readers::new())
+        .unwrap();
     assert!(matches!(step, AccountDeleteStep::Done(_)), "{step:?}");
 }
 
@@ -266,7 +292,9 @@ fn nothing_is_written_for_an_account_that_was_deleted_and_a_withdrawn_proposal_i
     let mine = open_draft(&store, &w.id, &gone, 7);
     let sent = submit(&store, &mine, 8);
     assert!(matches!(
-        store.delete_account(&gone, 10, ACCEPT).unwrap(),
+        store
+            .delete_account(&gone, 10, ACCEPT, &inklkunn_store::Readers::new())
+            .unwrap(),
         AccountDeleteStep::Done(_)
     ));
     // A proposal (a session that read the account before the deletion and writes after it).
@@ -349,6 +377,8 @@ fn no_statement_brings_a_deleted_account_back_or_moves_something_to_it() {
     let db = tmp.0.join("store.sqlite");
     let store = SqliteStore::open(&db).unwrap();
     let (gone, other) = (signs_in(&store, "gone"), signs_in(&store, "other"));
+    let w = wiki(&store, "fence");
+    let theirs = open_draft(&store, &w.id, &other, 5);
     store
         .add_token(&TokenRecord {
             id: TokenId::new(),
@@ -378,7 +408,9 @@ fn no_statement_brings_a_deleted_account_back_or_moves_something_to_it() {
         )
         .unwrap();
     assert!(matches!(
-        store.delete_account(&gone, 10, ACCEPT).unwrap(),
+        store
+            .delete_account(&gone, 10, ACCEPT, &inklkunn_store::Readers::new())
+            .unwrap(),
         AccountDeleteStep::Done(_)
     ));
     let raw = rusqlite::Connection::open(&db).unwrap();
@@ -402,6 +434,22 @@ fn no_statement_brings_a_deleted_account_back_or_moves_something_to_it() {
         (
             "an identity moved to it",
             format!("UPDATE account_identities SET account_id = '{id}'"),
+        ),
+        // **RM-O7: the proposal's own trigger**, a row alone (the revision trigger would refuse the first revision of a real one).
+        (
+            "a proposal row alone, written for it",
+            format!(
+                "INSERT INTO proposals (id, seq, wiki_id, view, state, author, summary, sources, created_at, updated_at) \
+                 VALUES ('00000000-0000-7000-8000-00000000f001', 99, '{}', 'heads/main', 'draft', '{id}', 's', '[]', 1, 1)",
+                w.id.as_str()
+            ),
+        ),
+        (
+            "a proposal moved to it",
+            format!(
+                "UPDATE proposals SET author = '{id}' WHERE id = '{}'",
+                theirs.id.as_str()
+            ),
         ),
         (
             "a token moved to another account",
@@ -456,10 +504,28 @@ fn only_those_who_may_read_the_proposal_are_told_of_a_withdrawal() {
         .unwrap();
     // Their role is taken away (the wiki is restricted: they read nothing there now).
     store.revoke(&gone_member, &w.id).unwrap();
-    let AccountDeleteStep::Done(step) = store.delete_account(&author, 10, ACCEPT).unwrap() else {
+    // The store offers every person who held a say; **core decides who may read** and the store tells only those it names (RM-O8): here
+    // the authorizer's answer is the maintainer, and a person who held nothing (a stranger) in the set is told nothing either.
+    let candidates = store.holders_of_open_proposals(&author, ACCEPT).unwrap();
+    let who: Vec<&AccountId> = candidates.iter().flat_map(|(_, _, who)| who).collect();
+    assert!(
+        who.contains(&&maintainer) && who.contains(&&gone_member),
+        "the store only offers those who held a say: {who:?}"
+    );
+    let stranger = signs_in(&store, "stranger");
+    let readers: inklkunn_store::Readers = [
+        (sent.id.clone(), maintainer.clone()),
+        (sent.id.clone(), stranger.clone()),
+    ]
+    .into_iter()
+    .collect();
+    let AccountDeleteStep::Done(step) =
+        store.delete_account(&author, 10, ACCEPT, &readers).unwrap()
+    else {
         panic!("deleted");
     };
     assert_eq!(step.told, 1, "only the maintainer");
+    assert!(store.inbox(&stranger, false, 10).unwrap().is_empty());
     assert_eq!(store.inbox(&maintainer, false, 10).unwrap().len(), 1);
     assert!(store.inbox(&gone_member, false, 10).unwrap().is_empty());
 }
@@ -499,7 +565,10 @@ fn a_proposal_with_an_acceptance_under_way_is_not_withdrawn_until_the_acceptance
     };
     let under_way = acceptance(&sent);
     store.begin_acceptance(&under_way).unwrap();
-    let AccountDeleteStep::Done(step) = store.delete_account(&gone, 10, ACCEPT).unwrap() else {
+    let AccountDeleteStep::Done(step) = store
+        .delete_account(&gone, 10, ACCEPT, &inklkunn_store::Readers::new())
+        .unwrap()
+    else {
         panic!("deleted");
     };
     assert_eq!(step.withdrawn, vec![(w.id.clone(), other_sent.id.clone())]);
@@ -510,7 +579,7 @@ fn a_proposal_with_an_acceptance_under_way_is_not_withdrawn_until_the_acceptance
     assert_eq!(state(&other_sent), ProposalState::Withdrawn);
     // While the acceptance is under way a later withdrawal keeps it too.
     let (withdrawn, kept, _) = store
-        .withdraw_open_after_deletion(&gone, 11, ACCEPT)
+        .withdraw_open_after_deletion(&gone, 11, ACCEPT, &inklkunn_store::Readers::new())
         .unwrap();
     assert!(
         withdrawn.is_empty() && kept.len() == 1,
@@ -528,7 +597,7 @@ fn a_proposal_with_an_acceptance_under_way_is_not_withdrawn_until_the_acceptance
         })
         .unwrap();
     let (withdrawn, kept, _) = store
-        .withdraw_open_after_deletion(&gone, 13, ACCEPT)
+        .withdraw_open_after_deletion(&gone, 13, ACCEPT, &inklkunn_store::Readers::new())
         .unwrap();
     assert_eq!(withdrawn, vec![(w.id.clone(), sent.id.clone())]);
     assert!(kept.is_empty());
@@ -546,7 +615,7 @@ fn a_proposal_with_an_acceptance_under_way_is_not_withdrawn_until_the_acceptance
     let (alive, _) = (signs_in(&store, "alive"), ());
     assert!(
         store
-            .withdraw_open_after_deletion(&alive, 14, ACCEPT)
+            .withdraw_open_after_deletion(&alive, 14, ACCEPT, &inklkunn_store::Readers::new())
             .is_err()
     );
 }
@@ -591,7 +660,10 @@ fn a_proposal_whose_acceptance_sealed_is_never_withdrawn() {
             at: 8,
         })
         .unwrap();
-    let AccountDeleteStep::Done(step) = store.delete_account(&gone, 10, ACCEPT).unwrap() else {
+    let AccountDeleteStep::Done(step) = store
+        .delete_account(&gone, 10, ACCEPT, &inklkunn_store::Readers::new())
+        .unwrap()
+    else {
         panic!("deleted");
     };
     assert!(
@@ -599,7 +671,7 @@ fn a_proposal_whose_acceptance_sealed_is_never_withdrawn() {
         "{step:?}"
     );
     let (withdrawn, kept, _) = store
-        .withdraw_open_after_deletion(&gone, 11, ACCEPT)
+        .withdraw_open_after_deletion(&gone, 11, ACCEPT, &inklkunn_store::Readers::new())
         .unwrap();
     assert!(withdrawn.is_empty() && kept.len() == 1);
 }

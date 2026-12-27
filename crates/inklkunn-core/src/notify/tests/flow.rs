@@ -341,7 +341,12 @@ fn an_account_that_was_deleted_is_told_nothing_after() {
     let sqlite = w.sqlite.as_ref().expect("the sqlite world");
     assert!(matches!(
         sqlite
-            .delete_account(&w.author.id, 5, inklkunn_store::access::Role::Maintainer)
+            .delete_account(
+                &w.author.id,
+                5,
+                inklkunn_store::access::Role::Maintainer,
+                &inklkunn_store::Readers::new()
+            )
             .expect("deleted"),
         inklkunn_store::AccountDeleteStep::Done(_)
     ));

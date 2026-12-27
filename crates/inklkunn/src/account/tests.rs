@@ -659,7 +659,14 @@ fn a_deleted_account_is_not_brought_back_by_enable_grant_or_link() {
         })
         .unwrap();
     assert!(matches!(
-        store.delete_account(&alice, NOW, Role::Maintainer).unwrap(),
+        store
+            .delete_account(
+                &alice,
+                NOW,
+                Role::Maintainer,
+                &inklkunn_store::Readers::new()
+            )
+            .unwrap(),
         inklkunn_store::AccountDeleteStep::Done(_)
     ));
     for args in [

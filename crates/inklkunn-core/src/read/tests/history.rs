@@ -1110,7 +1110,12 @@ fn two_deleted_accounts_whose_ids_end_alike_are_two_labels_in_the_history() {
     }
     for id in &ids {
         let step = store
-            .delete_account(id, 5, inklkunn_store::access::Role::Maintainer)
+            .delete_account(
+                id,
+                5,
+                inklkunn_store::access::Role::Maintainer,
+                &inklkunn_store::Readers::new(),
+            )
             .expect("deleted");
         assert!(matches!(step, AccountDeleteStep::Done(_)), "{step:?}");
     }

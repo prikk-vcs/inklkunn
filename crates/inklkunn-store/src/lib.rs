@@ -105,9 +105,9 @@ pub use record::{
 };
 pub use removal::{
     AUTHOR_TABLES, AccountDeleteStep, AccountDeletion, AuthorUnlink, CellWas, CleanUp,
-    ContentRedaction, MovedBlock, REMOVED_TEXT, RebuildAct, RebuildBlock, RebuildEnd, RebuildEntry,
-    RebuildState, Redaction, RemovalStore, Rewrite, StepOne, TextCell, message_digest,
-    with_new_bases,
+    ContentRedaction, MovedBlock, REMOVED_TEXT, Readers, RebuildAct, RebuildBlock, RebuildEnd,
+    RebuildEntry, RebuildState, Redaction, RemovalStore, Rewrite, StepOne, TextCell,
+    message_digest, with_new_bases,
 };
 pub use review::{ClaimHow, ClaimOutcome, ClaimReview};
 pub use root::RootLayout;

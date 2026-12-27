@@ -867,6 +867,24 @@ impl Authorizer {
         self.account_may_under(account, action, resource, None)
     }
 
+    /// **May this account read this proposal?** (RM-O8) The question the notifier asks before every event it writes, public so that the
+    /// operator's account deletion tells the same people: the rule is this one, not a copy of its rung.
+    pub fn account_may_read_proposal(
+        &self,
+        account: &AccountId,
+        wiki: &WikiId,
+        proposal: &inklkunn_store::ProposalId,
+    ) -> bool {
+        self.account_may(
+            account,
+            Action::Read,
+            &Resource::Proposal {
+                wiki: wiki.clone(),
+                id: proposal.to_string(),
+            },
+        )
+    }
+
     /// [`Authorizer::account_may`] under the rules **given**, where the source would be asked for them (C-2).
     pub(crate) fn account_may_under(
         &self,

@@ -1753,6 +1753,10 @@ BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
 CREATE TRIGGER proposals_deleted_insert BEFORE INSERT ON proposals
 WHEN NEW.author IS NOT NULL AND EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.author)
 BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
+CREATE TRIGGER proposals_deleted_update BEFORE UPDATE OF author ON proposals
+WHEN NEW.author IS NOT NULL AND NEW.author IS NOT OLD.author
+     AND EXISTS (SELECT 1 FROM account_deletions WHERE account_id = NEW.author)
+BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;
 CREATE TRIGGER proposal_revisions_deleted_insert BEFORE INSERT ON proposal_revisions
 WHEN EXISTS (SELECT 1 FROM account_deletions d JOIN proposals p ON p.author = d.account_id WHERE p.id = NEW.proposal_id)
 BEGIN SELECT RAISE(ABORT, 'the account was deleted'); END;

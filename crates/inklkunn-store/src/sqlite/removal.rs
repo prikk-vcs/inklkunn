@@ -110,32 +110,10 @@ fn holders_of(
         }
     }
     who.remove(not.as_str());
-    // **Who may read it** (RM-N8), as the notifier asks before every other event: a role in the wiki, or a wiki that is not restricted
-    // (the rung that reads is the observer's, the lowest there is).
-    let restricted: bool = tx
-        .query_row(
-            "SELECT visibility = 'restricted' FROM wikis WHERE id = ?1",
-            params![wiki.as_str()],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(backend)?
-        .unwrap_or(true);
+    // **Who may read it is core's rule, not this store's** (RM-O8): the caller asks the authorizer, before the transaction, of each person
+    // here (`holders_of_open_proposals`) and passes the ones who may; this tells only those, and only those who are enabled still.
     let mut told = Vec::new();
     for account in who {
-        let reads = !restricted
-            || tx
-                .query_row(
-                    "SELECT 1 FROM role_grants WHERE account_id = ?1 AND wiki_id = ?2",
-                    params![account, wiki.as_str()],
-                    |_| Ok(true),
-                )
-                .optional()
-                .map_err(backend)?
-                .unwrap_or(false);
-        if !reads {
-            continue;
-        }
         let enabled: bool = tx
             .query_row(
                 "SELECT disabled = 0 FROM accounts WHERE id = ?1",
@@ -541,6 +519,7 @@ fn withdraw_open(
     at: i64,
     accept_from: crate::access::Role,
     open: &[OpenProposal],
+    readers: &crate::Readers,
 ) -> Result<(Vec<(WikiId, ProposalId)>, Vec<(WikiId, ProposalId)>, usize)> {
     let mut told = 0usize;
     let mut withdrawn = Vec::new();
@@ -550,8 +529,15 @@ fn withdraw_open(
             kept.push((wiki.clone(), proposal.clone()));
             continue;
         }
-        let holders = if *sent {
+        // The people who held it **and may read it** (RM-O8): the readers are core's answer, asked before the transaction.
+        let holders: Vec<String> = if *sent {
             holders_of(tx, proposal, wiki, account, accept_from)?
+                .into_iter()
+                .filter(|who| {
+                    AccountId::parse(who)
+                        .is_some_and(|who| readers.contains(&(proposal.clone(), who)))
+                })
+                .collect()
         } else {
             Vec::new()
         };
@@ -1453,6 +1439,7 @@ impl SqliteStore {
         account: &AccountId,
         at: i64,
         accept_from: crate::access::Role,
+        readers: &crate::Readers,
     ) -> Result<crate::AccountDeleteStep> {
         use crate::access::Role;
         self.with(|conn| {
@@ -1538,7 +1525,8 @@ impl SqliteStore {
                 )?;
             }
             // The open proposals, withdrawn by the operator, and the people who held them told.
-            let (withdrawn, kept, told) = withdraw_open(&tx, account, at, accept_from, &open)?;
+            let (withdrawn, kept, told) =
+                withdraw_open(&tx, account, at, accept_from, &open, readers)?;
             tx.commit().map_err(backend)?;
             Ok(crate::AccountDeleteStep::Done(crate::StepOne {
                 tag,
@@ -1550,6 +1538,33 @@ impl SqliteStore {
         })
     }
 
+    /// **The people who held each open proposal of `account`** that was sent for review (those who reviewed or commented on it and those whose
+    /// role may accept in its wiki; not the account itself, nor anyone disabled): the candidates the operator's withdrawal may tell
+    /// (RM-O8). Whether each may read the proposal is core's rule, asked of the caller's authorizer, and given back to
+    /// [`SqliteStore::delete_account`] as its `readers`.
+    pub fn holders_of_open_proposals(
+        &self,
+        account: &AccountId,
+        accept_from: crate::access::Role,
+    ) -> Result<Vec<(WikiId, ProposalId, Vec<AccountId>)>> {
+        self.with(|conn| {
+            run_pragmas(conn)?;
+            let tx = conn.transaction().map_err(backend)?;
+            let mut out = Vec::new();
+            for (proposal, wiki, _, sent, _) in open_proposals_of(&tx, account.as_str())? {
+                if !sent {
+                    continue;
+                }
+                let who = holders_of(&tx, &proposal, &wiki, account, accept_from)?
+                    .iter()
+                    .filter_map(|id| AccountId::parse(id))
+                    .collect();
+                out.push((wiki, proposal, who));
+            }
+            Ok(out)
+        })
+    }
+
     /// **The open proposals of a deleted account that step 1 left because an acceptance of each was under way** (RM-O2), withdrawn as step 1
     /// withdraws them (the operator's step, the holders told) **now that the acceptance of each has ended without a seal**. A proposal whose
     /// acceptance is still under way, or sealed, is left and named in `kept`. One transaction; the account must be deleted.
@@ -1558,6 +1573,7 @@ impl SqliteStore {
         account: &AccountId,
         at: i64,
         accept_from: crate::access::Role,
+        readers: &crate::Readers,
     ) -> Result<(Vec<(WikiId, ProposalId)>, Vec<(WikiId, ProposalId)>, usize)> {
         self.with(|conn| {
             run_pragmas(conn)?;
@@ -1578,7 +1594,7 @@ impl SqliteStore {
                 return Err(refused("the account is not deleted"));
             }
             let open = open_proposals_of(&tx, account.as_str())?;
-            let done = withdraw_open(&tx, account, at, accept_from, &open)?;
+            let done = withdraw_open(&tx, account, at, accept_from, &open, readers)?;
             tx.commit().map_err(backend)?;
             Ok(done)
         })

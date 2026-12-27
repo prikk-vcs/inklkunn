@@ -1996,7 +1996,9 @@ fn deleting_an_account_clears_what_is_private_in_one_step_and_the_row_and_the_id
     drop(conn);
     let accept = inklkunn_store::access::Role::Maintainer;
     assert_eq!(
-        world.store.delete_account(&world.author, 21, accept),
+        world
+            .store
+            .delete_account(&world.author, 21, accept, &inklkunn_store::Readers::new()),
         Ok(inklkunn_store::AccountDeleteStep::LastAdministrator(
             world.wiki.clone()
         ))
@@ -2026,7 +2028,7 @@ fn deleting_an_account_clears_what_is_private_in_one_step_and_the_row_and_the_id
         .unwrap();
     let done = world
         .store
-        .delete_account(&world.author, 21, accept)
+        .delete_account(&world.author, 21, accept, &inklkunn_store::Readers::new())
         .unwrap();
     let inklkunn_store::AccountDeleteStep::Done(step) = done else {
         panic!("{done:?}")
@@ -2110,11 +2112,18 @@ fn deleting_an_account_clears_what_is_private_in_one_step_and_the_row_and_the_id
     assert!(read.disabled && read.local.is_none());
     assert!(!world.store.can_sign_in(&world.author).unwrap());
     assert_eq!(
-        world.store.delete_account(&world.author, 22, accept),
+        world
+            .store
+            .delete_account(&world.author, 22, accept, &inklkunn_store::Readers::new()),
         Err(StoreError::AlreadyRecorded)
     );
     assert_eq!(
-        world.store.delete_account(&AccountId::new(), 22, accept),
+        world.store.delete_account(
+            &AccountId::new(),
+            22,
+            accept,
+            &inklkunn_store::Readers::new()
+        ),
         Err(StoreError::AccountNotFound)
     );
     // The account is still the author of what it did: the row is there for the id to point at.
@@ -2147,8 +2156,14 @@ fn two_former_members_whose_ids_end_alike_get_labels_that_differ() {
     let first = make("019a0000-0000-7000-8000-0001deadbeef");
     let second = make("019a0000-0000-7000-8000-0002deadbeef");
     let accept = inklkunn_store::access::Role::Maintainer;
-    world.store.delete_account(&first, 5, accept).unwrap();
-    world.store.delete_account(&second, 6, accept).unwrap();
+    world
+        .store
+        .delete_account(&first, 5, accept, &inklkunn_store::Readers::new())
+        .unwrap();
+    world
+        .store
+        .delete_account(&second, 6, accept, &inklkunn_store::Readers::new())
+        .unwrap();
     let label = |id: &AccountId| {
         world
             .store

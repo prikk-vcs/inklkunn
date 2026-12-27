@@ -260,6 +260,10 @@ pub enum AccountDeleteStep {
     LastAdministrator(crate::WikiId),
 }
 
+/// **Who may read which proposal**, as core's authorizer says (RM-O8): `(proposal, person)` for each person who may. Step 1 of an account's
+/// deletion tells only those of its holders who are in it; the rule that decides is core's, not a copy of its rung.
+pub type Readers = std::collections::BTreeSet<(ProposalId, crate::AccountId)>;
+
 /// What step 1 changed, by counts and ids only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepOne {

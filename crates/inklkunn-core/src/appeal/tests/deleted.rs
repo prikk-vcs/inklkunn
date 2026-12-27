@@ -22,7 +22,12 @@ fn an_open_appeal_of_a_deleted_account_stays_open_names_a_former_member_and_can_
     // The administrator can sign in (so the deletion is not of a last one), and the appellant's account is deleted.
     let sqlite = w.sqlite.as_ref().expect("a SQLite world");
     sqlite
-        .delete_account(&s.appellant.id, 50, Role::Maintainer)
+        .delete_account(
+            &s.appellant.id,
+            50,
+            Role::Maintainer,
+            &inklkunn_store::Readers::new(),
+        )
         .unwrap();
 
     assert_eq!(
@@ -88,7 +93,12 @@ fn the_overturn_of_an_action_about_a_deleted_account_is_refused_by_name_and_the_
             .unwrap();
         let sqlite = w.sqlite.as_ref().expect("a SQLite world");
         sqlite
-            .delete_account(&s.appellant.id, 50, Role::Maintainer)
+            .delete_account(
+                &s.appellant.id,
+                50,
+                Role::Maintainer,
+                &inklkunn_store::Readers::new(),
+            )
             .unwrap();
         let before = (
             w.grant_of(&s.appellant),

@@ -151,6 +151,36 @@ impl WikiFacts {
     }
 }
 
+/// **Who may read each open proposal of the account** among those who held it (RM-O8), asked of core's authorizer, which is the one the
+/// notifier asks before every event: the store tells only these, and never decides by a copy of its rung.
+fn readers_of(
+    settings: &Settings,
+    account: &AccountId,
+    accept_from: inklkunn_store::access::Role,
+) -> Result<inklkunn_store::Readers, String> {
+    use std::sync::Arc;
+    let shared = Arc::new(existing_store(settings)?);
+    let candidates = shared
+        .holders_of_open_proposals(account, accept_from)
+        .map_err(|e| format!("the people who held the proposals could not be read ({e})"))?;
+    let authorizer = inklkunn_core::Authorizer::new(
+        Arc::new(
+            inklkunn_core::StoreAuthz::new(shared.clone(), shared.clone())
+                .with_restrictions(shared.clone()),
+        ),
+        shared.clone() as Arc<dyn inklkunn_store::AuditSink>,
+    );
+    let mut readers = inklkunn_store::Readers::new();
+    for (wiki, proposal, holders) in candidates {
+        for who in holders {
+            if authorizer.account_may_read_proposal(&who, &wiki, &proposal) {
+                readers.insert((proposal.clone(), who));
+            }
+        }
+    }
+    Ok(readers)
+}
+
 /// The proposals of the account that are open, in the wiki.
 fn open_proposals(
     store: &SqliteStore,
@@ -436,7 +466,8 @@ fn run_command(
     let mut kept: Vec<(inklkunn_store::WikiId, inklkunn_store::ProposalId)> = Vec::new();
     let accept_from = inklkunn_core::Action::Accept.minimum_role();
     if deletion.is_none() {
-        match store.delete_account(&account.id, now, accept_from) {
+        let readers = readers_of(settings, &account.id, accept_from)?;
+        match store.delete_account(&account.id, now, accept_from, &readers) {
             Ok(AccountDeleteStep::Done(step)) => {
                 let _ = writeln!(
                     out,
@@ -486,7 +517,8 @@ fn run_command(
     }
     // A run that goes on from step 1 withdraws, now, the proposals whose acceptance has ended without a seal since.
     if deletion.is_some() {
-        match store.withdraw_open_after_deletion(&account.id, now, accept_from) {
+        let readers = readers_of(settings, &account.id, accept_from).map_err(&stopped)?;
+        match store.withdraw_open_after_deletion(&account.id, now, accept_from, &readers) {
             Ok((withdrawn, still_kept, told)) => {
                 if !withdrawn.is_empty() {
                     let _ = writeln!(
