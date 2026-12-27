@@ -510,9 +510,11 @@ fn open_proposals_of(tx: &Transaction<'_>, account: &str) -> Result<Vec<OpenProp
         .collect()
 }
 
+/// What a withdrawal of open proposals did: those withdrawn, those kept (an acceptance under way or sealed), and how many people were told.
+type Withdrawal = (Vec<(WikiId, ProposalId)>, Vec<(WikiId, ProposalId)>, usize);
+
 /// Withdraw the open proposals of `account` as the operator's step and tell the people who held each, **except those with an acceptance under
 /// way or sealed** (RM-O2). Returns what was withdrawn, what was kept, and the events written.
-#[allow(clippy::type_complexity)]
 fn withdraw_open(
     tx: &Transaction<'_>,
     account: &AccountId,
@@ -520,7 +522,7 @@ fn withdraw_open(
     accept_from: crate::access::Role,
     open: &[OpenProposal],
     readers: &crate::Readers,
-) -> Result<(Vec<(WikiId, ProposalId)>, Vec<(WikiId, ProposalId)>, usize)> {
+) -> Result<Withdrawal> {
     let mut told = 0usize;
     let mut withdrawn = Vec::new();
     let mut kept = Vec::new();
@@ -1574,7 +1576,7 @@ impl SqliteStore {
         at: i64,
         accept_from: crate::access::Role,
         readers: &crate::Readers,
-    ) -> Result<(Vec<(WikiId, ProposalId)>, Vec<(WikiId, ProposalId)>, usize)> {
+    ) -> Result<Withdrawal> {
         self.with(|conn| {
             run_pragmas(conn)?;
             let tx = conn

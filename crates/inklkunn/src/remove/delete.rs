@@ -440,7 +440,7 @@ fn run_command(
             why
         }
     };
-    let wikis = read_wikis(settings, &store, &account, &done, err).map_err(&by_id)?;
+    let wikis = read_wikis(settings, &store, &account, &done, err).map_err(by_id)?;
     let refusals: Vec<String> = wikis
         .iter()
         .flat_map(|w| w.refusals(deletion.is_some()))
@@ -531,7 +531,7 @@ fn run_command(
     }
     // A run that goes on from step 1 withdraws, now, the proposals whose acceptance has ended without a seal since.
     if deletion.is_some() {
-        let readers = readers_of(settings, &account.id, accept_from).map_err(&stopped)?;
+        let readers = readers_of(settings, &account.id, accept_from).map_err(stopped)?;
         match store.withdraw_open_after_deletion(&account.id, now, accept_from, &readers) {
             Ok((withdrawn, still_kept, told)) => {
                 if !withdrawn.is_empty() {
