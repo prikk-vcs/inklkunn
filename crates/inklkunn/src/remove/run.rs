@@ -380,6 +380,24 @@ fn scrub_import_report(
         .map_err(|e| format!("the import's report could not be written ({})", e.kind()))
 }
 
+/// What a run is held to.
+pub(super) enum Token<'a> {
+    /// The digest an operator was given by a plan: the run is of the plan that was shown, or of nothing.
+    Given(&'a str),
+    /// **The plan the run makes itself, under the wiki's lease** (an account deletion's step 2, RM-N2): the operator approved the account and
+    /// what it held, not each wiki's blocks, and a wiki is planned and rebuilt in the one hold of its lease, so that what it holds cannot
+    /// change between the two. A wiki whose history names nothing is *nothing to rebuild*, said under the same lease.
+    Own,
+}
+
+/// How a run ended, when it did.
+pub(super) enum RunEnd {
+    /// The history was rebuilt; `named` changes of it named what was taken out, as this run's own plan read them.
+    Rebuilt { named: usize },
+    /// The plan read nothing to take out (an account deletion's wiki): nothing was rebuilt.
+    NothingNamed,
+}
+
 /// The run.
 pub(super) fn run(
     settings: &Settings,
@@ -390,11 +408,43 @@ pub(super) fn run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), String> {
+    run_with(
+        settings,
+        wiki,
+        selection,
+        &Token::Given(token),
+        now,
+        out,
+        err,
+        &|| Ok(()),
+    )
+    .map(|_| ())
+}
+
+/// The run, held to `token`. `done` is called **under the wiki's lease**, once the wiki is as the run meant it (rebuilt, or found to need
+/// nothing): an account deletion records the wiki as done there, so that nothing can come between the history and the record.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn run_with(
+    settings: &Settings,
+    wiki: &str,
+    selection: &Selection,
+    token: &Token<'_>,
+    now: i64,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    done: &dyn Fn() -> Result<(), String>,
+) -> Result<RunEnd, String> {
     let acts = &selection.acts;
-    let (key, mac) = token
-        .split_once('.')
-        .filter(|(k, m)| !k.is_empty() && m.len() == 64)
-        .ok_or("the plan digest is not one a plan printed (`<key>.<digest>`)")?;
+    let given: Option<(String, String)> = match token {
+        Token::Given(token) => {
+            let (key, mac) = token
+                .split_once('.')
+                .filter(|(k, m)| !k.is_empty() && m.len() == 64)
+                .ok_or("the plan digest is not one a plan printed (`<key>.<digest>`)")?;
+            Some((key.to_owned(), mac.to_owned()))
+        }
+        Token::Own => None,
+    };
     let world = World::open(settings, wiki, err)?;
     let id: WikiId = world.record.id.clone();
     // The wiki's write lease, for the whole run: from here no write reaches the wiki. **The open act is read after it** (RM-J4): what
@@ -422,6 +472,19 @@ pub(super) fn run(
     }
 
     let made = world.plan(selection, None)?;
+    let (key, mac) = match given {
+        Some(given) => given,
+        None => {
+            if selection.acts.is_empty() && made.people.read && made.people.changes() == 0 {
+                done()?;
+                return Ok(RunEnd::NothingNamed);
+            }
+            let key = super::random_key()?;
+            let mac = digest(&key, &made);
+            (key, mac)
+        }
+    };
+    let (key, mac) = (key.as_str(), mac.as_str());
     if !made.is_runnable() {
         for line in report(&made, &world.record.slug.to_string(), &utc, None, false) {
             let _ = writeln!(out, "{line}");
@@ -431,6 +494,7 @@ pub(super) fn run(
     if digest(key, &made) != mac {
         return Err("what the plan covered has changed since it was made: nothing was done; make a new plan".to_owned());
     }
+    let named = made.people.changes();
     let inner = made
         .inner
         .as_deref()
@@ -644,7 +708,9 @@ pub(super) fn run(
     }
 
     // ---- phase 4: the swap ----
-    finish_from_4(&world, &act, now, out)
+    finish_from_4(&world, &act, now, out)?;
+    done()?;
+    Ok(RunEnd::Rebuilt { named })
 }
 
 /// **The author links the plan clears** (RFC 013 D-1, D-8): one row for each act that hid the author of a store item (a comment, a claim

@@ -17,7 +17,7 @@
 use std::collections::BTreeSet;
 use std::io::Write;
 
-use inklkunn_core::removal::{NOT_REACHED, Plan, Selection, digest, digest_of_facts, report};
+use inklkunn_core::removal::{NOT_REACHED, Plan, Selection, digest_of_facts, report};
 use inklkunn_store::{
     Account, AccountDeleteStep, AccountId, AppealState, AuditOutcome, AuditSink, GovernanceStore,
     ProposalFilter, ProposalState, ProposalStore, Role, RoleStore, SqliteStore, WikiRecord,
@@ -26,7 +26,7 @@ use inklkunn_store::{
 
 use super::run;
 use super::world::World;
-use crate::account::find_account;
+use crate::account::{ID_FORM, find_account};
 use crate::admin::{Trail, existing_store};
 use crate::backup::archive::utc;
 use crate::config::Settings;
@@ -125,10 +125,14 @@ struct WikiFacts {
 }
 
 impl WikiFacts {
-    /// Whether this wiki refuses the deletion, and why.
-    fn refusals(&self) -> Vec<String> {
+    /// Whether this wiki refuses the deletion, and why. **Once the account is deleted nothing refuses it** (RM-N15): step 1 is done, a wiki
+    /// whose history cannot be rebuilt is named by the run and the others go on, and *the account is not deleted while…* would be false.
+    fn refusals(&self, marked: bool) -> Vec<String> {
         let slug = &self.record.slug;
         let mut out = Vec::new();
+        if marked {
+            return out;
+        }
         if self.last_admin {
             out.push(format!(
                 "wiki {slug}: the account is the last administrator who can sign in. Give another account the admin role first: `inklkunn account grant <login | account id> admin {slug}`, then plan again."
@@ -166,28 +170,6 @@ fn open_proposals(
         .map_err(|e| format!("the proposals could not be read ({e})"))
 }
 
-/// Is there another administrator of the wiki who can sign in?
-fn others_can_administer(
-    store: &SqliteStore,
-    record: &WikiRecord,
-    account: &AccountId,
-) -> Result<bool, String> {
-    for grant in store
-        .grants_in(&record.id)
-        .map_err(|e| format!("the roles could not be read ({e})"))?
-    {
-        if grant.role == Role::Admin
-            && grant.account != *account
-            && store
-                .can_sign_in(&grant.account)
-                .map_err(|e| format!("an account could not be read ({e})"))?
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 /// Everything the plan reads, wiki by wiki, in the wikis' id order.
 fn read_wikis(
     settings: &Settings,
@@ -220,11 +202,10 @@ fn read_wikis(
             .filter(|a| a.state == AppealState::Open)
             .map(|a| a.id.to_string())
             .collect();
-        let last_admin = role == Some(Role::Admin)
-            && store
-                .can_sign_in(&account.id)
-                .map_err(|e| format!("an account could not be read ({e})"))?
-            && !others_can_administer(store, &record, &account.id)?;
+        // D-9's one rule, the store's (RM-N6): the account is the last administrator who can sign in, and step 1 asks the same.
+        let last_admin = store
+            .is_last_administrator(&account.id, &record.id)
+            .map_err(|e| format!("the administrators could not be read ({e})"))?;
         let history = if done.contains(&record.id) {
             History::Done
         } else {
@@ -248,26 +229,22 @@ fn read_wikis(
     Ok(out)
 }
 
-/// The facts the run's digest covers: the account, and for each wiki what it holds and the digest of its plan.
-fn facts_of(key: &str, account: &Account, marked: bool, wikis: &[WikiFacts]) -> Vec<String> {
+/// The facts the run's digest covers: the account, and for each wiki what it holds (**ids and counts**: its role, its open proposals and
+/// appeals, whether it is the last administrator, whether the wiki is done). **Not each wiki's plan** (RM-N2): the operator approved the
+/// account and what it held, and each wiki is planned again under its own lease when its turn comes, so that a change accepted in a
+/// wiki meanwhile is taken out as well and does not stop the run.
+fn facts_of(account: &Account, marked: bool, wikis: &[WikiFacts]) -> Vec<String> {
     let mut facts = vec![format!("account {} marked {marked}", account.id)];
     for w in wikis {
         facts.push(format!(
-            "wiki {} role {:?} proposals {} appeals {} last-admin {}",
+            "wiki {} role {:?} proposals {} appeals {} last-admin {} done {}",
             w.record.id,
             w.role,
             w.proposals.join(","),
             w.appeals.join(","),
-            w.last_admin
+            w.last_admin,
+            matches!(w.history, History::Done)
         ));
-        facts.push(match &w.history {
-            History::Done => format!("wiki {} history done", w.record.id),
-            History::NotNamed => format!("wiki {} history not named", w.record.id),
-            History::Planned(plan) => {
-                format!("wiki {} history {}", w.record.id, digest(key, plan))
-            }
-            History::Unplanned(_) => format!("wiki {} history unplanned", w.record.id),
-        });
     }
     facts
 }
@@ -349,7 +326,7 @@ fn plan_command(
             w.proposals.len(),
             w.appeals.len()
         );
-        refusals.extend(w.refusals());
+        refusals.extend(w.refusals(deletion.is_some()));
     }
     let _ = writeln!(out);
     let _ = writeln!(
@@ -358,13 +335,8 @@ fn plan_command(
     );
     let _ = writeln!(
         out,
-        "Step 2, each wiki whose history names it, in turn: every wiki is planned again after step 1 and rebuilt from **that** plan (as `wiki remove` rebuilds it), with the account's name taken out of `Proposed-By` and `Accepted-By` and its id kept; every surface then shows it as a former member, never as a name. That plan differs from the one above only in what step 1 changed (the drafts and the open state of the withdrawn proposals) and in any change that named the account in between; the run says which wikis differ."
+        "Step 2, each wiki in turn, under the wiki's own hold: it is planned again after step 1 and rebuilt from **that** plan (as `wiki remove` rebuilds it), with the account's name taken out of `Proposed-By` and `Accepted-By` and its id kept; every surface then shows it as a former member, never as a name. A change accepted meanwhile is taken out as well (the run says which wikis differ from what this plan read); a wiki that cannot be rebuilt is named and the others go on."
     );
-    let _ = writeln!(
-        out,
-        "What stays, attributed to the former member: its accepted changes, comments, decisions and moderation acts; the account row, its id, and the time it was made."
-    );
-    let _ = writeln!(out, "What this does not reach:");
     for line in NOT_REACHED {
         let _ = writeln!(out, "  - {line}");
     }
@@ -394,11 +366,11 @@ fn plan_command(
         return Err("the deletion is refused; the plan says why".to_owned());
     }
     let key = super::random_key()?;
-    let mac = digest_of_facts(&key, &facts_of(&key, &account, deletion.is_some(), &wikis));
+    let mac = digest_of_facts(&key, &facts_of(&account, deletion.is_some(), &wikis));
     let _ = writeln!(out, "The digest the run needs: {key}.{mac}");
     let _ = writeln!(
         out,
-        "Run: inklkunn account delete {} --plan-digest {key}.{mac}",
+        "Run: inklkunn account delete {ID_FORM}{} --plan-digest {key}.{mac}",
         account.id
     );
     Ok(())
@@ -427,14 +399,17 @@ fn run_command(
         .map(|d| d.wikis.iter().cloned().collect())
         .unwrap_or_default();
     let wikis = read_wikis(settings, &store, &account, &done, err)?;
-    let refusals: Vec<String> = wikis.iter().flat_map(WikiFacts::refusals).collect();
+    let refusals: Vec<String> = wikis
+        .iter()
+        .flat_map(|w| w.refusals(deletion.is_some()))
+        .collect();
     if !refusals.is_empty() {
         for line in &refusals {
             let _ = writeln!(out, "{line}");
         }
         return Err("the deletion is refused; the plan says why".to_owned());
     }
-    if digest_of_facts(key, &facts_of(key, &account, deletion.is_some(), &wikis)) != mac {
+    if digest_of_facts(key, &facts_of(&account, deletion.is_some(), &wikis)) != mac {
         return Err("what the plan covered has changed since it was made: nothing was done; make a new plan".to_owned());
     }
     let resource = format!("account:{}", account.id);
@@ -442,7 +417,7 @@ fn run_command(
     trail.begin(ACTION, &resource, "begun")?;
 
     // ---- step 1: at once, in the store, one transaction ----
-    // What the operator approved, wiki by wiki: how many changes of the history named the account.
+    // What the operator was shown, wiki by wiki: how many changes of the history named the account.
     let approved: std::collections::BTreeMap<_, usize> = wikis
         .iter()
         .map(|w| {
@@ -490,99 +465,93 @@ fn run_command(
             }
         }
     }
+    // **From here the account is deleted**: every way out finishes the trail and names the way forward by the account's id (RM-N15).
+    let stopped = |why: String| -> String {
+        let _ = trail.finish(
+            ACTION,
+            &resource,
+            AuditOutcome::Failed,
+            "stopped after step 1",
+        );
+        format!(
+            "{why}. The account is deleted in the store; go on from where it stopped: `inklkunn account delete {ID_FORM}{id} --plan`, then run what it prints (`inklkunn wiki remove <wiki> --finish` first, if a removal there is unfinished). The sign-in name is gone: name the account as {ID_FORM}{id}",
+            id = account.id
+        )
+    };
     if run::killed("deleted") {
         return Err(run::kill_words("deleted"));
     }
 
-    // ---- every wiki is planned again, now that step 1 is done (RM-M2, RM-M10) ----
-    // What step 1 changed (the drafts and the open state of the withdrawn proposals are in a plan's facts) and what arrived between
-    // the plan and step 1 (a proposal accepted in that time names the account) are in this plan and were not in the one the
-    // operator approved. The account is the same one and so is what is taken out: its name. The rebuild is of **this** plan.
+    // ---- step 2: each wiki, in turn, planned and rebuilt under its own lease (RM-N2) ----
+    // What step 1 changed and what arrived since the plan are in each wiki's own plan; the account is the same one and so is what is taken
+    // out: its name. The wikis are listed again: one made since the plan is a wiki too.
     let marked = store
         .account_deletion(&account.id)
-        .map_err(|e| format!("the deletion mark could not be read ({e})"))?;
+        .map_err(|e| stopped(format!("the deletion mark could not be read ({e})")))?;
     let done: BTreeSet<_> = marked
         .as_ref()
         .map(|d| d.wikis.iter().cloned().collect())
         .unwrap_or_default();
-    let wikis = read_wikis(settings, &store, &account, &done, err)?;
-    for w in &wikis {
-        let now_named = match &w.history {
-            History::Planned(plan) => plan.people.changes(),
-            _ => 0,
-        };
-        if approved.get(&w.record.id).copied().unwrap_or(0) != now_named {
-            let _ = writeln!(
-                out,
-                "wiki {}: {now_named} change(s) of its history name the account now; the plan the run was made from said {}",
-                w.record.slug,
-                approved.get(&w.record.id).copied().unwrap_or(0)
-            );
-        }
-    }
+    let mut records = store
+        .list()
+        .map_err(|e| stopped(format!("the wikis could not be read ({e})")))?;
+    records.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
     let _ = writeln!(
         out,
-        "step 2 of 2: every wiki's history is planned again after step 1, and rebuilt from that plan"
+        "step 2 of 2: each wiki's history is planned again after step 1, under the wiki's own hold, and rebuilt from that plan"
     );
-
-    // ---- step 2: each wiki, in turn ----
     let mut still: Vec<String> = Vec::new();
-    let mut failed = false;
-    for w in &wikis {
-        if failed {
-            // Not begun: one unfinished removal at a time. It is named all the same, if its history still carries the name.
-            if matches!(w.history, History::Planned(_) | History::Unplanned(_)) {
-                still.push(w.record.slug.to_string());
-            }
+    for record in &records {
+        if done.contains(&record.id) {
             continue;
         }
-        match &w.history {
-            History::Done => continue,
-            History::NotNamed => {}
-            History::Planned(plan) => {
-                let wiki_token = format!("{key}.{}", digest(key, plan));
-                let selection = Selection {
-                    deleted: Some(account.id.clone()),
-                    ..Selection::default()
+        let selection = Selection {
+            deleted: Some(account.id.clone()),
+            ..Selection::default()
+        };
+        // Recorded as done under the wiki's lease, by the run itself, once the wiki is as it was meant to be.
+        let record_done = || {
+            store
+                .record_deletion_wiki(&account.id, &record.id, now)
+                .map_err(|e| format!("the wiki could not be recorded as done ({e})"))
+        };
+        match run::run_with(
+            settings,
+            record.id.as_str(),
+            &selection,
+            &run::Token::Own,
+            now,
+            out,
+            err,
+            &record_done,
+        ) {
+            Ok(ended) => {
+                let (named, then) = match ended {
+                    run::RunEnd::Rebuilt { named } => {
+                        (named, "its history no longer carries the account's name")
+                    }
+                    run::RunEnd::NothingNamed => (0, "no change of its history names the account"),
                 };
-                if let Err(why) = run::run(
-                    settings,
-                    w.record.id.as_str(),
-                    &selection,
-                    &wiki_token,
-                    now,
-                    out,
-                    err,
-                ) {
+                let meant = approved.get(&record.id).copied().unwrap_or(0);
+                if meant != named {
                     let _ = writeln!(
                         out,
-                        "wiki {}: not rebuilt ({why}); its history still carries the account's name",
-                        w.record.slug
+                        "wiki {}: {named} change(s) of its history name the account now; the plan the run was made from said {meant}",
+                        record.slug
                     );
-                    still.push(w.record.slug.to_string());
-                    failed = true;
-                    continue;
                 }
+                let _ = writeln!(out, "wiki {}: done; {then}", record.slug);
             }
-            History::Unplanned(why) => {
+            // **A wiki that stops is named and the others go on**: one wiki that cannot be rebuilt does not hold back the rest.
+            Err(why) => {
                 let _ = writeln!(
                     out,
-                    "wiki {}: not rebuilt (it could not be planned: {why}); its history still carries the account's name",
-                    w.record.slug
+                    "wiki {}: not rebuilt ({why}); its history may still carry the account's name",
+                    record.slug
                 );
-                still.push(w.record.slug.to_string());
-                failed = true;
-                continue;
+                still.push(record.slug.to_string());
             }
         }
-        store
-            .record_deletion_wiki(&account.id, &w.record.id, now)
-            .map_err(|e| format!("the wiki could not be recorded as done ({e})"))?;
-        let _ = writeln!(
-            out,
-            "wiki {}: done; its history no longer carries the account's name",
-            w.record.slug
-        );
         if run::killed("between-wikis") {
             return Err(run::kill_words("between-wikis"));
         }
@@ -596,16 +565,9 @@ fn run_command(
         );
         Ok(())
     } else {
-        trail.finish(
-            ACTION,
-            &resource,
-            AuditOutcome::Failed,
-            "stopped: a wiki was not rebuilt",
-        )?;
-        Err(format!(
-            "the account is deleted in the store, but the history of wiki(s) {} still carries its name; go on from where it stopped: `inklkunn account delete {id} --plan`, then run what it prints (`inklkunn wiki remove <wiki> --finish` first, if a removal there is unfinished). The sign-in name is gone: name the account by its id, {id}",
-            still.join(", "),
-            id = account.id
-        ))
+        Err(stopped(format!(
+            "the history of wiki(s) {} may still carry the account's name",
+            still.join(", ")
+        )))
     }
 }

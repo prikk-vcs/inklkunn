@@ -418,12 +418,12 @@ fn a_run_that_stops_names_the_wikis_not_done_and_the_account_by_its_id() {
     assert_eq!(code, 1, "{out}\n{err}");
     assert!(out.contains("wiki handbook: not rebuilt"), "{out}");
     assert!(
-        err.contains("wiki(s) handbook still carries its name"),
+        err.contains("wiki(s) handbook may still carry the account's name"),
         "{err}"
     );
     // The sign-in name is gone: the way forward names the account by its id, and the command it gives.
     assert!(
-        err.contains(&format!("inklkunn account delete {noor_id} --plan")),
+        err.contains(&format!("inklkunn account delete id:{noor_id} --plan")),
         "{err}"
     );
     assert!(
@@ -569,5 +569,254 @@ fn a_hide_of_the_author_of_an_accepted_proposals_revision_is_taken_out_of_the_ch
         cells(&world).iter().all(|m| !m.contains(name)),
         "the store's copy of the message: {:?}",
         cells(&world)
+    );
+}
+
+/// Two people, her proposal accepted (the history names her), the plan made, the server stopped; the second person is an administrator. What
+/// RM-N2's tests start from. Returns the plan's digest.
+fn accepted_and_planned(world: &World, running: Running) -> String {
+    let mut maya = join(world, &running, "maya", "Maya Maintainer", Role::Maintainer);
+    let mut noor = join(
+        world,
+        &running,
+        "noor",
+        "Noor Contributor",
+        Role::Contributor,
+    );
+    let p1 = propose_edit(&mut noor, "Help", "Say which brackets", clarify_reading);
+    let page = maya.browser.get(&proposal_page(&p1));
+    let mut form = form_to(&page, &format!("{}/decide", proposal_page(&p1)));
+    form.set("body", "Looks right to me.");
+    assert_eq!(
+        maya.browser.submit(&form, Some(("op", "approve"))).status,
+        303
+    );
+    let page = maya.browser.get(&proposal_page(&p1));
+    let form = form_to(&page, &format!("{}/accept", proposal_page(&p1)));
+    assert_eq!(maya.browser.submit(&form, None).status, 200);
+    running.stop();
+    let (code, _, err) = world.cli(&["account", "grant", "maya", "admin", "handbook"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, plan, err) = world.cli(&["account", "delete", "noor", "--plan"]);
+    assert_eq!(code, 0, "{plan}\n{err}");
+    token_of(&plan)
+}
+
+/// **RM-N2: the operator's digest covers the account and what it held, not each wiki's blocks.** Someone else's change is accepted after the
+/// plan was made, while a server runs; the run plans each wiki under its own lease when its turn comes and is not stopped by it. Before,
+/// every change accepted anywhere between the plan and the wiki's turn made the run stop at *what the plan covered has changed*.
+#[test]
+fn a_change_accepted_after_the_plan_was_made_does_not_stop_the_run() {
+    let Some(world) = World::new("account-delete-after-plan") else {
+        return;
+    };
+    let token = accepted_and_planned(&world, Running::start(&world));
+    let blocks_planned = world.blocks();
+    let running = Running::start(&world);
+    let mut maya = running.browser();
+    sign_in(&mut maya, "maya", &password_for("maya"), "/");
+    let mut ruth = join(&world, &running, "ruth", "Ruth Reviewer", Role::Contributor);
+    let p = propose_edit(&mut ruth, "Help", "Say that it says so", say_so);
+    let page = maya.get(&proposal_page(&p));
+    let mut form = form_to(&page, &format!("{}/decide", proposal_page(&p)));
+    form.set("body", "Looks right to me.");
+    assert_eq!(maya.submit(&form, Some(("op", "approve"))).status, 303);
+    let page = maya.get(&proposal_page(&p));
+    let form = form_to(&page, &format!("{}/accept", proposal_page(&p)));
+    assert_eq!(maya.submit(&form, None).status, 200);
+    running.stop();
+    assert_ne!(world.blocks(), blocks_planned, "a change was accepted");
+    let (code, out, err) = world.cli(&["account", "delete", "noor", "--plan-digest", &token]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("is deleted"), "{out}");
+    for (path, bytes) in crate::admin::tests::world::all_files(&world.settings.data_dir) {
+        assert!(
+            !bytes
+                .windows("Noor Contributor".len())
+                .any(|w| w == b"Noor Contributor"),
+            "the name is in {}",
+            path.display()
+        );
+    }
+}
+
+/// **RM-N2: a wiki that cannot be rebuilt is named after step 1 and the others go on**, and the run is gone on from where it stopped once
+/// the wiki can be rebuilt. (The first wiki's repository is out of its place while the run reaches it.)
+#[test]
+fn a_wiki_that_cannot_be_rebuilt_after_step_one_is_named_and_the_others_go_on() {
+    use inklkunn_store::{AccountStore, WikiStore};
+    let Some(world) = World::new("account-delete-blocked") else {
+        return;
+    };
+    let _ = accepted_and_planned(&world, Running::start(&world));
+    let (code, _, err) = world.cli(&["wiki", "create", "other", "--name", "Other"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, plan, err) = world.cli(&["account", "delete", "noor", "--plan"]);
+    assert_eq!(code, 0, "{plan}\n{err}");
+    let token = token_of(&plan);
+    let noor = world.account_of("noor");
+    let other = world
+        .store
+        .by_slug(&inklkunn_store::Slug::new("other").unwrap())
+        .unwrap();
+    // The first wiki's repository is moved aside once step 1 is done: its plan fails after the account is deleted.
+    let repo =
+        inklkunn_store::RootLayout::new(world.settings.wikis_root()).repo_dir(&world.wiki.id);
+    let aside = repo.with_extension("aside");
+    let (from, to) = (repo.clone(), aside.clone());
+    crate::remove::run::HOOK_AT.with(|h| {
+        h.borrow_mut().push((
+            "deleted",
+            Box::new(move || std::fs::rename(&from, &to).unwrap()),
+        ));
+    });
+    let (code, out, err) = world.cli(&["account", "delete", "noor", "--plan-digest", &token]);
+    crate::remove::run::HOOK_AT.with(|h| h.borrow_mut().clear());
+    assert_eq!(code, 1, "{out}\n{err}");
+    assert!(out.contains("wiki handbook: not rebuilt"), "{out}");
+    assert!(
+        out.contains("wiki other: done"),
+        "the other wiki went on: {out}"
+    );
+    assert!(
+        err.contains("wiki(s) handbook may still carry the account's name")
+            && err.contains(&format!("inklkunn account delete id:{noor} --plan")),
+        "{err}"
+    );
+    let marked = world.store.account_deletion(&noor).unwrap().unwrap();
+    assert_eq!(
+        marked.wikis,
+        vec![other.id.clone()],
+        "only the wiki that was done is recorded"
+    );
+    // Put back, and gone on from where it stopped: the plan no longer refuses, and the run finishes.
+    std::fs::rename(&aside, &repo).unwrap();
+    let (code, again, err) = world.cli(&["account", "delete", &format!("id:{noor}"), "--plan"]);
+    assert_eq!(code, 0, "{again}\n{err}");
+    let (code, out, err) = world.cli(&[
+        "account",
+        "delete",
+        &format!("id:{noor}"),
+        "--plan-digest",
+        &token_of(&again),
+    ]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("is deleted"), "{out}");
+}
+
+/// **RM-N2: an acceptance in flight across step 1 is not lost.** An acceptance that begins after the plan and before step 1 (its record is
+/// open, its change not sealed) holds the message it means to seal, which names the proposer; it may seal after any read of the wiki. The wiki
+/// is planned again after step 1, under its own lease, and the plan refuses it (it needs recovery): the run names it, **does not record it
+/// done**, and nothing says the name is gone from a wiki that may still receive a change that names it.
+#[test]
+fn an_acceptance_in_flight_across_step_one_leaves_the_wiki_named_and_not_done() {
+    use inklkunn_store::{
+        AcceptanceId, AcceptanceRecord, AcceptanceStore, IntentId, IntentRecord, ProposalId,
+    };
+    let Some(world) = World::new("account-delete-in-flight") else {
+        return;
+    };
+    let running = Running::start(&world);
+    let mut maya = join(
+        &world,
+        &running,
+        "maya",
+        "Maya Maintainer",
+        Role::Maintainer,
+    );
+    let mut noor = join(
+        &world,
+        &running,
+        "noor",
+        "Noor Contributor",
+        Role::Contributor,
+    );
+    let p1 = propose_edit(&mut noor, "Help", "Say which brackets", clarify_reading);
+    let page = maya.browser.get(&proposal_page(&p1));
+    let mut form = form_to(&page, &format!("{}/decide", proposal_page(&p1)));
+    form.set("body", "Looks right to me.");
+    assert_eq!(
+        maya.browser.submit(&form, Some(("op", "approve"))).status,
+        303
+    );
+    running.stop();
+    let (code, _, err) = world.cli(&["account", "grant", "maya", "admin", "handbook"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, plan, err) = world.cli(&["account", "delete", "noor", "--plan"]);
+    assert_eq!(code, 0, "{plan}\n{err}");
+    let token = token_of(&plan);
+    let noor_id = world.account_of("noor");
+    let base = world.blocks().first().cloned().unwrap_or_default();
+    let message = {
+        use inklkunn_core::message::{Actor, BlockId, Message, Summary};
+        let actor = |id: &inklkunn_store::AccountId, name: &str| Actor::Account {
+            id: id.clone(),
+            name: inklkunn_store::DisplayName::new(name).unwrap(),
+        };
+        Message::proposal(
+            Summary::from_text("Say which brackets").unwrap(),
+            ProposalId::parse(&p1).unwrap(),
+            actor(&noor_id, "Noor Contributor"),
+            actor(&world.account_of("maya"), "Maya Maintainer"),
+            BlockId::new(&base).unwrap(),
+        )
+        .unwrap()
+        .to_text()
+    };
+    // The acceptance begins (and writes its intent) in the window before step 1: a server that has read the proposal and the actor.
+    let store = world.store.clone();
+    let (wiki, view) = (world.wiki.id.clone(), world.wiki.default_view.clone());
+    let (proposal, maya_id) = (ProposalId::parse(&p1).unwrap(), world.account_of("maya"));
+    let (proposer, base_block) = (noor_id.clone(), base.clone());
+    crate::remove::run::HOOK_AT.with(|h| {
+        h.borrow_mut().push((
+            "before-step-1",
+            Box::new(move || {
+                let acceptance = AcceptanceId::new();
+                store
+                    .begin_acceptance(&AcceptanceRecord {
+                        id: acceptance.clone(),
+                        proposal: proposal.clone(),
+                        revision: 1,
+                        wiki: wiki.clone(),
+                        view: view.clone(),
+                        acceptor: maya_id.clone(),
+                        acceptor_role: Role::Admin,
+                        policy_version: "bootstrap-1".to_owned(),
+                        policy_block: None,
+                        hatch: false,
+                        proposer: proposer.clone(),
+                        digest: "0".repeat(64),
+                        bytes: 1,
+                        created_at: 100,
+                    })
+                    .unwrap();
+                store
+                    .record_intent(&IntentRecord {
+                        id: IntentId::new(),
+                        acceptance,
+                        wiki: wiki.clone(),
+                        view: view.clone(),
+                        base_block: base_block.clone(),
+                        message_digest: inklkunn_store::message_digest(&message),
+                        message: message.clone(),
+                        created_at: 101,
+                    })
+                    .unwrap();
+            }),
+        ));
+    });
+    let (code, out, err) = world.cli(&["account", "delete", "noor", "--plan-digest", &token]);
+    crate::remove::run::HOOK_AT.with(|h| h.borrow_mut().clear());
+    assert_eq!(code, 1, "{out}\n{err}");
+    assert!(out.contains("wiki handbook: not rebuilt"), "{out}");
+    assert!(
+        err.contains("wiki(s) handbook may still carry the account's name"),
+        "{err}"
+    );
+    let marked = world.store.account_deletion(&noor_id).unwrap().unwrap();
+    assert!(
+        marked.wikis.is_empty(),
+        "a wiki that may still receive a change that names the account is not recorded done"
     );
 }

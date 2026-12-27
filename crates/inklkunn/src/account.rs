@@ -226,11 +226,26 @@ fn open_store(get_env: &dyn Fn(&str) -> Option<OsString>) -> Result<SqliteStore,
 
 /// The account a login or an id names.
 ///
+/// The form that names an account by its id, whatever any sign-in name says.
+pub(crate) const ID_FORM: &str = "id:";
+
 /// **Text written like an account id that is also the sign-in name of another account is refused**, never read as either (a name
 /// made before sign-in names were kept from that shape): the operator names the account by the id then, which cannot be
 /// mistaken, and the other by a name that is not written like one.
+///
+/// **`id:<account id>` is always an id** (RM-N11): a sign-in name has no `:`, so the form cannot be a name, and an account whose
+/// sign-in name is written like another's id (or has none) can always be named by it.
 pub(crate) fn find_account(store: &SqliteStore, who: &str) -> Result<Account, String> {
     let read = |e: inklkunn_store::StoreError| format!("the account could not be read: {e}");
+    if let Some(text) = who.strip_prefix(ID_FORM) {
+        let Some(id) = AccountId::parse(text) else {
+            return Err(format!("`{ID_FORM}` is followed by an account id"));
+        };
+        return store
+            .account(&id)
+            .map_err(read)?
+            .ok_or_else(|| format!("no account with the id {id}"));
+    }
     let found = match AccountId::parse(who) {
         Some(id) => {
             let by_id = store.account(&id).map_err(read)?;
@@ -240,7 +255,11 @@ pub(crate) fn find_account(store: &SqliteStore, who: &str) -> Result<Account, St
             };
             match (by_id, by_login) {
                 (Some(a), Some(b)) if a.id != b.id => {
-                    return Err("that text is the id of one account and the sign-in name of another: nothing was done; name the account some other way".to_owned());
+                    return Err(format!(
+                        "that text is the id of one account ({a_id}) and the sign-in name of another ({b_id}): nothing was done; name the account you mean as `{ID_FORM}<its id>`",
+                        a_id = a.id,
+                        b_id = b.id
+                    ));
                 }
                 (Some(a), _) => Some(a),
                 (None, b) => b,

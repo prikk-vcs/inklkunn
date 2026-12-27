@@ -421,6 +421,34 @@ pub(super) fn companion_tables(table: &str) -> &'static [&'static str] {
     }
 }
 
+/// **D-9's one rule**, written once (RM-N6): is `account` **the last administrator who can sign in** of `wiki`? It is when it holds the
+/// admin role there, **can itself sign in** (not disabled, and a sign-in name or a linked identity), and no *other* administrator can. A
+/// disabled administrator is not one, and the operator can still grant another. The plan asks it through
+/// [`SqliteStore::is_last_administrator`] and step 1 asks it again inside its transaction: the same question, the same SQL.
+fn last_administrator_in(conn: &Connection, account: &str, wiki: &str) -> Result<bool> {
+    const CAN_SIGN_IN: &str = "a.disabled = 0 AND (a.login IS NOT NULL OR EXISTS (SELECT 1 FROM account_identities i WHERE i.account_id = a.id))";
+    let count = |same: bool| -> Result<i64> {
+        conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM role_grants g JOIN accounts a ON a.id = g.account_id \
+                 WHERE g.wiki_id = ?1 AND g.role = 'admin' AND g.account_id {} ?2 AND {CAN_SIGN_IN}",
+                if same { "=" } else { "<>" }
+            ),
+            params![wiki, account],
+            |r| r.get(0),
+        )
+        .map_err(backend)
+    };
+    Ok(count(true)? > 0 && count(false)? == 0)
+}
+
+impl SqliteStore {
+    /// Is `account` the last administrator who can sign in of `wiki` (RFC 013 D-9; RM-N6)? The one rule the deletion's plan and step 1 share.
+    pub fn is_last_administrator(&self, account: &AccountId, wiki: &WikiId) -> Result<bool> {
+        self.with(|conn| last_administrator_in(conn, account.as_str(), wiki.as_str()))
+    }
+}
+
 /// Clear the hidden person's id from the other rows of the item (RM-M1): for a proposal, from the steps in its log that the person made, the
 /// comments the person wrote on it and the inbox events about it with the person as the actor; for a comment, from the inbox events
 /// about its proposal with the person as the actor (a page masks the actor of an event by the comment's mark). Each row is recorded.
@@ -1277,16 +1305,7 @@ impl SqliteStore {
                 if *role != Role::Admin {
                     continue;
                 }
-                let others: i64 = tx
-                    .query_row(
-                        "SELECT COUNT(*) FROM role_grants g JOIN accounts a ON a.id = g.account_id \
-                         WHERE g.wiki_id = ?1 AND g.role = 'admin' AND g.account_id <> ?2 AND a.disabled = 0 \
-                         AND (a.login IS NOT NULL OR EXISTS (SELECT 1 FROM account_identities i WHERE i.account_id = a.id))",
-                        params![wiki.as_str(), id],
-                        |r| r.get(0),
-                    )
-                    .map_err(backend)?;
-                if others == 0 {
+                if last_administrator_in(&tx, id, wiki.as_str())? {
                     return Ok(crate::AccountDeleteStep::LastAdministrator(wiki.clone()));
                 }
             }
