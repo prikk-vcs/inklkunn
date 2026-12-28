@@ -89,6 +89,9 @@ impl Refusal {
             Refusal::UnreadableMessage(block) => format!(
                 "the message of change {block} is not one this service's composer writes (an older build, or a change made by hand). The rebuild would sign it again as the wiki's own. Export the wiki and import it as a new wiki (`inklkunn wiki export`, `inklkunn wiki import-bundle`)."
             ),
+            Refusal::UnreadableCopy(cell) => format!(
+                "the store's copy of a message ({cell}) is not one this service's composer writes, so it cannot be searched for the account, which a copy names by id. Nothing is guessed: the copy is not read, and the deletion cannot be recorded as complete for this wiki. Run `inklkunn wiki recover <wiki> --plan` and `inklkunn status`, and look at the store's copy."
+            ),
             Refusal::NotSealedHere(block) => format!(
                 "change {block} is not one any record of this service explains (sealed outside inklkunn, or under an adopted key). The rebuild signs everything again with the wiki's key, so it would pass for the wiki's own. Export the wiki and import it as a new wiki (`inklkunn wiki export`, `inklkunn wiki import-bundle`)."
             ),

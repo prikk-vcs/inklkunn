@@ -1734,6 +1734,83 @@ fn a_hide_of_a_revision_of_an_accepted_proposal_reaches_the_change_it_became_as_
     }
 }
 
+/// **RM-Q1: a store copy of a message that cannot be parsed is refused, never skipped.** The copy keeps the account's id where it names one, so a
+/// wiki whose only trace of the person is such a copy must not hold *no name* and be recorded done: the plan says which cell it could not read.
+#[test]
+fn a_store_copy_of_a_message_that_cannot_be_parsed_is_refused_and_the_wiki_holds_a_name() {
+    use inklkunn_store::{
+        AcceptanceBegin, AcceptanceId, AcceptanceOutcome, AcceptanceRecord, AcceptanceResult,
+        AcceptanceStore, IntentId, IntentRecord,
+    };
+    let r = rig();
+    propose(
+        &r,
+        OPEN,
+        "an open one",
+        "Nothing.\n",
+        ProposalState::HeldForReview,
+    );
+    let acceptance = AcceptanceRecord {
+        id: AcceptanceId::new(),
+        proposal: ProposalId::parse(OPEN).unwrap(),
+        revision: 1,
+        wiki: r.wiki.id.clone(),
+        view: "heads/main".to_owned(),
+        acceptor: AccountId::parse(BEN).unwrap(),
+        acceptor_role: Role::Maintainer,
+        policy_version: "bootstrap-1".to_owned(),
+        policy_block: None,
+        hatch: false,
+        proposer: AccountId::parse(MONA).unwrap().into(),
+        digest: "d".repeat(64),
+        bytes: 10,
+        created_at: 20,
+    };
+    assert_eq!(
+        r.store.begin_acceptance(&acceptance).unwrap(),
+        AcceptanceBegin::Started
+    );
+    let garbled = "not a message inklkunn wrote\n";
+    let nobody = deleted(&AccountId::new().to_string());
+    let before = make_selection(&r, &stand(), &nobody);
+    assert!(before.holds_no_name(), "{:?}", before.refusals);
+    r.store
+        .record_intent(&IntentRecord {
+            id: IntentId::new(),
+            acceptance: acceptance.id.clone(),
+            wiki: r.wiki.id.clone(),
+            view: "heads/main".to_owned(),
+            base_block: B3.to_owned(),
+            message_digest: inklkunn_store::message_digest(garbled),
+            message: garbled.to_owned(),
+            created_at: 21,
+        })
+        .unwrap();
+    r.store
+        .finish_acceptance(&AcceptanceResult {
+            acceptance: acceptance.id.clone(),
+            outcome: AcceptanceOutcome::Failed {
+                word: "wiki-busy".to_owned(),
+            },
+            at: 22,
+        })
+        .unwrap();
+    let p = make_selection(&r, &stand(), &nobody);
+    assert!(
+        p.refusals.iter().any(
+            |f| matches!(f, Refusal::UnreadableCopy(cell) if cell.starts_with("intents message "))
+        ),
+        "{:?}",
+        p.refusals
+    );
+    assert!(!p.holds_no_name(), "a copy that was not read");
+    assert!(
+        words(&p).contains("the store's copy of a message (intents message "),
+        "{}",
+        words(&p)
+    );
+}
+
 /// **RM-P1: a wiki that cannot be rebuilt but names no one holds no name.** A change made with prikk directly, a view whose log cannot be
 /// made again, a block no record explains: each says that the wiki cannot be **rebuilt**, and a wiki that names no one is not rebuilt, so the
 /// deletion of any account must not stop on it. A message the plan cannot read is another thing: what was not read was not searched.
@@ -1791,6 +1868,10 @@ fn a_wiki_that_cannot_be_rebuilt_but_names_no_one_holds_no_name_and_one_that_can
     assert!(!unread.holds_no_name(), "a message that was not read");
     // The classes, one by one (the match has no `_` arm: a new refusal must be classed where it is added).
     for (refusal, blocks) in [
+        (
+            Refusal::UnreadableCopy("intents message k".to_owned()),
+            true,
+        ),
         (Refusal::ViewLogs(None), false),
         (Refusal::ViewLogs(Some("heads/main".to_owned())), false),
         (Refusal::OpaqueChange(B2.to_owned()), false),

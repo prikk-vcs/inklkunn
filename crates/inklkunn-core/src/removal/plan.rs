@@ -489,7 +489,14 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
             {
                 continue;
             }
+            // A copy the strict parser refuses was not searched, and it may name the account by id: it is refused, never skipped (RM-Q1).
             let Ok(m) = Message::parse(&cell.raw) else {
+                p.refusals.push(Refusal::UnreadableCopy(format!(
+                    "{} {} {}",
+                    cell.table,
+                    cell.column,
+                    cell.key.join("/")
+                )));
                 continue;
             };
             if names_account(&m, account) {

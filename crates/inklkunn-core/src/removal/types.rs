@@ -63,6 +63,9 @@ pub enum Refusal {
     },
     /// A block whose message the strict parser refuses.
     UnreadableMessage(String),
+    /// A copy of a message the store holds (a failed acceptance's intent, a rebuild's block, a system act) that the strict parser refuses: the
+    /// copy keeps the account's id where it names one, and what was not read was not searched (RM-Q1). Named by table and key.
+    UnreadableCopy(String),
     /// A block no record of this service explains.
     NotSealedHere(String),
     /// The history cannot be read whole: which way, with ids only.
@@ -169,7 +172,9 @@ impl Refusal {
                 true
             }
             // What was not read was not searched: a name may be in it.
-            Refusal::UnreadableMessage(_) | Refusal::HistoryUnreadable(_) => true,
+            Refusal::UnreadableMessage(_)
+            | Refusal::UnreadableCopy(_)
+            | Refusal::HistoryUnreadable(_) => true,
             // History from another wiki, which this one does not rebuild and may name anyone.
             Refusal::Received(_) => true,
             // The wiki cannot be **rebuilt**: it is no word about a name, and a wiki that names no one is not rebuilt.
