@@ -621,6 +621,23 @@ impl AcceptFailure {
     }
 }
 
+/// **What the acceptance says when the store refused it because the proposal changed** (RM-O10, RM-P3), given the proposal read again: the
+/// state it is in now, in the state machine's word. Where it is still held (only a deleted author's is refused so) it says *withdrawn*, which
+/// the running deletion makes true. **A read that failed is the failure it was** (*unavailable*), never a state that was not read.
+fn refused_as_changed(reread: Result<ProposalRecord, ProposalError>) -> AcceptFailure {
+    match reread {
+        Ok(now) => AcceptFailure::Proposal(ProposalError::NotInThisState {
+            op: inklkunn_store::ProposalOp::Accept,
+            state: if now.state == ProposalState::HeldForReview {
+                ProposalState::Withdrawn
+            } else {
+                now.state
+            },
+        }),
+        Err(e) => AcceptFailure::from(e),
+    }
+}
+
 impl From<StoreError> for AcceptFailure {
     fn from(e: StoreError) -> Self {
         AcceptFailure::Store(e)
@@ -1421,15 +1438,9 @@ impl ProposalAcceptor {
             // (an account's deletion withdraws what it held). That is the state machine's word, not *unavailable*, which would send the
             // person to wait for what will never come back: nothing was written, and the proposal is as the store has it now.
             Err(StoreError::StateChanged) => {
-                let state = match self.parts.proposals.get_raw(principal, wiki, id) {
-                    Ok(now) if now.state != ProposalState::HeldForReview => now.state,
-                    // Still held: only an account's deletion refuses that, and the run that withdraws it is under way.
-                    _ => ProposalState::Withdrawn,
-                };
-                return Err(AcceptFailure::Proposal(ProposalError::NotInThisState {
-                    op: inklkunn_store::ProposalOp::Accept,
-                    state,
-                }));
+                return Err(refused_as_changed(
+                    self.parts.proposals.get_raw(principal, wiki, id),
+                ));
             }
             Err(e) => return Err(e.into()),
         };

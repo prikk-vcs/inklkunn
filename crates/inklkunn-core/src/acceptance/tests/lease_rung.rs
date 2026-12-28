@@ -204,3 +204,34 @@ fn a_proposal_withdrawn_just_before_the_acceptance_is_recorded_is_no_longer_held
     assert!(s.rig.double.calls().is_empty(), "nothing is signed");
     assert_eq!(s.rig.state(&p.id), ProposalState::Withdrawn);
 }
+
+/// **RM-P3: a proposal read again after the store refused the acceptance is said by its state; a read that failed is the failure it was**,
+/// never a state that was not read (*withdrawn*), which would tell the person that nothing will come of it when the store only could not answer.
+#[test]
+fn a_proposal_that_could_not_be_read_again_is_unavailable_and_not_withdrawn() {
+    use crate::acceptance::refused_as_changed;
+    let s = scene("");
+    let p = s.propose();
+    let state_of = |failure: AcceptFailure| match failure {
+        AcceptFailure::Proposal(ProposalError::NotInThisState { state, .. }) => state,
+        other => panic!("{other:?}"),
+    };
+    // Read again, and no longer held.
+    let mut now = p.clone();
+    now.state = ProposalState::Declined;
+    assert_eq!(
+        state_of(refused_as_changed(Ok(now))),
+        ProposalState::Declined
+    );
+    // Still held: only a deleted author's proposal is refused so, and it is being withdrawn.
+    assert_eq!(
+        state_of(refused_as_changed(Ok(p.clone()))),
+        ProposalState::Withdrawn
+    );
+    // A read that failed.
+    let failed = refused_as_changed(Err(ProposalError::Store(
+        inklkunn_store::StoreError::Backend("unreadable".to_owned()),
+    )));
+    assert!(matches!(failed, AcceptFailure::Store(_)), "{failed:?}");
+    assert_eq!(failed.word(), crate::acceptance::words::UNAVAILABLE);
+}
