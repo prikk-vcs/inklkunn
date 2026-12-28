@@ -158,7 +158,7 @@ container, whose data directory is `/var/lib/inklkunn/data`):
 ```text
 restored the backup made at 2026-12-01 23:35:32 UTC (backup id: 896c7f3e245c6ab310f8220bd2ce7d16) into /var/lib/inklkunn/data (1 wiki(s), store schema 19).
 everyone signs in again; API tokens must be issued again; an account disabled or a password changed since the backup's time is as it was then: check them.
-Moderation hides, restrictions, protections, role grants and invitations are as they were at the backup's time: a hide or a restriction made since is gone, a grant taken away since is back, and an invitation used since can be used again until it expires. Check them.
+Moderation hides, restrictions, protections, role grants and invitations are as they were at the backup's time: a hide or a restriction made since is gone, a grant taken away since is back, and an invitation used since can be used again until it expires. A removal made since (`wiki remove`, `account delete`) is undone too: what it took out is back, with the old ids, and it must be run again. Check them.
 ```
 
 - **The backup's time and its id** (the one `backup` printed on its last line), and the store's schema in it. When it is older than this inklkunn's, the line says so, and

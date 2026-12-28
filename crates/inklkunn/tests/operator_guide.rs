@@ -350,7 +350,7 @@ fn what_the_guide_quotes_of_the_program_is_the_programs() {
         "this backup was not made with this server's secret file, or it was changed after it was made",
         "everyone signs in again; API tokens must be issued again; an account disabled or a password changed since the backup's time is as it was then: check them.",
         // N-8: the architect's words after it, a program constant the guide quotes whole.
-        "Moderation hides, restrictions, protections, role grants and invitations are as they were at the backup's time: a hide or a restriction made since is gone, a grant taken away since is back, and an invitation used since can be used again until it expires. Check them.",
+        "Moderation hides, restrictions, protections, role grants and invitations are as they were at the backup's time: a hide or a restriction made since is gone, a grant taken away since is back, and an invitation used since can be used again until it expires. A removal made since (`wiki remove`, `account delete`) is undone too: what it took out is back, with the old ids, and it must be run again. Check them.",
     ] {
         assert!(
             restore.contains(sentence),
@@ -507,6 +507,45 @@ fn the_log_the_guide_describes_is_the_programs() {
         assert!(
             watching.contains(shown),
             "the guide's start line lacks {shown}"
+        );
+    }
+}
+
+/// RFC 013 D-12, acceptance criterion 6: the removal page begins with what a removal does not reach, in the program's words, and the
+/// same list is the plan's, the outcome's and SECURITY.md's. **A test holds its first lines.**
+const REMOVAL_FIRST_LINES: &str = "A removal cannot reach everything, and you are to know what before you begin. This is what it does not reach:";
+
+#[test]
+fn the_removal_page_begins_with_what_it_does_not_reach_in_the_programs_words() {
+    use inklkunn_core::removal::NOT_REACHED;
+    let page = read(book().join("operator-removal.md"));
+    assert!(
+        pages().iter().any(|(n, _)| n == "operator-removal.md"),
+        "the page is in the summary"
+    );
+    assert_eq!(first_paragraph(&page), REMOVAL_FIRST_LINES);
+    // The list follows at once, line for line, in the plan's order, and nothing else comes between the first paragraph and it.
+    let after: Vec<&str> = page
+        .lines()
+        .skip_while(|l| l.trim().is_empty() || l.starts_with('#'))
+        .skip_while(|l| !l.trim().is_empty())
+        .skip_while(|l| l.trim().is_empty())
+        .take_while(|l| l.starts_with("- "))
+        .collect();
+    assert_eq!(after.len(), NOT_REACHED.len(), "{after:?}");
+    for (line, expected) in after.iter().zip(NOT_REACHED) {
+        assert_eq!(line.trim_start_matches("- "), *expected);
+    }
+    // The claim, said once, in the words the RFC gives.
+    assert!(collapse(&page).contains(
+        "no line of what you remove survives whole anywhere inklkunn reads or writes, except where the plan lists it."
+    ));
+    // SECURITY.md has the same list.
+    let security = read(root().join("../../SECURITY.md"));
+    for line in NOT_REACHED {
+        assert!(
+            security.contains(&format!("- {line}")),
+            "SECURITY.md lacks: {line}"
         );
     }
 }

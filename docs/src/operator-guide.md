@@ -47,6 +47,8 @@ If you run inklkunn for yourself, your team or an organisation whose members you
 3. [Backup, restore and upgrading](operator-backup-and-restore.md): taking a backup and encrypting it, restoring it,
    what a restore brings back as it was, and upgrading.
 4. [Watching the server](operator-watching.md): the health answer, `inklkunn status`, the counters and the log.
+5. [Removing content for good, and deleting an account](operator-removal.md): what a removal cannot reach (first), the
+   plan, the run, `--abandon` and `--finish`, `inklkunn compact` and the older backups.
 
 ## The order to do it in
 

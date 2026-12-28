@@ -16,6 +16,7 @@
   - [Two hosts, the proxy and TLS](operator-hosts-and-proxy.md)
   - [Running the server](operator-running.md)
   - [Backup, restore and upgrading](operator-backup-and-restore.md)
+  - [Removing content for good, and deleting an account](operator-removal.md)
   - [Watching the server](operator-watching.md)
 
 # Living records
