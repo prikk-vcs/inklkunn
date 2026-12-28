@@ -108,6 +108,20 @@ pub(super) fn binary_0_5_0() -> Option<PathBuf> {
     Some(found)
 }
 
+/// The commit the 0.6.0 release was built from (its `build-info.txt`; the asset's sha256 is
+/// `fb27f625009b72576c4783dd1f6913f0e7e9141851e0e6e239b211c3ec6b2bc3`, the digest GitHub records for it, which `ci.yml` and `release.yml`
+/// record when they install it).
+pub(super) const COMMIT_0_6_0: &str = "c8f995e2a0117f94b0cdcf4174fc4bcaa8c03bcd";
+
+/// The first `inklkunn` on `PATH` that is the 0.6.0 release. With none it prints the line CI fails on.
+pub(super) fn binary_0_6_0() -> Option<PathBuf> {
+    let Some(found) = find_release("0.6.0", COMMIT_0_6_0) else {
+        println!("skipping: inklkunn 0.6.0 not found");
+        return None;
+    };
+    Some(found)
+}
+
 /// An earlier release's binary, run as the operator runs it; (status, stdout, stderr).
 pub(super) fn old_cli(bin: &Path, world: &World, args: &[&str]) -> (i32, String, String) {
     let out = Command::new(bin)

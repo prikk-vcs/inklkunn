@@ -543,6 +543,27 @@ impl Signer {
     }
 }
 
+/// What a test does to a wiki that the product never does: close a view the way an operator would, with `prikk branch close` under the
+/// wiki's maintainer key (RFC 013's rehearsal needs a wiki with a view closed outside the rebuild; the product itself closes a branch only
+/// in a removal's sibling repository). Behind `test-knobs`, which no product crate enables and a gate checks.
+#[cfg(feature = "test-knobs")]
+impl Signer {
+    /// Close `heads/<view>` in `repo`.
+    ///
+    /// # Errors
+    /// [`SignerError`] when prikk refuses.
+    pub fn close_view_for_a_test(
+        &self,
+        wiki: &WikiId,
+        repo: &std::path::Path,
+        view: &str,
+    ) -> Result<(), SignerError> {
+        let seeds = self.seeds(wiki);
+        self.writes
+            .branch_close(repo, &seeds, &format!("heads/{view}"))
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod sync_tests {

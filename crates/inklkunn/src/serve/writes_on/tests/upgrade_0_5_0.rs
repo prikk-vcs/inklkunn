@@ -204,7 +204,7 @@ fn contents_of(root: &Path) -> std::collections::BTreeMap<String, Option<Vec<u8>
 /// What a store file holds, as a reader of it sees it (through its write-ahead log, as a server does): every object of the schema
 /// (kind, name, SQL) and every row of every table, as text, sorted. **Two stores with equal contents are the same store**,
 /// whether or not the log has been folded into the file.
-fn logical_content(store: &Path) -> Vec<(String, Vec<String>)> {
+pub(super) fn logical_content(store: &Path) -> Vec<(String, Vec<String>)> {
     let db =
         rusqlite::Connection::open_with_flags(store, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
             .unwrap();

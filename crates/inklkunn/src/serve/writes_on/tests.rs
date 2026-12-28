@@ -106,6 +106,11 @@ struct World {
 impl World {
     fn new(tag: &str) -> Option<World> {
         let real = crate::keys::tests::prikk_probes::prikk_first()?;
+        Some(World::on(tag, real))
+    }
+
+    /// A deployment over the prikk at `real` (the rehearsal of a removal runs over two: the floor and a newer one).
+    fn on(tag: &str, real: PathBuf) -> World {
         let tmp = dir(&std::env::temp_dir(), tag);
         let shm = dir(Path::new("/dev/shm"), tag);
         let data_dir = tmp.0.join("data");
@@ -161,7 +166,7 @@ impl World {
                 },
             )
             .unwrap();
-        Some(world)
+        world
     }
 
     fn env(&self) -> HashMap<&'static str, OsString> {
@@ -176,6 +181,32 @@ impl World {
             ("INKLKUNN_SEED_DIR", s.seed_dir.clone().into_os_string()),
             ("INKLKUNN_PRIKK", s.prikk.clone()),
         ])
+    }
+
+    /// [`World::cli`] with `input` on standard input (a command that reads a name from it).
+    fn cli_stdin(&self, input: &str, args: &[&str]) -> (i32, String, String) {
+        let env = self.env();
+        let mut argv = vec!["--dev-unconfined".to_owned()];
+        argv.extend(args.iter().map(|a| (*a).to_owned()));
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut bytes = input.as_bytes();
+        let status = cli::run_attached(
+            &argv,
+            &|k| env.get(k).cloned(),
+            now(),
+            &mut out,
+            &mut err,
+            &mut cli::Attached {
+                out_is_terminal: false,
+                input: &mut bytes,
+                stdout_file: None,
+            },
+        );
+        (
+            status,
+            String::from_utf8(out).unwrap(),
+            String::from_utf8(err).unwrap(),
+        )
     }
 
     /// `inklkunn --dev-unconfined <args>` in this process; (status, stdout, stderr).
@@ -1447,7 +1478,9 @@ mod readiness;
 mod readiness_0_5_0;
 mod readiness_0_6_0;
 mod rehearsal;
+mod removal_rehearsal;
 mod upgrade;
 mod upgrade_0_3_0;
 mod upgrade_0_4_0;
 mod upgrade_0_5_0;
+mod upgrade_0_6_0;
