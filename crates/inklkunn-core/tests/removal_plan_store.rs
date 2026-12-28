@@ -1734,6 +1734,77 @@ fn a_hide_of_a_revision_of_an_accepted_proposal_reaches_the_change_it_became_as_
     }
 }
 
+/// **RM-P1: a wiki that cannot be rebuilt but names no one holds no name.** A change made with prikk directly, a view whose log cannot be
+/// made again, a block no record explains: each says that the wiki cannot be **rebuilt**, and a wiki that names no one is not rebuilt, so the
+/// deletion of any account must not stop on it. A message the plan cannot read is another thing: what was not read was not searched.
+#[test]
+fn a_wiki_that_cannot_be_rebuilt_but_names_no_one_holds_no_name_and_one_that_cannot_be_read_does_not()
+ {
+    let r = rig();
+    let nobody = deleted(&AccountId::new().to_string());
+    // An operation inklkunn never writes, in a change that names someone else.
+    let mut opaque = history();
+    opaque[2] = block(
+        B2,
+        3,
+        "a2",
+        &proposal("Ann edits the first page", P2, (ANN, "Ann"), B1),
+        &[("set-permission", "pages/One.md")],
+    );
+    let stand = Stand::new(Default::default(), opaque);
+    let p = make_selection(&r, &stand, &nobody);
+    assert!(
+        p.refusals.contains(&Refusal::OpaqueChange(B2.to_owned())),
+        "{:?}",
+        p.refusals
+    );
+    assert!(p.holds_no_name(), "an opaque change: {:?}", p.refusals);
+    // The same wiki, where the account is the one the change names: it names the account, whatever it refuses.
+    let named = make_selection(&r, &stand, &deleted(ANN));
+    assert!(!named.holds_no_name());
+    // A block that no record of this service explains.
+    let unsealed = make_selection_with(&r, &people_stand(), &nobody, |i| {
+        let mut sealed = i.sealed.clone();
+        sealed.remove(B2);
+        // The reference must outlive the inputs: leak a small set for the test's sake.
+        i.sealed = Box::leak(Box::new(sealed));
+    });
+    assert!(
+        unsealed
+            .refusals
+            .contains(&Refusal::NotSealedHere(B2.to_owned())),
+        "{:?}",
+        unsealed.refusals
+    );
+    assert!(unsealed.holds_no_name(), "{:?}", unsealed.refusals);
+    // A message the strict parser refuses: not searched, so a name may be in it.
+    let mut garbled = history();
+    garbled[2].0.patch_messages[0].message = "not a message inklkunn wrote".to_owned();
+    let unread = make_selection(&r, &Stand::new(Default::default(), garbled), &nobody);
+    assert!(
+        unread
+            .refusals
+            .contains(&Refusal::UnreadableMessage(B2.to_owned())),
+        "{:?}",
+        unread.refusals
+    );
+    assert!(!unread.holds_no_name(), "a message that was not read");
+    // The classes, one by one (the match has no `_` arm: a new refusal must be classed where it is added).
+    for (refusal, blocks) in [
+        (Refusal::ViewLogs(None), false),
+        (Refusal::ViewLogs(Some("heads/main".to_owned())), false),
+        (Refusal::OpaqueChange(B2.to_owned()), false),
+        (Refusal::FormatUnknown, false),
+        (Refusal::Flagged, true),
+        (Refusal::UnfinishedRetirement, true),
+        (Refusal::UnfinishedRemoval("act".to_owned()), true),
+        (Refusal::UnreadableMessage(B2.to_owned()), true),
+        (Refusal::Received("remotes/x".to_owned()), true),
+    ] {
+        assert_eq!(refusal.may_hold_or_receive_a_name(), blocks, "{refusal:?}");
+    }
+}
+
 /// **A hide of a revision of a proposal whose sealed change the history does not have is refused, never skipped** (RM-O9), as the hide of a change
 /// the history lacks is: a part the plan did not follow would stay in a history it did not know.
 #[test]
@@ -1758,7 +1829,8 @@ fn a_proposal_sealed_as_a_change_the_history_lacks_is_refused_as_not_in_the_hist
         "{:?}",
         made.refusals
     );
-    assert!(!made.holds_no_name());
+    // (Not asserted of `holds_no_name()`: that asks what the **account's name** may be held in or arrive by, and an act's refusal says only
+    // that a hide cannot be followed. A deletion plans no act (RM-P1).)
 }
 
 /// **A change of the history whose author was hidden takes the proposal's link with it** (RM-M1): the proposal whose acceptance made the

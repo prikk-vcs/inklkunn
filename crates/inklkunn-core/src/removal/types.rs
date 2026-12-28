@@ -159,6 +159,45 @@ pub enum Refusal {
     },
 }
 
+impl Refusal {
+    /// Does this refusal say that the wiki **may hold a name unseen, or may still receive one**? (RM-P1) Written as an exhaustive `match`: a new
+    /// refusal is classed when it is added, and each class has its reason.
+    pub fn may_hold_or_receive_a_name(&self) -> bool {
+        match self {
+            // A change may still be sealed, or a rewrite is half done: a name may arrive or be held in what is not finished.
+            Refusal::Flagged | Refusal::UnfinishedRetirement | Refusal::UnfinishedRemoval(_) => {
+                true
+            }
+            // What was not read was not searched: a name may be in it.
+            Refusal::UnreadableMessage(_) | Refusal::HistoryUnreadable(_) => true,
+            // History from another wiki, which this one does not rebuild and may name anyone.
+            Refusal::Received(_) => true,
+            // The wiki cannot be **rebuilt**: it is no word about a name, and a wiki that names no one is not rebuilt.
+            Refusal::OpaqueChange(_)
+            | Refusal::ViewLogs(_)
+            | Refusal::NotSealedHere(_)
+            | Refusal::FormatUnknown
+            | Refusal::FormatNotMade { .. }
+            | Refusal::Format { .. } => false,
+            // About the hides an act asks for (the deletion of an account names none): nothing about a name arriving.
+            Refusal::NameNotFound
+            | Refusal::NoSuchAct(_)
+            | Refusal::NotInForce(_)
+            | Refusal::OpenAppeal(_)
+            | Refusal::NotInHistory { .. }
+            | Refusal::HideNotWritten { .. }
+            | Refusal::RevisionMissing { .. }
+            | Refusal::ItemNotFound { .. }
+            | Refusal::Holder(_)
+            | Refusal::RevisionBaseUnreadable { .. }
+            | Refusal::RemovedUnreadable { .. }
+            | Refusal::CellUnreadable { .. }
+            | Refusal::Unchecked { .. }
+            | Refusal::OpenProposal { .. } => false,
+        }
+    }
+}
+
 /// Where a string was found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StringPlace {
@@ -376,18 +415,23 @@ impl PeoplePlan {
 }
 
 impl Plan {
-    /// Does this wiki **hold no name and can none arrive** (RM-O1)? The history was read whole, no change of it names the people the
-    /// selection names, and **no refusal** of the plan says that the wiki may still receive or hold one: a recovery flag (a change may
-    /// still be sealed), an unfinished removal or retirement, a message or a change the plan could not read. **Only the refusals about the
-    /// format are let through**: a repository in a format no prikk makes (11) cannot be rebuilt, and a wiki that never named the person
-    /// has nothing to rebuild. The one predicate the deletion uses before step 1 (*not named*) and after it (*recorded done*).
+    /// Does this wiki **hold no name and can none arrive** (RM-O1, RM-P1)? The history was read whole, no change of it names the people the
+    /// selection names, and **no refusal says that a name may be held unseen or may still arrive**: a recovery flag or an unfinished
+    /// removal or retirement (a change may still be sealed, a rewrite may be half done), a message the plan could not read, a history it
+    /// could not read whole, history received from another wiki. Those six block.
+    ///
+    /// **Every other refusal is let through, because it says that the wiki cannot be rebuilt** (a format no prikk makes, a change made with
+    /// prikk directly, views whose logs cannot be made again, a block no record explains), or is about a hide an act asked for, and **a wiki
+    /// that names no one is not rebuilt**. What keeps a name from arriving in it afterwards is not a refusal of the plan: it is
+    /// `begin_acceptance` refusing a deleted proposer, and `Flagged` for anything in flight. The match has no `_` arm: a refusal added
+    /// later must be classed here. The one predicate the deletion uses before step 1 (*not named*) and after it (*recorded done*).
     pub fn holds_no_name(&self) -> bool {
         self.people.read
             && self.people.changes() == 0
             && self
                 .refusals
                 .iter()
-                .all(|r| matches!(r, Refusal::FormatNotMade { .. } | Refusal::Format { .. }))
+                .all(|r| !r.may_hold_or_receive_a_name())
     }
 
     /// May the run go ahead on this plan? Nothing refuses it, and it removes something.
