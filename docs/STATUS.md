@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-27 — **RM-T5 – RM-T6: changes requested (RM-M1 – M17); no calendar date for the cut (owner)**; 2026-12-26 — **P70 on main; load rules aligned**; 2026-12-24 — **RM-T3–T4 on main (f431e099); P69 approved; prikk 0.70.0 measured (PK-64), handoff P70; cut date and a prikk letter asked of the owner**; 2026-12-20 — **RM-K approved on condition RM-L1; prikk 0.69.0 measured (PK-63), handoff P69**; 2026-12-19 — **RM-J reviewed: changes requested RM-K1–K6, due 12-21; rehearsal of d6598619 green**; 2026-12-16 — **prikk 0.68.0 measured (PK-62): handoff P68 with the RM-T3/T4 push; RM-J (due 12-17) slot granted**; 2026-12-13 — **P66 approved and on `main` (9d4dc0d5); RM-T1–T2: changes requested (RM-F1–RM-F9, due 12-15); prikk 0.67.0 measured (PK-61); store compaction ruled A (`inklkunn compact`)**; **prikk 0.66.0 ruled D by the owner (2026-12-11; maintenance P66-0 – P66-4 due 12-15)**; **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 done 2026-12-07; prikk 0.65.0 measured 2026-12-08; M0-27 – M0-30 done 2026-12-08, the chain after R-0 closed; the prikk letter sent and answered; RFC 013 accepted 2026-12-08 and handed off the same day (R-2, R-3); RM-T0 approved 2026-12-10; prikk 0.66.0 measured: retirement needs the owner's ruling** (permanent removal and account deletion; the cut when the work is approved, no calendar date: owner, 2026-12-27). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-28 — **RM-T5 – RM-T6 approved and on main (`6e0091f4`); prikk 0.71.0 measured (PK-66), CI's test prikk 0.71.0; 13 Japanese messages await the owner; RM-T7 – T8 next**; 2026-12-27 — **RM-T5 – RM-T6: changes requested (RM-M1 – M17); no calendar date for the cut (owner)**; 2026-12-26 — **P70 on main; load rules aligned**; 2026-12-24 — **RM-T3–T4 on main (f431e099); P69 approved; prikk 0.70.0 measured (PK-64), handoff P70; cut date and a prikk letter asked of the owner**; 2026-12-20 — **RM-K approved on condition RM-L1; prikk 0.69.0 measured (PK-63), handoff P69**; 2026-12-19 — **RM-J reviewed: changes requested RM-K1–K6, due 12-21; rehearsal of d6598619 green**; 2026-12-16 — **prikk 0.68.0 measured (PK-62): handoff P68 with the RM-T3/T4 push; RM-J (due 12-17) slot granted**; 2026-12-13 — **P66 approved and on `main` (9d4dc0d5); RM-T1–T2: changes requested (RM-F1–RM-F9, due 12-15); prikk 0.67.0 measured (PK-61); store compaction ruled A (`inklkunn compact`)**; **prikk 0.66.0 ruled D by the owner (2026-12-11; maintenance P66-0 – P66-4 due 12-15)**; **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 done 2026-12-07; prikk 0.65.0 measured 2026-12-08; M0-27 – M0-30 done 2026-12-08, the chain after R-0 closed; the prikk letter sent and answered; RFC 013 accepted 2026-12-08 and handed off the same day (R-2, R-3); RM-T0 approved 2026-12-10; prikk 0.66.0 measured: retirement needs the owner's ruling** (permanent removal and account deletion; the cut when the work is approved, no calendar date: owner, 2026-12-27). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1376,6 +1376,21 @@
   - Two older defects fixed: an import no longer stops on two equal texts in a row; a hidden author's accepter is
     hidden by account id, not by name (in the history and in the list of changes).
   - Next: RM-T1 – RM-T2 by 2026-12-13.
+- **2026-12-28 — RM-T5 – RM-T6 approved and on `main` (`3df0fd7a..6e0091f4`, 53 commits).**
+  - **How it got there:** after RM-M, four more rounds, RM-N to RM-Q. Each had fresh independent reads, and each
+    head was rehearsed. The last rehearsal (run 52271171349) is green, with `EXPECTED_SKIPS` 555 measured.
+  - **What the rounds settled:**
+    - a removal reaches an accepted proposal's change (RFC 013 D-1 corrected, `4d1b6c7b`);
+    - each wiki is planned and rebuilt under its own lease;
+    - one predicate, an exhaustive classification of refusals, decides that a wiki holds no deleted person's name,
+      both before step 1 and after it;
+    - step 1 leaves a proposal whose acceptance is under way;
+    - inbox events record the comment that caused them.
+  - **prikk 0.71.0 measured (PK-66):** no sentence inklkunn reads changed. CI's test prikk is 0.71.0 (RM-P7).
+  - **The Japanese messages:** 13 are on the owner's list
+    (`.git-exclude/tasks/owner/0.7.0-messages-since-0.6.0.md`), with two questions: the word for the operator, and
+    *for good* on the person's own page.
+  - **Next:** RM-T7 – T8, then R-4, then the cut, when approved and when the owner authorizes the tag.
 - **2026-12-27 — RM-T5 – RM-T6 reviewed (two independent reads): changes requested, RM-M1 – RM-M17.**
   - **Two blockers:**
     - clearing a hidden author's link made the masks stop matching, so a removal named the person again;
