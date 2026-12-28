@@ -667,7 +667,7 @@ fn what_is_left(still: &[String], kept: usize) -> Option<String> {
     }
     if kept > 0 {
         why.push(format!(
-            "{kept} open proposal(s) of the account have an acceptance under way (the server's recovery ends it; the proposal is withdrawn when it ended without a seal, and its wiki is rebuilt when it sealed)"
+            "{kept} open proposal(s) of the account have an acceptance under way (a retried acceptance of the proposal settles one that sealed, and `inklkunn wiki recover <wiki>` ends one that did not, also where the server's own flag was not written; the proposal is withdrawn when it ended without a seal, and its wiki is rebuilt when it sealed)"
         ));
     }
     (!why.is_empty()).then(|| why.join("; and "))
@@ -689,7 +689,10 @@ mod finish_tests {
         );
         let proposal = what_is_left(&[], 2).expect("proposals are left");
         assert!(
-            proposal.contains("2 open proposal(s)") && !proposal.contains("wiki(s)"),
+            proposal.contains("2 open proposal(s)")
+                && proposal.contains("inklkunn wiki recover <wiki>")
+                && !proposal.contains("server's recovery")
+                && !proposal.contains("wiki(s)"),
             "{proposal}"
         );
         let both = what_is_left(&["a".to_owned()], 1).expect("both");
