@@ -4009,3 +4009,42 @@ fn a_second_removal_of_the_same_hide_after_the_proposal_closed_clears_the_link_t
         "the first removal's time"
     );
 }
+
+/// **A view's log can stand at one block in two states** (a branch made at a block and closed there: found by the rehearsal of a removal,
+/// RM-T8): the act records both, in the order the log has them, and reads them back so; a state is still recorded once, and a record is
+/// never written over.
+#[test]
+fn a_view_whose_log_stands_at_one_block_in_two_states_is_recorded_and_read_back_in_order() {
+    let world = World::new("rm-two-states");
+    let mut act = world.act_of("act-1", (1..=3).map(old).collect(), &[]);
+    let closed = format!("7{}", &old(2)[1..]);
+    // The block of number 1 holds the view's creation (`state_of`) and its closing (`closed`), both of `heads/side`.
+    let block = act.blocks.get_mut(1).unwrap();
+    block.states.push(RebuildState {
+        view: "heads/side".to_owned(),
+        old_state: closed.clone(),
+    });
+    world.store.record_rebuild(&act).unwrap();
+    let read = world.store.rebuild_acts(&world.wiki).unwrap();
+    let states: Vec<(String, String)> = read
+        .first()
+        .and_then(|e| e.act.blocks.get(1))
+        .map(|b| {
+            b.states
+                .iter()
+                .map(|s| (s.view.clone(), s.old_state.clone()))
+                .collect()
+        })
+        .unwrap();
+    assert_eq!(
+        states,
+        vec![
+            ("heads/main".to_owned(), state_of(&old(2))),
+            ("heads/side".to_owned(), side_state_of(&old(2))),
+            ("heads/side".to_owned(), closed),
+        ]
+    );
+    // Written once: the same act again is refused, and nothing is written over.
+    assert!(world.store.record_rebuild(&act).is_err());
+    assert_eq!(world.store.rebuild_acts(&world.wiki).unwrap(), read);
+}

@@ -1210,7 +1210,7 @@ impl SqliteStore {
                 .map_err(backend)?;
             let mut states = conn
                 .prepare(
-                    "SELECT view, old_state FROM rebuild_states WHERE act_id = ?1 AND number = ?2 ORDER BY view",
+                    "SELECT view, old_state FROM rebuild_states WHERE act_id = ?1 AND number = ?2 ORDER BY view, rowid",
                 )
                 .map_err(backend)?;
             for entry in &mut entries {
