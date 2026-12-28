@@ -462,7 +462,16 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
     }
 
     // The store's own free text and copies of messages, read once.
-    let cells = inputs.removals.text_cells(wiki)?;
+    let mut cells = inputs.removals.text_cells(wiki)?;
+    // **The run's own act is not measured** (found by the rehearsal): its copies of the new messages are made after the first plan was,
+    // and they hold what the new repository's messages hold. A person's name that the plan lists in the messages of their other
+    // changes stands in these copies too; counted, they made the plan read again differ from the plan that was read, and every run that
+    // hid an author with a second change abandoned itself. The copies of an earlier act are measured as any other cell.
+    if let Some(own) = inputs.own_act {
+        cells.retain(|c| {
+            !(c.table == "rebuild_blocks" && c.key.first().map(String::as_str) == Some(own))
+        });
+    }
     p.people.read = true;
     // **People** (RFC 013 D-9): the changes that name the deleted account **by id** (whatever name it carried then) and those whose
     // imported author carries the given name, as a message says it. Only ids and counts are a fact the digest covers.
