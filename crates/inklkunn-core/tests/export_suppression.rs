@@ -1548,7 +1548,7 @@ fn security_md_and_the_operator_docs_say_what_still_holds_hidden_content_in_the_
     for sentence in [
         "Hiding is not removal",
         "What still holds the content: the repository (prikk keeps every object), the operator's backups and `archive export`, and any copy made before the hide.",
-        "Removal from those is the operator's P-1 procedure, not offered yet",
+        "Only the server's operator can remove it for good, from the command line",
         "A person who must have content removed cannot get that from the moderation form.",
         "made **after** a hide leaves the hidden part out",
         "A bundle made **before** the hide, and every `--archive`",

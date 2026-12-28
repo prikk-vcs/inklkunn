@@ -4023,7 +4023,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "moderate.still_held",
-        "What still holds the content: the repository (prikk keeps every object), the operator's backups and `archive export`, and any copy made before the hide. Removal from those is the operator's P-1 procedure, not offered yet.",
+        "What still holds the content: the repository (prikk keeps every object), the operator's backups and `archive export`, and any copy made before the hide. Only the server's operator can remove it for good, from the command line: that takes it out of the repository and the store, and does not reach a backup, an export or a copy made before, or one outside this server.",
     ),
     msg(
         "moderate.item_page_revision",

@@ -29,8 +29,9 @@
    the content host's query** (inklkunn's own log never holds it). The operator's guide says how:
    [`docs/src/operator-hosts-and-proxy.md`](docs/src/operator-hosts-and-proxy.md).
 6. **Backups are not encrypted, and the secret is kept apart from them.** `inklkunn backup` holds people's data and what
-   moderation hid, and never the secret file; a backup restores only under the secret that made it. Encrypt it before it
-   leaves the machine and keep the secret somewhere else:
+   moderation hid, and never the secret file; a backup restores only under the secret that made it. **A removal does not
+   reach a backup made before it, and a restore of one brings the removed content back, with the old ids**: destroy the
+   older backups once a removal has run. Encrypt a backup before it leaves the machine and keep the secret somewhere else:
    [`docs/src/operator-backup-and-restore.md`](docs/src/operator-backup-and-restore.md).
 7. **Watch the server.** `GET /-/health` answers `ok` or `degraded` and nothing more to anyone, and `inklkunn status` says
    which wiki is in what state and why: [`docs/src/operator-watching.md`](docs/src/operator-watching.md). The guide as a
@@ -271,13 +272,17 @@ tests; the gate fails if a product crate enables it.
 **Hiding is not removal** (RFC 006 D-8, threat model RR-15). A moderator can hide the content, the summary or the author of
 a revision, or the body or the author of a comment, behind a tombstone: the wiki stops showing it, and says what kind of
 reason it was hidden for. What still holds the content: the repository (prikk keeps every object), the operator's backups
-and `archive export`, and any copy made before the hide. Removal from those is the operator's P-1 procedure, not offered
-yet: it is **0.7.0's, by itself**, and it still comes before any public deployment (`docs/releases/0.6.0-plan.md`, P-1).
+and `archive export`, and any copy made before the hide. Only the server's operator can remove it for good, from the command line:
+that takes it out of the repository and the store, and does not reach a backup, an export or a copy made before, or one outside
+this server. It is **0.7.0's** (`inklkunn wiki remove`, and `inklkunn account delete` for a person's name); the operator's guide
+has its page ([`docs/src/operator-removal.md`](docs/src/operator-removal.md)), and what it cannot reach is listed
+[below](#what-a-removal-does-not-reach).
 
 - **A person who must have content removed cannot get that from the moderation form.** The form hides; it does not
   erase. Content that must not exist (a court order, a leaked secret, personal data a law says to delete) needs the
-  operator's removal procedure (P-1, 0.7.0), which is not offered yet; until it is, nothing inklkunn offers makes the repository
-  forget it.
+  operator's removal (`inklkunn wiki remove`, 0.7.0): the operator names the hiding acts, reads the plan, and runs it. The claim
+  is exactly this: **no line of it survives whole anywhere inklkunn reads or writes, except where the plan lists it**, and what
+  the removal does not reach is below.
 - **Anyone who is given the repository can read what was hidden.** That is every clone, every backup and every archive
   made before the hide, and a read-only host of the repository, if the operator ever offers one.
 - **What the wiki's own export does.** `inklkunn wiki export <wiki> --bundle <dir>` made **after** a hide leaves the hidden
@@ -292,8 +297,9 @@ yet: it is **0.7.0's, by itself**, and it still comes before any public deployme
 - **What an import brings, and what it keeps for good.** `inklkunn wiki import-bundle` makes a new wiki from a bundle's
   folder, and it is the operator's act (never a web route). **Its checksums show that the files are the ones that were
   written, never who made them or that what they say is true**: anyone can write them. **The names a bundle's history
-  carries become part of the repository's signed history**, as text and never as an account, and **nothing inklkunn
-  offers removes them** (only the operator's removal procedure, P-1, 0.7.0 and not offered yet, would): the dry run (`--dry-run`)
+  carries become part of the repository's signed history**, as text and never as an account, and **only the operator's
+  removal takes one out** (`inklkunn wiki remove <wiki> --plan --imported-name -`, 0.7.0: the name is read from standard
+  input, never an argument, and the plan lists where else it is found): the dry run (`--dry-run`)
   says how many people the history names before anything is written, and a `users.yaml` entry with an e-mail address
   refuses the import.
 - **An import never sets what only a curation sets.** `wiki import-bundle` writes a claim or a source without its community status, its review day and its availability (the claim arrives unsettled, after the history, and a curation proposal can then set what it sets for any claim), says in the dry run, in the report and in the history how many it left out, and **leaves out a claim or a source that is retired** (retiring is a curation here: an import neither writes a retirement nor takes one back, and says how many it did not import).
@@ -313,6 +319,23 @@ yet: it is **0.7.0's, by itself**, and it still comes before any public deployme
   and `wiki export` made **after** the hide leaves the file and its sidecar out and says so in its manifest
   (`inklkunn.tombstones.files`: how many, by reason, never a name). A bundle made before the hide, every `--archive`, and every
   backup still hold the file.
+
+### What a removal does not reach
+
+The plan, the outcome of a run and the operator's guide say this first, in these words:
+
+- Every backup, export and archive made before the run still holds the content, and a restore of one brings it back, with the old ids.
+- Copies outside this server: clones, archives given away, another wiki that received this one's history.
+- The disk's freed blocks (the old repository's files, the store's earlier file), filesystem snapshots and host backups.
+- The store file's free pages, until `inklkunn compact` has run (with `serve` stopped).
+- What this plan lists: shared lines, near copies and the strings found, each by place. An edited copy that shares neither a whole line nor eight words in a row (twenty letters in a row, in a script written without spaces) is not found.
+- The author of a hidden proposal that is still open: the store keeps the link to the account (an id), because it is whose proposal this is; the text is redacted. Close the proposal and plan again to clear it.
+- The moderation record keeps the account id of the person a hiding was about (`tombstones.affected`) and of the person who appealed (`appeals.appellant`). They are the record of a decision about that person, and how they see, on their own page, what was done to their writing: a hiding whose content was removed is shown there as removed, and nothing in them is a name.
+- An imported change's source: `Imported-From`, `Imported-Rev` and `Imported-At` stay, and the source names its author.
+- A name written in free text by someone else, and the same person under an imported history: inklkunn cannot tell them apart.
+- Old block ids stay in `Rebuilt-From:` and the id map. They commit to the old history but say nothing without it.
+
+**The claim is this and no more:** *no line of it survives whole anywhere inklkunn reads or writes, except where the plan lists it.* The run takes no backup of its own: the old repository is kept until the swap, and covers a kill. A restore of a backup made before a removal undoes it (the summary of `inklkunn restore` says so).
 
 ## Reporting a vulnerability
 
