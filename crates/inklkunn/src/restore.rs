@@ -71,7 +71,7 @@ pub(crate) const SUMMARY_SENTENCE: &str = "everyone signs in again; API tokens m
 
 /// The architect's words after D-3's sentence (N-8), word for word: what the store's restore brings back as it was, which the first
 /// sentence does not say. The guide quotes it, and a test holds that the guide has it.
-pub(crate) const ROLLBACK_SENTENCE: &str = "Moderation hides, restrictions, protections, role grants and invitations are as they were at the backup's time: a hide or a restriction made since is gone, a grant taken away since is back, and an invitation used since can be used again until it expires. Check them.";
+pub(crate) const ROLLBACK_SENTENCE: &str = "Moderation hides, restrictions, protections, role grants and invitations are as they were at the backup's time: a hide or a restriction made since is gone, a grant taken away since is back, and an invitation used since can be used again until it expires. A removal made since (`wiki remove`, `account delete`) is undone too: what it took out is back, with the old ids, and it must be run again. Check them.";
 
 /// A command line that is not understood.
 #[derive(Debug, PartialEq, Eq)]

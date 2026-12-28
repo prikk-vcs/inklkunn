@@ -417,8 +417,10 @@ pub(super) fn run(
         out,
         err,
         &|| Ok(()),
-    )
-    .map(|_| ())
+    )?;
+    // The outcome says what the removal did not reach, in the plan's words, once (D-10).
+    super::compact::not_reached(out, now);
+    Ok(())
 }
 
 /// The run, held to `token`. `done` is called **under the wiki's lease**, once the wiki is as the run meant it (rebuilt, or found to need
@@ -921,7 +923,9 @@ pub(super) fn finish(
         now,
         &format!("removal {} finish begun", entry.act.id),
     )?;
-    finish_from_4(&world, &entry.act.id, now, out)
+    finish_from_4(&world, &entry.act.id, now, out)?;
+    super::compact::not_reached(out, now);
+    Ok(())
 }
 
 /// `--abandon`.

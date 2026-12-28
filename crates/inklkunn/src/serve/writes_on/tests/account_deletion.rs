@@ -117,6 +117,16 @@ fn a_deleted_account_is_a_former_member_everywhere_and_its_name_is_nowhere() {
     ]);
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(out.contains("is deleted"), "{out}");
+    // The outcome says what it did not reach, once, and the date before which backups are to be destroyed (RM-T7, D-10).
+    assert_eq!(
+        out.matches("What this removal does not reach:").count(),
+        1,
+        "{out}"
+    );
+    assert!(
+        out.contains("Destroy every backup, export and archive made before "),
+        "{out}"
+    );
     assert_ne!(world.blocks(), blocks_before, "the history was rebuilt");
     let account = world.store.account(&noor_id).unwrap().unwrap();
     assert!(account.disabled && account.local.is_none());

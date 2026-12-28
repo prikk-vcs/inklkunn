@@ -232,7 +232,7 @@ fn a_backup_is_restored_exactly_into_empty_directories_and_no_session_or_token_s
     );
     assert_eq!(
         ROLLBACK_SENTENCE,
-        "Moderation hides, restrictions, protections, role grants and invitations are as they were at the backup's time: a hide or a restriction made since is gone, a grant taken away since is back, and an invitation used since can be used again until it expires. Check them."
+        "Moderation hides, restrictions, protections, role grants and invitations are as they were at the backup's time: a hide or a restriction made since is gone, a grant taken away since is back, and an invitation used since can be used again until it expires. A removal made since (`wiki remove`, `account delete`) is undone too: what it took out is back, with the old ids, and it must be run again. Check them."
     );
     assert_eq!(
         SUMMARY_SENTENCE,

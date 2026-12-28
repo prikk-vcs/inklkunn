@@ -34,6 +34,21 @@ pub(crate) fn due_sentence(since: i64, act: &str) -> String {
     )
 }
 
+/// **What an outcome says of what the removal did not reach** (RFC 013 D-10), in the plan's words and in this order: the list, then the
+/// date before which every backup, export and archive is to be destroyed (each holds the content, and a restore of one brings it back).
+/// Said by `wiki remove` and by `account delete` where they end.
+pub(super) fn not_reached(out: &mut dyn std::io::Write, at: i64) {
+    let _ = writeln!(out, "What this removal does not reach:");
+    for line in inklkunn_core::removal::NOT_REACHED {
+        let _ = writeln!(out, "  - {line}");
+    }
+    let _ = writeln!(
+        out,
+        "Destroy every backup, export and archive made before {}: each still holds what was removed, and a restore of one brings it back.",
+        crate::backup::archive::utc(at)
+    );
+}
+
 /// `compact`.
 pub(crate) fn command(
     settings: &Settings,

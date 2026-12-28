@@ -227,6 +227,21 @@ mod real {
         ] {
             assert!(out.contains(phase), "{phase}: {out}");
         }
+        // The outcome says, after the phases, what the removal did not reach (the plan's own list, line for line) and the date before which
+        // every backup is to be destroyed (D-10).
+        let tail = &out[out.find("finished").unwrap()..];
+        assert!(tail.contains("What this removal does not reach:"), "{out}");
+        for line in inklkunn_core::removal::NOT_REACHED {
+            assert!(tail.contains(&format!("  - {line}")), "{line}: {out}");
+        }
+        assert!(
+            tail.contains("Destroy every backup, export and archive made before "),
+            "{out}"
+        );
+        assert!(
+            tail.contains(" UTC: each still holds what was removed"),
+            "{out}"
+        );
         // The new repository is the wiki's: its history is another block, and verifies; no marker, no sibling is left.
         let history = w
             .storage
@@ -447,6 +462,14 @@ mod real {
                 let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--finish"]);
                 assert_eq!(code, 0, "{point}: {out}{err}");
                 assert_ne!(root_of(&w, &record), root, "{point}: the new history");
+                if *point == "committed" {
+                    // A finish says what the removal did not reach, as a run does (D-10).
+                    assert!(out.contains("What this removal does not reach:"), "{out}");
+                    assert!(
+                        out.contains("Destroy every backup, export and archive made before"),
+                        "{out}"
+                    );
+                }
             } else {
                 let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--finish"]);
                 assert_ne!(

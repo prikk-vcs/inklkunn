@@ -646,9 +646,10 @@ fn run_command(
                 })?;
             let _ = writeln!(
                 out,
-                "The account {} is deleted. Backups, exports and archives made before now still hold what they held (see the plan's list); `inklkunn compact` is due (with `serve` stopped).",
+                "The account {} is deleted. `inklkunn compact` is due (with `serve` stopped).",
                 account.id
             );
+            super::compact::not_reached(out, now);
             Ok(())
         }
         Some(why) => Err(stopped(why)),
