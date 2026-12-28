@@ -184,7 +184,8 @@ This RFC adds:
   - **No endpoint** (a metrics endpoint is later, with its own access rule).
 - **D-9 — The deployment guide** (OPS-5), the book's operator part.
   - **Its first lines say who it is for:** evaluation and private deployments. They also say what a public deployment
-    still waits for: 0.7.0's removal procedure, the assistive-technology test, and an external security review.
+    still waits for: the assistive-technology test and an external security review. *(Corrected 2026-12-29, RM-R7:
+    0.7.0's removal procedure was on this list until it was built, RFC 013. The guide then points to its page.)*
   - **It then covers:**
     - the two hosts and their DNS: a content origin under the application's registrable name (RFC 011's CORP);
     - the reverse proxy and TLS, with `INKLKUNN_TRUSTED_PROXIES`;
