@@ -284,10 +284,22 @@ pub fn report(
         // The author column of a store item is a link to an account (RFC 013 D-1, D-8).
         match a.author_link {
             AuthorLink::NotInQuestion => {}
-            AuthorLink::Cleared => out.push(
-                "    author: the link to the account is cleared in the store; the item reads as removed. What else of the item names the person is cleared with it: the steps they took in its log, the comments they wrote on it, the actor of its inbox events and the proposer of each acceptance of it; the events told to them about it (about a comment: those about replies to it) are deleted"
-                    .to_owned(),
-            ),
+            AuthorLink::Cleared => {
+                out.push(
+                    "    author: the link to the account is cleared in the store; the item reads as removed. What else of the item names the person is cleared with it: the steps they took in its log, the comments they wrote on it, the actor of its inbox events and the proposer of each acceptance of it; the events told to them about it (about a comment: those about replies to it) are deleted"
+                        .to_owned(),
+                );
+                // **A store that was made before inbox events recorded their comment** (RM-P5) cannot say which events are about this comment.
+                if matches!(
+                    a.kind,
+                    HiddenItemKind::ProposalComment | HiddenItemKind::ClaimComment
+                ) {
+                    out.push(
+                        "    an event written before the store recorded the comment it is about cannot be told apart: where the store holds one for this person, every event of theirs of kind replied or mentioned about the proposal is deleted"
+                            .to_owned(),
+                    );
+                }
+            }
             AuthorLink::AlreadyClear => out.push(
                 "    author: the link to the account is already clear (an earlier removal cleared it): already removed"
                     .to_owned(),
