@@ -80,8 +80,8 @@ pub fn test_prikk(yaml: &str) -> Option<(String, String)> {
 /// `prikk not on PATH` (prikk is always on `PATH` in that run, so the line can only be a silent skip; M41) and the
 /// confined tests' lines (`bubblewrap cannot confine` carries bubblewrap's own reason; `the confined policy`; `bwrap or
 /// curl not available` is the real vector's; M43), and the upgrade tests' (`inklkunn 0.2.0 not found`, `inklkunn 0.3.0
-/// not found`, `inklkunn 0.4.0 not found`, `inklkunn 0.5.0 not found`: the release the workflow installs for it is not on `PATH`; R-3, G-T1).
-pub const WITH_PRIKK_GUARDED: [&str; 13] = [
+/// not found`, `inklkunn 0.4.0 not found`, `inklkunn 0.5.0 not found`, `inklkunn 0.6.0 not found`: the release the workflow installs for it is not on `PATH`; R-3, G-T1).
+pub const WITH_PRIKK_GUARDED: [&str; 14] = [
     "prikk 0\\.57\\.0 or newer not found",
     "prikk 0\\.65\\.0 or newer not found",
     "prikk 0\\.66\\.0 or newer not found",
@@ -95,6 +95,7 @@ pub const WITH_PRIKK_GUARDED: [&str; 13] = [
     "inklkunn 0\\.3\\.0 not found",
     "inklkunn 0\\.4\\.0 not found",
     "inklkunn 0\\.5\\.0 not found",
+    "inklkunn 0\\.6\\.0 not found",
 ];
 
 /// What is wrong with the way a workflow uses its test-only prikk (M25); empty when it is installed and
