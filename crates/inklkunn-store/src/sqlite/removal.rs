@@ -2221,8 +2221,27 @@ impl RemovalStore for SqliteStore {
                     .map_err(backend)?;
                 for row in rows {
                     let (key, block) = row.map_err(backend)?;
-                    // The first acceptance that sealed: the later rows (ordered newest first) are overwritten by it.
+                    // The earliest acceptance that sealed (RM-S5): the rows come newest first, so the earliest overwrites the later ones, as the
+                    // reader's `accepted_block` takes the earliest seal.
                     of_change.insert((table, key), block);
+                }
+            }
+            // **The proposal an intent is of** (RM-S3), sealed or not.
+            let mut of_proposal: BTreeMap<String, String> = BTreeMap::new();
+            if has(conn, "intents")? {
+                let mut statement = conn
+                    .prepare(
+                        "SELECT i.id, a.proposal_id FROM intents i JOIN acceptances a ON a.id = i.acceptance_id WHERE i.wiki_id = ?1",
+                    )
+                    .map_err(backend)?;
+                let rows = statement
+                    .query_map(params![wiki.as_str()], |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                    })
+                    .map_err(backend)?;
+                for row in rows {
+                    let (id, proposal) = row.map_err(backend)?;
+                    of_proposal.insert(id, proposal);
                 }
             }
             for (table, column) in TEXT_COLUMNS.iter().chain(CONTENT_COLUMNS) {
@@ -2263,12 +2282,16 @@ impl RemovalStore for SqliteStore {
                     let of = (*column == "message")
                         .then(|| of_change.get(&(*table, key.join("/"))).cloned())
                         .flatten();
+                    let of_proposal = (*column == "message" && *table == "intents")
+                        .then(|| key.first().and_then(|id| of_proposal.get(id)).cloned())
+                        .flatten();
                     cells.push(TextCell {
                         table,
                         column,
                         key,
                         replaced,
                         of_change: of,
+                        of_proposal,
                         proposal,
                         texts: cell_texts(table, column, text.clone()),
                         raw: text,

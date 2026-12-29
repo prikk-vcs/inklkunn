@@ -1833,13 +1833,24 @@ fn attempt(
     message: &str,
     outcome: inklkunn_store::AcceptanceOutcome,
 ) -> String {
+    attempt_of_revision(r, proposal, 1, message, outcome)
+}
+
+/// [`attempt`] of revision `revision`.
+fn attempt_of_revision(
+    r: &Rig,
+    proposal: &str,
+    revision: u32,
+    message: &str,
+    outcome: inklkunn_store::AcceptanceOutcome,
+) -> String {
     use inklkunn_store::{
         AcceptanceId, AcceptanceRecord, AcceptanceResult, AcceptanceStore, IntentId, IntentRecord,
     };
     let acceptance = AcceptanceRecord {
         id: AcceptanceId::new(),
         proposal: ProposalId::parse(proposal).unwrap(),
-        revision: 1,
+        revision,
         wiki: r.wiki.id.clone(),
         view: "heads/main".to_owned(),
         acceptor: AccountId::parse(BEN).unwrap(),
@@ -2039,6 +2050,216 @@ fn a_failed_attempt_of_the_hidden_changes_own_proposal_has_the_author_taken_out_
         .find(|x| x.table == "intents" && x.column == "message_digest" && x.key == [own.clone()])
         .expect("the digest follows the message");
     assert_eq!(digest.value, inklkunn_store::message_digest(&value));
+}
+
+/// A message as an earlier removal of the account `gone` left it: the name taken out, the id kept (`Removed: name`).
+fn after_deleting(text: &str, gone: &str) -> String {
+    let message = Message::parse(text).unwrap();
+    let gone = AccountId::parse(gone).unwrap();
+    message
+        .rebuilt(
+            &inklkunn_signer::message::Removal {
+                deleted: Some(&gone),
+                ..Default::default()
+            },
+            BlockId::new(B0).unwrap(),
+            message.base().cloned(),
+        )
+        .unwrap()
+        .to_text()
+}
+
+/// **RM-S1: a second name removal takes the second name out of a copy that already says `Removed: name`.** The proposer is deleted, and
+/// the copy of a failed attempt now says so; then the acceptor is: the set of what was taken out (`name`) does not grow, and the copy
+/// still names the second person. It is changed when its rebuilt content differs, not when that set does.
+#[test]
+fn two_deletions_in_a_row_leave_a_copy_that_names_neither() {
+    use inklkunn_store::AcceptanceOutcome;
+    let r = rig();
+    propose(
+        &r,
+        OPEN,
+        "an open one",
+        "Nothing.\n",
+        ProposalState::HeldForReview,
+    );
+    let once = after_deleting(&kims("Fix the garden", OPEN), KIM);
+    assert!(once.contains("Removed: name"), "{once}");
+    assert!(
+        once.contains("Accepted-By:") && once.contains("Ben"),
+        "{once}"
+    );
+    let copy = attempt(
+        &r,
+        OPEN,
+        &once,
+        AcceptanceOutcome::Failed {
+            word: "wiki-busy".to_owned(),
+        },
+    );
+    // Ben is the acceptor of every change of the history: he is the account deleted second.
+    let p = make_selection(&r, &stand(), &deleted(BEN));
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    let cell = p
+        .cells
+        .iter()
+        .find(|c| c.table == "intents" && c.column == "message" && c.key == [copy.clone()])
+        .expect("the copy is measured");
+    assert!(cell.redacted, "the copy still names the second person");
+    let inner = p.inner.as_deref().unwrap();
+    let done = redact(inner, &p.cells, &[]);
+    let value = done
+        .redactions
+        .iter()
+        .find(|x| x.table == "intents" && x.column == "message" && x.key == [copy.clone()])
+        .map(|x| x.value.clone())
+        .expect("the copy is redacted");
+    assert!(
+        !value.contains("Ben"),
+        "the acceptor's name is out: {value}"
+    );
+    assert!(
+        !value.contains("Kim"),
+        "the proposer's name is still out: {value}"
+    );
+    assert!(value.contains(BEN), "the id stays: {value}");
+}
+
+/// **RM-S2: a copy of a rollback made before H-7 loses the summary it quotes, as the message of the change does** (one builder for both).
+#[test]
+fn a_failed_attempt_of_a_rollback_that_quotes_a_removed_summary_loses_it() {
+    use inklkunn_store::AcceptanceOutcome;
+    let r = rig();
+    propose(
+        &r,
+        OPEN,
+        "undo a change",
+        "Nothing.\n",
+        ProposalState::HeldForReview,
+    );
+    let undo = Message::rollback(
+        Summary::from_text(&format!("Undo: {SUMMARY_B1}")).unwrap(),
+        ProposalId::parse(OPEN).unwrap(),
+        account(ANN, "Ann"),
+        account(BEN, "Ben"),
+        BlockId::new(B0).unwrap(),
+    )
+    .unwrap()
+    .to_text();
+    let copy = attempt(
+        &r,
+        OPEN,
+        &undo,
+        AcceptanceOutcome::Failed {
+            word: "wiki-busy".to_owned(),
+        },
+    );
+    let act = hide(
+        &r,
+        item(HiddenItemKind::PageRevision, B1, None),
+        HiddenParts {
+            content: false,
+            summary: true,
+            author: false,
+        },
+    );
+    let p = make(&r, &stand(), &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    let inner = p.inner.as_deref().unwrap();
+    let value = redact(inner, &p.cells, &[])
+        .redactions
+        .iter()
+        .find(|x| x.table == "intents" && x.column == "message" && x.key == [copy.clone()])
+        .map(|x| x.value.clone())
+        .expect("the copy of the rollback is redacted");
+    assert!(
+        !value.contains("private remarks"),
+        "the quoted summary is out: {value}"
+    );
+    assert!(value.contains("Removed:"), "{value}");
+}
+
+/// **RM-S3: the author part follows the mask, proposal-wide.** The reader hides the proposer when the author of *any* revision is hidden; a
+/// failed attempt of an earlier revision of the proposal is a copy of no sealed change, and loses the name all the same.
+#[test]
+fn a_failed_attempt_of_an_earlier_revision_loses_the_name_the_accepted_revision_does() {
+    use inklkunn_store::AcceptanceOutcome;
+    let r = rig();
+    propose(
+        &r,
+        HIDDEN,
+        "made the change",
+        "A revision.\n",
+        ProposalState::HeldForReview,
+    );
+    let earlier = attempt_of_revision(
+        &r,
+        HIDDEN,
+        1,
+        &kims("Fix the garden", HIDDEN),
+        AcceptanceOutcome::Failed {
+            word: "wiki-busy".to_owned(),
+        },
+    );
+    // A second revision (the proposal goes back and forward), which is the one that is accepted.
+    for (op, from, to, revision) in [
+        (
+            ProposalOp::Decline,
+            ProposalState::HeldForReview,
+            ProposalState::Declined,
+            None,
+        ),
+        (
+            ProposalOp::Submit,
+            ProposalState::Declined,
+            ProposalState::HeldForReview,
+            Some(RevisionRecord {
+                proposal: ProposalId::parse(HIDDEN).unwrap(),
+                seq: 2,
+                content: content_of("A second revision.\n"),
+                created_at: 14,
+            }),
+        ),
+    ] {
+        r.store
+            .change_proposal(&ProposalChange {
+                transition: step(HIDDEN, op, Some(from), to),
+                text: None,
+                revision,
+                superseded_by: None,
+            })
+            .unwrap();
+    }
+    attempt_of_revision(
+        &r,
+        HIDDEN,
+        2,
+        &kims("Fix the garden", HIDDEN),
+        AcceptanceOutcome::Sealed {
+            block_id: B1.to_owned(),
+            patch_id: "a1".to_owned(),
+        },
+    );
+    let act = hide(
+        &r,
+        item(HiddenItemKind::PageRevision, B1, None),
+        AUTHOR_ONLY,
+    );
+    let p = make(&r, &stand(), &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    let inner = p.inner.as_deref().unwrap();
+    let value = redact(inner, &p.cells, &[])
+        .redactions
+        .iter()
+        .find(|x| x.table == "intents" && x.column == "message" && x.key == [earlier.clone()])
+        .map(|x| x.value.clone())
+        .expect("the earlier revision's failed attempt is redacted");
+    assert!(
+        !value
+            .lines()
+            .any(|l| l.starts_with("Proposed-By:") && l.contains("Kim")),
+        "the proposer is taken out: {value}"
+    );
 }
 
 /// **RM-R6 (F1): the plan a run makes again does not measure the run's own act.** The act's `rebuild_blocks` rows hold the messages the rebuild

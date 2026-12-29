@@ -36,9 +36,41 @@ pub struct Removal {
     pub deleted: Option<inklkunn_store::AccountId>,
     /// An imported author's name that goes out of every message that carries it, the kind staying (RFC 013 D-9). Printed nowhere.
     pub imported_name: Option<super::selection::SecretName>,
+    /// The proposals whose proposer a hide takes out, by the mask's own rule (RM-S3): a proposal has one proposer, so one hidden author of
+    /// any of its revisions hides the name wherever the proposal is named. Set by the plan, from the hides.
+    pub author_proposals: BTreeSet<String>,
+    /// The changes those proposals were accepted as, and the changes whose author goes (a superset of [`Removal::author`]): the changes a
+    /// stored copy is **of** when its author part goes with the proposal's (RM-S3). Set by the plan.
+    pub author_changes: BTreeSet<String>,
 }
 
 impl Removal {
+    /// **What the removal takes out of one message, the one definition** (RM-S2): the message of a change made again by the rebuild and a
+    /// stored copy of a message both ask it, so that the two cannot differ in what they take out.
+    ///
+    /// `quoted` is [`super::build::removed_summaries`]: a rollback made before H-7 quotes the summary it undid in its own summary line, and
+    /// that goes with it. `content`, `summary` and `author` are what the removal takes from the change the message is of; none of them
+    /// where the message is of no change. A deleted account's name and an imported author's go wherever the message names them.
+    pub fn of_message<'a>(
+        &'a self,
+        message: &inklkunn_signer::message::Message,
+        quoted: &[String],
+        content: bool,
+        summary: bool,
+        author: bool,
+    ) -> inklkunn_signer::message::Removal<'a> {
+        let quoting = quoted
+            .iter()
+            .any(|s| crate::read::quoted_summary(message.summary().as_str(), s));
+        inklkunn_signer::message::Removal {
+            content,
+            summary: summary || quoting,
+            author,
+            deleted: self.deleted.as_ref(),
+            imported_name: self.imported_name.as_ref().map(|n| n.as_str()),
+        }
+    }
+
     /// Is the content of `(block, path)` removed?
     pub fn removes(&self, block: &str, path: &str) -> bool {
         self.content.contains(&(block.to_owned(), path.to_owned()))

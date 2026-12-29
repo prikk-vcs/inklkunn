@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use inklkunn_prikk::{Point, Storage};
-use inklkunn_signer::message::{BlockId, Removal as MessageRemoval};
+use inklkunn_signer::message::BlockId;
 use inklkunn_signer::{
     BoundBlock, ChangeDigest, PreparedChange, PreparedFile, RebuildChange, RebuildOp, RebuildSpec,
     no_effect_digest,
@@ -300,16 +300,13 @@ pub fn rebuilt_message(
     let message = block
         .message()
         .ok_or_else(|| BuildError::Message(format!("the message of change {old} is not read")))?;
-    let quoting = removed_summaries
-        .iter()
-        .any(|s| crate::read::quoted_summary(message.summary().as_str(), s));
-    let by = MessageRemoval {
-        content: removal.touches(old),
-        summary: removal.summary.contains(old) || quoting,
-        author: removal.author.contains(old),
-        deleted: removal.deleted.as_ref(),
-        imported_name: removal.imported_name.as_ref().map(|n| n.as_str()),
-    };
+    let by = removal.of_message(
+        &message,
+        removed_summaries,
+        removal.touches(old),
+        removal.summary.contains(old),
+        removal.author.contains(old),
+    );
     let from = BlockId::new(old).map_err(|e| BuildError::Message(e.to_string()))?;
     message
         .rebuilt(&by, from, message.base().cloned())

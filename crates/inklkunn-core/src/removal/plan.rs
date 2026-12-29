@@ -631,6 +631,11 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
                     // masks that change through the hide (the author when any revision's is hidden; the content and the summary when it is
                     // the revision that was sealed), so a removal that took the part out of the store only would leave it in the signed
                     // history while the tombstone said *removed*. The history is rebuilt for it, as for a hide of the change itself.
+                    if kind == HiddenItemKind::ProposalRevision && e.parts.author {
+                        // The mask is proposal-wide: one hidden author of any revision hides the proposer wherever the proposal is named
+                        // (RM-S3), so a copy of the proposal's failed attempt loses the name too.
+                        removal.author_proposals.insert(e.item.id.clone());
+                    }
                     if kind == HiddenItemKind::ProposalRevision
                         && let Some(proposal) = ProposalId::parse(&e.item.id)
                     {
@@ -685,6 +690,24 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
         }
         if let Some(a) = act_plans.iter_mut().find(|a| &a.act == act) {
             a.accepted_as = blocks.clone();
+        }
+    }
+    // **The author part follows the mask, proposal-wide** (RM-S3): a change whose author goes makes its proposal one whose proposer is hidden
+    // (the reader hides the name when any revision's author is), and every change the proposal was accepted as, and every copy of it, is
+    // of that proposal.
+    for block in removal.author.clone() {
+        if let Some(proposal) = inputs.removals.proposal_of_block(wiki, &block)? {
+            removal
+                .author_proposals
+                .insert(proposal.as_str().to_owned());
+        }
+    }
+    removal.author_changes = removal.author.clone();
+    for proposal in removal.author_proposals.clone() {
+        if let Some(id) = ProposalId::parse(&proposal) {
+            for (_, block) in inputs.removals.blocks_of_proposal(wiki, &id)? {
+                removal.author_changes.insert(block);
+            }
         }
     }
     for block in &whole_changes {
@@ -1037,6 +1060,7 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
         &texts,
         &needles,
         &removal,
+        &removed_summaries,
         &mut facts,
     )?;
 
@@ -1184,6 +1208,7 @@ fn proposal_of_hide(
 }
 
 /// The store's cells, measured against the removed texts and the strings.
+#[allow(clippy::too_many_arguments)] // one measure of one plan: its parts are the plan's own, and a struct for them would only rename them
 fn store_measure(
     p: &mut Planner<'_>,
     cells: &[inklkunn_store::TextCell],
@@ -1191,6 +1216,7 @@ fn store_measure(
     texts: &[RemovedText],
     needles: &[(&'static str, Place, String)],
     removal: &Removal,
+    quoted: &[String],
     facts: &mut Vec<String>,
 ) -> Result<(), PlanError> {
     // **The items' own cells are the removal, not what it measures** (RM-I2, RM-I3): exactly the cells a hide's parts cover, no
@@ -1400,11 +1426,14 @@ fn store_measure(
             && super::redact::MESSAGE_COPIES.contains(&(cell.table, cell.column))
             && !open_proposal
         {
-            let own = cell
-                .of_change
-                .as_deref()
-                .is_some_and(|b| removal.summary.contains(b) || removal.author.contains(b));
-            match super::redact::copy_after(cell, removal) {
+            let own =
+                cell.of_change.as_deref().is_some_and(|b| {
+                    removal.summary.contains(b) || removal.author_changes.contains(b)
+                }) || cell
+                    .of_proposal
+                    .as_deref()
+                    .is_some_and(|q| removal.author_proposals.contains(q));
+            match super::redact::copy_after(cell, removal, quoted) {
                 super::redact::CopyAfter::Taken(_) => {
                     holds = true;
                     any = true;

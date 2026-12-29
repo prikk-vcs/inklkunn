@@ -1738,6 +1738,11 @@ fn a_failed_attempts_message_and_its_digest_are_redacted_together() {
         Some(old(4)),
         "of the change its revision sealed"
     );
+    assert_eq!(
+        copy.of_proposal.as_deref(),
+        Some("proposal-a"),
+        "of the proposal its acceptance was of, sealed or not (RM-S3)"
+    );
     world.record("act-1");
     let mut rewrite = world.rewrite_of("act-1");
     let after = "a failed attempt that names Kim\n\nKind: system\nRemoved: name\n";

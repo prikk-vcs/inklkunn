@@ -161,7 +161,13 @@ pub struct TextCell {
     /// **The change a copy of a message is of**, by its id now (RM-R2): the block an earlier removal's `rebuild_blocks` row copies (through
     /// the moves that followed), and the block that an acceptance of the same proposal's revision sealed, for an intent. `None` for every other
     /// cell, and for a copy of a message that no sealed change has (a failed attempt of another proposal): the copy of no change.
+    /// **A revision that was sealed twice** is of the earliest seal, as the reader's `accepted_block` takes it, so that what the reader masks
+    /// of a change and what the removal reaches of its copies are one change (RM-S5).
     pub of_change: Option<String>,
+    /// **The proposal a copy of a message is of** (RM-S3): an intent's, through its acceptance, whether or not that acceptance sealed. The
+    /// author a hide takes out of a proposal goes from every copy of it, as the reader masks the name proposal-wide. `None` for every other
+    /// cell (a copy in `rebuild_blocks` or `system_acts` is found through [`TextCell::of_change`]).
+    pub of_proposal: Option<String>,
 }
 
 /// A rebuild act as the store has it: the record, the furthest phase it reached and how it ended.

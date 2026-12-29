@@ -41,26 +41,45 @@ pub enum CopyAfter {
 }
 
 /// **A stored copy of a message, changed only by structure and only for the change it is of** (RM-R2). The copy is read as the message it is
-/// and made again as the rebuild makes a change's message ([`crate::message::Message::rebuilt`]): the summary and the author go where **this**
-/// change's own are removed (`of_change` in `removal.summary` / `removal.author`), and a deleted account's name or an imported author's
-/// goes where the copy names that account by id or carries that name. A copy of **another** change's message is not changed for a summary or
-/// a hidden author, whatever words it holds: it is listed. Never a splice of a word in a text: a name that is a word of a summary
-/// (*Rose*, in *Fix the Rose garden*) stays where it is a word.
+/// and made again as the rebuild makes a change's message, by **the same builder** ([`super::rebuilt::Removal::of_message`], RM-S2: the
+/// quoted summary of a rollback goes here as it goes there) and the same function ([`crate::message::Message::rebuilt`]): the summary goes
+/// where **this** change's own is removed, the author where the reader masks it (RM-S3: **proposal-wide**, so a failed attempt of another
+/// revision of the proposal loses the name the accepted one does), and a deleted account's name or an imported author's goes where the copy
+/// names that account by id or carries that name. A copy of **another** change's message is not changed for a summary or a hidden author,
+/// whatever words it holds: it is listed. Never a splice of a word in a text: a name that is a word of a summary (*Rose*, in *Fix the Rose
+/// garden*) stays where it is a word.
+///
+/// **A copy is changed when its rebuilt content differs** (RM-S1): the actors, the summary and the source, with `Base:` and `Rebuilt-From:`
+/// left out of the comparison, and not when its `Removed:` set grows, which for a second name removal it does not (a copy that already says
+/// `Removed: name` still names the second person).
+///
+/// **For a copy of no change** (a failed attempt of a proposal that sealed nothing) `Rebuilt-From:` names the copy's own `Base:`: a statement
+/// about the text, which no reader takes as the event (recovery reads a copy only for an unfinished act, and attribution uses
+/// `of_change`). The other way, taking the whole copy out, would make every later deletion in that wiki refuse with `UnreadableCopy` (RM-S4).
 ///
 /// A copy the rewrite replaces with the rebuilt message (`cell.replaced`) is the rebuilt message's: it is not read here.
-pub fn copy_after(cell: &TextCell, removal: &super::rebuilt::Removal) -> CopyAfter {
-    use inklkunn_signer::message::{BlockId, Removal as MessageRemoval};
+pub fn copy_after(
+    cell: &TextCell,
+    removal: &super::rebuilt::Removal,
+    quoted: &[String],
+) -> CopyAfter {
+    use inklkunn_signer::message::BlockId;
     let Ok(message) = crate::message::Message::parse(&cell.raw) else {
         return CopyAfter::Unreadable;
     };
     let of = cell.of_change.as_deref();
-    let by = MessageRemoval {
-        content: false,
-        summary: of.is_some_and(|b| removal.summary.contains(b)),
-        author: of.is_some_and(|b| removal.author.contains(b)),
-        deleted: removal.deleted.as_ref(),
-        imported_name: removal.imported_name.as_ref().map(|n| n.as_str()),
-    };
+    let author = of.is_some_and(|b| removal.author_changes.contains(b))
+        || cell
+            .of_proposal
+            .as_deref()
+            .is_some_and(|p| removal.author_proposals.contains(p));
+    let by = removal.of_message(
+        &message,
+        quoted,
+        false,
+        of.is_some_and(|b| removal.summary.contains(b)),
+        author,
+    );
     // What the copy is rebuilt *from*: the block it already was rebuilt from, the change it is of, or the block it names as its base.
     let from = message
         .rebuilt_from()
@@ -77,10 +96,22 @@ pub fn copy_after(cell: &TextCell, removal: &super::rebuilt::Removal) -> CopyAft
         };
     };
     match message.rebuilt(&by, from, message.base().cloned()) {
-        Ok(out) if out.removed() != message.removed() => CopyAfter::Taken(out.to_text()),
+        Ok(out) if rebuilt_content(&out) != rebuilt_content(&message) => {
+            CopyAfter::Taken(out.to_text())
+        }
         Ok(_) => CopyAfter::Same,
         Err(_) => CopyAfter::Unreadable,
     }
+}
+
+/// A message's text without the two ids a rebuild writes whatever it takes out (`Base:`, `Rebuilt-From:`): what a removal changes of a
+/// message is the rest.
+fn rebuilt_content(message: &crate::message::Message) -> String {
+    message
+        .to_text()
+        .split_inclusive('\n')
+        .filter(|line| !line.starts_with("Base: ") && !line.starts_with("Rebuilt-From: "))
+        .collect()
 }
 
 /// Does the message name the deleted account by id, or carry the imported name?
@@ -379,6 +410,7 @@ pub fn content_digest(content: &RevisionContent) -> String {
 /// The redactions of every cell the plan marks redacted.
 pub fn redact(inner: &Inner, hits: &[CellHit], unsealed: &[(String, String, u32)]) -> Redacted {
     let mut out = Redacted::default();
+    let quoted = super::build::removed_summaries(&inner.whole, &inner.removal);
     for hit in hits.iter().filter(|h| h.redacted) {
         let Some(cell) = inner
             .cells
@@ -449,7 +481,7 @@ pub fn redact(inner: &Inner, hits: &[CellHit], unsealed: &[(String, String, u32)
                 REMOVED_TEXT.to_owned()
             } else {
                 // A copy of a message is made again by structure first (RM-R2), the removed lines taken out of what is left.
-                let start = match structured.then(|| copy_after(cell, &inner.removal)) {
+                let start = match structured.then(|| copy_after(cell, &inner.removal, &quoted)) {
                     Some(CopyAfter::Taken(text)) => text,
                     _ => cell.raw.clone(),
                 };
