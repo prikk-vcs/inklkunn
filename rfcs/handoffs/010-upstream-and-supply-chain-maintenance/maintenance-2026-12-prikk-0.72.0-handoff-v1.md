@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | Document | What changes for inklkunn on prikk 0.72.0 (released 2026-12-29; ledger PK-67), and moving CI's test prikk to it. |
-| Status | Written by the architect 2026-12-29. **Assignable after RM-T7 – RM-T8 are approved and pushed**, before R-4. A push of its own. About half a dev day. |
+| Status | Written by the architect 2026-12-29. **Assignable after RM-T7 – RM-T8 are approved and pushed** (they are: `7e734109`, 2026-12-29), after RM-U1 – RM-U2 and before R-4. About half a dev day. |
 | Basis | prikk's letter `upstream/prikk/receive/2026-12-29-0-72-0-is-out-every-sentence-that-changed.md` and its script-made list `…-0-72-0-every-changed-sentence.txt` (19 changed, 118 new, 0 gone); the architect's rehearsal and probes (below); P69 (`maintenance-2026-12-prikk-0.69.0-handoff-v1.md`), M11, M17, M20 |
 | Audience | the dev team |
 | Scope | the marker sentences, the format table, CI's test prikk. Nothing of the removal. |
-| Handback | a review request of its own, `.git-exclude/review-requests/0.7.0-prikk-0.72.0-maintenance-review-request.md` |
+| Handback | `.git-exclude/review-requests/0.7.0-removal-rm-u-and-prikk-0.72.0-review-request.md`, shared with RM-U1 – RM-U2 (RM-U's commits first), or a review request of its own, `.git-exclude/review-requests/0.7.0-prikk-0.72.0-maintenance-review-request.md` |
 
 ## What the architect measured
 

@@ -1,6 +1,6 @@
 # RFC 013 — Permanent removal and account deletion: a wiki that can forget, and says what it cannot
 
-**Status.** **Accepted by the owner 2026-12-08** (R-2: Q-1 – Q-6 as recommended, after the re-check at the owner's request). **Corrected by the owner's ruling of 2026-12-13** (D-6, D-10: the store file's free pages; one offline step, `inklkunn compact`), **and by the architect's corrections of 2026-12-13, 12-14 and 12-27** (D-6: the search index's merge, and where a summary or a name is redacted; D-11: when reads pause; D-1: a hide on an accepted proposal revision reaches the change it became), each with the claim unchanged. Proposed the same day as 0.7.0's R-1 (`docs/releases/0.7.0-plan.md`,
+**Status.** **Accepted by the owner 2026-12-08** (R-2: Q-1 – Q-6 as recommended, after the re-check at the owner's request). **Corrected by the owner's ruling of 2026-12-13** (D-6, D-10: the store file's free pages; one offline step, `inklkunn compact`), **and by the architect's corrections of 2026-12-13, 12-14 and 12-27** (D-6: the search index's merge, and where a summary or a name is redacted; D-11: when reads pause; D-1: a hide on an accepted proposal revision reaches the change it became), **and of 2026-12-29** (D-10: three lines the program already prints, an open proposal's author, the moderation record's ids and a hidden author's other changes), each with the claim unchanged. Proposed the same day as 0.7.0's R-1 (`docs/releases/0.7.0-plan.md`,
 authorized 2026-12-04 with P-1 – P-4). Checked against the owner's philosophy three times: by the architect against the
 code; by an independent, code-grounded review (15 points, all taken); and, at the owner's request (*"almost accepted;
 verify carefully"*), each question again, by the architect and a second independent reviewer (the review record is at
@@ -333,6 +333,12 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
   - An imported change's source: `Imported-From`, `Imported-Rev` and `Imported-At` stay, and the source names its author.
   - A name written in free text by someone else, and the same person under an imported history: inklkunn cannot tell
     them apart.
+  - **The author of a hidden proposal that is still open:** the store keeps the link to the account (an id), because it
+    is whose proposal this is; the text is redacted. Closing the proposal and planning again clears it.
+  - **The moderation record** keeps the account id of the person a hiding was about (`tombstones.affected`) and of the
+    person who appealed (`appeals.appellant`): the record of a decision about that person (RM-O5).
+  - **The name of a hidden author in the person's other changes:** one hide takes it out of one change; deleting the
+    account takes it out of all (RM-S5).
   - Old block ids stay in `Rebuilt-From:` and the map. They commit to the old history but say nothing without it.
   - **The claim is "no line of it survives whole anywhere inklkunn reads or writes, except where listed",** never more.
     The run takes no backup of its own: the old repository, kept until the swap, covers a kill.
