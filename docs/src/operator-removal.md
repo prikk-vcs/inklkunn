@@ -38,7 +38,8 @@ deleting their account (below).
    that received this one's history). The list above is what inklkunn cannot do for you.
 2. **List the hides in force:** `inklkunn wiki remove <wiki> --list` prints each act with its id, the kind of item, the
    item's id, the views, the parts, the reason's category, the date and how its appeals stand. It never prints content, a
-   path or a name.
+   path or a name. A hide whose content a removal has already removed ends its line with `removed` and the time: the act
+   stays in force, and a plan that names it says nothing is left.
 3. **Read what the wiki is**: `inklkunn status` says whether it is flagged, being recovered or under another removal. A
    removal refuses a wiki in any of those states.
 

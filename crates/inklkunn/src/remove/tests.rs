@@ -1323,6 +1323,14 @@ mod real {
         assert!(told.first().is_some_and(|e| e.actor_removed), "{told:?}");
         let removed = w.store.removed_hides(&record.id).unwrap();
         assert!(removed.contains_key(&act), "{removed:?}");
+        // **`--list` says so** (RM-R): the act stays in force, and its line says it was removed, as the tombstone does.
+        let (code, list, err) = w.cli(&["wiki", "remove", "notes", "--list"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            list.lines()
+                .any(|l| l.contains(act.as_str()) && l.contains("  removed ")),
+            "{list}"
+        );
         // **A link that is clear is not cleared again** (RM-M12): the same act planned again says so, and does not count it among the links
         // it clears (the store refuses to clear a clear one, so a plan that did would run to its end and be refused at the commit).
         let (code, again, err) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);

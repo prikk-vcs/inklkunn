@@ -24,7 +24,7 @@ use inklkunn_core::removal::{
     ActRow, AppealStanding, SecretName, Selection, digest, list_acts, report,
 };
 use inklkunn_prikk::{Point, Storage};
-use inklkunn_store::{HiddenItemKind, HiddenParts, WikiRecord};
+use inklkunn_store::{HiddenItemKind, HiddenParts, RemovalStore, WikiRecord};
 
 use crate::admin::{environment, existing_store};
 use crate::backup::archive::utc;
@@ -260,8 +260,9 @@ fn views_of(
     Some(found)
 }
 
-/// One line of the list.
-fn row_line(row: &ActRow, views: Option<&Vec<String>>) -> String {
+/// One line of the list. **A hide whose content a removal removed says so** (RM-R, ruling 5), as the tombstone does: the act stays in force,
+/// and a plan that names it says nothing is left of it.
+fn row_line(row: &ActRow, views: Option<&Vec<String>>, removed: Option<i64>) -> String {
     let views = match (row.kind, views) {
         (HiddenItemKind::PageRevision, Some(v)) if !v.is_empty() => v.join(", "),
         (HiddenItemKind::PageRevision, Some(_)) => "none (not in any view)".to_owned(),
@@ -269,7 +270,7 @@ fn row_line(row: &ActRow, views: Option<&Vec<String>>) -> String {
         _ => "-".to_owned(),
     };
     format!(
-        "act {}  {}  item {}  views {}  parts {}  hides {}  reason {}  hidden {}  appeal {}",
+        "act {}  {}  item {}  views {}  parts {}  hides {}  reason {}  hidden {}  appeal {}{}",
         row.act,
         kind_word(row.kind),
         row.item,
@@ -282,7 +283,8 @@ fn row_line(row: &ActRow, views: Option<&Vec<String>>) -> String {
             AppealStanding::None => "none",
             AppealStanding::Open => "open (decide it first)",
             AppealStanding::Upheld => "decided, the act stands",
-        }
+        },
+        removed.map_or_else(String::new, |at| format!("  removed {}", utc(at)))
     )
 }
 
@@ -321,11 +323,18 @@ fn list(
             Err(_) => None,
         }
     };
+    let removed = store
+        .removed_hides(&record.id)
+        .map_err(|e| format!("the removals made could not be read ({e})"))?;
     for row in &rows {
         let _ = writeln!(
             out,
             "{}",
-            row_line(row, views.as_ref().and_then(|v| v.get(&row.item)))
+            row_line(
+                row,
+                views.as_ref().and_then(|v| v.get(&row.item)),
+                removed.get(row.act.as_str()).copied()
+            )
         );
     }
     Ok(())
