@@ -305,7 +305,8 @@ pub fn rebuilt_message(
         removed_summaries,
         removal.touches(old),
         removal.summary.contains(old),
-        removal.author.contains(old),
+        // The author part is the proposer's, proposal-wide (RM-U2): every change of a proposal whose author goes, as the copies of it (RM-S3).
+        removal.author_changes.contains(old),
     );
     let from = BlockId::new(old).map_err(|e| BuildError::Message(e.to_string()))?;
     message

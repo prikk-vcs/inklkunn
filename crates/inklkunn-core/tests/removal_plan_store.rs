@@ -2179,29 +2179,8 @@ fn a_failed_attempt_of_a_rollback_that_quotes_a_removed_summary_loses_it() {
     assert!(value.contains("Removed:"), "{value}");
 }
 
-/// **RM-S3: the author part follows the mask, proposal-wide.** The reader hides the proposer when the author of *any* revision is hidden; a
-/// failed attempt of an earlier revision of the proposal is a copy of no sealed change, and loses the name all the same.
-#[test]
-fn a_failed_attempt_of_an_earlier_revision_loses_the_name_the_accepted_revision_does() {
-    use inklkunn_store::AcceptanceOutcome;
-    let r = rig();
-    propose(
-        &r,
-        HIDDEN,
-        "made the change",
-        "A revision.\n",
-        ProposalState::HeldForReview,
-    );
-    let earlier = attempt_of_revision(
-        &r,
-        HIDDEN,
-        1,
-        &kims("Fix the garden", HIDDEN),
-        AcceptanceOutcome::Failed {
-            word: "wiki-busy".to_owned(),
-        },
-    );
-    // A second revision (the proposal goes back and forward), which is the one that is accepted.
+/// A second revision of `HIDDEN` (the proposal goes back and forward): declined, then submitted again.
+fn second_revision(r: &Rig) {
     for (op, from, to, revision) in [
         (
             ProposalOp::Decline,
@@ -2230,6 +2209,32 @@ fn a_failed_attempt_of_an_earlier_revision_loses_the_name_the_accepted_revision_
             })
             .unwrap();
     }
+}
+
+/// **RM-S3: the author part follows the mask, proposal-wide.** The reader hides the proposer when the author of *any* revision is hidden; a
+/// failed attempt of an earlier revision of the proposal is a copy of no sealed change, and loses the name all the same.
+#[test]
+fn a_failed_attempt_of_an_earlier_revision_loses_the_name_the_accepted_revision_does() {
+    use inklkunn_store::AcceptanceOutcome;
+    let r = rig();
+    propose(
+        &r,
+        HIDDEN,
+        "made the change",
+        "A revision.\n",
+        ProposalState::HeldForReview,
+    );
+    let earlier = attempt_of_revision(
+        &r,
+        HIDDEN,
+        1,
+        &kims("Fix the garden", HIDDEN),
+        AcceptanceOutcome::Failed {
+            word: "wiki-busy".to_owned(),
+        },
+    );
+    // A second revision (the proposal goes back and forward), which is the one that is accepted.
+    second_revision(&r);
     attempt_of_revision(
         &r,
         HIDDEN,
@@ -2260,6 +2265,98 @@ fn a_failed_attempt_of_an_earlier_revision_loses_the_name_the_accepted_revision_
             .any(|l| l.starts_with("Proposed-By:") && l.contains("Kim")),
         "the proposer is taken out: {value}"
     );
+}
+
+/// **RM-U2: the author part of a hide is the proposer's, proposal-wide, everywhere.** `HIDDEN` was sealed as two changes (revision 1 as `B1`,
+/// revision 2 as `B3`), and the author of `B1` is hidden. What the reader masks (the proposal's page, both changes' pages, and no other
+/// change's) is what the plan reaches (both changes, the proposal), and what the rebuild takes out of the two messages.
+#[test]
+fn a_proposal_sealed_as_two_changes_has_its_proposer_masked_and_removed_on_both() {
+    use inklkunn_core::tombstone::Tombstones;
+    use inklkunn_store::AcceptanceOutcome;
+    let r = rig();
+    propose(
+        &r,
+        HIDDEN,
+        "made the change",
+        "A revision.\n",
+        ProposalState::HeldForReview,
+    );
+    let sealed = |block: &str| AcceptanceOutcome::Sealed {
+        block_id: block.to_owned(),
+        patch_id: "a1".to_owned(),
+    };
+    attempt_of_revision(&r, HIDDEN, 1, &kims("Fix", HIDDEN), sealed(B1));
+    second_revision(&r);
+    attempt_of_revision(&r, HIDDEN, 2, &kims("Fix again", HIDDEN), sealed(B3));
+    let act = hide(
+        &r,
+        item(HiddenItemKind::PageRevision, B1, None),
+        AUTHOR_ONLY,
+    );
+    let p = make(&r, &stand(), &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    let inner = p.inner.as_deref().unwrap();
+    // What the plan reaches.
+    let reached: BTreeSet<&str> = inner
+        .removal
+        .author_changes
+        .iter()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(reached, BTreeSet::from([B1, B3]));
+    assert_eq!(
+        inner.removal.author_proposals,
+        BTreeSet::from([HIDDEN.to_owned()])
+    );
+    // What the reader masks, over the same records: the same changes, by the one rule.
+    let tombstones = Tombstones::new(r.store.clone(), r.store.clone(), r.store.clone());
+    let masked: BTreeSet<&str> = [(B1, HIDDEN), (B2, P2), (B3, HIDDEN)]
+        .into_iter()
+        .filter(|(block, proposal)| {
+            tombstones
+                .of_change_from(&r.wiki.id, block, Some(proposal))
+                .unwrap()
+                .author()
+                .is_some()
+        })
+        .map(|(block, _)| block)
+        .collect();
+    assert_eq!(masked, reached, "the reader's mask is the plan's reach");
+    assert!(
+        tombstones
+            .proposal(&r.wiki.id, &ProposalId::parse(HIDDEN).unwrap(), 2)
+            .unwrap()
+            .author
+            .is_some(),
+        "the proposal's page"
+    );
+    // What the rebuild takes out: the proposer's name from both changes' messages, and from no other.
+    for (block, name, gone) in [(B1, "Kim", true), (B3, "Ann", true), (B2, "Ann", false)] {
+        let text = rebuilt_message(&inner.whole, &inner.removal, block, &[])
+            .unwrap()
+            .to_text();
+        assert_eq!(
+            !text.contains(&format!("({name})")),
+            gone,
+            "{block}: {text}"
+        );
+    }
+}
+
+/// **RM-U2: a revision's change is the earliest acceptance's.** The one rule the reader and the plan share: the first sealed change of a
+/// revision, in the order the store keeps its acceptances; a later seal of the same revision is no revision's change.
+#[test]
+fn the_change_a_revision_is_read_as_is_its_earliest_seal() {
+    let rows = |v: &[(u32, &str)]| -> Vec<(u32, String)> {
+        v.iter().map(|(n, b)| (*n, (*b).to_owned())).collect()
+    };
+    let sealed = rows(&[(1, "x1"), (2, "y"), (1, "x2"), (2, "y2")]);
+    let earliest = inklkunn_core::tombstone::earliest_seals(&sealed);
+    assert_eq!(earliest.get(&1), Some(&"x1"));
+    assert_eq!(earliest.get(&2), Some(&"y"));
+    assert!(!earliest.values().any(|b| *b == "x2" || *b == "y2"));
+    assert!(inklkunn_core::tombstone::earliest_seals(&[]).is_empty());
 }
 
 /// **RM-R6 (F1): the plan a run makes again does not measure the run's own act.** The act's `rebuild_blocks` rows hold the messages the rebuild

@@ -233,7 +233,8 @@ pub trait RemovalStore: Send + Sync {
     fn no_effect_since(&self, wiki: &WikiId, blocks: &[String]) -> Result<BTreeMap<String, i64>>;
 
     /// The proposal whose acceptance sealed `block` (its id now) in `wiki`, when the store's records say one did (RM-M1: the author
-    /// of a change that was accepted is the proposal's, and hiding it hides the proposal's). The in-memory store keeps no such record.
+    /// of a change that was accepted is the proposal's, and hiding it hides the proposal's). **Any** sealed acceptance of it: whether the change is the proposal's
+    /// revision is the caller's to say, by the earliest seal of each revision (`blocks_of_proposal`, `tombstone::earliest_seals`, RM-U2). The in-memory store keeps no such record.
     fn proposal_of_block(&self, wiki: &WikiId, block: &str) -> Result<Option<ProposalId>> {
         let _ = (wiki, block);
         Ok(None)

@@ -126,6 +126,20 @@ pub fn is_item_of_revision(
             .is_some_and(|p| p.kind == hide.kind && p.id == hide.id)
 }
 
+/// **Which change each revision of a proposal is read as** (RM-U2): of the changes a revision was sealed as, **the earliest acceptance's**.
+/// `sealed` is every sealed acceptance of the proposal as `(revision, block)`, oldest acceptance first (what the store keeps: no flow
+/// seals a revision twice, and the records still name the case). What the reader asks the acceptance records ([`Tombstones::accepted_block`])
+/// and what a removal asks the removal store both go through this one function, so a change that is
+/// not the earliest seal of its revision is not the proposal's: a hide of its author is its own, and a hide of the proposal's author does
+/// not read it as the revision.
+pub fn earliest_seals(sealed: &[(u32, String)]) -> BTreeMap<u32, &str> {
+    let mut out = BTreeMap::new();
+    for (revision, block) in sealed {
+        out.entry(*revision).or_insert(block.as_str());
+    }
+    out
+}
+
 /// The item a comment on a proposal is.
 pub fn comment_item(comment: &CommentId) -> HiddenItem {
     HiddenItem {
@@ -210,14 +224,16 @@ impl Tombstones {
         proposal: &ProposalId,
         seq: u32,
     ) -> Result<Option<String>, Unreadable> {
-        Ok(self
+        let sealed: Vec<(u32, String)> = self
             .acceptances
             .acceptances_of(proposal, seq)?
             .into_iter()
-            .find_map(|entry| match entry.result?.outcome {
-                AcceptanceOutcome::Sealed { block_id, .. } => Some(block_id),
+            .filter_map(|entry| match entry.result?.outcome {
+                AcceptanceOutcome::Sealed { block_id, .. } => Some((seq, block_id)),
                 AcceptanceOutcome::Failed { .. } => None,
-            }))
+            })
+            .collect();
+        Ok(earliest_seals(&sealed).get(&seq).map(|b| (*b).to_owned()))
     }
 
     /// **Where a hide of this proposal revision is recorded**: on the page revision when the revision was accepted (one
@@ -447,6 +463,25 @@ impl Tombstones {
                 // A hide made before the acceptance, on the revision that was sealed, is the content that was written.
                 hidden = hidden.with(revision);
             } else if let Some(mark) = revision.author() {
+                hidden = hidden.with(Hidden::from_marks([Mark {
+                    parts: HiddenParts {
+                        content: false,
+                        summary: false,
+                        author: true,
+                    },
+                    ..mark.clone()
+                }]));
+            }
+        }
+        // **The proposer is the proposal's, whichever change of it is read** (RM-U2): the author hidden on the change a revision was
+        // sealed as (read as that revision: the earliest seal, [`earliest_seals`]) is the proposal's, so it hides the name on every other
+        // change the proposal was sealed as too, as it hides it on the proposal's page ([`Tombstones::proposal`]). The hide of a change
+        // that is not the earliest seal of its revision is that change's own, and is not read here.
+        let sealed = self.removals.blocks_of_proposal(wiki, &proposal)?;
+        for other in earliest_seals(&sealed).into_values() {
+            if other != block
+                && let Some(mark) = self.of_change(wiki, other)?.author()
+            {
                 hidden = hidden.with(Hidden::from_marks([Mark {
                     parts: HiddenParts {
                         content: false,

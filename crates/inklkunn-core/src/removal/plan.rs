@@ -325,7 +325,7 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
             let author_link = if !a.parts().author {
                 AuthorLink::NotInQuestion
             } else if first.item.kind == HiddenItemKind::PageRevision {
-                match inputs.removals.proposal_of_block(wiki, &first.item.id)? {
+                match proposal_of_change(inputs, wiki, &first.item.id)? {
                     None => AuthorLink::NotInQuestion,
                     Some(id) => {
                         let link = link_of_proposal(inputs, &id, None, &mut p.refusals)?;
@@ -644,7 +644,13 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
                             .reference
                             .as_deref()
                             .and_then(|s| s.parse::<u32>().ok());
-                        for (n, block) in inputs.removals.blocks_of_proposal(wiki, &proposal)? {
+                        let sealed = inputs.removals.blocks_of_proposal(wiki, &proposal)?;
+                        let earliest: BTreeMap<u32, String> =
+                            crate::tombstone::earliest_seals(&sealed)
+                                .into_iter()
+                                .map(|(n, b)| (n, b.to_owned()))
+                                .collect();
+                        for (n, block) in sealed {
                             // A change the proposal was sealed as that the history does not have is refused as the change of a hide is (RM-O9),
                             // never skipped: the part would stay in a history the plan did not know.
                             if !whole.blocks.contains_key(&block) {
@@ -654,7 +660,8 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
                                 });
                                 continue;
                             }
-                            let own = seq == Some(n);
+                            // The revision's content and summary are those of the change it is read as: the earliest seal (RM-U2).
+                            let own = seq == Some(n) && earliest.get(&n) == Some(&block);
                             let mut reached = false;
                             if e.parts.author {
                                 removal.author.insert(block.clone());
@@ -696,7 +703,7 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
     // (the reader hides the name when any revision's author is), and every change the proposal was accepted as, and every copy of it, is
     // of that proposal.
     for block in removal.author.clone() {
-        if let Some(proposal) = inputs.removals.proposal_of_block(wiki, &block)? {
+        if let Some(proposal) = proposal_of_change(inputs, wiki, &block)? {
             removal
                 .author_proposals
                 .insert(proposal.as_str().to_owned());
@@ -846,7 +853,7 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
             }
         }
     }
-    for block in &removal.author {
+    for block in &removal.author_changes {
         if let Some(m) = messages.get(block) {
             for name in names_of(m) {
                 needles.push(("name", place_of(&whole, block), name));
@@ -1191,6 +1198,23 @@ fn revision_lines(
         .collect())
 }
 
+/// **The proposal a change is read as the sealed revision of** (RM-U2), when the store's records say one is: the proposal whose acceptance
+/// sealed it **and** for which it is the earliest seal of its revision ([`crate::tombstone::earliest_seals`], the reader's own rule). A
+/// change that is a later seal of a revision is read as no proposal's, so a hide of its author is its own and does not become the
+/// proposal's.
+fn proposal_of_change(
+    inputs: &PlanInputs<'_>,
+    wiki: &inklkunn_store::WikiId,
+    block: &str,
+) -> Result<Option<ProposalId>, PlanError> {
+    let Some(proposal) = inputs.removals.proposal_of_block(wiki, block)? else {
+        return Ok(None);
+    };
+    let sealed = inputs.removals.blocks_of_proposal(wiki, &proposal)?;
+    let earliest = crate::tombstone::earliest_seals(&sealed);
+    Ok(earliest.values().any(|b| *b == block).then_some(proposal))
+}
+
 /// The proposal a hide of a revision or of a change is about, when one is: the proposal of a revision's own hide, and the proposal whose
 /// acceptance sealed the change (RM-R1).
 fn proposal_of_hide(
@@ -1199,10 +1223,7 @@ fn proposal_of_hide(
 ) -> Result<Option<ProposalId>, PlanError> {
     Ok(match item.kind {
         HiddenItemKind::ProposalRevision => ProposalId::parse(&item.id),
-        HiddenItemKind::PageRevision => p
-            .inputs
-            .removals
-            .proposal_of_block(&p.inputs.wiki.id, &item.id)?,
+        HiddenItemKind::PageRevision => proposal_of_change(p.inputs, &p.inputs.wiki.id, &item.id)?,
         _ => None,
     })
 }
@@ -1286,13 +1307,13 @@ fn store_measure(
                 .filter_map(|c| c.key.get(1).and_then(|n| n.parse::<u32>().ok()))
                 .max();
             if let Some(latest) = latest {
-                let accepted = p
+                let sealed = p
                     .inputs
                     .removals
-                    .blocks_of_proposal(&p.inputs.wiki.id, &proposal)?
-                    .into_iter()
-                    .find(|(n, _)| *n == latest)
-                    .map(|(_, block)| block);
+                    .blocks_of_proposal(&p.inputs.wiki.id, &proposal)?;
+                let accepted = crate::tombstone::earliest_seals(&sealed)
+                    .get(&latest)
+                    .map(|b| (*b).to_owned());
                 if crate::tombstone::is_item_of_revision(
                     &e.item,
                     &proposal,
