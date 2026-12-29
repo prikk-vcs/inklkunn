@@ -99,6 +99,33 @@ pub fn revision_item(proposal: &ProposalId, seq: u32) -> HiddenItem {
     }
 }
 
+/// **The items a hide of revision `seq` of `proposal` is recorded on** (RM-R1): the revision's own, and the page revision it was
+/// accepted as (`accepted`, the block). What the reader masks the revision through ([`Tombstones::proposal_revision`]), and what a
+/// removal reaches a hide through ([`is_item_of_revision`]): the two ask this one function, so the removal reaches exactly what the
+/// hide masks, and they cannot drift apart.
+pub fn items_of_revision(
+    proposal: &ProposalId,
+    seq: u32,
+    accepted: Option<&str>,
+) -> (HiddenItem, Option<HiddenItem>) {
+    (revision_item(proposal, seq), accepted.map(page_item))
+}
+
+/// Is a hide recorded on `hide` a hide of revision `seq` of `proposal`, as the reader reads it ([`items_of_revision`])? A hide of
+/// the page revision counts whatever its reference (the reader reads every record of the change, of every reference).
+pub fn is_item_of_revision(
+    hide: &HiddenItem,
+    proposal: &ProposalId,
+    seq: u32,
+    accepted: Option<&str>,
+) -> bool {
+    let (own, page) = items_of_revision(proposal, seq, accepted);
+    *hide == own
+        || page
+            .as_ref()
+            .is_some_and(|p| p.kind == hide.kind && p.id == hide.id)
+}
+
 /// The item a comment on a proposal is.
 pub fn comment_item(comment: &CommentId) -> HiddenItem {
     HiddenItem {
@@ -468,9 +495,11 @@ impl Tombstones {
         proposal: &ProposalId,
         seq: u32,
     ) -> Result<Hidden, Unreadable> {
-        let own = self.of_item(wiki, &revision_item(proposal, seq))?;
-        match self.accepted_block(proposal, seq)? {
-            Some(block) => Ok(own.with(self.page_revision(wiki, &block)?)),
+        let accepted = self.accepted_block(proposal, seq)?;
+        let (own, page) = items_of_revision(proposal, seq, accepted.as_deref());
+        let own = self.of_item(wiki, &own)?;
+        match page {
+            Some(page) => Ok(own.with(self.page_revision(wiki, &page.id)?)),
             None => Ok(own),
         }
     }

@@ -107,13 +107,13 @@ fn stand() -> Stand {
 }
 
 struct Rig {
-    store: SqliteStore,
+    store: std::sync::Arc<SqliteStore>,
     wiki: WikiRecord,
     sealed: BTreeSet<String>,
 }
 
 fn rig() -> Rig {
-    let store = SqliteStore::open_in_memory().unwrap();
+    let store = std::sync::Arc::new(SqliteStore::open_in_memory().unwrap());
     let wiki = store
         .create(NewWiki::new(
             Slug::new("notes").unwrap(),
@@ -192,9 +192,9 @@ fn make(r: &Rig, storage: &dyn Storage, acts: &[&TombstoneActId]) -> Plan {
         wiki: &r.wiki,
         repo: Path::new(&repo),
         storage,
-        gov: &r.store,
-        proposals: &r.store,
-        removals: &r.store,
+        gov: &*r.store,
+        proposals: &*r.store,
+        removals: &*r.store,
         sealed: &r.sealed,
         flagged: false,
         unfinished_retirement: false,
@@ -261,8 +261,21 @@ fn step(
 
 /// A proposal in `state` whose revision 1 says `text`; a draft stays one.
 fn propose(r: &Rig, id: &str, summary: &str, text: &str, state: ProposalState) {
+    propose_sourced(r, id, summary, &[], text, state);
+}
+
+/// The same, with the sources the proposal named.
+fn propose_sourced(
+    r: &Rig,
+    id: &str,
+    summary: &str,
+    sources: &[&str],
+    text: &str,
+    state: ProposalState,
+) {
     let mut rec = record(id, ANN, summary, ProposalState::Draft);
     rec.wiki = r.wiki.id.clone();
+    rec.sources = sources.iter().map(|s| (*s).to_owned()).collect();
     r.store
         .create_proposal(
             &rec,
@@ -1622,14 +1635,20 @@ fn accepted_as_b1(r: &Rig) {
 
 /// The same, accepted as `block` (a change the store's records say the proposal was sealed as).
 fn accepted_as(r: &Rig, block: &str) {
+    accepted_as_sourced(r, block, &[]);
+}
+
+/// The same, the proposal naming `sources`.
+fn accepted_as_sourced(r: &Rig, block: &str, sources: &[&str]) {
     use inklkunn_store::{
         AcceptanceId, AcceptanceOutcome, AcceptanceRecord, AcceptanceResult, AcceptanceStore,
         IntentId, IntentRecord,
     };
-    propose(
+    propose_sourced(
         r,
         HIDDEN,
         "made the change",
+        sources,
         "A revision.\n",
         ProposalState::HeldForReview,
     );
@@ -1732,6 +1751,377 @@ fn a_hide_of_a_revision_of_an_accepted_proposal_reaches_the_change_it_became_as_
         // Another plan of the same act is the same plan.
         assert_eq!(make(&r, &stand(), &[&act]).facts, made.facts, "{what}");
     }
+}
+
+/// **RM-R1: a hide of the summary of an accepted proposal's latest revision reaches the summary and the sources in the store**, whether
+/// it is recorded on the revision or on the change it was accepted as: the reader masks both through either, so the removal takes both
+/// out, as the items' own cells. And the two ask one function: the plan's reach is the reader's mask, for every hide here.
+#[test]
+fn a_hide_of_the_summary_of_an_accepted_revision_reaches_the_summary_and_the_sources_as_the_reader_masks_them()
+ {
+    use inklkunn_core::tombstone::{Tombstones, is_item_of_revision};
+    const SOURCE: &str = "https://example.org/the-private-source";
+    for (what, hidden_item, reaches) in [
+        (
+            "the summary hid on the revision",
+            item(HiddenItemKind::ProposalRevision, HIDDEN, Some("1")),
+            true,
+        ),
+        (
+            "the summary hid on the change it was accepted as",
+            item(HiddenItemKind::PageRevision, B1, None),
+            true,
+        ),
+        (
+            "the summary hid on another change",
+            item(HiddenItemKind::PageRevision, B2, None),
+            false,
+        ),
+        (
+            "the summary hid on a revision the proposal does not have",
+            item(HiddenItemKind::ProposalRevision, HIDDEN, Some("2")),
+            false,
+        ),
+    ] {
+        let r = rig();
+        accepted_as_sourced(&r, B1, &[SOURCE]);
+        let act = hide(
+            &r,
+            hidden_item.clone(),
+            HiddenParts {
+                content: false,
+                summary: true,
+                author: false,
+            },
+        );
+        let made = make(&r, &stand(), &[&act]);
+        for column in ["summary", "sources"] {
+            let own = cell(&made, "proposals", column);
+            assert_eq!(
+                own.is_some_and(|c| c.whole && c.redacted),
+                reaches,
+                "{what}: the proposal's {column}: {own:?} ({:?})",
+                made.refusals
+            );
+        }
+        // The reader's mask, over the same records: one answer.
+        let tombstones = Tombstones::new(r.store.clone(), r.store.clone(), r.store.clone());
+        let masked = tombstones
+            .proposal(&r.wiki.id, &ProposalId::parse(HIDDEN).unwrap(), 1)
+            .unwrap()
+            .summary
+            .is_some();
+        assert_eq!(masked, reaches, "{what}: what the reader masks");
+        let accepted = Some(B1);
+        assert_eq!(
+            is_item_of_revision(
+                &hidden_item,
+                &ProposalId::parse(HIDDEN).unwrap(),
+                1,
+                accepted
+            ),
+            reaches,
+            "{what}: the one function"
+        );
+    }
+}
+
+/// An acceptance of revision 1 of `proposal` that ended as `outcome`, with `message` as the intent it kept; the intent's id.
+fn attempt(
+    r: &Rig,
+    proposal: &str,
+    message: &str,
+    outcome: inklkunn_store::AcceptanceOutcome,
+) -> String {
+    use inklkunn_store::{
+        AcceptanceId, AcceptanceRecord, AcceptanceResult, AcceptanceStore, IntentId, IntentRecord,
+    };
+    let acceptance = AcceptanceRecord {
+        id: AcceptanceId::new(),
+        proposal: ProposalId::parse(proposal).unwrap(),
+        revision: 1,
+        wiki: r.wiki.id.clone(),
+        view: "heads/main".to_owned(),
+        acceptor: AccountId::parse(BEN).unwrap(),
+        acceptor_role: Role::Maintainer,
+        policy_version: "bootstrap-1".to_owned(),
+        policy_block: None,
+        hatch: false,
+        proposer: AccountId::parse(KIM).unwrap().into(),
+        digest: "d".repeat(64),
+        bytes: 10,
+        created_at: 20,
+    };
+    r.store.begin_acceptance(&acceptance).unwrap();
+    let intent = IntentId::new();
+    r.store
+        .record_intent(&IntentRecord {
+            id: intent.clone(),
+            acceptance: acceptance.id.clone(),
+            wiki: r.wiki.id.clone(),
+            view: "heads/main".to_owned(),
+            base_block: B0.to_owned(),
+            message_digest: inklkunn_store::message_digest(message),
+            message: message.to_owned(),
+            created_at: 21,
+        })
+        .unwrap();
+    r.store
+        .finish_acceptance(&AcceptanceResult {
+            acceptance: acceptance.id,
+            outcome,
+            at: 22,
+        })
+        .unwrap();
+    intent.to_string()
+}
+
+/// The message of a proposal by Kim, as an intent keeps it.
+fn kims(summary: &str, proposal: &str) -> String {
+    Message::proposal(
+        Summary::from_text(summary).unwrap(),
+        ProposalId::parse(proposal).unwrap(),
+        account(KIM, "Kim"),
+        account(BEN, "Ben"),
+        BlockId::new(B0).unwrap(),
+    )
+    .unwrap()
+    .to_text()
+}
+
+const AUTHOR_ONLY: HiddenParts = HiddenParts {
+    content: false,
+    summary: false,
+    author: true,
+};
+
+/// **RM-R2: a stored copy of a message is changed by structure, and only for the change it is of.** A hidden author's name stands in the
+/// failed attempt of the person's *other* proposal, in its summary and in its trailers: it is listed, and nothing of it is changed (the
+/// repository's messages of the person's other changes keep it too). A name that is a word of a summary is never spliced out of it.
+#[test]
+fn a_failed_attempt_of_the_hidden_authors_other_proposal_keeps_its_text_and_is_listed() {
+    use inklkunn_store::AcceptanceOutcome;
+    let r = rig();
+    propose(
+        &r,
+        OPEN,
+        "an open one",
+        "Nothing.\n",
+        ProposalState::HeldForReview,
+    );
+    let other = attempt(
+        &r,
+        OPEN,
+        &kims("Fix the Kim garden", OPEN),
+        AcceptanceOutcome::Failed {
+            word: "wiki-busy".to_owned(),
+        },
+    );
+    let act = hide(
+        &r,
+        item(HiddenItemKind::PageRevision, B1, None),
+        AUTHOR_ONLY,
+    );
+    let p = make(&r, &stand(), &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    assert!(
+        p.strings.iter().any(|s| matches!(&s.at,
+            inklkunn_core::removal::types::StringPlace::Cell { table: "intents", key, .. } if key == std::slice::from_ref(&other))),
+        "the name in the other proposal's copy is listed: {:?}",
+        p.strings
+    );
+    assert!(
+        value_of(&p, "intents", "message").is_none(),
+        "nothing of that copy is changed"
+    );
+    assert!(
+        p.cells
+            .iter()
+            .filter(|c| c.table == "intents")
+            .all(|c| !c.redacted),
+        "{:?}",
+        p.cells
+    );
+}
+
+/// **RM-R2:** the failed attempt of the hidden change's **own** proposal (an acceptance of the same revision that sealed it) has the
+/// author taken out by structure, as the rebuild takes it out; the summary, which is the author's free text, stays; and the digest of the copy
+/// follows its text.
+#[test]
+fn a_failed_attempt_of_the_hidden_changes_own_proposal_has_the_author_taken_out_by_structure() {
+    use inklkunn_store::AcceptanceOutcome;
+    let r = rig();
+    propose(
+        &r,
+        HIDDEN,
+        "made the change",
+        "A revision.\n",
+        ProposalState::HeldForReview,
+    );
+    let own = attempt(
+        &r,
+        HIDDEN,
+        &kims("Fix the Kim garden", HIDDEN),
+        AcceptanceOutcome::Failed {
+            word: "wiki-busy".to_owned(),
+        },
+    );
+    let sealed = attempt(
+        &r,
+        HIDDEN,
+        &kims("Fix the Kim garden", HIDDEN),
+        AcceptanceOutcome::Sealed {
+            block_id: B1.to_owned(),
+            patch_id: "a1".to_owned(),
+        },
+    );
+    r.store
+        .change_proposal(&ProposalChange {
+            transition: step(
+                HIDDEN,
+                ProposalOp::Accept,
+                Some(ProposalState::HeldForReview),
+                ProposalState::Accepted,
+            ),
+            text: None,
+            revision: None,
+            superseded_by: None,
+        })
+        .unwrap();
+    let act = hide(
+        &r,
+        item(HiddenItemKind::PageRevision, B1, None),
+        AUTHOR_ONLY,
+    );
+    let p = make(&r, &stand(), &[&act]);
+    assert!(p.refusals.is_empty(), "{:?}", p.refusals);
+    let cell_of = |id: &str| {
+        p.cells
+            .iter()
+            .find(|c| c.table == "intents" && c.column == "message" && c.key == [id.to_owned()])
+    };
+    assert!(
+        cell_of(&sealed).is_none_or(|c| !c.redacted),
+        "the sealed attempt's copy is the rebuilt message, never counted redacted: {:?}",
+        cell_of(&sealed)
+    );
+    assert!(
+        cell_of(&own).is_some_and(|c| c.redacted),
+        "the failed attempt of the same change: {:?}",
+        p.cells
+    );
+    let inner = p.inner.as_deref().unwrap();
+    let done = redact(inner, &p.cells, &[]);
+    let value = done
+        .redactions
+        .iter()
+        .find(|x| x.table == "intents" && x.column == "message" && x.key == [own.clone()])
+        .map(|x| x.value.clone())
+        .expect("the copy is redacted");
+    assert!(
+        value.contains("Fix the Kim garden"),
+        "the summary stays: {value}"
+    );
+    assert!(
+        !value.contains("Proposed-By: ")
+            || !value
+                .lines()
+                .any(|l| l.starts_with("Proposed-By:") && l.contains("Kim")),
+        "the author is taken out of the trailer: {value}"
+    );
+    assert!(
+        value.contains("Removed:"),
+        "the message says what was taken out: {value}"
+    );
+    let digest = done
+        .redactions
+        .iter()
+        .find(|x| x.table == "intents" && x.column == "message_digest" && x.key == [own.clone()])
+        .expect("the digest follows the message");
+    assert_eq!(digest.value, inklkunn_store::message_digest(&value));
+}
+
+/// **RM-R6 (F1): the plan a run makes again does not measure the run's own act.** The act's `rebuild_blocks` rows hold the messages the rebuild
+/// seals, which keep the person's other changes' names, and which the rewrite replaces; an earlier act's rows are copies like any other.
+#[test]
+fn a_plan_made_again_by_the_run_leaves_out_the_runs_own_acts_copies_and_measures_an_earlier_ones() {
+    use inklkunn_store::{RebuildAct, RebuildBlock, RebuildEnd, RebuildState};
+    let r = rig();
+    let act_of = |id: &str| RebuildAct {
+        id: id.to_owned(),
+        wiki: r.wiki.id.clone(),
+        plan_digest: "0".repeat(63) + "f",
+        repo_name: format!("{id}.rebuild"),
+        keys_name: format!("{id}.key"),
+        created_at: 5,
+        blocks: vec![RebuildBlock {
+            old_block: B1.to_owned(),
+            states: vec![RebuildState {
+                view: "heads/main".to_owned(),
+                old_state: format!("5{}", &B1[1..]),
+            }],
+            message: kims("Fix the Kim garden", P1),
+            change_digest: "7".repeat(64),
+            no_effect: false,
+        }],
+    };
+    // The hide first: the store takes none while a removal is open.
+    let hid = hide(
+        &r,
+        item(HiddenItemKind::PageRevision, B1, None),
+        AUTHOR_ONLY,
+    );
+    let ids = [hid.to_string()];
+    r.store.record_rebuild(&act_of("act-1")).unwrap();
+    r.store
+        .end_rebuild("act-1", RebuildEnd::Abandoned, 6)
+        .unwrap();
+    r.store.record_rebuild(&act_of("act-2")).unwrap();
+    let repo = PathBuf::from("/nowhere");
+    let storage = stand();
+    let with = |own: Option<&str>| {
+        let inputs = PlanInputs {
+            own_act: own,
+            wiki: &r.wiki,
+            repo: Path::new(&repo),
+            storage: &storage,
+            gov: &*r.store,
+            proposals: &*r.store,
+            removals: &*r.store,
+            sealed: &r.sealed,
+            flagged: false,
+            unfinished_retirement: false,
+            prikk: "prikk 0.67.0".to_owned(),
+            repository_format: Some(10),
+            made_format: None,
+        };
+        plan(&inputs, &ids).unwrap()
+    };
+    let acts_of = |p: &Plan| -> Vec<String> {
+        p.cells
+            .iter()
+            .filter(|c| c.table == "rebuild_blocks")
+            .map(|c| c.key.first().cloned().unwrap_or_default())
+            .collect()
+    };
+    // The run's own act is left out, and the earlier act's is measured.
+    let again = with(Some("act-2"));
+    assert!(again.refusals.is_empty(), "{:?}", again.refusals);
+    assert_eq!(
+        acts_of(&again),
+        vec!["act-1".to_owned()],
+        "{:?}",
+        again.cells
+    );
+    assert!(
+        again
+            .cells
+            .iter()
+            .any(|c| c.table == "rebuild_blocks" && c.redacted)
+    );
+    // Not asked to leave it out, the plan measures it too (and refuses, an act being unfinished).
+    let both = with(None);
+    assert_eq!(acts_of(&both), vec!["act-1".to_owned(), "act-2".to_owned()]);
 }
 
 /// **RM-Q1: a store copy of a message that cannot be parsed is refused, never skipped.** The copy keeps the account's id where it names one, so a
@@ -2022,9 +2412,9 @@ fn make_selection_with(
         wiki: &r.wiki,
         repo: Path::new(&repo),
         storage,
-        gov: &r.store,
-        proposals: &r.store,
-        removals: &r.store,
+        gov: &*r.store,
+        proposals: &*r.store,
+        removals: &*r.store,
         sealed: &sealed,
         flagged: false,
         unfinished_retirement: false,
@@ -2228,9 +2618,9 @@ fn a_failed_acceptances_copy_of_the_message_names_the_account_and_is_found_and_r
         wiki: &r.wiki,
         repo: Path::new(&repo),
         storage: &storage,
-        gov: &r.store,
-        proposals: &r.store,
-        removals: &r.store,
+        gov: &*r.store,
+        proposals: &*r.store,
+        removals: &*r.store,
         sealed: &r.sealed,
         flagged: false,
         unfinished_retirement: false,

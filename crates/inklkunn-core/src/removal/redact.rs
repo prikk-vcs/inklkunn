@@ -29,6 +29,75 @@ pub const MESSAGE_COPIES: &[(&str, &str)] = &[
     ("system_acts", "message"),
 ];
 
+/// What a stored copy of a message becomes under a removal (RM-R2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CopyAfter {
+    /// Nothing of the removal is in it, or the removal does not reach it: the copy is as it was.
+    Same,
+    /// The copy as the rebuild would seal it: by structure, and only what the removal takes out of **this** change.
+    Taken(String),
+    /// The copy cannot be read as a message, or says nothing to rebuild it from.
+    Unreadable,
+}
+
+/// **A stored copy of a message, changed only by structure and only for the change it is of** (RM-R2). The copy is read as the message it is
+/// and made again as the rebuild makes a change's message ([`crate::message::Message::rebuilt`]): the summary and the author go where **this**
+/// change's own are removed (`of_change` in `removal.summary` / `removal.author`), and a deleted account's name or an imported author's
+/// goes where the copy names that account by id or carries that name. A copy of **another** change's message is not changed for a summary or
+/// a hidden author, whatever words it holds: it is listed. Never a splice of a word in a text: a name that is a word of a summary
+/// (*Rose*, in *Fix the Rose garden*) stays where it is a word.
+///
+/// A copy the rewrite replaces with the rebuilt message (`cell.replaced`) is the rebuilt message's: it is not read here.
+pub fn copy_after(cell: &TextCell, removal: &super::rebuilt::Removal) -> CopyAfter {
+    use inklkunn_signer::message::{BlockId, Removal as MessageRemoval};
+    let Ok(message) = crate::message::Message::parse(&cell.raw) else {
+        return CopyAfter::Unreadable;
+    };
+    let of = cell.of_change.as_deref();
+    let by = MessageRemoval {
+        content: false,
+        summary: of.is_some_and(|b| removal.summary.contains(b)),
+        author: of.is_some_and(|b| removal.author.contains(b)),
+        deleted: removal.deleted.as_ref(),
+        imported_name: removal.imported_name.as_ref().map(|n| n.as_str()),
+    };
+    // What the copy is rebuilt *from*: the block it already was rebuilt from, the change it is of, or the block it names as its base.
+    let from = message
+        .rebuilt_from()
+        .cloned()
+        .or_else(|| of.and_then(|b| BlockId::new(b).ok()))
+        .or_else(|| message.base().cloned());
+    let Some(from) = from else {
+        // A copy that no block can be said to be of: a failed attempt of a proposal that sealed nothing, naming what is removed, cannot be
+        // rebuilt, and is said so; one that holds nothing of it is as it was.
+        return if names_what_is_removed(&message, removal) {
+            CopyAfter::Unreadable
+        } else {
+            CopyAfter::Same
+        };
+    };
+    match message.rebuilt(&by, from, message.base().cloned()) {
+        Ok(out) if out.removed() != message.removed() => CopyAfter::Taken(out.to_text()),
+        Ok(_) => CopyAfter::Same,
+        Err(_) => CopyAfter::Unreadable,
+    }
+}
+
+/// Does the message name the deleted account by id, or carry the imported name?
+fn names_what_is_removed(
+    message: &crate::message::Message,
+    removal: &super::rebuilt::Removal,
+) -> bool {
+    removal
+        .deleted
+        .as_ref()
+        .is_some_and(|id| super::selection::names_account(message, id))
+        || removal
+            .imported_name
+            .as_ref()
+            .is_some_and(|n| super::selection::carries_imported_name(message, n))
+}
+
 /// Every cell a removal redacts.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Redacted {
@@ -360,7 +429,7 @@ pub fn redact(inner: &Inner, hits: &[CellHit], unsealed: &[(String, String, u32)
             });
         } else {
             // A removed summary or name goes only where it stands by structure: in the copy of a message.
-            let structured = MESSAGE_COPIES.contains(&(cell.table, cell.column));
+            let structured = MESSAGE_COPIES.contains(&(cell.table, cell.column)) && !cell.replaced;
             let value = if is_json(cell) {
                 // The plan refused a cell it could not rewrite (`CellUnreadable`), and the run makes the plan again, with the same digest,
                 // before it begins to rewrite: a cell that still cannot be read here is not one the plan read. It is left, with no
@@ -379,12 +448,28 @@ pub fn redact(inner: &Inner, hits: &[CellHit], unsealed: &[(String, String, u32)
             } else if hit.whole {
                 REMOVED_TEXT.to_owned()
             } else {
-                cleaned(
-                    &cell.raw,
-                    &inner.removed,
-                    if structured { &inner.needles } else { &[] },
-                )
+                // A copy of a message is made again by structure first (RM-R2), the removed lines taken out of what is left.
+                let start = match structured.then(|| copy_after(cell, &inner.removal)) {
+                    Some(CopyAfter::Taken(text)) => text,
+                    _ => cell.raw.clone(),
+                };
+                cleaned(&start, &inner.removed, &[])
             };
+            // The digest of a message that was never sealed follows it (RM-R2): a failed attempt's `message_digest` commits to the text it holds.
+            if structured && value != cell.raw {
+                let digest_column = match cell.table {
+                    "intents" | "system_acts" => Some("message_digest"),
+                    _ => None,
+                };
+                if let Some(column) = digest_column {
+                    out.redactions.push(Redaction {
+                        table: cell.table,
+                        column,
+                        key: cell.key.clone(),
+                        value: message_digest(&value),
+                    });
+                }
+            }
             out.redactions.push(Redaction {
                 table: cell.table,
                 column: cell.column,

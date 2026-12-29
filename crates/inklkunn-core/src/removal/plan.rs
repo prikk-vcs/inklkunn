@@ -619,6 +619,8 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
                     }
                     if e.parts.summary {
                         removal.summary.insert(block.to_owned());
+                        // The summary of a change that a proposal was accepted as is the proposal's own, in the store (RM-R1).
+                        store_items.push(e);
                     }
                     if e.parts.author {
                         removal.author.insert(block.to_owned());
@@ -1028,7 +1030,15 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
     }
 
     // 7. The store's free text, measured the same way.
-    store_measure(&mut p, &cells, &store_items, &texts, &needles, &mut facts)?;
+    store_measure(
+        &mut p,
+        &cells,
+        &store_items,
+        &texts,
+        &needles,
+        &removal,
+        &mut facts,
+    )?;
 
     // 8. The rebuild's shape.
     let touches_history = !removal.content.is_empty()
@@ -1086,7 +1096,6 @@ pub fn plan_selection(inputs: &PlanInputs<'_>, selection: &Selection) -> Result<
                 Removed::File(_) => None,
             })
             .collect(),
-        needles: needles.iter().map(|(_, _, n)| n.clone()).collect(),
         cells,
     }));
     Ok(finish(inputs, act_plans, p, rebuild, facts, inner))
@@ -1158,6 +1167,22 @@ fn revision_lines(
         .collect())
 }
 
+/// The proposal a hide of a revision or of a change is about, when one is: the proposal of a revision's own hide, and the proposal whose
+/// acceptance sealed the change (RM-R1).
+fn proposal_of_hide(
+    p: &Planner<'_>,
+    item: &inklkunn_store::HiddenItem,
+) -> Result<Option<ProposalId>, PlanError> {
+    Ok(match item.kind {
+        HiddenItemKind::ProposalRevision => ProposalId::parse(&item.id),
+        HiddenItemKind::PageRevision => p
+            .inputs
+            .removals
+            .proposal_of_block(&p.inputs.wiki.id, &item.id)?,
+        _ => None,
+    })
+}
+
 /// The store's cells, measured against the removed texts and the strings.
 fn store_measure(
     p: &mut Planner<'_>,
@@ -1165,6 +1190,7 @@ fn store_measure(
     items: &[&TombstoneEvent],
     texts: &[RemovedText],
     needles: &[(&'static str, Place, String)],
+    removal: &Removal,
     facts: &mut Vec<String>,
 ) -> Result<(), PlanError> {
     // **The items' own cells are the removal, not what it measures** (RM-I2, RM-I3): exactly the cells a hide's parts cover, no
@@ -1215,17 +1241,41 @@ fn store_measure(
                 HiddenItemKind::PageRevision => {}
             }
         }
-        // The store keeps the summary of a proposal's latest revision only: it is the revision's own when this is the latest.
-        if e.parts.summary && e.item.kind == HiddenItemKind::ProposalRevision {
+        // **The summary of a proposal's latest revision, and its sources, go when a hide masks them** (RM-R1): the store keeps the summary
+        // of the latest revision only, and the reader masks it (and the sources with it) through the hide of the revision or of the change it
+        // was accepted as. Which hides those are is [`crate::tombstone::is_item_of_revision`]'s to say, the reader's own question.
+        if e.parts.summary
+            && matches!(
+                e.item.kind,
+                HiddenItemKind::ProposalRevision | HiddenItemKind::PageRevision
+            )
+            && let Some(proposal) = proposal_of_hide(p, &e.item)?
+        {
             let latest = cells
                 .iter()
                 .filter(|c| {
-                    c.table == "proposal_revisions" && c.proposal.as_deref() == Some(id.as_str())
+                    c.table == "proposal_revisions"
+                        && c.proposal.as_deref() == Some(proposal.as_str())
                 })
                 .filter_map(|c| c.key.get(1).and_then(|n| n.parse::<u32>().ok()))
                 .max();
-            if latest == seq.parse::<u32>().ok() {
-                wanted.push(("proposals", "summary", vec![id.clone()], true));
+            if let Some(latest) = latest {
+                let accepted = p
+                    .inputs
+                    .removals
+                    .blocks_of_proposal(&p.inputs.wiki.id, &proposal)?
+                    .into_iter()
+                    .find(|(n, _)| *n == latest)
+                    .map(|(_, block)| block);
+                if crate::tombstone::is_item_of_revision(
+                    &e.item,
+                    &proposal,
+                    latest,
+                    accepted.as_deref(),
+                ) {
+                    wanted.push(("proposals", "summary", vec![proposal.to_string()], true));
+                    wanted.push(("proposals", "sources", vec![proposal.to_string()], true));
+                }
             }
         }
         for (table, column, key, required) in wanted {
@@ -1242,7 +1292,10 @@ fn store_measure(
                 }
                 continue;
             };
-            own_cells.insert((cell.table, cell.column, cell.key.clone()));
+            // Two hides that reach one cell (the revision's and the change's) make one cell of the item.
+            if !own_cells.insert((cell.table, cell.column, cell.key.clone())) {
+                continue;
+            }
             // A revision an open proposal could still be accepted on cannot be taken out from under it.
             if e.item.kind == HiddenItemKind::ProposalRevision
                 && table == "proposal_revisions"
@@ -1321,6 +1374,11 @@ fn store_measure(
             }
             for (what, of, needle) in needles {
                 if has_folded(text, needle) {
+                    // A copy the rewrite replaces is the rebuilt message, and is measured there (RM-R2): what it holds after the rewrite is
+                    // what the rebuilt message holds, counted once, in the message.
+                    if cell.replaced {
+                        continue;
+                    }
                     p.strings.push(StringHit {
                         what,
                         of: of.clone(),
@@ -1331,14 +1389,40 @@ fn store_measure(
                         },
                     });
                     any = true;
-                    // **A removed summary or name is replaced only where it stands by structure** (a stored copy of a message);
-                    // in free text it is listed and nothing is changed (RM-H2).
-                    if !open_proposal
-                        && super::redact::MESSAGE_COPIES.contains(&(cell.table, cell.column))
-                    {
-                        holds = true;
-                    }
                 }
+            }
+        }
+        // **A removed summary or name is changed only where it stands by structure, and only for the change it is of** (RM-R2): a stored
+        // copy of a message is made again as the rebuild makes the message, for the change whose summary or author is removed, and for a
+        // deleted account or an imported name wherever the copy names it. In free text, and in another change's copy, it is listed and
+        // nothing is changed (RM-H2). A copy the rewrite replaces is the rebuilt message and is never counted here.
+        if !cell.replaced
+            && super::redact::MESSAGE_COPIES.contains(&(cell.table, cell.column))
+            && !open_proposal
+        {
+            let own = cell
+                .of_change
+                .as_deref()
+                .is_some_and(|b| removal.summary.contains(b) || removal.author.contains(b));
+            match super::redact::copy_after(cell, removal) {
+                super::redact::CopyAfter::Taken(_) => {
+                    holds = true;
+                    any = true;
+                }
+                super::redact::CopyAfter::Same => {}
+                // A copy that cannot be made again, of a change whose part is removed, or in a wiki a person is removed from, may hold what is
+                // removed: it is refused, never skipped (RM-Q1).
+                super::redact::CopyAfter::Unreadable
+                    if own || removal.deleted.is_some() || removal.imported_name.is_some() =>
+                {
+                    p.refusals.push(Refusal::UnreadableCopy(format!(
+                        "{} {} {}",
+                        cell.table,
+                        cell.column,
+                        cell.key.join("/")
+                    )));
+                }
+                super::redact::CopyAfter::Unreadable => {}
             }
         }
         for removed in refused {

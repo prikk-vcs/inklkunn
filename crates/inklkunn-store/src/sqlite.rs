@@ -1573,8 +1573,8 @@ CREATE TABLE rebuild_states (
     number    INTEGER NOT NULL CHECK (number >= 0),
     view      TEXT NOT NULL CHECK (length(view) BETWEEN 1 AND 255),
     old_state TEXT NOT NULL CHECK (length(old_state) = 64 AND old_state NOT GLOB '*[^0-9a-f]*'),
-    -- A view's log can stand at one block in more than one state (a branch made there and closed there): a state each, in the order the
-    -- log has them (the rehearsal of a removal found the one-state-per-view key refuse a closed view).
+    -- A view's log can stand at one block in more than one state (a branch made there and closed there): a state each (the rehearsal of a
+    -- removal found the one-state-per-view key refuse a closed view). The states of a block are read back ordered by view and state.
     PRIMARY KEY (act_id, number, view, old_state),
     UNIQUE (act_id, old_state)
 );

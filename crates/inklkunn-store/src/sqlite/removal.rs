@@ -1210,7 +1210,7 @@ impl SqliteStore {
                 .map_err(backend)?;
             let mut states = conn
                 .prepare(
-                    "SELECT view, old_state FROM rebuild_states WHERE act_id = ?1 AND number = ?2 ORDER BY view, rowid",
+                    "SELECT view, old_state FROM rebuild_states WHERE act_id = ?1 AND number = ?2 ORDER BY view, old_state",
                 )
                 .map_err(backend)?;
             for entry in &mut entries {
@@ -2189,6 +2189,42 @@ impl RemovalStore for SqliteStore {
                     sealed.insert((table, id.map_err(backend)?));
                 }
             }
+            // **The change a copy of a message is of** (RM-R2), by its id now: an earlier removal's rows through the moves that followed, and an
+            // intent through the acceptance of the same revision of the same proposal that sealed a block (a failed attempt is a copy of that
+            // change's message too; one of a proposal that sealed nothing is of no change).
+            let mut of_change: BTreeMap<(&str, String), String> = BTreeMap::new();
+            for (table, from) in [
+                (
+                    "rebuild_blocks",
+                    "SELECT b.act_id || '/' || b.number, COALESCE(m.new_block, b.old_block) \
+                     FROM rebuild_blocks b JOIN rebuild_acts a ON a.id = b.act_id \
+                     LEFT JOIN block_moves m ON m.wiki_id = a.wiki_id AND m.old_block = b.old_block \
+                     WHERE a.wiki_id = ?1",
+                ),
+                (
+                    "intents",
+                    "SELECT i.id, r2.block_id FROM intents i \
+                     JOIN acceptances a ON a.id = i.acceptance_id \
+                     JOIN acceptances a2 ON a2.wiki_id = a.wiki_id AND a2.proposal_id = a.proposal_id AND a2.revision = a.revision \
+                     JOIN acceptance_results r2 ON r2.acceptance_id = a2.id AND r2.outcome = 'sealed' \
+                     WHERE i.wiki_id = ?1 ORDER BY a2.seq DESC",
+                ),
+            ] {
+                if !has(conn, table)? || (table == "rebuild_blocks" && !has(conn, "block_moves")?) {
+                    continue;
+                }
+                let mut statement = conn.prepare(from).map_err(backend)?;
+                let rows = statement
+                    .query_map(params![wiki.as_str()], |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                    })
+                    .map_err(backend)?;
+                for row in rows {
+                    let (key, block) = row.map_err(backend)?;
+                    // The first acceptance that sealed: the later rows (ordered newest first) are overwritten by it.
+                    of_change.insert((table, key), block);
+                }
+            }
             for (table, column) in TEXT_COLUMNS.iter().chain(CONTENT_COLUMNS) {
                 if !has(conn, table)? {
                     continue;
@@ -2224,11 +2260,15 @@ impl RemovalStore for SqliteStore {
                         && key
                             .first()
                             .is_some_and(|id| sealed.contains(&(*table, id.clone())));
+                    let of = (*column == "message")
+                        .then(|| of_change.get(&(*table, key.join("/"))).cloned())
+                        .flatten();
                     cells.push(TextCell {
                         table,
                         column,
                         key,
                         replaced,
+                        of_change: of,
                         proposal,
                         texts: cell_texts(table, column, text.clone()),
                         raw: text,

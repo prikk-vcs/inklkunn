@@ -370,7 +370,7 @@ pub struct Plan {
     pub inner: Option<Box<Inner>>,
 }
 
-/// What a plan keeps for the run (never printed). **It holds the folded imported name** (`needles`) and the texts of cells, so its `Debug`
+/// What a plan keeps for the run (never printed). **It holds the imported name** (in `removal`) and the texts of cells, so its `Debug`
 /// says what it holds in counts and nothing else (RM-M16): a `{:?}` of a plan, in a log or a panic, prints no name.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Inner {
@@ -382,8 +382,6 @@ pub struct Inner {
     pub digests: super::rebuilt::Digests,
     /// The lines each removed text added (a page's, a comment's).
     pub removed: Vec<super::measure::RemovedLines>,
-    /// The removed summaries and names, folded.
-    pub needles: Vec<String>,
     /// The store's cells, as read.
     pub cells: Vec<inklkunn_store::TextCell>,
 }
@@ -392,7 +390,6 @@ impl std::fmt::Debug for Inner {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Inner")
             .field("removed", &self.removed.len())
-            .field("needles", &self.needles.len())
             .field("cells", &self.cells.len())
             .finish_non_exhaustive()
     }

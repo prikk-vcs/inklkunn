@@ -1090,6 +1090,17 @@ fn a_second_removal_moves_the_map_so_a_lookup_is_one_step() {
     );
     assert_eq!(world.store.moved_to(&world.wiki, &newer(4)).unwrap(), None);
     assert_eq!(world.store.moved_to(&world.other, &old(4)).unwrap(), None);
+    // The change a copy of a message is of is read by its id now, through every move (RM-R2): the first act's row for the fourth block
+    // and the second act's both say the block the second removal gave it.
+    let cells = world.store.text_cells(&world.wiki).unwrap();
+    let of = |act: &str, number: usize| {
+        cells
+            .iter()
+            .find(|c| c.table == "rebuild_blocks" && c.key == [act.to_owned(), number.to_string()])
+            .and_then(|c| c.of_change.clone())
+    };
+    assert_eq!(of("act-1", 3), Some(newer(4)));
+    assert_eq!(of("act-2", 3), Some(newer(4)));
     // A base a client sent before either removal: moved to the newest ids in one step, whichever removal it predates; a pair that
     // names one of the two and not the other is refused; one of no replaced history is kept (RM-H12).
     let base_of = |state: String, block: String| Base {
@@ -1658,6 +1669,103 @@ fn redactions_change_the_named_cells_and_are_listed_without_the_old_text() {
         );
     }
     assert!(!listed.iter().any(|(_, k)| k.contains("secret")));
+}
+
+/// **RM-R2: the digest of a message copy follows the copy** when a redaction changes it: a failed attempt's `intents.message_digest` commits
+/// to the text it holds, so a redacted message with the old digest would say a text was kept that no longer is. Both are written in the one
+/// transaction; a copy no sealed change was made of is read as of no change.
+#[test]
+fn a_failed_attempts_message_and_its_digest_are_redacted_together() {
+    const FAILED: &str = "a failed attempt that names Kim\n\nKind: system\n";
+    let world = World::new("rm-copy-digest");
+    let conn = world.raw();
+    let id = |name: &str| text(&format!("{name}-a"));
+    insert(
+        &conn,
+        "acceptances",
+        &[
+            ("id", text("acceptance-failed")),
+            ("seq", num(2)),
+            ("proposal_id", id("proposal")),
+            ("revision", num(1)),
+            ("wiki_id", text(world.wiki.as_str())),
+            ("view", text("heads/main")),
+            ("acceptor", text(world.reviewer.as_str())),
+            ("acceptor_role", text("maintainer")),
+            ("policy_version", text("1")),
+            ("proposer", text(world.author.as_str())),
+            ("digest", text(&old_change_digest(2))),
+            ("bytes", num(1)),
+            ("created_at", num(2)),
+            ("policy_block", text(&old(2))),
+        ],
+    );
+    insert(
+        &conn,
+        "intents",
+        &[
+            ("id", text("intent-failed")),
+            ("seq", num(2)),
+            ("acceptance_id", text("acceptance-failed")),
+            ("wiki_id", text(world.wiki.as_str())),
+            ("view", text("heads/main")),
+            ("base_block", text(&old(3))),
+            ("message_digest", text(&message_digest(FAILED))),
+            ("created_at", num(2)),
+            ("message", text(FAILED)),
+        ],
+    );
+    insert(
+        &conn,
+        "acceptance_results",
+        &[
+            ("acceptance_id", text("acceptance-failed")),
+            ("outcome", text("failed")),
+            ("word", text("wiki-busy")),
+            ("at", num(2)),
+        ],
+    );
+    drop(conn);
+    // Read as the plan reads it: the copy is of the change the same revision sealed (a failed attempt before it), and is not replaced.
+    let cells = world.store.text_cells(&world.wiki).unwrap();
+    let copy = cells
+        .iter()
+        .find(|c| c.table == "intents" && c.key == ["intent-failed".to_owned()])
+        .expect("the failed attempt's copy is a cell");
+    assert!(!copy.replaced);
+    assert_eq!(
+        copy.of_change,
+        Some(old(4)),
+        "of the change its revision sealed"
+    );
+    world.record("act-1");
+    let mut rewrite = world.rewrite_of("act-1");
+    let after = "a failed attempt that names Kim\n\nKind: system\nRemoved: name\n";
+    rewrite.redactions = vec![
+        Redaction {
+            table: "intents",
+            column: "message",
+            key: vec!["intent-failed".to_owned()],
+            value: after.to_owned(),
+        },
+        Redaction {
+            table: "intents",
+            column: "message_digest",
+            key: vec!["intent-failed".to_owned()],
+            value: message_digest(after),
+        },
+    ];
+    world.store.rewrite_for_removal(&rewrite).unwrap();
+    let conn = world.raw();
+    let (message, digest): (String, String) = conn
+        .query_row(
+            "SELECT message, message_digest FROM intents WHERE id = 'intent-failed'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(message, after);
+    assert_eq!(digest, message_digest(after));
 }
 
 fn read_base(conn: &Connection, table: &str) -> String {
@@ -4011,10 +4119,10 @@ fn a_second_removal_of_the_same_hide_after_the_proposal_closed_clears_the_link_t
 }
 
 /// **A view's log can stand at one block in two states** (a branch made at a block and closed there: found by the rehearsal of a removal,
-/// RM-T8): the act records both, in the order the log has them, and reads them back so; a state is still recorded once, and a record is
-/// never written over.
+/// RM-T8): the act records both and reads both back; a state is still recorded once, and a record is never written over. No reader depends on
+/// the order of a block's states, so none is claimed.
 #[test]
-fn a_view_whose_log_stands_at_one_block_in_two_states_is_recorded_and_read_back_in_order() {
+fn a_view_whose_log_stands_at_one_block_in_two_states_is_recorded_and_both_are_read_back() {
     let world = World::new("rm-two-states");
     let mut act = world.act_of("act-1", (1..=3).map(old).collect(), &[]);
     let closed = format!("7{}", &old(2)[1..]);
@@ -4026,7 +4134,7 @@ fn a_view_whose_log_stands_at_one_block_in_two_states_is_recorded_and_read_back_
     });
     world.store.record_rebuild(&act).unwrap();
     let read = world.store.rebuild_acts(&world.wiki).unwrap();
-    let states: Vec<(String, String)> = read
+    let states: std::collections::BTreeSet<(String, String)> = read
         .first()
         .and_then(|e| e.act.blocks.get(1))
         .map(|b| {
@@ -4038,11 +4146,13 @@ fn a_view_whose_log_stands_at_one_block_in_two_states_is_recorded_and_read_back_
         .unwrap();
     assert_eq!(
         states,
-        vec![
+        [
             ("heads/main".to_owned(), state_of(&old(2))),
             ("heads/side".to_owned(), side_state_of(&old(2))),
             ("heads/side".to_owned(), closed),
         ]
+        .into_iter()
+        .collect()
     );
     // Written once: the same act again is refused, and nothing is written over.
     assert!(world.store.record_rebuild(&act).is_err());

@@ -158,6 +158,10 @@ pub struct TextCell {
     /// a removed line that this copy holds is the rebuilt message's to hold or not, and the plan lists it and does not count it as
     /// redacted. `false` for every other cell.
     pub replaced: bool,
+    /// **The change a copy of a message is of**, by its id now (RM-R2): the block an earlier removal's `rebuild_blocks` row copies (through
+    /// the moves that followed), and the block that an acceptance of the same proposal's revision sealed, for an intent. `None` for every other
+    /// cell, and for a copy of a message that no sealed change has (a failed attempt of another proposal): the copy of no change.
+    pub of_change: Option<String>,
 }
 
 /// A rebuild act as the store has it: the record, the furthest phase it reached and how it ended.
