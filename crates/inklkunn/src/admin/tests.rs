@@ -208,6 +208,8 @@ fn the_binary_never_enables_the_bootstrap_signer_or_a_test_knob() {
         "[dependencies]\ninklkunn-signer = { path = \"../inklkunn-signer\", features = [\"bootstrap\"] }\n",
         "[dependencies]\ninklkunn-prikk = { path = \"x\", features = [\"test-knobs\"] }\n",
         "[dependencies.inklkunn-core]\npath = \"x\"\nfeatures = [\"test-authority\"]\n",
+        // Core's own test feature, which opens the signer's knob without naming the signer crate (RM-R9).
+        "[dependencies]\ninklkunn-core = { path = \"x\", features = [\"test-knobs\"] }\n",
     ] {
         assert_eq!(
             product_features_that_are_test_only(plant).len(),

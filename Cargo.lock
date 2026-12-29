@@ -782,7 +782,6 @@ dependencies = [
  "inklkunn-fetch",
  "inklkunn-markup",
  "inklkunn-prikk",
- "inklkunn-signer",
  "inklkunn-store",
  "inklkunn-web",
  "rusqlite",

@@ -39,16 +39,14 @@ rusqlite = { workspace = true }
 # Test-only: the end-to-end proof of the knowledge layer checks the exported bundle's manifest against wiki-commons' schema with
 # the core's own checker, which reads the manifest as the wiki reads YAML (`inklkunn-markup`) and speaks `serde_json::Value`.
 inklkunn-markup = { path = "../inklkunn-markup", version = "0.6.0" }
-# The tests that prepare a server more than once in a process need an authority each (`claim` answers once);
-# the product build never enables it.
-inklkunn-core = { path = "../inklkunn-core", version = "0.6.0", features = ["test-authority"] }
+# The tests that prepare a server more than once in a process need an authority each (`claim` answers once); the removal's rehearsal
+# closes a view outside the rebuild, as an operator does (RFC 013 acceptance criterion 1), through core's `test-knobs`, so that this
+# manifest never names the signer crate (RM-R9). The product build never enables either.
+inklkunn-core = { path = "../inklkunn-core", version = "0.6.0", features = ["test-authority", "test-knobs"] }
 # The outbound wiring's tests run the fetcher unconfined with a stand-in curl; the product build never enables it.
 inklkunn-fetch = { path = "../inklkunn-fetch", version = "0.6.0", features = ["test-knobs"] }
 # The one settled writer of a stand-in prikk (M0-23).
 inklkunn-prikk = { path = "../inklkunn-prikk", version = "0.6.0", features = ["test-knobs"] }
-# The removal's rehearsal closes a view outside the rebuild, as an operator does (RFC 013 acceptance criterion 1); the product build
-# never enables it.
-inklkunn-signer = { path = "../inklkunn-signer", version = "0.6.0", features = ["test-knobs"] }
 
 [lints]
 workspace = true

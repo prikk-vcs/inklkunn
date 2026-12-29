@@ -18,6 +18,11 @@ test-authority = []
 # Exposes `align_blocks`, the merge's own block alignment, to the measurement tool (spike follow-up K1). Tool-only:
 # `tools/corpus` alone enables it; the boundary gate fails if a product crate does.
 measurement-alignment = []
+# What a test does to a wiki that the product never does, through the signer's own `test-knobs` (RFC 013 acceptance criterion 1: the removal's
+# rehearsal closes a view outside the rebuild, as an operator does). The binary reaches it through this crate and never names the signer
+# crate, which only this one may; its dev-dependency enables it, and the boundary gate and the binary's manifest test fail if a product
+# dependency does.
+test-knobs = ["inklkunn-signer/test-knobs"]
 
 [dependencies]
 inklkunn-markup = { path = "../inklkunn-markup", version = "0.6.0" }
