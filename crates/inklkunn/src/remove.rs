@@ -260,8 +260,9 @@ fn views_of(
     Some(found)
 }
 
-/// One line of the list. **A hide whose content a removal removed says so** (RM-R, ruling 5), as the tombstone does: the act stays in force,
-/// and a plan that names it says nothing is left of it.
+/// One line of the list. **A hide that a removal removed says so** (RM-R, ruling 5), as the tombstone does, whichever of its parts it hid
+/// (the content, the summary, the author, or any of them together: RM-S5): the act stays in force, and a plan that names it says nothing is
+/// left of it.
 fn row_line(row: &ActRow, views: Option<&Vec<String>>, removed: Option<i64>) -> String {
     let views = match (row.kind, views) {
         (HiddenItemKind::PageRevision, Some(v)) if !v.is_empty() => v.join(", "),

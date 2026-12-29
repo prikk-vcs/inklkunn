@@ -333,6 +333,7 @@ The plan, the outcome of a run and the operator's guide say this first, in these
 - The moderation record keeps the account id of the person a hiding was about (`tombstones.affected`) and of the person who appealed (`appeals.appellant`). They are the record of a decision about that person, and how they see, on their own page, what was done to their writing: a hiding whose content was removed is shown there as removed, and nothing in them is a name.
 - An imported change's source: `Imported-From`, `Imported-Rev` and `Imported-At` stay, and the source names its author.
 - A name written in free text by someone else, and the same person under an imported history: inklkunn cannot tell them apart.
+- The name of a hidden author in the person's other changes: one hide takes it out of one change; delete the account to take it out of all.
 - Old block ids stay in `Rebuilt-From:` and the id map. They commit to the old history but say nothing without it.
 
 **The claim is this and no more:** *no line of it survives whole anywhere inklkunn reads or writes, except where the plan lists it.* The run takes no backup of its own: the old repository is kept until the swap, and covers a kill. A restore of a backup made before a removal undoes it (the summary of `inklkunn restore` says so).
