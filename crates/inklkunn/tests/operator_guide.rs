@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 /// D-9's first lines, word for word.
-const FIRST_LINES: &str = "This guide is for evaluation and private deployments; a public deployment waits for 0.7.0's removal procedure, the assistive-technology test and an external security review.";
+const FIRST_LINES: &str = "This guide is for evaluation and private deployments; a public deployment waits for the assistive-technology test and an external security review.";
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

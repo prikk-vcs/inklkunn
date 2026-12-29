@@ -1,20 +1,18 @@
 # The operator's guide
 
-This guide is for evaluation and private deployments; a public deployment waits for 0.7.0's removal procedure, the assistive-technology test and an external security review.
+This guide is for evaluation and private deployments; a public deployment waits for the assistive-technology test and an external security review.
 
 This guide is in English only. The application's own pages are in English and Japanese; the guide for the person who runs the server is not translated.
 
 ## What a public deployment waits for
 
-- **A removal procedure (0.7.0).** Hiding something in a wiki is not removing it: the repository, its exports and its
-  backups still hold what moderation hid. What holds hidden content, and why the moderation form cannot remove it, is
-  in [SECURITY.md](https://github.com/prikk-vcs/inklkunn/blob/main/SECURITY.md) (*What still holds hidden content*).
-  Until a procedure removes content for good, a deployment that takes in strangers' text has no answer to a legal order
-  to erase it.
 - **The assistive-technology test.** A test of the pages with the assistive technology itself, by people who use it,
   has not been done.
 - **An external security review.** The design, its threat model and its gates are the project's own work, read by
   reviewers the project chose; a review by someone outside it has not been done.
+
+Content can be removed for good: see [Removing content for good, and deleting an account](operator-removal.md),
+which says first what a removal cannot reach.
 
 If you run inklkunn for yourself, your team or an organisation whose members you know, none of this stops you. Read
 [SECURITY.md](https://github.com/prikk-vcs/inklkunn/blob/main/SECURITY.md) first, in particular what the service holds
