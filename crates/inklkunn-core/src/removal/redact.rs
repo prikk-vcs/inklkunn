@@ -104,14 +104,26 @@ pub fn copy_after(
     }
 }
 
-/// A message's text without the two ids a rebuild writes whatever it takes out (`Base:`, `Rebuilt-From:`): what a removal changes of a
-/// message is the rest.
+/// A message's text without the two trailer lines a rebuild writes whatever it takes out (`Base:`, `Rebuilt-From:`): what a removal
+/// changes of a message is the rest.
+///
+/// Only the **trailer block** is filtered (RM-U1): the summary is the first line and is kept as it is, so a person's summary that reads
+/// `Base: fix` (which `Summary::new` accepts) is compared like any other, not dropped from both sides.
 fn rebuilt_content(message: &crate::message::Message) -> String {
-    message
-        .to_text()
-        .split_inclusive('\n')
-        .filter(|line| !line.starts_with("Base: ") && !line.starts_with("Rebuilt-From: "))
-        .collect()
+    let text = message.to_text();
+    // The text is `summary`, an empty line, then the trailers (`Message::to_text`); the summary has no line break.
+    let Some((summary, trailers)) = text.split_once("\n\n") else {
+        return text;
+    };
+    let mut out = String::with_capacity(text.len());
+    out.push_str(summary);
+    out.push_str("\n\n");
+    out.extend(
+        trailers
+            .split_inclusive('\n')
+            .filter(|line| !line.starts_with("Base: ") && !line.starts_with("Rebuilt-From: ")),
+    );
+    out
 }
 
 /// Does the message name the deleted account by id, or carry the imported name?

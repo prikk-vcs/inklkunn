@@ -175,3 +175,45 @@ fn a_name_is_replaced_in_compatibility_form_and_a_hangul_syllable_written_in_jam
     );
     assert!(said.contains(REMOVED_TEXT), "{said}");
 }
+
+/// **RM-U1: only the trailer lines are left out of what a copy is compared by, never the summary.** A summary that reads `Base: fix`
+/// (`Summary::new` accepts it) is compared like any other; the `Base:` trailer of a proposal is not.
+#[test]
+fn what_a_copy_is_compared_by_leaves_out_the_trailer_lines_and_never_the_summary() {
+    use crate::message::{Actor, BlockId, Message, Summary, SystemLabel};
+    use inklkunn_store::{AccountId, DisplayName, ProposalId};
+    let label = SystemLabel::new("test").unwrap();
+    let said = |summary: &str| {
+        rebuilt_content(&Message::system(
+            Summary::from_text(summary).unwrap(),
+            label.clone(),
+        ))
+    };
+    assert_ne!(said("Base: fix"), said("Base: another"));
+    assert_ne!(said("Rebuilt-From: x"), said("Rebuilt-From: y"));
+    assert!(
+        said("Base: fix").starts_with("Base: fix\n\n"),
+        "{}",
+        said("Base: fix")
+    );
+    // The `Base:` trailer is left out: two proposals that differ only by their base are the same content.
+    let by = |base: &str| {
+        let who = |id: &str, name: &str| Actor::Account {
+            id: AccountId::parse(id).unwrap(),
+            name: DisplayName::new(name).unwrap(),
+        };
+        rebuilt_content(
+            &Message::proposal(
+                Summary::from_text("Fix").unwrap(),
+                ProposalId::parse("019a0000-0000-7000-8000-0000000000b1").unwrap(),
+                who("019a0000-0000-7000-8000-0000000000a3", "Kim"),
+                who("019a0000-0000-7000-8000-0000000000a4", "Ben"),
+                BlockId::new(base).unwrap(),
+            )
+            .unwrap(),
+        )
+    };
+    let b = |c: char| c.to_string().repeat(64);
+    assert_eq!(by(&b('a')), by(&b('b')));
+    assert!(!by(&b('a')).contains("Base: "), "{}", by(&b('a')));
+}
