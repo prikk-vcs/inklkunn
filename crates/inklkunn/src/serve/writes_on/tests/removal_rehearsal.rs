@@ -21,7 +21,7 @@ use inklkunn_store::{
     RemovalStore, TombstoneAct, TombstoneActId, TombstoneEvent, TombstoneEventId,
 };
 
-use super::knowledge::{approve_and_accept, signed_into_history};
+use super::knowledge::{SURVEY, approve_and_accept, attach, ids_after, signed_into_history};
 use super::*;
 
 /// The removed line: its first word is the marker, the rest is eleven ordinary words.
@@ -38,6 +38,8 @@ const M_COMMENT: &str = "qzmarkcommentone";
 const M_KEPT: &str = "qzmarkunnamedone";
 const M_NAME: &str = "Qzmarknameone";
 const M_IMPORTED: &str = "Qzmarkimportedone";
+/// The text of a file kept in the imported wiki, whose revision is hidden and removed.
+const M_FILE: &str = "qzmarkfileone";
 
 /// The digest a `wiki remove` plan ends with.
 pub(super) fn token_of(out: &str) -> String {
@@ -61,8 +63,60 @@ fn files(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     crate::admin::tests::world::all_files(root)
 }
 
+/// Does `bytes` hold `needle`, **or its lower-case form** (RM-R6)? The search index keeps folded text, so a name planted with a capital is
+/// searched as the index holds it too.
 fn holds(bytes: &[u8], needle: &str) -> bool {
-    !needle.is_empty() && bytes.windows(needle.len()).any(|w| w == needle.as_bytes())
+    let has = |n: &str| !n.is_empty() && bytes.windows(n.len()).any(|w| w == n.as_bytes());
+    has(needle) || has(&needle.to_lowercase())
+}
+
+/// The message of the change `block` of the default view of `wiki` (every patch's, one after the other).
+fn message_of(world: &World, wiki: &inklkunn_store::WikiRecord, block: &str) -> String {
+    use inklkunn_prikk::{Point, Storage};
+    let layout = RootLayout::new(world.settings.wikis_root());
+    let history = world
+        .storage()
+        .history(
+            &layout.repo_dir(&wiki.id),
+            &Point::View(wiki.default_view.clone()),
+            None,
+        )
+        .unwrap();
+    history
+        .blocks
+        .iter()
+        .find(|b| b.block_id == block)
+        .map(|b| {
+            b.patch_messages
+                .iter()
+                .map(|m| m.message.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_else(|| panic!("no change {block}"))
+}
+
+/// The change of `wiki`'s default view that wrote the file at `path`.
+fn block_writing(world: &World, wiki: &inklkunn_store::WikiRecord, path: &str) -> String {
+    use inklkunn_prikk::{Point, Storage};
+    let layout = RootLayout::new(world.settings.wikis_root());
+    let repo = layout.repo_dir(&wiki.id);
+    let history = world
+        .storage()
+        .history(&repo, &Point::View(wiki.default_view.clone()), None)
+        .unwrap();
+    for block in history.blocks {
+        let change = world.storage().change(&repo, &block.block_id).unwrap();
+        let writes = change
+            .patches
+            .iter()
+            .flat_map(|p| &p.operations)
+            .any(|o| o.paths.iter().any(|r| r.path.as_deref() == Some(path)));
+        if writes {
+            return block.block_id;
+        }
+    }
+    panic!("no change wrote {path}");
 }
 
 /// The files (by path) of `all` that hold `needle`.
@@ -95,12 +149,23 @@ pub(super) fn hide(
     item: HiddenItem,
     parts: HiddenParts,
 ) -> String {
+    hide_in(world, &world.wiki.id, by, item, parts)
+}
+
+/// The same, in the wiki `wiki`.
+fn hide_in(
+    world: &World,
+    wiki: &inklkunn_store::WikiId,
+    by: &inklkunn_store::AccountId,
+    item: HiddenItem,
+    parts: HiddenParts,
+) -> String {
     let act = TombstoneActId::new();
     world
         .store
         .record_tombstone_event(&TombstoneEvent {
             id: TombstoneEventId::new(),
-            wiki: world.wiki.id.clone(),
+            wiki: wiki.clone(),
             at: 1_700_000_100,
             act: TombstoneAct::Hide,
             act_id: act.clone(),
@@ -212,9 +277,19 @@ fn rehearse(mut world: World, retire_key: bool) {
         "Take the line and the note out",
         |t| t.replace(LINE, "").replace(NOTE, ""),
     );
-    let (_, _bc) = change(&world, &mut noor, &mut maya, "Add a near copy", |t| {
+    let (_, bc) = change(&world, &mut noor, &mut maya, "Add a near copy", |t| {
         format!("{t}\n{COPY}\n")
     });
+    // A claim with a source, made through the forms (the claim's own page answers before and after).
+    let claim_proposal = attach(&mut noor, None, "supports", &SURVEY, "Cite the link syntax");
+    signed_into_history(&approve_and_accept(&mut maya, &claim_proposal));
+    let claim = ids_after(
+        &maya.browser.get("/handbook/Help").body,
+        "/handbook/-/claim/",
+    )
+    .into_iter()
+    .next()
+    .expect("the claim is on the page");
     // Two comments on a proposal that stays open (its base holds none of the line): one is removed, one is hidden and stays.
     let p_open = propose_edit(&mut noor, "Help", "Say that it says so", say_so);
     for text in [
@@ -345,6 +420,18 @@ fn rehearse(mut world: World, retire_key: bool) {
         comment_item(comment_of(M_KEPT)),
         body_only,
     );
+    // **A hide of a page revision that is not named** (RM-R3): the author of the near copy's change. Its record is on the change's id, which
+    // the run moves; the change's page must hide it afterwards.
+    let act_unnamed = hide(
+        &world,
+        &maya_id,
+        revision(&bc),
+        HiddenParts {
+            content: false,
+            summary: false,
+            author: true,
+        },
+    );
 
     // ---- the plan, read; the run, killed after the store was rewritten and again while the key record was swapped, and resumed
     let acts = [&act_b0, &act_b1, &act_b2, &act_comment];
@@ -365,7 +452,6 @@ fn rehearse(mut world: World, retire_key: bool) {
     for never in [M_TEXT, M_SUMMARY, M_COMMENT, M_NAME, "Noor"] {
         assert!(!plan.contains(never), "the plan says {never}: {plan}");
     }
-    let handbook_plan = plan.clone();
     let token = token_of(&plan);
     let mut run_args = vec!["wiki", "remove", "handbook"];
     for a in acts {
@@ -396,6 +482,36 @@ fn rehearse(mut world: World, retire_key: bool) {
     assert!(out.contains("inklkunn compact"), "{out}");
     assert!(out.contains("What this removal does not reach:"), "{out}");
 
+    // ---- **the author part of the removal, on its own** (RM-R4), before the account is deleted: the change whose author the act hid has no
+    // name in its message, and the changes of the same person that the act did not hide keep it, as the repository's messages do
+    let moved_to = |old: &str| -> String {
+        let at = blocks_before
+            .iter()
+            .position(|b| b == old)
+            .unwrap_or_else(|| panic!("no change {old}"));
+        world.blocks().get(at).cloned().unwrap()
+    };
+    let (hidden_author, kept_author) = (
+        message_of(&world, &world.wiki, &moved_to(&b1)),
+        message_of(&world, &world.wiki, &moved_to(&b2)),
+    );
+    assert!(
+        !hidden_author.contains(M_NAME) && !hidden_author.contains("Noor"),
+        "the change whose author was hidden still has the name: {hidden_author}"
+    );
+    assert!(
+        hidden_author.contains("Removed:") && !hidden_author.contains(M_SUMMARY),
+        "its message says what was taken out and holds no summary: {hidden_author}"
+    );
+    assert!(
+        kept_author.contains(M_NAME),
+        "the person's change that was not hidden for its author keeps the name until the account is deleted: {kept_author}"
+    );
+    assert!(
+        message_of(&world, &world.wiki, &moved_to(&bc)).contains(M_NAME),
+        "so does the change whose author an act hid that the run did not name"
+    );
+
     // ---- the account to delete
     let (code, _, err) = world.cli(&["account", "grant", "maya", "admin", "handbook"]);
     assert_eq!(code, 0, "{err}");
@@ -418,6 +534,17 @@ fn rehearse(mut world: World, retire_key: bool) {
     let bundle = world.tmp.0.join("bundle");
     std::fs::create_dir_all(bundle.join("pages")).unwrap();
     std::fs::create_dir_all(bundle.join("history")).unwrap();
+    std::fs::create_dir_all(bundle.join("attachments")).unwrap();
+    std::fs::write(
+        bundle.join("attachments/note.txt"),
+        format!("{M_FILE} a note the importer kept as a file\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        bundle.join("attachments/note.txt.meta.yaml"),
+        "filename: note.txt\nlicense: CC0-1.0\n",
+    )
+    .unwrap();
     std::fs::write(
         bundle.join("wiki-bundle.yaml"),
         "format: portable-wiki-bundle\nversion: '0.4'\nlicense: CC-BY-SA-4.0\n",
@@ -447,11 +574,38 @@ fn rehearse(mut world: World, retire_key: bool) {
         "Orchard",
     ]);
     assert_eq!(code, 0, "{out}\n{err}");
-    assert!(
-        !found_in(&files(&data), M_IMPORTED).is_empty(),
-        "the imported name is in the repository"
+    for marker in [M_IMPORTED, M_FILE] {
+        assert!(
+            !found_in(&files(&data), marker).is_empty(),
+            "{marker} is in the repository"
+        );
+    }
+    // **A hidden file** (RM-R8): the revision that added the file is hidden, for the file, and removed with the imported name.
+    let orchard = world
+        .store
+        .by_slug(&inklkunn_store::Slug::new("orchard").unwrap())
+        .unwrap();
+    let file_block = block_writing(&world, &orchard, "attachments/note.txt");
+    let act_file = hide_in(
+        &world,
+        &orchard.id,
+        &maya_id,
+        HiddenItem {
+            kind: HiddenItemKind::PageRevision,
+            id: file_block,
+            reference: Some("attachments/note.txt".to_owned()),
+        },
+        content,
     );
-    let imported = ["wiki", "remove", "orchard", "--imported-name", "-"];
+    let imported = [
+        "wiki",
+        "remove",
+        "orchard",
+        "--act",
+        act_file.as_str(),
+        "--imported-name",
+        "-",
+    ];
     let mut plan_imported = imported.to_vec();
     plan_imported.insert(3, "--plan");
     let (code, plan, err) = world.cli_stdin(&format!("{M_IMPORTED}\n"), &plan_imported);
@@ -476,26 +630,14 @@ fn rehearse(mut world: World, retire_key: bool) {
     assert!(!status.contains("compaction due since"), "{status}");
 
     let after = files(&data);
-    for marker in [M_TEXT, M_COMMENT, M_NAME, M_IMPORTED] {
+    // **Every marker of what was removed is nowhere** (RM-R1): the hidden summary of the accepted proposal with the rest, in the store file too.
+    for marker in [M_TEXT, M_SUMMARY, M_COMMENT, M_NAME, M_IMPORTED, M_FILE] {
         assert_eq!(
             found_in(&after, marker),
             Vec::<PathBuf>::new(),
             "{marker} is still in a file inklkunn writes"
         );
     }
-    // **A removed summary stands where the plan listed it and nowhere else**: the proposal's own summary is free text of the store, which
-    // the plan lists and a run never splices (RFC 013 D-6). It is in the store file alone, and the plan said where.
-    assert!(
-        handbook_plan.contains("the removed summary of")
-            && handbook_plan.contains("proposals.summary row"),
-        "the plan lists the proposal's summary: {handbook_plan}"
-    );
-    let store_file = data.join("store.sqlite");
-    assert_eq!(
-        found_in(&after, M_SUMMARY),
-        vec![store_file],
-        "the removed summary is in the store's listed cell and nowhere else"
-    );
     // What the plan listed stays, and so does the hide that was not named: its text is where it was, and a reader does not see it.
     assert!(
         !found_in(&after, "qzmarkcopyone").is_empty(),
@@ -508,8 +650,18 @@ fn rehearse(mut world: World, retire_key: bool) {
     let (code, list, err) = world.cli(&["wiki", "remove", "handbook", "--list"]);
     assert_eq!(code, 0, "{err}");
     assert!(list.contains(&act_kept), "{list}");
+    assert!(list.contains(&act_unnamed), "{list}");
     // A removed hide stays an act in force (the tombstone reads *removed*): the list still has it, and a plan naming it says there is nothing left.
-    assert!(list.contains(&act_comment), "{list}");
+    assert!(
+        list.lines()
+            .any(|l| l.contains(&act_comment) && l.contains("  removed ")),
+        "the list says the removed hide was removed: {list}"
+    );
+    assert!(
+        list.lines()
+            .any(|l| l.contains(&act_kept) && !l.contains("  removed ")),
+        "and says nothing of the hide that stays: {list}"
+    );
 
     // ---- a new export and a new backup hold none of it
     let export = world.tmp.0.join("export");
@@ -523,22 +675,46 @@ fn rehearse(mut world: World, retire_key: bool) {
     assert_eq!(code, 0, "{out}\n{err}");
     let exported = files(&export);
     assert!(!exported.is_empty());
+    let orchard_export = world.tmp.0.join("orchard-export");
+    let (code, out, err) = world.cli(&[
+        "wiki",
+        "export",
+        "orchard",
+        "--bundle",
+        orchard_export.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    let orchard_exported = files(&orchard_export);
     let archive = world.tmp.0.join("backup.tar");
     let (code, out, err) = world.cli(&["backup", "--to", archive.to_str().unwrap()]);
     assert_eq!(code, 0, "{out}\n{err}");
     let backed_up = vec![(archive.clone(), std::fs::read(&archive).unwrap())];
-    for marker in [M_TEXT, M_SUMMARY, M_COMMENT, M_NAME, M_IMPORTED] {
+    // **A search that finds nothing is not empty by accident** (RM-R6): what the removal keeps is found in the export and in the backup.
+    assert!(
+        !found_in(&exported, "qzmarkcopyone").is_empty(),
+        "the export holds the near copy, which stays"
+    );
+    assert!(
+        !found_in(&orchard_exported, "Revision 3 of the page").is_empty(),
+        "the imported wiki's export holds its page"
+    );
+    for kept in ["qzmarkcopyone", M_KEPT] {
         assert!(
-            found_in(&exported, marker).is_empty(),
-            "{marker} in the export"
+            !found_in(&backed_up, kept).is_empty(),
+            "the backup holds {kept}, which stays: the search reads it"
         );
     }
-    // The backup holds the store, so it holds what the plan listed there, and nothing else.
-    for marker in [M_TEXT, M_COMMENT, M_NAME, M_IMPORTED] {
-        assert!(
-            found_in(&backed_up, marker).is_empty(),
-            "{marker} in the backup"
-        );
+    for marker in [M_TEXT, M_SUMMARY, M_COMMENT, M_NAME, M_IMPORTED, M_FILE] {
+        for (what, searched) in [
+            ("the export", &exported),
+            ("the imported wiki's export", &orchard_exported),
+            ("the backup", &backed_up),
+        ] {
+            assert!(
+                found_in(searched, marker).is_empty(),
+                "{marker} is in {what}"
+            );
+        }
     }
 
     // ---- the wiki is whole: the history keeps its numbers and dates, verifies, and every old id answers 308 to the new one
@@ -586,6 +762,53 @@ fn rehearse(mut world: World, retire_key: bool) {
             assert!(!page.body.contains(marker), "{path} shows {marker}");
         }
     }
+    // **Every other claim and its permalink work** (criterion 1): the claim's page answers, with its source, and the page still links it.
+    let claim_page = reader.get(&format!("/handbook/-/claim/{claim}"));
+    assert_eq!(
+        claim_page.status, 200,
+        "the claim's permalink: {}\n{}",
+        claim_page.head, claim_page.body
+    );
+    assert!(
+        claim_page.body.contains("A survey of wiki link syntax"),
+        "the claim keeps its source: {}",
+        claim_page.body
+    );
+    assert!(
+        reader
+            .get("/handbook/Help")
+            .body
+            .contains(&format!("/handbook/-/claim/{claim}")),
+        "the page links the claim"
+    );
+    // **The hide of a page revision that was not named moved with its change** (RM-R3): its record is on the change's new id, none is left on
+    // the old one, and the change's page still hides the author.
+    let at = blocks_before.iter().position(|b| b == &bc).unwrap();
+    let (old_bc, new_bc) = (bc.clone(), blocks_after.get(at).cloned().unwrap());
+    assert_ne!(old_bc, new_bc, "the near copy's change was given a new id");
+    let events_of = |block: &str| {
+        world
+            .store
+            .tombstone_events_of_id(&world.wiki.id, HiddenItemKind::PageRevision, block)
+            .unwrap()
+    };
+    assert!(
+        events_of(&old_bc).is_empty(),
+        "no record is left on the old id"
+    );
+    assert!(
+        events_of(&new_bc)
+            .iter()
+            .any(|e| e.act_id.to_string() == act_unnamed),
+        "the hide is on the change's new id"
+    );
+    let change_page = reader.get(&format!("/handbook/-/change/{new_bc}"));
+    assert_eq!(change_page.status, 200, "{}", change_page.body);
+    assert!(
+        change_page.body.contains("(hidden)"),
+        "the change's page still hides its author: {}",
+        change_page.body
+    );
     // The hide that was not named still hides, on the proposal's page.
     let page = reader.get(&proposal_page(&p_open));
     assert_eq!(page.status, 200, "{}", page.body);

@@ -110,6 +110,23 @@ fn a_store_the_0_6_0_binary_made_opens_here_at_schema_19_and_after_a_removal_it_
     let here_log = running.stop();
     say("this tree opened the directory: schema 19, the same list");
 
+    // ---- **a store with no removal opens in 0.6.0 still** (criterion 3; RM-R5): after this tree has opened it, and before any removal, the
+    // released binary reads it
+    let (status, out, err) = old_cli(&old, &world, &["status"]);
+    assert_eq!(
+        status, 0,
+        "0.6.0 refused a store with no removal: {out}{err}"
+    );
+    // 0.6.0 has no `wiki list` (it is this tree's): the command that finds a wiki in the store is `wiki keys status`.
+    let (status, out, err) = old_cli(&old, &world, &["wiki", "keys", "status", "handbook"]);
+    assert_eq!(status, 0, "0.6.0 could not read the wiki: {out}{err}");
+    assert_eq!(
+        schema_of(&store_file),
+        19,
+        "0.6.0's reading left the version"
+    );
+    say("0.6.0 reads the store this tree opened, before any removal");
+
     // ---- a removal here: the moderator's hide, the plan, the run
     world.store = Arc::new(SqliteStore::open(&store_file).unwrap());
     world.wiki = world
@@ -150,16 +167,20 @@ fn a_store_the_0_6_0_binary_made_opens_here_at_schema_19_and_after_a_removal_it_
     // ---- the released 0.6.0 binary refuses it, names the version, and leaves the store as it found it
     world.store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let before = logical(&store_file);
+    // **The sentence, exactly** (RM-R5): the version and what this build knows, for each command that opens the store.
+    const REFUSAL: &str = "schema version `20`; this build knows 19";
     let (status, out, err) = old_cli(&old, &world, &["status"]);
     assert_ne!(status, 0, "0.6.0 opened a store at schema 20: {out}{err}");
     let said = format!("{out}{err}");
-    assert!(said.contains("20"), "the refusal names version 20: {said}");
+    assert!(said.contains(REFUSAL), "the refusal's sentence: {said}");
     say(&format!("0.6.0 refused it: {}", said.trim()));
-    let (status, out, err) = old_cli(&old, &world, &["wiki", "list"]);
+    let (status, out, err) = old_cli(&old, &world, &["wiki", "keys", "status", "handbook"]);
     assert_ne!(
         status, 0,
-        "0.6.0 listed wikis from a store at schema 20: {out}{err}"
+        "0.6.0 read a wiki from a store at schema 20: {out}{err}"
     );
+    let said = format!("{out}{err}");
+    assert!(said.contains(REFUSAL), "the refusal's sentence: {said}");
     assert_eq!(schema_of(&store_file), 20, "the refusal left the version");
     assert_eq!(
         logical(&store_file),
