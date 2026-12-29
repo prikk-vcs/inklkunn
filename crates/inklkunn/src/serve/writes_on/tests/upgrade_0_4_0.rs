@@ -30,9 +30,9 @@
 //! **The pages are compared with 0.4.0's own output**, after what differs on every page for no reason of the page's is masked
 //! (`upgrade.rs`'s `masked`: the ports of the two servers, the stylesheet's content-addressed name, a form's per-request token,
 //! the footer's version, and 0.5.0's `service-desc` head line, I-T5, taken out exactly; and 0.4.0's own footer version, which
-//! this tree shares until its version moves). **Five places differ, each a change `CHANGELOG.md`'s `[Unreleased]` declares, each
-//! taken out exactly and on that page only (`undo_what_0_5_0_adds`); 0.7.0's is the act id the moderation log gives to those who moderate
-//! (two readers), the first three are 0.5.0's:** the policy page's section for the interwiki map
+//! this tree shares until its version moves). **Six places differ, each a change `CHANGELOG.md`'s `[Unreleased]` declares, each
+//! taken out exactly and on that page only (`undo_what_0_5_0_adds`); 0.7.0's two are the act id the moderation log gives to those who moderate
+//! (two readers) and the moderation form's note on what still holds the content (`moderate.still_held`, one reader); the first three are 0.5.0's:** the policy page's section for the interwiki map
 //! (I-T4, which says *This wiki has no interwiki map.*), the policy form's section for it with the hidden count of its rows (W-6),
 //! and `describedby` in `site.json` (I-T5). The test asserts that these three, for these readers, are the only places, and that
 //! the stylesheet holds every line of 0.4.0's, in order. A page that differed for a reason not declared there would be a defect
@@ -465,7 +465,26 @@ fn undo_what_0_5_0_adds(path: &str, html: &str) -> (String, bool) {
             (html.replacen(SITE_DESCRIBEDBY, "", 1), true)
         }
         MODERATION => without_act_lines(html),
+        // The moderation form's note on what still holds the content (RM-R10): 0.7.0 says that the operator can remove it for good.
+        p if p.starts_with(&format!("{MODERATE}?")) => with_old_still_held(html),
         _ => (html.to_owned(), false),
+    }
+}
+
+/// What the moderation form's note on what still holds the content said in 0.4.0 (`moderate.still_held`, before 0.7.0 changed it:
+/// RFC 013 D-1), and what it says now, as the page prints them (the apostrophe escaped as `&#39;`).
+const STILL_HELD_0_4_0: &str = "What still holds the content: the repository (prikk keeps every object), the operator&#39;s backups and `archive export`, and any copy made before the hide. Removal from those is the operator&#39;s P-1 procedure, not offered yet.";
+const STILL_HELD_NOW: &str = "What still holds the content: the repository (prikk keeps every object), the operator&#39;s backups and `archive export`, and any copy made before the hide. Only the server&#39;s operator can remove it for good, from the command line: that takes it out of the repository and the store, and does not reach a backup, an export or a copy made before, or one outside this server.";
+
+/// The page with this tree's note put back as 0.4.0 said it, **exactly once**, and whether it was: a page that holds the note twice, or
+/// holds another sentence, is not touched and is found as a difference.
+fn with_old_still_held(html: &str) -> (String, bool) {
+    let now = format!("<p class=\"note\" role=\"note\">{STILL_HELD_NOW}</p>");
+    if html.matches(&now).count() == 1 {
+        let was = format!("<p class=\"note\" role=\"note\">{STILL_HELD_0_4_0}</p>");
+        (html.replacen(&now, &was, 1), true)
+    } else {
+        (html.to_owned(), false)
     }
 }
 
@@ -1096,15 +1115,17 @@ fn a_directory_made_by_the_0_4_0_binary_is_opened_by_this_tree_and_its_wikis_beh
         differing.len()
     );
     // The places this tree's pages are not byte for byte 0.4.0's (after the masks), each a change the CHANGELOG
-    // declares (0.5.0's three, and 0.7.0's act id in the moderation log for the two who moderate): no other path of the sample differs, for any of the five readers.
+    // declares (0.5.0's three, and 0.7.0's two: the act id in the moderation log for the two who moderate, and the moderation form's note on
+    // what still holds the content, for the one who has the form): no other path of the sample differs, for any of the five readers.
     assert_eq!(
         declared,
         [
-            "anonymous /handbook/-/policy",
-            "anonymous /handbook/-/site.json",
-            "maya /handbook/-/moderation",
-            "maya /handbook/-/policy/edit",
-            "ada /handbook/-/moderation"
+            "anonymous /handbook/-/policy".to_owned(),
+            "anonymous /handbook/-/site.json".to_owned(),
+            format!("maya {MODERATE}?{}", revision(&r1)),
+            "maya /handbook/-/moderation".to_owned(),
+            "maya /handbook/-/policy/edit".to_owned(),
+            "ada /handbook/-/moderation".to_owned()
         ],
         "the pages that differ from 0.4.0's"
     );
@@ -1124,7 +1145,7 @@ fn a_directory_made_by_the_0_4_0_binary_is_opened_by_this_tree_and_its_wikis_beh
         );
     }
     say(&format!(
-        "{paths_asked} pages compared with 0.4.0's own output for five readers: byte for byte after the masks; five places differ, as named"
+        "{paths_asked} pages compared with 0.4.0's own output for five readers: byte for byte after the masks; six places differ, as named"
     ));
     // ---- hidden stays hidden: 0.4.0's own pages say it, and this tree's say the same, for a reader and for the people it concerns
     let mut noor_now = Person {
