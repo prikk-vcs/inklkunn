@@ -50,8 +50,18 @@ fn a_format_only_a_prikk_that_refuses_reads_has_no_prikk_that_writes_it_and_the_
             && said.contains("0.66.0"),
         "{said}"
     );
+    // P72-2: 12 is read only from 0.72.0 on, which is above the same bound, so no prikk writes it either.
+    assert!(writing_range(Some(12)).is_none());
+    let said = no_prikk_writes(Some(12)).unwrap();
+    assert!(
+        said.starts_with("no prikk writes this wiki")
+            && said.contains("format 12")
+            && said.contains("0.72.0")
+            && said.contains("0.66.0"),
+        "{said}"
+    );
     // A format this build does not know, or none: no claim.
-    for other in [Some(5), Some(12), Some(99), None] {
+    for other in [Some(5), Some(13), Some(99), None] {
         assert_eq!(no_prikk_writes(other), None, "{other:?}");
     }
 }

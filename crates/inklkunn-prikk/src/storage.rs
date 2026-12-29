@@ -857,6 +857,13 @@ pub const FORMAT_11_ADVICE: [(&str, &str); 1] = [(
     "0.69.0",
 )];
 
+/// The words 0.72.0's advice adds after the format 11 clause (P72-1; PK-67), with the prikk versions that print them: `, or format 12
+/// where it holds a retirement of an AUTHOR key`, where 0.69.0 to 0.71.0 end the clause list at format 11 (`, or format 11 …`). Read by
+/// `advice_naming_format_12`, **whole**: the advice of 0.72.0 is one sentence, each form matched as prikk printed it, never built from
+/// the format numbers.
+pub const FORMAT_12_ADVICE: [(&str, &str); 1] =
+    [(" where it holds a retirement of an AUTHOR key", "0.72.0")];
+
 /// The format version in prikk's `unsupported format version: N`, when `message` (prikk's stderr, with or without
 /// the `error:` prefix) is **exactly** that sentence with a decimal number of at most 9 digits and **no leading zero**
 /// (`08` is not a number prikk writes). Never a substring match: a message can carry a name the repository's
@@ -1030,7 +1037,12 @@ fn is_lock_wait_line(line: &str) -> bool {
 /// * **prikk 0.69.0's two** (P69-1; ledger PK-63; measured on the published binary): the same two heads, the list `6, 7, 8, 9, 10 or
 ///   11` in the first, and the advice `writes format 9, format 10 where the chain's anchor (`.prikk/anchor/trust.container`) is
 ///   there, or format 11 where the chain holds a record that moves a retired key's point earlier` (`advice_naming_format_11`),
-///   then `(the number it held is not known)` for a marker that is not well formed and nothing for a lost one.
+///   then `(the number it held is not known)` for a marker that is not well formed and nothing for a lost one;
+/// * **prikk 0.72.0's two** (P72-1; ledger PK-67; measured on the published binary): the same heads, the list `6, 7, 8, 9, 10, 11 or 12`,
+///   and the advice `writes format 9, format 10 where the chain's anchor (`.prikk/anchor/trust.container`) is there, format 11 where the
+///   chain holds a record that moves a retired key's point earlier, or format 12 where it holds a retirement of an AUTHOR key`
+///   (`advice_naming_format_12`), then `(the number it held is not known)` for a marker that is not well formed and nothing for a lost
+///   one. A sentence with any word changed, cut short or followed by more is not read.
 ///
 /// The text itself is never kept or shown: it is somebody's file. **Never a substring match**, as for
 /// [`unsupported_format_version`]: only a whole sentence counts, and what follows the closing quote of the first is
@@ -1111,16 +1123,19 @@ fn is_prikk_version(v: &str) -> bool {
 
 /// What follows the part of the advice that names the repair, when `advice` begins with one of prikk's two forms of
 /// it, **whole**, and goes on with the restore (`; or restore `). The rest of the advice is prikk's own, and the caller
-/// bounds it. Each form is read as measured and a mix of the two is neither:
+/// bounds it. Each form is read as measured and a mix of two is neither:
 ///
 /// * 0.59.0 to 0.62.0: [`advice_naming_the_older_prikk`];
-/// * 0.63.0 (M0-7; ledger PK-55): [`advice_naming_the_anchor`].
+/// * 0.63.0 (M0-7; ledger PK-55): [`advice_naming_the_anchor`];
+/// * 0.69.0 to 0.71.0 (P69-1; PK-63): [`advice_naming_format_11`];
+/// * 0.72.0 (P72-1; PK-67): [`advice_naming_format_12`].
 fn upgrade_advice(advice: &str, held_unknown: bool) -> Option<&str> {
     let rest =
         advice.strip_prefix("`prikk format upgrade` verifies the repository and writes format ")?;
     advice_naming_the_older_prikk(rest, held_unknown)
         .or_else(|| advice_naming_the_anchor(rest, held_unknown))
         .or_else(|| advice_naming_format_11(rest, held_unknown))
+        .or_else(|| advice_naming_format_12(rest, held_unknown))
         .filter(|tail| tail.starts_with("; or restore "))
 }
 
@@ -1166,6 +1181,30 @@ fn advice_naming_format_11(rest: &str, held_unknown: bool) -> Option<&str> {
         " where the chain's anchor (`.prikk/anchor/trust.container`) is there, or format 11",
     )?;
     let rest = FORMAT_11_ADVICE
+        .iter()
+        .find_map(|(words, _)| rest.strip_prefix(words))?;
+    if held_unknown {
+        rest.strip_prefix(" (the number it held is not known)")
+    } else {
+        Some(rest)
+    }
+}
+
+/// prikk 0.72.0's (P72-1; PK-67): `9, format 10 where the chain's anchor (`.prikk/anchor/trust.container`) is there, format 11 where the
+/// chain holds a record that moves a retired key's point earlier, or format 12 where it holds a retirement of an AUTHOR key`, followed,
+/// when `held_unknown`, by ` (the number it held is not known)` and by nothing for a lost marker. **Word for word**, as 0.72.0 prints it:
+/// the clauses are those of [`FORMAT_11_ADVICE`] and [`FORMAT_12_ADVICE`], and 0.69.0's form (`, or format 11 …` last) is
+/// [`advice_naming_format_11`]'s. What follows.
+fn advice_naming_format_12(rest: &str, held_unknown: bool) -> Option<&str> {
+    let rest = rest.strip_prefix("9, format 10")?;
+    let rest = rest.strip_prefix(
+        " where the chain's anchor (`.prikk/anchor/trust.container`) is there, format 11",
+    )?;
+    let rest = FORMAT_11_ADVICE
+        .iter()
+        .find_map(|(words, _)| rest.strip_prefix(words))?;
+    let rest = rest.strip_prefix(", or format 12")?;
+    let rest = FORMAT_12_ADVICE
         .iter()
         .find_map(|(words, _)| rest.strip_prefix(words))?;
     if held_unknown {

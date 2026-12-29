@@ -1193,7 +1193,8 @@ fn a_repository_in_a_format_the_running_prikk_no_longer_makes_is_refused_by_the_
     );
 }
 
-/// **P69-3:** a wiki whose marker reads 11 (prikk 0.69.0's, which only `format upgrade --to 11` makes; `init` refuses it) is refused by
+/// **P69-3, P72-2:** a wiki whose marker reads 11 (prikk 0.69.0's, which only `format upgrade --to 11` makes; `init` refuses it) or 12 (prikk
+/// 0.72.0's, which only `format upgrade --to 12` makes) is refused by
 /// the plan, before phase 1, on any prikk: no prikk makes a repository in it from scratch, and a removal builds the new repository in
 /// the old one's format. The sentence says that the removal cannot be run on this wiki, and offers no way out.
 #[test]
@@ -1201,36 +1202,39 @@ fn a_repository_in_a_format_no_prikk_makes_from_scratch_is_refused_by_the_plan_o
     let r = rig();
     let stand = stand();
     let act = hide(&r, page(B1), ALL);
-    for (version, made) in [
-        ("prikk 0.67.0", None),
-        ("prikk 0.69.0", None),
-        ("prikk 0.55.0", Some(7)),
+    for (format, version, made) in [
+        (11, "prikk 0.67.0", None),
+        (11, "prikk 0.69.0", None),
+        (11, "prikk 0.55.0", Some(7)),
+        (12, "prikk 0.71.0", None),
+        (12, "prikk 0.72.0", None),
+        (12, "prikk 0.55.0", Some(7)),
     ] {
         let p = make(&r, &stand, &[&act], |i| {
-            i.repository_format = Some(11);
+            i.repository_format = Some(format);
             i.prikk = version.to_owned();
             i.made_format = made;
         });
         assert!(
-            p.refusals.contains(&Refusal::FormatNotMade { old: 11 }),
-            "{version}: {:?}",
+            p.refusals.contains(&Refusal::FormatNotMade { old: format }),
+            "{format} on {version}: {:?}",
             p.refusals
         );
         assert!(
             !p.refusals
                 .iter()
                 .any(|f| matches!(f, Refusal::Format { .. })),
-            "{version}: the other format refusal is not said beside it: {:?}",
+            "{format} on {version}: the other format refusal is not said beside it: {:?}",
             p.refusals
         );
         assert!(!p.is_runnable());
         let said = words(&p);
         assert!(
-            said.contains("format 11")
+            said.contains(&format!("format {format}"))
                 && said.contains("no prikk makes from scratch")
                 && said.contains("cannot be run on this wiki")
                 && !said.contains("INKLKUNN_PRIKK"),
-            "{version}: {said}"
+            "{format} on {version}: {said}"
         );
     }
     // The formats `init` makes are named once, and the plan refuses none of them.
