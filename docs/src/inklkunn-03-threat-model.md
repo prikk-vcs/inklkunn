@@ -1288,7 +1288,7 @@ included, is kept with the readiness review.
 - **C-20c** the build checks again before the swap.
   - `signer/tests/rebuild.rs::a_new_repository_that_does_not_verify_is_not_a_rebuild` : [P] the verify
   - `bin/src/remove/tests.rs::real::a_plan_that_changed_while_the_new_repository_was_built_abandons_the_run_and_writes_nothing` : [P] the plan made again inside the run (the default view closed with prikk at the `built` hook); with the second plan not read at all it fails
-  - GAP: the comparison of the second plan's digest with the first, where the second plan is still runnable, is reached by no test (nothing a test can change leaves the plan runnable; the store refuses every write about a wiki under removal).
+  - `bin/src/remove/run.rs::plan_still_holds_tests::a_plan_made_again_holds_only_when_it_is_runnable_and_has_the_digest_of_the_first` : the comparison itself (`plan_still_holds`): the same plan holds; a runnable plan that differs in one fact, a refusing plan with the same digest, and another key do not (R7-1; it closes the GAP line this record had at `a3fb8f08`: no test could make the plan change and stay runnable)
 - **C-20d** only history inklkunn sealed is rebuilt.
   - `core/tests/removal_plan.rs::a_block_no_record_explains_refuses_and_names_the_way_forward`
   - `signer/src/accept/tests.rs::a_rebuilt_message_is_not_the_message_of_an_act`
