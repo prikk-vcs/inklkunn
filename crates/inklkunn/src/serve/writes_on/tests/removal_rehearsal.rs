@@ -41,6 +41,13 @@ const M_IMPORTED: &str = "Qzmarkimportedone";
 /// The text of a file kept in the imported wiki, whose revision is hidden and removed.
 const M_FILE: &str = "qzmarkfileone";
 
+/// **The transcript** (R-5): what the operator is told at each step, printed to stderr (`cargo test -- --nocapture`), so that the readiness
+/// request can hold it. Only what the program prints: a plan, an outcome and a status never hold a removed text, a path of a page or a name
+/// (the rehearsal asserts that where it reads them); the temporary directory is the one place that varies.
+fn show(step: &str, command: &str, out: &str, err: &str) {
+    eprintln!("\n== {step}\n$ inklkunn {command}\n{}{}", out, err);
+}
+
 /// The digest a `wiki remove` plan ends with.
 pub(super) fn token_of(out: &str) -> String {
     out.lines()
@@ -441,6 +448,12 @@ fn rehearse(mut world: World, retire_key: bool) {
     }
     let (code, plan, err) = world.cli(&plan_args);
     assert_eq!(code, 0, "{plan}\n{err}");
+    show(
+        "the plan of a removal (four acts)",
+        "wiki remove handbook --plan --act <act> ...",
+        &plan,
+        &err,
+    );
     assert!(
         plan.find("does not reach") < plan.find("Acts named"),
         "{plan}"
@@ -465,10 +478,22 @@ fn rehearse(mut world: World, retire_key: bool) {
     let (code, out, err) = world.cli(&run_args);
     crate::remove::run::KILL_AT.with(|k| k.set(None));
     assert_eq!(code, 1, "{out}\n{err}");
+    show(
+        "the run, killed at in-place (after the store was rewritten)",
+        "wiki remove handbook --act <act> ... --plan-digest <digest>",
+        &out,
+        &err,
+    );
     assert!(err.contains("in-place"), "{err}");
     // A wiki whose store was rewritten is finished, not abandoned; the finish is killed once more, at the key record, and then finished.
     let (code, _, err) = world.cli(&["wiki", "remove", "handbook", "--abandon"]);
     assert_ne!(code, 0, "a rewritten store is not abandoned");
+    show(
+        "--abandon after the store was rewritten",
+        "wiki remove handbook --abandon",
+        "",
+        &err,
+    );
     assert!(err.contains("cannot be abandoned"), "{err}");
     crate::remove::run::KILL_AT.with(|k| k.set(Some("key")));
     let (code, out, err) = world.cli(&["wiki", "remove", "handbook", "--finish"]);
@@ -477,6 +502,12 @@ fn rehearse(mut world: World, retire_key: bool) {
     assert!(err.contains("key"), "{err}");
     let (code, out, err) = world.cli(&["wiki", "remove", "handbook", "--finish"]);
     assert_eq!(code, 0, "{out}\n{err}");
+    show(
+        "--finish, after a second kill at the key record",
+        "wiki remove handbook --finish",
+        &out,
+        &err,
+    );
     assert!(out.contains("finished"), "{out}");
     // The outcome said the compaction was due, and what it did not reach.
     assert!(out.contains("inklkunn compact"), "{out}");
@@ -517,6 +548,12 @@ fn rehearse(mut world: World, retire_key: bool) {
     assert_eq!(code, 0, "{err}");
     let (code, plan, err) = world.cli(&["account", "delete", "noor", "--plan"]);
     assert_eq!(code, 0, "{plan}\n{err}");
+    show(
+        "the plan of an account deletion",
+        "account delete noor --plan",
+        &plan,
+        &err,
+    );
     for never in [M_NAME, "Noor"] {
         assert!(!plan.contains(never), "the plan says {never}: {plan}");
     }
@@ -528,6 +565,12 @@ fn rehearse(mut world: World, retire_key: bool) {
         &account_token_of(&plan),
     ]);
     assert_eq!(code, 0, "{out}\n{err}");
+    show(
+        "the account deletion",
+        "account delete noor --plan-digest <digest>",
+        &out,
+        &err,
+    );
     assert!(out.contains("is deleted"), "{out}");
 
     // ---- a wiki imported with an author's name, and the name removed
@@ -619,11 +662,18 @@ fn rehearse(mut world: World, retire_key: bool) {
     // ---- afterwards, before the store is compacted: the repository and the store hold nothing that was removed; the compaction is due
     let (code, status, _) = world.cli(&["status"]);
     assert_eq!(code, 0);
+    show(
+        "status after the removals, before the compaction",
+        "status",
+        &status,
+        "",
+    );
     assert!(status.contains("compaction due since"), "{status}");
     // `serve` is stopped, and this test's own handle on the store is closed (a held store refuses the compaction, and says so).
     world.store = Arc::new(inklkunn_store::SqliteStore::open_in_memory().unwrap());
     let (code, out, err) = world.cli(&["compact"]);
     assert_eq!(code, 0, "{out}\n{err}");
+    show("the compaction", "compact", &out, &err);
     world.store =
         Arc::new(inklkunn_store::SqliteStore::open(&world.settings.store_path()).unwrap());
     let (_, status, _) = world.cli(&["status"]);
@@ -649,6 +699,12 @@ fn rehearse(mut world: World, retire_key: bool) {
     );
     let (code, list, err) = world.cli(&["wiki", "remove", "handbook", "--list"]);
     assert_eq!(code, 0, "{err}");
+    show(
+        "the list afterwards (a removed hide says so; the hides not named stay)",
+        "wiki remove handbook --list",
+        &list,
+        &err,
+    );
     assert!(list.contains(&act_kept), "{list}");
     assert!(list.contains(&act_unnamed), "{list}");
     // A removed hide stays an act in force (the tombstone reads *removed*): the list still has it, and a plan naming it says there is nothing left.
@@ -724,6 +780,22 @@ fn rehearse(mut world: World, retire_key: bool) {
         "every change keeps its number"
     );
     assert!(world.storage().verify(&repo).unwrap().verdict.ok);
+    // **The view closed outside the wiki is closed again, and the others are open** (readiness map G-8): a rebuild that opened it would let a
+    // closed view take writes, and one that closed another would take a view from its contributors.
+    let views = world.storage().all_views(&repo).unwrap();
+    let state_of = |name: &str| {
+        views
+            .views
+            .iter()
+            .find(|v| v.name == name)
+            .map(|v| v.closed)
+            .unwrap_or_else(|| panic!("no view {name}: {:?}", views.views))
+    };
+    assert!(state_of("heads/deep"), "the closed view is closed again");
+    assert!(
+        !state_of("heads/alt") && !state_of("heads/main"),
+        "the other views are open"
+    );
     let blocks_after = world.blocks();
     assert_eq!(blocks_after.len(), blocks_before.len());
     let running = Running::start(&world);
