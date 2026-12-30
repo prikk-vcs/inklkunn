@@ -23,7 +23,7 @@ use inklkunn_core::removal::AuthorLink;
 use inklkunn_core::removal::build::{self, Source};
 use inklkunn_core::removal::redact::redact;
 use inklkunn_core::removal::swap::{self, Marker};
-use inklkunn_core::removal::{Selection, digest, report};
+use inklkunn_core::removal::{Plan, Selection, digest, report};
 use inklkunn_prikk::Storage as _;
 use inklkunn_store::{
     AuthorUnlink, CleanUp, HiddenItemKind, RebuildAct, RebuildEnd, RebuildEntry, Rewrite, WikiId,
@@ -592,7 +592,7 @@ pub(super) fn run_with(
     // SQL is read (each redacted cell's digest, each removed act's hide in force, the open act). **An error is an error**: a plan that
     // could not be made is not "what the plan covered changed".
     match world.plan(selection, Some(&act)) {
-        Ok(again) if again.is_runnable() && digest(key, &again) == mac => {}
+        Ok(again) if plan_still_holds(key, mac, &again) => {}
         Ok(_) => {
             return Err(abandon_clean(
                 &world,
@@ -1077,4 +1077,74 @@ pub(crate) fn settle_on_start(
         out.push((record.id.clone(), done.unwrap_or(Settled::Held)));
     }
     out
+}
+
+/// **Does the plan made again hold what the first plan held?** (R7-1; C-20c, *the build checks again before the swap*.) It holds when
+/// it is still runnable and its digest, under the same key, is the one the run was started with. Once the second plan is runnable the
+/// store's `PlanChanged` reads only what SQL holds, so a fact of the repository that changed under the run is caught by this comparison
+/// and by nothing else: it is one function so that a test can give it two runnable plans that differ in one fact.
+fn plan_still_holds(key: &str, digest_then: &str, again: &Plan) -> bool {
+    again.is_runnable() && digest(key, again) == digest_then
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod plan_still_holds_tests {
+    use super::{Plan, digest, plan_still_holds};
+    use inklkunn_core::removal::{PeoplePlan, Refusal};
+    use inklkunn_store::WikiId;
+
+    /// A runnable plan by hand: an imported name that one change carries, and one fact the digest covers.
+    fn plan(fact: &str) -> Plan {
+        Plan {
+            wiki: WikiId::new(),
+            acts: Vec::new(),
+            refusals: Vec::new(),
+            partial: Vec::new(),
+            strings: Vec::new(),
+            cells: Vec::new(),
+            rebuild: None,
+            format: None,
+            prikk: "0.54.0".to_owned(),
+            people: PeoplePlan {
+                read: true,
+                imported_changes: 1,
+                ..PeoplePlan::default()
+            },
+            facts: vec![fact.to_owned()],
+            inner: None,
+        }
+    }
+
+    /// **R7-1.** The same plan holds; a runnable plan that differs in one fact does not; a refusing plan does not, whatever its digest
+    /// (a plan that refuses has the digest of its facts too, so the digest alone would let it through if the facts matched).
+    /// Mutation: the digest comparison taken out of the function fails the second assertion.
+    #[test]
+    fn a_plan_made_again_holds_only_when_it_is_runnable_and_has_the_digest_of_the_first() {
+        let key = "k";
+        let first = plan("the repository's head is aaa");
+        let then = digest(key, &first);
+        assert!(first.is_runnable());
+        assert!(plan_still_holds(
+            key,
+            &then,
+            &plan("the repository's head is aaa")
+        ));
+
+        let moved = plan("the repository's head is bbb");
+        assert!(moved.is_runnable(), "the changed plan is still runnable");
+        assert!(!plan_still_holds(key, &then, &moved));
+
+        let mut refusing = plan("the repository's head is aaa");
+        refusing.refusals.push(Refusal::NameNotFound);
+        assert_eq!(
+            digest(key, &refusing),
+            then,
+            "the same facts, the same digest"
+        );
+        assert!(!plan_still_holds(key, &then, &refusing));
+
+        // The key is part of what is compared: a digest made under another key does not hold.
+        assert!(!plan_still_holds("other", &then, &first));
+    }
 }

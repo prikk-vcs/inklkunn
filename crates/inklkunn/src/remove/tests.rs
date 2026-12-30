@@ -398,9 +398,9 @@ mod real {
     /// hook at `built`). The run's second plan differs, the run says what changed and abandons; the repository is as it was before the hook
     /// touched it, the store has no unfinished removal and no rewrite, and the plan made now says the view is closed. Mutation: the second
     /// plan not read at all (the run goes on and swaps a repository other than the one that was planned): this fails. **What it does not
-    /// show:** the half of the check that compares the second plan's digest with the first's when the second plan is still runnable. The
-    /// store refuses every write about a wiki under removal, and nothing outside it that the plan reads can change and leave the plan
-    /// runnable, so no test can reach that half without a stand-in; with the comparison alone off, this test still passes.
+    /// show:** the half of the check that compares the second plan's digest with the first's when the second plan is still runnable
+    /// (nothing outside the store that the plan reads can change and leave the plan runnable); that half is `run.rs`'s `plan_still_holds`,
+    /// shown by its own unit test (R7-1), and with the comparison alone off this test still passes.
     #[test]
     fn a_plan_that_changed_while_the_new_repository_was_built_abandons_the_run_and_writes_nothing()
     {
