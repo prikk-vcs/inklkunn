@@ -76,7 +76,7 @@ impl Refusal {
                 "act {id} is not in this wiki's moderation log. Name an act `inklkunn wiki remove <wiki> --list` prints."
             ),
             Refusal::NotInForce(id) => format!(
-                "act {id} is not in force any more (an unhide ended it): there is nothing to remove."
+                "act {id} is not in force any more (an unhide ended it): there is nothing to remove. Leave act {id} out of the run (`--list` prints the acts in force)."
             ),
             Refusal::OpenAppeal(id) => format!(
                 "act {id} has an appeal open against it, and an overturn would undo the act. Decide the appeal first, then plan again."

@@ -1250,3 +1250,188 @@ fn a_repository_in_a_format_no_prikk_makes_from_scratch_is_refused_by_the_plan_o
         );
     }
 }
+
+// ---- R6-5 (readiness map G-11): no refusal is a dead end ----
+
+/// **Every refusal says what to do next, or says plainly that nothing can be done yet.** The list is every variant of [`Refusal`] and of
+/// the ways a history is unreadable, made by hand; the `match` in `covered` has no wildcard, so a variant added tomorrow does not compile
+/// until it is put in this table, and the table holds it to the rule. A sentence passes with **an action** (a command the operator
+/// types, a step to take, a thing to name or decide) or with **a stated wait** (*not possible yet: the hide stays in force*, or the ruled *cannot be run on this wiki*); those with
+/// the wait are listed by name so a reader sees which refusals have no action today, and the list does not grow unseen.
+#[test]
+fn every_refusal_carries_its_way_forward_or_says_plainly_that_there_is_none_yet() {
+    use inklkunn_core::removal::history::Unreadable;
+    use inklkunn_core::removal::types::{Holder, Place};
+
+    let here = || Place {
+        block: "b10c".to_owned(),
+        view: "heads/main".to_owned(),
+        number: 3,
+    };
+    let holder = |hidden_by: Option<&str>, at_open_tip: bool, hidden_other: bool| {
+        Refusal::Holder(Holder {
+            removed: here(),
+            holder: here(),
+            hidden_by: hidden_by.map(str::to_owned),
+            at_open_tip,
+            hidden_other,
+        })
+    };
+    let act = || "act-1".to_owned();
+    let block = || "b10c".to_owned();
+    let all: Vec<Refusal> = vec![
+        Refusal::NameNotFound,
+        Refusal::NoSuchAct(act()),
+        Refusal::NotInForce(act()),
+        Refusal::OpenAppeal(act()),
+        Refusal::Received("remotes/other".to_owned()),
+        Refusal::NotInHistory {
+            act: act(),
+            block: block(),
+        },
+        Refusal::UnreadableMessage(block()),
+        Refusal::UnreadableCopy("proposals.summary/p1".to_owned()),
+        Refusal::NotSealedHere(block()),
+        Refusal::HistoryUnreadable(Unreadable::Storage("views".to_owned())),
+        Refusal::HistoryUnreadable(Unreadable::TooLong("heads/main".to_owned())),
+        Refusal::HistoryUnreadable(Unreadable::Received("remotes/other".to_owned())),
+        Refusal::HistoryUnreadable(Unreadable::Untraced(block())),
+        Refusal::HistoryUnreadable(Unreadable::NotATree(block())),
+        Refusal::HistoryUnreadable(Unreadable::Unrooted(block())),
+        Refusal::OpaqueChange(block()),
+        Refusal::HideNotWritten {
+            act: act(),
+            block: block(),
+        },
+        Refusal::RevisionMissing {
+            act: act(),
+            block: block(),
+        },
+        Refusal::ViewLogs(Some("heads/main".to_owned())),
+        Refusal::ViewLogs(None),
+        Refusal::ItemNotFound {
+            act: act(),
+            kind: HiddenItemKind::PageRevision,
+            item: block(),
+        },
+        Refusal::Flagged,
+        Refusal::UnfinishedRetirement,
+        Refusal::UnfinishedRemoval(act()),
+        Refusal::FormatUnknown,
+        Refusal::FormatNotMade { old: 6 },
+        Refusal::FormatNotMade { old: 11 },
+        Refusal::Format { old: 7, made: 10 },
+        Refusal::Format { old: 10, made: 9 },
+        holder(Some("act-2"), false, false),
+        holder(None, false, true),
+        holder(None, true, false),
+        holder(None, false, false),
+        Refusal::RevisionBaseUnreadable {
+            act: act(),
+            revision: "p1:2".to_owned(),
+        },
+        Refusal::RemovedUnreadable {
+            act: act(),
+            block: block(),
+        },
+        Refusal::CellUnreadable {
+            table: "proposals",
+            column: "summary",
+            key: vec!["p1".to_owned()],
+        },
+        Refusal::Unchecked {
+            place: here(),
+            why: "a revision that cannot be read or is too large",
+        },
+        Refusal::OpenProposal {
+            proposal: "p1".to_owned(),
+            removed: block(),
+        },
+    ];
+    // No wildcard: a new variant must be named here, and so put in `all` above by whoever adds it.
+    fn covered(r: &Refusal) {
+        match r {
+            Refusal::NameNotFound
+            | Refusal::NoSuchAct(_)
+            | Refusal::NotInForce(_)
+            | Refusal::OpenAppeal(_)
+            | Refusal::Received(_)
+            | Refusal::NotInHistory { .. }
+            | Refusal::UnreadableMessage(_)
+            | Refusal::UnreadableCopy(_)
+            | Refusal::NotSealedHere(_)
+            | Refusal::HistoryUnreadable(_)
+            | Refusal::OpaqueChange(_)
+            | Refusal::HideNotWritten { .. }
+            | Refusal::RevisionMissing { .. }
+            | Refusal::ViewLogs(_)
+            | Refusal::ItemNotFound { .. }
+            | Refusal::Flagged
+            | Refusal::UnfinishedRetirement
+            | Refusal::UnfinishedRemoval(_)
+            | Refusal::FormatUnknown
+            | Refusal::FormatNotMade { .. }
+            | Refusal::Format { .. }
+            | Refusal::Holder(_)
+            | Refusal::RevisionBaseUnreadable { .. }
+            | Refusal::RemovedUnreadable { .. }
+            | Refusal::CellUnreadable { .. }
+            | Refusal::Unchecked { .. }
+            | Refusal::OpenProposal { .. } => {}
+        }
+    }
+    all.iter().for_each(covered);
+
+    // An action: something the operator can do now.
+    const ACTIONS: [&str; 16] = [
+        "`inklkunn",
+        "`--act",
+        "plan again",
+        "Name an act",
+        "Decide the appeal",
+        "check the name",
+        "leave act",
+        "Unhide it",
+        "A moderator hides",
+        "Hide it too",
+        "hide this file's content too",
+        "a proposal must change the tip first",
+        "Restore the store from a backup",
+        "Restore the wiki from a backup",
+        "Run the removal with",
+        "name act",
+    ];
+    // A stated wait: the refusal says nothing can be done yet, and that nothing is lost.
+    // (The format-11 refusal is a ruled one: the sentence says the removal cannot be run on this wiki and offers no way out, P69.)
+    const WAITS: [&str; 2] = [
+        "is not possible yet: the hide stays in force",
+        "cannot be run on this wiki",
+    ];
+    let mut waiting: Vec<String> = Vec::new();
+    for r in &all {
+        let s = r.sentence();
+        assert!(!s.trim().is_empty(), "{r:?} has no sentence");
+        let lower = s.to_lowercase();
+        if ACTIONS.iter().any(|a| lower.contains(&a.to_lowercase())) {
+            continue;
+        }
+        assert!(
+            WAITS.iter().any(|w| s.contains(w)),
+            "a dead end: {r:?} says {s:?}, which names no action and does not say that there is none yet"
+        );
+        waiting.push(format!("{r:?}"));
+    }
+    // The ones that wait are exactly the views' shapes a rebuild cannot walk today. A new one is a decision, not an accident.
+    assert_eq!(
+        waiting,
+        [
+            r#"HistoryUnreadable(TooLong("heads/main"))"#,
+            r#"HistoryUnreadable(NotATree("b10c"))"#,
+            r#"HistoryUnreadable(Unrooted("b10c"))"#,
+            r#"ViewLogs(Some("heads/main"))"#,
+            "ViewLogs(None)",
+            "FormatNotMade { old: 11 }",
+        ],
+        "the refusals that wait changed"
+    );
+}
