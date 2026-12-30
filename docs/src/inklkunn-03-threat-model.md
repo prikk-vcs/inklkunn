@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | inklkunn Threat Model (security): what inklkunn must defend, against whom, and how, so that the design and the tests can be checked against it. A first-class release deliverable (project rules): updated by any release that touches identity, signing, the prikk boundary, rendering or inbound content; re-verified by the others. |
-| Version | **v0.7.1, 2026-12-13** (C-20f: the store file's free pages, and `inklkunn compact`, the owner's ruling; the search index merged after the commit, not FTS5 secure-delete, measured in RM-F9). **v0.7, 2026-12-08** (0.7.0: RFC 013, permanent removal and account deletion: T-20 with C-20a – C-20h, C-15b, C-15c and C-15g amended, RR-15 amended, RR-19). Before it: **v0.6, 2026-11-28** (0.6.0: RFC 011, attachments: C-4c amended, C-6d, C-6e, C-15i, INV-13's surfaces, RR-14 closed; RFC 012, operations: T-19 with C-19a – C-19e, RR-18; the tests of §7 are named at 0.6.0's readiness: §7.7, 2026-12-02). Before it: **v0.5, 2026-11-26** (0.5.0: RFC 007, interchange: T-5 rewritten with C-5a – C-5h, C-15g, C-15h, C-17k, INV-13's surfaces, RR-17; the tests of §7 are named at 0.5.0's readiness: §7.6, 2026-11-27). Before it: **v0.4, 2026-11-19** (0.4.0: RFC 006, governance and moderation: C-3d – C-3g, C-14f – C-14h, C-15d – C-15f, INV-13, INV-14, RR-15, RR-16; the tests of §7 are named at 0.4.0's readiness: §7.5, 2026-11-25). Before it: **v0.3, 2026-11-18**, four sentences of C-17d and C-17g made exact at the readiness review (0.3.0: RFC 005 part 2, the knowledge layer: A-KNOWLEDGE, T-17 and C-17a – C-17j, INV-11; the November 2026 maintenance: T-18 and C-18a – C-18e, INV-12, the sandbox's host layout (IS-19) and the container settings; RR-12 – RR-14; §7 items for both). Earlier: v0.2, 2026-10-31 (RFC 004: the write path, the lease, the intent journal and recovery; C-1g – C-1k, additions to C-3, C-7, C-9 and C-12, RR-9 – RR-11). Earlier: v0.1, amended 2026-10-29 (C-1d and RR-8: key rotation on prikk as it is, the owner's DR-10 ruling after prikk confirmed it). **Section 7's tests re-verified** at the end of handoff 003 (M1; the record is §7.1) and **at the end of handoff 004 (M2; §7.2)** |
+| Version | **v0.7.1, 2026-12-13** (C-20f: the store file's free pages, and `inklkunn compact`, the owner's ruling; the search index merged after the commit, not FTS5 secure-delete, measured in RM-F9). **v0.7, 2026-12-08** (0.7.0: RFC 013, permanent removal and account deletion: T-20 with C-20a – C-20h, C-15b, C-15c and C-15g amended, RR-15 amended, RR-19; the tests of §7 are named at 0.7.0's readiness: §7.8, 2026-12-30). Before it: **v0.6, 2026-11-28** (0.6.0: RFC 011, attachments: C-4c amended, C-6d, C-6e, C-15i, INV-13's surfaces, RR-14 closed; RFC 012, operations: T-19 with C-19a – C-19e, RR-18; the tests of §7 are named at 0.6.0's readiness: §7.7, 2026-12-02). Before it: **v0.5, 2026-11-26** (0.5.0: RFC 007, interchange: T-5 rewritten with C-5a – C-5h, C-15g, C-15h, C-17k, INV-13's surfaces, RR-17; the tests of §7 are named at 0.5.0's readiness: §7.6, 2026-11-27). Before it: **v0.4, 2026-11-19** (0.4.0: RFC 006, governance and moderation: C-3d – C-3g, C-14f – C-14h, C-15d – C-15f, INV-13, INV-14, RR-15, RR-16; the tests of §7 are named at 0.4.0's readiness: §7.5, 2026-11-25). Before it: **v0.3, 2026-11-18**, four sentences of C-17d and C-17g made exact at the readiness review (0.3.0: RFC 005 part 2, the knowledge layer: A-KNOWLEDGE, T-17 and C-17a – C-17j, INV-11; the November 2026 maintenance: T-18 and C-18a – C-18e, INV-12, the sandbox's host layout (IS-19) and the container settings; RR-12 – RR-14; §7 items for both). Earlier: v0.2, 2026-10-31 (RFC 004: the write path, the lease, the intent journal and recovery; C-1g – C-1k, additions to C-3, C-7, C-9 and C-12, RR-9 – RR-11). Earlier: v0.1, amended 2026-10-29 (C-1d and RR-8: key rotation on prikk as it is, the owner's DR-10 ruling after prikk confirmed it). **Section 7's tests re-verified** at the end of handoff 003 (M1; the record is §7.1) and **at the end of handoff 004 (M2; §7.2)** |
 | Date | 2026-10-27 |
 | Basis | Requirements v0.1 (SEC/PRV/ID/GV/INT), the external design v0.1 (BD/WEB/API/AUTH/PK/FL/CT/OP), the rulings DR-2 and DR-4, prikk's trust and threat model, planeter's threat model v0.4 (the house precedent and the neighbour whose guarantees inklkunn must not weaken), wiki-commons chapter 14, the requirements register items 7, 8, 14, 17. |
 | ID scheme | `A-` asset · `TB-` trust boundary · `T-` threat · `C-` control · `INV-` security invariant · `RR-` residual risk · `ASSUME-` assumption |
@@ -1234,3 +1234,172 @@ C-19a – C-19e, and RR-18. The acceptance criteria's half of the map is kept wi
   - `bin/src/restore/tests/tampering.rs::a_manifest_rewritten_to_match_changed_files_is_refused_for_its_tag_and_so_is_another_secret`
   - `bin/tests/operator_guide.rs::the_sentences_a_deployment_must_not_lose_are_there`
   - GAP: the guide's *keep the secret apart* sentence is held by `bin/tests/operator_guide.rs::the_sentences_a_deployment_must_not_lose_are_there` alone.
+
+### 7.8 Verification record (2026-12-30, 0.7.0 readiness R-5; re-verified at R-6)
+
+The items v0.7 (0.7.0, RFC 013) adds: T-20 with C-20a – C-20h. The acceptance criteria's half of the map, the kill matrix
+included, is kept with the readiness review.
+- **Written by the dev team** (the readiness map, Part B), with the tests R-5 and the corrections of R-6 added.
+- **Re-verified by the architect:**
+  - every test named below was found by its name in its file in the tree at `a3fb8f08`;
+  - the gates and the release rehearsal ran on that tree;
+  - every GAP line is kept as written, and a line a later test closed says so.
+- A file is named from `crates/` without the `inklkunn-` prefix; `bin/` is `crates/inklkunn/`, and `e2e/` is
+  `crates/inklkunn/src/serve/writes_on/tests/`. `[P]` marks a real prikk: the rehearsal runs those on the floor (0.54.0)
+  and on CI's test prikk.
+- **A GAP line says what no test covers**, and nothing beyond the named tests is claimed.
+
+- **C-20a** the operator alone, from the command line (never a web route).
+  - `tools/boundary-check/tests/gates.rs::no_surface_names_the_signer`
+  - `tools/boundary-check/tests/gates.rs::only_core_depends_on_the_signer_and_no_product_crate_enables_a_test_feature` (the web tier cannot reach `Rebuild`; structural)
+  - `web/tests/route_enumeration/main.rs::no_web_or_api_route_removes_for_good_rebuilds_compacts_or_deletes_an_account` (both route tables, more than 50 routes)
+  - `bin/src/remove/tests.rs::real::a_plan_made_where_the_seed_directory_is_not_there_makes_it_private` : [P] the command makes what it needs (the seed directory, found by the container run)
+- **C-20a** a named wiki and named acts.
+  - `bin/src/remove/tests.rs::list_parses_and_anything_else_is_a_usage_error_that_shows_the_usage`
+  - `bin/src/remove/tests.rs::list_prints_each_act_in_force_with_its_fields_and_never_a_content_a_path_or_a_name` : [P]
+- **C-20a** a plan first, a run pinned to its keyed digest, checked again when the store commits.
+  - `core/tests/removal_plan.rs::the_digest_is_keyed_and_changes_when_any_fact_it_covers_changes`
+  - `store/tests/removal.rs::a_rewrite_that_does_not_commit_leaves_the_store_as_it_was_and_its_triggers_standing` (a stale cell, a hide gone, a wrong digest: `PlanChanged`)
+  - `bin/src/remove/tests.rs::plan_writes_nothing_and_says_what_is_not_reached_first_and_ends_with_a_digest_the_run_needs`
+  - `bin/src/remove/tests.rs::real::a_run_with_a_digest_that_is_not_the_plans_is_refused_and_changes_nothing` : [P]
+  - `bin/src/remove/tests.rs::a_run_without_the_plans_digest_or_with_two_is_a_usage_error_naming_the_way_forward`
+- **C-20b** an act under appeal, unknown or not in force is refused, and every refusal states its way forward.
+  - `core/tests/removal_plan.rs::an_act_that_is_unknown_gone_or_under_appeal_is_refused_by_name`
+  - `core/tests/removal_plan.rs::every_refusal_carries_its_way_forward_or_says_plainly_that_there_is_none_yet` (every variant; those with no action today are listed by name)
+  - `bin/src/remove/tests.rs::real::a_flagged_wiki_an_unfinished_removal_and_an_unfinished_retirement_each_refuse_the_real_plan` : [P] the wiki's own refusals read from the store and the key record (the retirement case on a prikk that lets inklkunn retire: the floor)
+- **C-20c** removed text held whole (more than half the added lines) in any revision of any view, earlier or later, the tip included.
+  - `core/src/removal/measure/tests.rs::a_text_holds_it_when_strictly_more_than_half_of_the_added_lines_are_in_it_whole`
+  - `core/tests/removal_plan.rs::an_earlier_revision_that_holds_it_refuses_as_well`
+  - `core/tests/removal_plan.rs::a_later_revision_that_holds_the_text_refuses_unless_the_run_names_the_act_that_hides_it`
+  - `core/tests/removal_plan.rs::a_copy_on_another_path_is_found_as_well_and_a_rename_carries_the_text_to_where_it_went`
+  - `core/src/removal/measure/tests.rs::a_paragraph_set_again_is_found_across_its_line_breaks_with_the_removed_revisions_numbers`
+  - `core/src/removal/measure/tests.rs::a_japanese_paragraph_set_again_is_a_holder_and_one_edited_at_an_end_is_listed`
+  - `core/tests/views.rs::a_change_in_another_view_that_holds_the_removed_text_refuses_the_plan_and_names_the_view` : [P] any view
+- **C-20c** an open proposal refuses; an untraced revision refuses.
+  - `core/tests/removal_plan_store.rs::an_open_proposal_holding_the_text_refuses_a_draft_and_a_closed_one_are_redacted_and_a_near_copy_is_listed`
+  - `core/tests/removal_plan.rs::a_revision_that_names_no_path_is_not_counted_as_clear`
+- **C-20c** shared lines, near copies (eight words in a row), summaries and names found as strings are listed with line numbers and excluded by name.
+  - `core/src/removal/measure/tests.rs::an_edited_copy_is_a_near_copy_by_a_run_of_eight_words_and_never_when_the_line_is_whole`
+  - `core/tests/removal_plan.rs::an_edited_copy_is_listed_as_a_near_copy_with_the_line_numbers_of_the_removed_revision`
+  - `core/tests/removal_plan.rs::a_changes_own_message_is_searched_for_the_removed_summary_and_name`
+  - `core/tests/removal_plan_store.rs::a_removed_name_is_listed_where_it_is_a_word_and_never_where_it_is_part_of_one_and_no_free_text_is_changed`
+  - `core/tests/removal_plan_store.rs::a_removed_line_the_changes_own_summary_repeats_is_listed_in_the_message_and_not_redacted`
+  - `core/tests/removal_plan.rs::all_prints_every_entry_and_the_plain_report_says_what_it_left_out`
+- **C-20c** the build checks again before the swap.
+  - `signer/tests/rebuild.rs::a_new_repository_that_does_not_verify_is_not_a_rebuild` : [P] the verify
+  - `bin/src/remove/tests.rs::real::a_plan_that_changed_while_the_new_repository_was_built_abandons_the_run_and_writes_nothing` : [P] the plan made again inside the run (the default view closed with prikk at the `built` hook); with the second plan not read at all it fails
+  - GAP: the comparison of the second plan's digest with the first, where the second plan is still runnable, is reached by no test (nothing a test can change leaves the plan runnable; the store refuses every write about a wiki under removal).
+- **C-20d** only history inklkunn sealed is rebuilt.
+  - `core/tests/removal_plan.rs::a_block_no_record_explains_refuses_and_names_the_way_forward`
+  - `signer/src/accept/tests.rs::a_rebuilt_message_is_not_the_message_of_an_act`
+- **C-20d** one recorded rebuild act, through the signer's `Rebuild` entry, verified once before the swap.
+  - `signer/tests/rebuild.rs::a_history_is_made_again_beside_the_live_one_block_by_block_in_the_list_order_with_new_ids_and_one_verify` : [P]
+  - `signer/tests/rebuild.rs::a_rebuild_for_an_act_the_store_does_not_hold_open_seals_nothing` : [P]
+  - `signer/tests/rebuild.rs::a_step_that_is_not_what_the_act_recorded_is_refused_before_a_byte_is_written` : [P]
+  - `store/tests/removal.rs::the_phases_are_recorded_in_order_and_the_rewrite_needs_the_pause_of_reads`
+- **C-20d** every change keeps its place and number; one with nothing left is a two-patch block over a reserved path, which no writer may name.
+  - `signer/tests/rebuild.rs::a_change_with_nothing_left_keeps_its_place_as_two_patches_and_verify_passes` : [P]
+  - `core/src/removal/rebuilt/tests.rs::a_removed_edit_writes_the_parents_text_and_a_change_left_with_nothing_keeps_its_place`
+  - `core/tests/removal_plan.rs::a_hidden_change_nothing_next_door_holds_is_planned_and_every_change_keeps_its_place`
+  - `core/src/proposal/tests/files.rs::the_reserved_no_effect_path_is_refused_as_a_file_and_as_either_end_of_a_rename` (the service, whatever the surface)
+  - `web/tests/api/write.rs::a_proposal_that_names_the_reserved_no_effect_path_is_refused_and_nothing_is_made` (the API route as a whole, `422` with each reason)
+  - [P] the removal rehearsal (`e2e/removal_rehearsal.rs`): numbers and dates
+- **C-20d** a rebuilt message differs only in what was taken out (by structure), `Base:`, `Removed:` and `Rebuilt-From:`.
+  - `signer/src/message/removed/tests.rs::the_trailers_are_read_strictly`
+  - `signer/src/message/removed/tests.rs::a_change_nothing_is_taken_from_gets_the_two_ids_and_nothing_else`
+  - `signer/src/message/removed/tests.rs::a_removed_summary_leaves_an_empty_first_line`
+  - `signer/src/message/removed/tests.rs::a_second_removal_names_the_block_just_before_and_the_union_of_what_was_taken`
+  - `core/src/removal/redact/tests.rs::what_a_copy_is_compared_by_leaves_out_the_trailer_lines_and_never_the_summary`
+  - `core/src/removal/rebuilt/tests.rs::nothing_removed_writes_every_change_as_it_was`
+- **C-20d** a closed view is closed again and named as closed outside inklkunn.
+  - `signer/tests/rebuild.rs::a_view_is_made_from_its_fork_point_and_a_closed_one_comes_back_closed_with_the_current_branch_the_olds` : [P]
+  - [P] the removal rehearsal asserts after the run that the view closed outside the wiki is closed and the others open
+  - GAP: the plan's sentence naming a view closed outside inklkunn is printed in the readiness transcript and asserted by no test.
+- **C-20e** five phases, a per-wiki marker, a sibling of the wiki's directory.
+  - `core/src/removal/swap/tests.rs::a_marker_is_written_whole_read_back_and_removed_and_none_is_none`
+  - `core/src/removal/swap/tests.rs::a_marker_that_cannot_be_read_still_stands`
+  - `bin/src/remove/tests.rs::a_marker_of_a_finished_removal_is_removed_by_each_command_and_by_the_start` : [P]
+  - `bin/src/remove/tests.rs::a_marker_that_no_abandoned_act_explains_is_left_alone` : [P]
+- **C-20e** a kill leaves the wiki as it was or finishes on a run again; `--abandon` until the store commits.
+  - `bin/src/remove/tests.rs::a_run_killed_at_each_point_is_abandoned_before_the_commit_and_finished_after_it_and_the_wiki_is_whole` : [P] the kill matrix (its five soak passes are R-7's, on the candidate)
+  - `bin/src/remove/tests.rs::the_start_completes_a_removal_stopped_after_the_commit_and_holds_one_stopped_before_it` : [P]
+  - `store/tests/removal.rs::finished_needs_phase_five_and_both_cleanup_steps_each_by_itself`
+- **C-20e** the store names the repository and key record it describes.
+  - `bin/src/remove/tests.rs::a_new_repository_taken_away_after_the_commit_is_not_taken_for_a_swap_that_was_done` : [P] the swap asks the store which is current
+  - GAP: no test reads the stored names themselves (0.8.0 list, G-14).
+- **C-20e** nothing reads the wiki between the swap's start and end.
+  - `bin/src/remove/tests.rs::the_serve_gate_forgets_a_wiki_once_when_a_removal_raises_its_generation_and_pauses_reads_while_a_marker_stands` : [P]
+  - `store/tests/removal.rs::the_phases_are_recorded_in_order_and_the_rewrite_needs_the_pause_of_reads`
+  - `signer/src/lease/removal_tests.rs::a_standing_marker_refuses_every_write_of_its_wiki_with_no_lock_held_and_the_removal_itself_still_takes_the_lease`
+  - `store/tests/removal_guard.rs::a_write_the_guard_refuses_changes_nothing`
+  - `store/tests/removal_guard.rs::a_bypass_row_lets_through_the_writes_of_its_own_wiki_and_no_other`
+- **C-20f** ids rewritten and text redacted in one recorded transaction; triggers recreated from the migrations' text.
+  - `store/tests/removal.rs::a_rewrite_moves_every_block_id_keeps_the_triggers_and_leaves_an_unnamed_hide_hiding`
+  - `store/tests/removal.rs::redactions_change_the_named_cells_and_are_listed_without_the_old_text`
+  - `store/tests/removal.rs::the_message_a_block_is_rebuilt_with_replaces_the_stored_copy_and_its_digest`
+  - `store/tests/removal.rs::the_digest_of_a_removed_change_is_replaced_with_the_rebuilt_ones_and_is_nowhere`
+  - `store/tests/removal_guard.rs::a_store_whose_guard_is_of_another_version_gets_the_triggers_made_again`
+- **C-20f** `secure_delete`, a truncated write-ahead log, the index merge; the claim waits for the checkpoint; the free pages wait for `inklkunn compact`, and the outcome and `status` name that step until then.
+  - `store/tests/removal.rs::what_the_run_frees_is_gone_from_the_file_and_the_write_ahead_log_after_the_checkpoint`
+  - `store/tests/removal.rs::the_merge_takes_the_removed_titles_out_of_the_indexs_segments`
+  - `store/tests/removal.rs::phase_five_is_the_checkpoint_and_finished_needs_it_and_makes_the_store_due_for_compaction`
+  - `store/tests/removal.rs::the_checkpoint_says_it_did_not_finish_while_a_reader_holds_the_log`
+  - `store/tests/removal.rs::compaction_writes_the_store_again_without_its_free_pages_and_is_refused_while_another_connection_has_it`
+  - `store/tests/removal.rs::an_open_act_after_its_rewrite_is_listed_and_a_compaction_covers_only_the_rewrites_before_it`
+  - [P] the removal rehearsal: due, then compact, then not due, then no marker in the store file
+  - [P] the release rehearsal's operations script (`scripts/rehearse-operations.sh`, step 7), in the built image, confined: an imported author's name is in the data directory before the run and in none of its files after it and after `compact`; the rebuilt wiki is served
+  - GAP: that the run issues no `VACUUM` is asserted by no test (0.8.0 list, G-14).
+- **C-20g** the id map holds ids only, for ids from outside; maps compose.
+  - `store/tests/removal.rs::a_second_removal_moves_the_map_so_a_lookup_is_one_step`
+  - `store/tests/removal.rs::a_composed_map_that_names_a_block_the_act_did_not_give_is_refused`
+  - GAP: no test says the map's table has no text column (0.8.0 list, G-14).
+- **C-20g** an old id answers `308` with a notice, never a dead end, and leaks nothing; the tombstone says *removed*, with its reason and both dates.
+  - `web/tests/tombstones/moved.rs::an_old_id_on_each_route_that_takes_a_block_id_answers_308_to_the_new_address_and_the_page_says_so_once`
+  - `web/tests/tombstones/moved.rs::an_id_no_removal_moved_is_still_not_found_and_a_forged_mark_makes_a_page_say_nothing`
+  - `web/tests/tombstones/moved.rs::the_unmoved_end_of_a_diff_is_an_id_or_the_answer_is_not_found`
+  - `web/tests/tombstones/removal.rs::a_removed_hide_reads_removed_by_the_operator_on_every_surface_and_a_hide_beside_it_does_not`
+  - `store/tests/removal.rs::the_hides_a_removal_removed_are_read_back_with_the_removals_time_and_only_those`
+  - [P] the removal rehearsal follows the older addresses
+- **C-20h** private data cleared first, in one step; the row and the id stay; nothing brings the account back.
+  - `store/tests/account_deletion.rs::every_role_held_at_that_moment_is_taken_away`
+  - `store/tests/removal.rs::deleting_an_account_clears_what_is_private_in_one_step_and_the_row_and_the_id_stay`
+  - `store/tests/account_deletion.rs::a_deleted_account_cannot_be_enabled_linked_named_granted_or_given_a_session`
+  - `store/tests/account_deletion.rs::no_statement_brings_a_deleted_account_back_or_moves_something_to_it`
+  - `bin/src/account/tests.rs::a_deleted_account_is_not_brought_back_by_enable_grant_or_link`
+  - `store/tests/account_deletion.rs::nothing_is_written_for_an_account_that_was_deleted_and_a_withdrawn_proposal_is_not_accepted`
+- **C-20h** open proposals withdrawn by the operator; those who decide are told, readers only.
+  - `store/tests/account_deletion.rs::open_proposals_are_withdrawn_by_the_operator_and_the_people_who_decide_are_told`
+  - `store/tests/account_deletion.rs::only_those_who_may_read_the_proposal_are_told_of_a_withdrawal`
+  - `store/tests/account_deletion.rs::a_proposal_whose_acceptance_sealed_is_never_withdrawn`
+  - `store/tests/account_deletion.rs::a_proposal_with_an_acceptance_under_way_is_not_withdrawn_until_the_acceptance_failed`
+  - `e2e/account_deletion.rs::the_withdrawal_of_a_proposal_whose_author_is_hidden_says_only_that_the_operator_did_it` : [P]
+- **C-20h** the last administrator is refused: the acceptance criteria's refusals (criterion 2, kept with the readiness review).
+- **C-20h** names any wiki it could not rebuild, and goes on from where it stopped.
+  - `e2e/account_deletion.rs::a_wiki_that_cannot_be_rebuilt_after_step_one_is_named_and_the_others_go_on` : [P]
+  - `e2e/account_deletion.rs::a_run_that_stops_names_the_wikis_not_done_and_the_account_by_its_id` : [P]
+  - `e2e/account_deletion.rs::a_run_killed_before_step_one_changes_nothing_and_the_same_digest_runs` : [P]
+  - `e2e/account_deletion.rs::a_run_killed_after_step_one_and_before_any_wiki_goes_on_from_the_plan_by_the_id` : [P]
+  - `e2e/account_deletion.rs::a_wiki_that_never_named_the_account_is_recorded_done_by_the_run` : [P]
+  - `e2e/account_deletion.rs::a_change_accepted_after_the_plan_was_made_does_not_stop_the_run` : [P]
+  - `e2e/account_deletion.rs::an_acceptance_in_flight_across_step_one_leaves_the_wiki_named_and_not_done` : [P]
+  - `e2e/account_deletion.rs::a_proposal_accepted_after_the_plan_was_read_and_before_step_one_is_rebuilt_out_all_the_same` : [P]
+  - `bin/src/remove/delete.rs::the_deletion_is_not_finished_while_a_wiki_or_a_proposal_is_left`
+  - `store/tests/removal.rs::an_account_deletion_is_marked_once_with_the_wikis_done`
+- **C-20h** a former member is a typed actor shown through the catalog, a status no display name can take.
+  - `signer/src/message/removed/tests.rs::a_deleted_account_keeps_its_id_and_loses_its_name`
+  - `signer/src/message/removed/tests.rs::a_removed_author_is_a_word_and_takes_the_acceptance_only_of_the_same_account`
+  - `core/src/read/tests/history.rs::what_a_removal_took_out_of_a_message_is_hidden_and_a_deleted_account_is_a_former_member`
+  - `core/src/read/tests/history.rs::a_deleted_accounts_tag_that_cannot_be_read_fails_the_read_and_nothing_is_held`
+  - `core/src/appeal/tests/deleted.rs::an_open_appeal_of_a_deleted_account_stays_open_names_a_former_member_and_can_be_decided`
+  - `core/tests/removal_plan_store.rs::the_rebuilt_message_of_a_deleted_accounts_change_has_no_name_and_keeps_the_id`
+  - `core/tests/removal_plan_store.rs::two_deletions_in_a_row_leave_a_copy_that_names_neither`
+  - `e2e/account_deletion.rs::a_deleted_account_is_a_former_member_everywhere_and_its_name_is_nowhere` : [P]
+- **C-20h** an imported name is read from standard input, taken out, and stored nowhere.
+  - `bin/src/remove/tests.rs::an_imported_authors_name_is_taken_out_of_the_history_and_said_nowhere` : [P]
+  - `bin/src/remove/tests.rs::the_imports_report_is_scrubbed_of_a_name_as_the_report_writes_it` : [P]
+  - `bin/src/remove/tests.rs::a_report_that_still_holds_the_name_after_the_scrub_is_refused`
+  - `bin/src/remove/tests.rs::an_imported_name_given_as_an_argument_is_refused_and_never_repeated` (the name as an argument; the map's GAP line for it is closed by this test)
+  - `core/tests/removal_plan_store.rs::an_imported_authors_name_is_found_as_the_message_holds_it_and_is_said_nowhere`
+  - `core/src/removal/selection.rs::a_name_is_never_in_what_a_selection_prints`
+  - `core/src/removal/selection.rs::a_name_is_one_line_and_its_line_end_is_not_part_of_it`
+  - [P] the removal rehearsal, and the release rehearsal's operations script (step 7, in the image)

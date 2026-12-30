@@ -250,7 +250,7 @@ prikk's words quoted, (e) and (f) as commits.
 ## After the build
 
 - **Done means RFC 013's acceptance criteria 1 – 6,** each named by its test in the last review request.
-- Threat model §7 gains the v0.7 test lines for C-20a – C-20h, verified at 0.7.0's readiness (R-5).
+- Threat model §7 gains the v0.7 test lines for C-20a – C-20h, verified at 0.7.0's readiness (R-5). **Done:** §7.8, written by the architect at R-6 (2026-12-30) from the readiness map, every test found in the tree at `a3fb8f08`.
 - R-5's end-to-end proof is the rehearsal (RM-T8) on the release build, in the container.
 
 ## RM-T0 reviewed (2026-12-10; binding)
