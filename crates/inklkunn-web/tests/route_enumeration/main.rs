@@ -468,6 +468,51 @@ const WRITES_WITHOUT_A_WIKI: [&str; 11] = [
     "/-/account/tokens/revoke",
 ];
 
+/// **Threat model v0.7, C-20a (readiness map G-3): the permanent removal and the account's deletion are the operator's command line, never a web
+/// or API route.** The harness walks the registry as the rest of this file does, so a route added tomorrow is judged the day it is registered:
+/// none says *rebuild*, *compact*, *purge*, *erase*, *expunge*, *forget* or *permanent*, and none says *delete* or *remove* in the
+/// path of an **account** or of a **wiki's history** (the words a draft or a file's proposal may use are about those, not these).
+#[test]
+fn no_web_or_api_route_removes_for_good_rebuilds_compacts_or_deletes_an_account() {
+    let mut walked = 0_usize;
+    for table in [application_table().unwrap(), content_table().unwrap()] {
+        for entry in table.entries() {
+            walked += 1;
+            let path = entry.path.to_ascii_lowercase();
+            for word in [
+                "rebuild",
+                "compact",
+                "purge",
+                "erase",
+                "expunge",
+                "forget",
+                "permanent",
+                "rewrite",
+                "plan-digest",
+            ] {
+                assert!(
+                    !path.contains(word),
+                    "{}: a route whose path says `{word}` is a way to remove content for good from the web; only the operator's command line does",
+                    entry.path
+                );
+            }
+            if path.contains("account") || path.contains("/history") {
+                for word in ["delete", "remove", "destroy"] {
+                    assert!(
+                        !path.contains(word),
+                        "{}: a route that says `{word}` of an account or of a history is a way to delete one from the web; only the operator's command line does",
+                        entry.path
+                    );
+                }
+            }
+        }
+    }
+    assert!(
+        walked > 50,
+        "the rule is not vacuous: walked {walked} routes"
+    );
+}
+
 #[test]
 fn no_web_or_api_route_imports_discards_or_creates_a_wiki() {
     // Threat model v0.5, C-5a (RFC 007 D-1): a wiki is made, and an unfinished one removed, **only by the operator's command line**.
