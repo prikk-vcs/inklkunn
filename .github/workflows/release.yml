@@ -72,7 +72,9 @@ env:
 jobs:
   gates:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    # RM-V1: the first pass of the suite took 20 - 38 minutes in the 0.7.0 cycle, and the setup and the shimmed pass add about ten more; the tag's
+    # own release run is this job, so a slow runner at the cut must not stop the release. 90 leaves room and still stops a hung test.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust toolchain (pinned, one compiler for CI and release)

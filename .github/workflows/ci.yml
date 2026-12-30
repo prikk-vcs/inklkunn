@@ -60,7 +60,9 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # RM-V1: the build job took 35 - 37 minutes against 40 on the same suite in the 0.7.0 cycle, and a slow runner stops it; 75 leaves room and
+    # still stops a hung test (the step limits below stay as they are).
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust toolchain (pinned, one compiler for CI and release)
