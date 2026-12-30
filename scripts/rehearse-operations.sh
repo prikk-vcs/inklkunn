@@ -10,7 +10,12 @@
 #      first half goes in through a pipe, which then stalls, so the kill lands mid-way and not by luck of timing); checks that
 #      `.restoring/` is left, that `serve` refuses to start over it, and that the restore, run again, succeeds;
 #   5. starts `serve` on each restored volume;
-#   6. checks that `/-/health` answers `ok` and that the page is read.
+#   6. checks that `/-/health` answers `ok` and that the page is read;
+#   7. (0.7.0, R6-6) a REMOVAL on the source volume: a wiki is imported from a bundle whose history names an author, `wiki remove` is
+#      planned with a name no change carries (refused, no digest), then with the author's name (read from standard input), run with
+#      the plan's digest, and the volume is searched for the name (found before, nowhere after); `compact` runs, `status` verifies,
+#      `serve` is started on the rebuilt wiki, which answers, and its history page does not say the name. In the image this is the
+#      confined run of the real build: the seed directory is a tmpfs a new container does not have, and only here is that seen.
 #
 # How inklkunn is invoked (one of the two; the first that is set wins):
 #   INKLKUNN_IMAGE=<image>   the container image built from the Dockerfile (prikk on PATH, user 10001, /var/lib/inklkunn a volume):
@@ -322,4 +327,68 @@ for vol in piped killed; do
   say "   ${vol}: /-/health ok, the page is read"
   ik_stop "serve-${vol}"
 done
+# ---- 7. a removal (RFC 013; 0.7.0) ------------------------------------------------------------------------------------------
+say "7. a wiki with an imported author is made, the author's name is removed for good, the store is compacted, and serve answers"
+AUTHOR="Rehearsal Qzmark Author"
+BUNDLE="${WORK}/in/bundle"
+mkdir -p "${BUNDLE}/pages" "${BUNDLE}/history"
+printf 'format: portable-wiki-bundle\nversion: "0.4"\nlicense: CC-BY-SA-4.0\n' > "${BUNDLE}/wiki-bundle.yaml"
+printf -- '---\ntitle: Home\nid: home\n---\n\nRevision 3 of the page.\n' > "${BUNDLE}/pages/Home.md"
+: > "${BUNDLE}/history/home.jsonl"
+for n in 1 2 3; do
+  if [ "$n" = 1 ]; then parent=null; else parent="\"r$((n - 1))\""; fi
+  printf '{"rev":"r%s","parent":%s,"type":"edit","at":"2025-01-0%sT00:00:00Z","author":{"id":"qa","name":"%s"},"content":"---\\ntitle: Home\\nid: home\\n---\\n\\nRevision %s of the page.\\n"}\n' \
+    "$n" "$parent" "$n" "$AUTHOR" "$n" >> "${BUNDLE}/history/home.jsonl"
+done
+chmod -R a+rX "${WORK}/in"
+if [ "$MODE" = "container" ]; then BUNDLE_IN="/rehearsal-in/bundle"; else BUNDLE_IN="$BUNDLE"; fi
+
+# How many files of the volume's data directory hold the name (the repository's objects, the store, its log, the index, the reports).
+name_files() {
+  if [ "$MODE" = "container" ]; then
+    "$ENGINE" run --rm "${CONTAINER_OPTS[@]}" -v "$(vol_name source):${IN_CONTAINER}" --entrypoint grep "$INKLKUNN_IMAGE" \
+      -rlF -- "$AUTHOR" "${IN_CONTAINER}/data" 2> /dev/null | wc -l
+  else
+    { grep -rlF -- "$AUTHOR" "$(vol_path source)/data" 2> /dev/null || true; } | wc -l
+  fi
+}
+
+ik source wiki import-bundle orchard "$BUNDLE_IN" --name "Orchard" > "${LOGS}/orchard-import.log" 2>&1 \
+  || die "the bundle could not be imported (logs/orchard-import.log)"
+[ "$(name_files)" -gt 0 ] || die "the name is in no file after the import: the search proves nothing"
+ik source wiki remove orchard --list > "${LOGS}/orchard-list.log" 2>&1 || die "wiki remove --list failed (logs/orchard-list.log)"
+
+# A name no change carries: refused, with no digest, and nothing is written.
+if printf '%s\n' "Nobody At All" | ik source wiki remove orchard --plan --imported-name - > "${LOGS}/orchard-plan-refused.log" 2>&1; then
+  die "a plan for a name no change carries was not refused"
+fi
+grep -q "There is no digest" "${LOGS}/orchard-plan-refused.log" || die "the refused plan does not say there is no digest"
+if grep -qF -- "Nobody At All" "${LOGS}/orchard-plan-refused.log"; then die "the refused plan prints the name it was given"; fi
+
+printf '%s\n' "$AUTHOR" | ik source wiki remove orchard --plan --imported-name - > "${LOGS}/orchard-plan.log" 2>&1 \
+  || die "the plan for the author's name failed (logs/orchard-plan.log)"
+if grep -qF -- "$AUTHOR" "${LOGS}/orchard-plan.log"; then die "the plan prints the name"; fi
+TOKEN="$(sed -n 's/^plan digest: //p' "${LOGS}/orchard-plan.log" | tail -n 1)"
+[ -n "$TOKEN" ] || die "the plan prints no digest (logs/orchard-plan.log)"
+printf '%s\n' "$AUTHOR" | ik source wiki remove orchard --imported-name - --plan-digest "$TOKEN" > "${LOGS}/orchard-remove.log" 2>&1 \
+  || die "the removal failed (logs/orchard-remove.log)"
+grep -q "phase 5 of 5" "${LOGS}/orchard-remove.log" && grep -q "finished" "${LOGS}/orchard-remove.log" \
+  || die "the removal does not say it finished (logs/orchard-remove.log)"
+if grep -qF -- "$AUTHOR" "${LOGS}/orchard-remove.log"; then die "the removal prints the name"; fi
+[ "$(name_files)" -eq 0 ] || die "the name is still in $(name_files) file(s) of the data directory after the removal and before the compaction"
+
+ik source compact > "${LOGS}/orchard-compact.log" 2>&1 || die "compact failed (logs/orchard-compact.log)"
+[ "$(name_files)" -eq 0 ] || die "the name is in a file of the data directory after the compaction"
+ik source status > "${LOGS}/orchard-status.log" 2>&1 || die "status failed (logs/orchard-status.log)"
+grep -q "verification: verified" "${LOGS}/orchard-status.log" || die "status does not say the rebuilt wiki is verified (logs/orchard-status.log)"
+
+serve_start source serve-after-removal
+[ "$(http_get serve-after-removal /-/health)" = "ok" ] || die "/-/health does not answer ok after the removal"
+page="$(http_get serve-after-removal "/orchard/Home")"
+[[ "$page" == *"Revision 3 of the page"* ]] || die "the page is not read after the removal"
+history="$(http_get serve-after-removal "/orchard/-/history/Home")"
+[[ "$history" != *"$AUTHOR"* ]] || die "the history page still says the removed name"
+say "   the name was in the data before, is in none of it after the removal and the compaction, and the rebuilt wiki is read"
+ik_stop serve-after-removal
+
 say "the operations rehearsal passed (backup id ${BACKUP_ID})"
