@@ -113,6 +113,41 @@ fn every_file_and_both_ends_of_a_rename_must_be_a_page_inside_pages() {
     });
 }
 
+/// **The reserved path is no path of a proposal** (RFC 013 D-4; criterion 5; readiness map G-6): `.no-effect`, at the root or under `pages/`, as a
+/// file or as either end of a rename, is refused by the service whatever the surface (the form, the API and a rollback all come here). The API's
+/// own test (`a_proposal_that_names_the_reserved_no_effect_path_is_refused_and_nothing_is_made`) shows the same through the real route.
+#[test]
+fn the_reserved_no_effect_path_is_refused_as_a_file_and_as_either_end_of_a_rename() {
+    on_both(|e| {
+        e.bases.put_page("pages/A.md", "x\n");
+        for (path, why) in [
+            (".no-effect", Invalid::PathOutsidePages),
+            ("pages/.no-effect", Invalid::PathOutsidePages),
+        ] {
+            assert_eq!(
+                create(
+                    e,
+                    &e.author,
+                    proposal(vec![change(path, Some("x\n"))], vec![])
+                ),
+                invalid(why),
+                "a file at {path}"
+            );
+        }
+        for (from, to) in [
+            ("pages/A.md", ".no-effect"),
+            (".no-effect", "pages/B.md"),
+            ("pages/A.md", "pages/.no-effect"),
+        ] {
+            assert_eq!(
+                create(e, &e.author, proposal(vec![], vec![rename(from, to)])),
+                invalid(Invalid::PathOutsidePages),
+                "a rename {from} -> {to}"
+            );
+        }
+    });
+}
+
 #[test]
 fn a_path_that_is_not_at_the_base_must_be_what_its_title_gives() {
     on_both(|e| {

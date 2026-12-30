@@ -388,6 +388,62 @@ async fn a_draft_is_saved_and_sent_and_is_its_authors_alone() {
     assert_eq!(stale.json().at("/current_revision"), 1);
 }
 
+/// **The reserved path is refused to a writer through the API** (RFC 013 D-4; criterion 5; readiness map G-6): a proposal that names `.no-effect`
+/// (the file a rebuilt change with nothing left to write creates and removes) as a file, with or without `pages/`, or as either end of a rename, is refused
+/// with a reason and nothing is made.
+#[tokio::test]
+async fn a_proposal_that_names_the_reserved_no_effect_path_is_refused_and_nothing_is_made() {
+    let c = cast();
+    for (what, files, renames, reason) in [
+        (
+            "at the root",
+            json!([{"path": ".no-effect", "text": "x"}]),
+            json!([]),
+            "path-outside-pages",
+        ),
+        (
+            "under pages",
+            json!([{"path": "pages/.no-effect", "text": "x"}]),
+            json!([]),
+            "path-outside-pages",
+        ),
+        (
+            "as a page",
+            json!([{"path": "pages/.no-effect.md", "text": "x"}]),
+            json!([]),
+            "path-not-canonical",
+        ),
+        (
+            "a rename's target",
+            json!([]),
+            json!([{"from": "pages/Home.md", "to": ".no-effect"}]),
+            "path-outside-pages",
+        ),
+        (
+            "a rename's start",
+            json!([]),
+            json!([{"from": ".no-effect", "to": "pages/Home2.md"}]),
+            "path-outside-pages",
+        ),
+    ] {
+        let a = post(
+            &c.w,
+            &format!("{API}/proposals"),
+            &[session(&c.contributor), tip()],
+            json!({"summary": "x", "submit": false, "files": files, "renames": renames})
+                .to_string(),
+        )
+        .await;
+        assert_eq!(a.status, 422, "{what}: {}", a.text());
+        assert_eq!(problem_type(&a), urn("unacceptable"), "{what}");
+        assert_eq!(a.json().at("/reason"), reason, "{what}");
+        assert!(
+            !a.json().at("/detail").as_str().unwrap().is_empty(),
+            "{what}: a refusal says why"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_new_page_is_named_by_its_title_and_a_title_that_is_taken_or_a_path_outside_pages_is_refused()
  {
