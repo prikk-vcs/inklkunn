@@ -623,6 +623,134 @@ fn who_may_create_a_view_what_it_may_be_called_and_what_the_signer_will_not_make
     );
 }
 
+/// **RFC 013 criterion 2, a holder in another view (readiness map G-1):** the removed text was copied into a change of **another view** that
+/// no act hides. That change holds it, so the plan refuses, names the holder and the view it is in, and prints no digest; naming the act that
+/// hides the holder is the way forward, and a plan that names both is runnable. Against a real prikk.
+#[test]
+fn a_change_in_another_view_that_holds_the_removed_text_refuses_the_plan_and_names_the_view() {
+    use inklkunn_core::removal::{PlanInputs, Refusal, plan, sealed_blocks};
+    use inklkunn_store::governance::Actor as GovernanceActor;
+    use inklkunn_store::{
+        GovernanceStore, HiddenItem, HiddenItemKind, HiddenParts, ReasonCategory, TombstoneAct,
+        TombstoneActId, TombstoneEvent, TombstoneEventId,
+    };
+
+    let Some(w) = World::new("holder-in-view") else {
+        return;
+    };
+    // Twelve lines of its own: a change holds the text when more than half of what it adds is the removed lines whole (the front matter of
+    // a page is added too, so the page is mostly the text).
+    let secret: String = (1..=12)
+        .map(|n| format!("The neighbour at number nine said private thing {n} in confidence.\n"))
+        .collect();
+    w.change(
+        None,
+        "Cyd adds the private page",
+        &[pair(
+            "pages/Private.md",
+            format!("---\ntitle: Private\nid: priv-1\n---\n\n{secret}"),
+        )],
+    );
+    let secret_block = w.tip(MAIN);
+    w.acceptor
+        .create_view(
+            &w.reviewer,
+            &w.wiki,
+            "reading",
+            None,
+            ViewKind::Interpretation,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+    // The other view pastes the text into a page of its own.
+    w.change(
+        Some("heads/reading"),
+        "Reading keeps a copy",
+        &[pair(
+            "pages/Copy.md",
+            format!("---\ntitle: Copy\nid: copy-1\n---\n\n{secret}"),
+        )],
+    );
+    let holder_block = w.tip("heads/reading");
+    let hide = |block: &str| {
+        let act = TombstoneActId::new();
+        w.store
+            .record_tombstone_event(&TombstoneEvent {
+                id: TombstoneEventId::new(),
+                wiki: w.wiki.id.clone(),
+                at: 1_700_000_100,
+                act: TombstoneAct::Hide,
+                act_id: act.clone(),
+                item: HiddenItem {
+                    kind: HiddenItemKind::PageRevision,
+                    id: block.to_owned(),
+                    reference: None,
+                },
+                parts: HiddenParts {
+                    content: true,
+                    summary: false,
+                    author: false,
+                },
+                category: Some(ReasonCategory::PersonalData),
+                note: None,
+                affected: None,
+                by: GovernanceActor {
+                    account: w.reviewer_id.clone(),
+                    rung: Role::Maintainer,
+                },
+                policy_block: None,
+                of_event: None,
+                appeal: None,
+                declined_transition: None,
+            })
+            .unwrap();
+        act.to_string()
+    };
+    let (act_secret, act_holder) = (hide(&secret_block), hide(&holder_block));
+    let records = StoreActs::new(w.store.clone(), w.store.clone());
+    let sealed = sealed_blocks(&records, &w.wiki.id).unwrap();
+    let plan_of = |acts: &[String]| {
+        let inputs = PlanInputs {
+            own_act: None,
+            wiki: &w.wiki,
+            repo: &w.repo,
+            storage: &*w.storage,
+            gov: &*w.store,
+            proposals: &*w.store,
+            removals: &*w.store,
+            sealed: &sealed,
+            flagged: false,
+            unfinished_retirement: false,
+            prikk: w.storage.version().to_owned(),
+            repository_format: std::fs::read_to_string(w.repo.join(".prikk/FORMAT"))
+                .ok()
+                .and_then(|t| t.trim().parse().ok()),
+            made_format: None,
+        };
+        plan(&inputs, acts).unwrap_or_else(|e| panic!("{e}"))
+    };
+    // The holder's act is not named: the other view's change holds the text, and the plan says where.
+    let refused = plan_of(std::slice::from_ref(&act_secret));
+    assert!(!refused.is_runnable(), "{:?}", refused.refusals);
+    let holders: Vec<_> = refused
+        .refusals
+        .iter()
+        .filter_map(|r| match r {
+            Refusal::Holder(h) => Some(h),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        holders
+            .iter()
+            .any(|h| h.holder.block == holder_block && h.holder.view == "heads/reading"),
+        "{:?}",
+        refused.refusals
+    );
+    // Naming the act that hides the holder as well is the way forward.
+    let named = plan_of(&[act_secret, act_holder]);
+    assert!(named.is_runnable(), "{:?}", named.refusals);
+}
+
 /// **A wiki with views, planned, scheduled and rebuilt against a real prikk** (RFC 013 D-4; handoff 013 RM-T4): changes on the default
 /// view, a view made from it with changes of its own, a view made from that one, a change on the default view after both. The
 /// secret page of one change is removed (its content and summary). The history is read whole, the schedule made from it, the act's
