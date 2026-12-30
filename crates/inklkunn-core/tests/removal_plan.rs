@@ -1382,6 +1382,24 @@ fn every_refusal_carries_its_way_forward_or_says_plainly_that_there_is_none_yet(
     }
     all.iter().for_each(covered);
 
+    // **R7-2.** The same for the reasons a history cannot be read: no wildcard, so a new kind of unreadable history does not compile
+    // until it is named here, and so put in `all` above (with a row in the lists below) by whoever adds it.
+    fn covered_unreadable(u: &Unreadable) {
+        match u {
+            Unreadable::Storage(_)
+            | Unreadable::Received(_)
+            | Unreadable::TooLong(_)
+            | Unreadable::Untraced(_)
+            | Unreadable::NotATree(_)
+            | Unreadable::Unrooted(_) => {}
+        }
+    }
+    all.iter().for_each(|r| {
+        if let Refusal::HistoryUnreadable(u) = r {
+            covered_unreadable(u);
+        }
+    });
+
     // An action: something the operator can do now.
     const ACTIONS: [&str; 16] = [
         "`inklkunn",
