@@ -394,6 +394,21 @@ async fn a_draft_is_saved_and_sent_and_is_its_authors_alone() {
 #[tokio::test]
 async fn a_proposal_that_names_the_reserved_no_effect_path_is_refused_and_nothing_is_made() {
     let c = cast();
+    // What the contributor can see of the wiki's proposals, **drafts included** (the list gives a caller their own drafts): the ids.
+    let proposals = || -> Vec<String> {
+        c.w.services
+            .proposals
+            .list(
+                &principal(&c.contributor),
+                &c.w.wiki,
+                &ProposalFilter::default(),
+            )
+            .unwrap()
+            .iter()
+            .map(|p| p.id.to_string())
+            .collect()
+    };
+    let before = proposals();
     for (what, files, renames, reason) in [
         (
             "at the root",
@@ -441,7 +456,24 @@ async fn a_proposal_that_names_the_reserved_no_effect_path_is_refused_and_nothin
             !a.json().at("/detail").as_str().unwrap().is_empty(),
             "{what}: a refusal says why"
         );
+        assert_eq!(
+            proposals(),
+            before,
+            "{what}: a refusal makes no proposal, not even a draft"
+        );
     }
+    // The probe sees what it is asked to see: a draft that is accepted shows in it (so the empty difference above is not blindness).
+    let ok = post(
+        &c.w,
+        &format!("{API}/proposals"),
+        &[session(&c.contributor), tip()],
+        json!({"summary": "x", "submit": false,
+               "files": [{"title": "Notes/Probe", "text": "---\ntitle: Notes/Probe\n---\n\nHello.\n"}]})
+        .to_string(),
+    )
+    .await;
+    assert_eq!(ok.status, 201, "{}", ok.text());
+    assert_eq!(proposals().len(), before.len() + 1, "a draft is listed");
 }
 
 #[tokio::test]
