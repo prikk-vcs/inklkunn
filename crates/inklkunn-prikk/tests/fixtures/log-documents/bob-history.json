@@ -1,0 +1,101 @@
+{
+  "schema_version": "log-report-v2",
+  "repository": "/dev/shm/tmp.sMzDhkMcqS/b/.prikk",
+  "ref": "heads/main",
+  "current_branch": "heads/main",
+  "position": {"ref_state_id": "5e0ec0bb94b9510f2a820aa97bb7afdd67153204e1ba91114b416d6cc30b7e5f", "update_seq": 5, "required_attestation_count": 0},
+  "blocks": [
+    {
+      "block_id": "9e2d60b9f364c903dd3880ce522472a304f275cf7cfff29bbcb288f625ede309",
+      "kind": "Normal",
+      "rollback_block": false,
+      "parent_count": 1,
+      "parent_block_ids": ["69a5ab6baa63e0ed3f0e808e96a30eb18d2d105d94945f31c5d5f15a604bd845"],
+      "sealed_by": ["ed25519-b0d2f4e82991c8a5"],
+      "patch_count": 1,
+      "rollback_patch_count": 0,
+      "patch_messages": [
+        {"patch_id": "c61e695fb6a72adec9bce12cf80b0c36f1cff97de622778c71e24e8bcf704aba", "message": "Z3.txt"}
+      ],
+      "recognized_by": [],
+      "mainline_parent_id": "69a5ab6baa63e0ed3f0e808e96a30eb18d2d105d94945f31c5d5f15a604bd845"
+    },
+    {
+      "block_id": "69a5ab6baa63e0ed3f0e808e96a30eb18d2d105d94945f31c5d5f15a604bd845",
+      "kind": "Normal",
+      "rollback_block": false,
+      "parent_count": 1,
+      "parent_block_ids": ["cc80b2e68c3c2e132e22fe06cb61bb4c845206b10a5824463554168e3ee58a90"],
+      "sealed_by": ["ed25519-b0d2f4e82991c8a5"],
+      "patch_count": 1,
+      "rollback_patch_count": 0,
+      "patch_messages": [
+        {"patch_id": "2818e3b49bed47fbf77fd5cce11d12b496ee327b882c71a2ad4803446e8ddc7b", "message": "Z2.txt"}
+      ],
+      "recognized_by": [],
+      "mainline_parent_id": "cc80b2e68c3c2e132e22fe06cb61bb4c845206b10a5824463554168e3ee58a90"
+    },
+    {
+      "block_id": "cc80b2e68c3c2e132e22fe06cb61bb4c845206b10a5824463554168e3ee58a90",
+      "kind": "Normal",
+      "rollback_block": false,
+      "parent_count": 1,
+      "parent_block_ids": ["4fcbc484c2991fa165320f87a1f1106bf7867721d85742b74a0a3a51d5b268c0"],
+      "sealed_by": ["ed25519-b0d2f4e82991c8a5"],
+      "patch_count": 1,
+      "rollback_patch_count": 0,
+      "patch_messages": [
+        {"patch_id": "cb12d3073889d053fdedd96a8859c69ffc935861bccae71dbc1f4c4aa12186d8", "message": "Z1.txt"}
+      ],
+      "recognized_by": [],
+      "mainline_parent_id": "4fcbc484c2991fa165320f87a1f1106bf7867721d85742b74a0a3a51d5b268c0"
+    },
+    {
+      "block_id": "4fcbc484c2991fa165320f87a1f1106bf7867721d85742b74a0a3a51d5b268c0",
+      "kind": "Merge",
+      "rollback_block": false,
+      "parent_count": 2,
+      "parent_block_ids": ["17a1384deca3f5f05ab7d10a1c3d26f87246ba0b03b1a793f7b44c9a50b2979a", "3f13e38f5f772d48c222977f7c6207c464d1de180bdc68ed3598a2cdb6e9e82f"],
+      "sealed_by": ["ed25519-b0d2f4e82991c8a5"],
+      "patch_count": 2,
+      "rollback_patch_count": 0,
+      "patch_messages": [
+        {"patch_id": "2875cdab2f733b283387bfe68f54f17b3e4132d2d4034d1c6bf9c3b02e470208", "message": "Y1.txt"},
+        {"patch_id": "f40a8220676b662c7f4d9b4922bc7b520e7b5b5ad92bdbf614714fbd7a415b6c", "message": "Y2.txt"}
+      ],
+      "recognized_by": [],
+      "mainline_parent_id": "17a1384deca3f5f05ab7d10a1c3d26f87246ba0b03b1a793f7b44c9a50b2979a"
+    },
+    {
+      "block_id": "17a1384deca3f5f05ab7d10a1c3d26f87246ba0b03b1a793f7b44c9a50b2979a",
+      "kind": "Normal",
+      "rollback_block": false,
+      "parent_count": 1,
+      "parent_block_ids": ["c19da221e7e30b5e5e8b31d2573f6df4a659cf3e0b801ebe255cf81c3d8a9219"],
+      "sealed_by": ["ed25519-b0d2f4e82991c8a5"],
+      "patch_count": 1,
+      "rollback_patch_count": 0,
+      "patch_messages": [
+        {"patch_id": "c556c1e691cd733a7afeaf2d9b294d5babf53dc85b330494ccfc1ac795a89e9d", "message": "X.txt"}
+      ],
+      "recognized_by": [],
+      "mainline_parent_id": "c19da221e7e30b5e5e8b31d2573f6df4a659cf3e0b801ebe255cf81c3d8a9219"
+    },
+    {
+      "block_id": "c19da221e7e30b5e5e8b31d2573f6df4a659cf3e0b801ebe255cf81c3d8a9219",
+      "kind": "Root",
+      "rollback_block": false,
+      "parent_count": 0,
+      "parent_block_ids": [],
+      "sealed_by": ["ed25519-b0d2f4e82991c8a5"],
+      "patch_count": 1,
+      "rollback_patch_count": 0,
+      "patch_messages": [
+        {"patch_id": "e27212710bc87ff18a84f1705c577bf3fba31a7be04854aa633b09bded307a7d", "message": "W.txt"}
+      ],
+      "recognized_by": [],
+      "mainline_parent_id": null
+    }
+  ],
+  "truncated": false
+}

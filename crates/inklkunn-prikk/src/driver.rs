@@ -75,6 +75,22 @@ pub fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
     Some((it.next()??, it.next()??, it.next()??))
 }
 
+/// **The arguments of every `log` call inklkunn makes: the one place that spells them** (PK-68; the driver's `history` and the
+/// signer's two reads call it). A view, a limit, and the running prikk's version: from [`crate::format::FIRST_POSITIONS`] on,
+/// `--positions` follows `log`, because plain `log` there is `log-report-v2` and the positions are `log-report-v1`'s. **A version
+/// that could not be read (`None`) gets the arguments of the versions released so far, and nothing is retried with the other
+/// form**: a `log-report-v2` answer is then refused as an unsupported schema, which is fail-closed, and nothing is guessed from an
+/// answer. Transitional: the branch for a prikk below 0.73.0 goes when the floor reaches it.
+#[must_use]
+pub fn log_arguments(view: &str, limit: &str, running: Option<Version>) -> Vec<String> {
+    let mut args = vec!["log".to_owned()];
+    if running.is_some_and(|v| v >= crate::format::FIRST_POSITIONS) {
+        args.push("--positions".to_owned());
+    }
+    args.extend(["--ref", view, "--limit", limit, "--format", "json"].map(str::to_owned));
+    args
+}
+
 /// The first prikk whose `verify` report always carries `received_unadopted` (a list, empty when nothing received is
 /// unverified): see [`PrikkCli::verdict_of`].
 const RECEIVED_UNADOPTED_FROM: Version = (0, 60, 0);
@@ -693,15 +709,8 @@ impl Storage for PrikkCli {
             });
         }
         let limit_text = limit.unwrap_or(DEFAULT_HISTORY_LIMIT).to_string();
-        let args = [
-            "log",
-            "--ref",
-            view.as_arg(),
-            "--limit",
-            limit_text.as_str(),
-            "--format",
-            "json",
-        ];
+        let args = log_arguments(view.as_arg(), limit_text.as_str(), self.running());
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
         self.run_json(ReadVerb::Log, repo, None, &args, schema::LOG_REPORT)
     }
 

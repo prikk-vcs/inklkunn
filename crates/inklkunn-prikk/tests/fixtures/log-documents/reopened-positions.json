@@ -1,0 +1,63 @@
+{
+  "schema_version": "log-report-v1",
+  "repository": "/dev/shm/tmp.sMzDhkMcqS/b/.prikk",
+  "ref": "heads/t",
+  "current_branch": "heads/main",
+  "blocks": [
+    {
+      "block_id": "9e2d60b9f364c903dd3880ce522472a304f275cf7cfff29bbcb288f625ede309",
+      "ref_state_id": "2beb7d5619d445fd1c6717d890c2465e09b078a9ea22fe59ecc32dbe509451c5",
+      "update_seq": 3,
+      "kind": "Normal",
+      "rollback_block": false,
+      "parent_count": 1,
+      "parent_block_ids": ["69a5ab6baa63e0ed3f0e808e96a30eb18d2d105d94945f31c5d5f15a604bd845"],
+      "sealed_by": ["ed25519-b0d2f4e82991c8a5"],
+      "patch_count": 1,
+      "rollback_patch_count": 0,
+      "required_attestation_count": 0,
+      "patch_messages": [
+        {"patch_id": "c61e695fb6a72adec9bce12cf80b0c36f1cff97de622778c71e24e8bcf704aba", "message": "Z3.txt"}
+      ],
+      "recognized_by": [],
+      "previous_ref_state_id": "0e8f418e9e77dc4c887bcb068b24eeb72e4d1608fd2ace3d87e8018a74726fc9"
+    },
+    {
+      "block_id": "9e2d60b9f364c903dd3880ce522472a304f275cf7cfff29bbcb288f625ede309",
+      "ref_state_id": "0e8f418e9e77dc4c887bcb068b24eeb72e4d1608fd2ace3d87e8018a74726fc9",
+      "update_seq": 2,
+      "kind": "Normal",
+      "rollback_block": false,
+      "parent_count": 1,
+      "parent_block_ids": ["69a5ab6baa63e0ed3f0e808e96a30eb18d2d105d94945f31c5d5f15a604bd845"],
+      "sealed_by": ["ed25519-b0d2f4e82991c8a5"],
+      "patch_count": 1,
+      "rollback_patch_count": 0,
+      "required_attestation_count": 0,
+      "patch_messages": [
+        {"patch_id": "c61e695fb6a72adec9bce12cf80b0c36f1cff97de622778c71e24e8bcf704aba", "message": "Z3.txt"}
+      ],
+      "recognized_by": [],
+      "previous_ref_state_id": "46a52be05877c8fd8613ad3e432763b465179c1b48a14587613ca026f28f0d8a"
+    },
+    {
+      "block_id": "9e2d60b9f364c903dd3880ce522472a304f275cf7cfff29bbcb288f625ede309",
+      "ref_state_id": "46a52be05877c8fd8613ad3e432763b465179c1b48a14587613ca026f28f0d8a",
+      "update_seq": 1,
+      "kind": "Normal",
+      "rollback_block": false,
+      "parent_count": 1,
+      "parent_block_ids": ["69a5ab6baa63e0ed3f0e808e96a30eb18d2d105d94945f31c5d5f15a604bd845"],
+      "sealed_by": ["ed25519-b0d2f4e82991c8a5"],
+      "patch_count": 1,
+      "rollback_patch_count": 0,
+      "required_attestation_count": 0,
+      "patch_messages": [
+        {"patch_id": "c61e695fb6a72adec9bce12cf80b0c36f1cff97de622778c71e24e8bcf704aba", "message": "Z3.txt"}
+      ],
+      "recognized_by": [],
+      "previous_ref_state_id": null
+    }
+  ],
+  "truncated": false
+}

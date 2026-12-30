@@ -1007,3 +1007,120 @@ esac"#,
         }
     }
 }
+
+// ---- prikk 0.73.0's `log` (P73; ledger PK-68): the positions are asked for by name ----
+
+/// A document prikk sent from its trial 0.73.0 (see `tests/fixtures/README.md`).
+fn log_document(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/log-documents")
+        .join(name)
+}
+
+/// **The arguments of `log` follow the running prikk's version, from one function** (the driver's `history` and the signer's two reads
+/// call it). 0.54.0 (the floor) and 0.72.0 (the last release before the change) give today's; 0.73.0 and later give `--positions`
+/// right after `log`; a version that could not be read gets today's, and nothing is retried with the other form.
+#[test]
+fn the_arguments_of_log_carry_positions_from_0_73_0_on_and_not_before_and_not_when_the_version_is_unknown()
+ {
+    use inklkunn_prikk::{FIRST_POSITIONS, log_arguments};
+    let today = [
+        "log",
+        "--ref",
+        "heads/main",
+        "--limit",
+        "7",
+        "--format",
+        "json",
+    ];
+    let with = [
+        "log",
+        "--positions",
+        "--ref",
+        "heads/main",
+        "--limit",
+        "7",
+        "--format",
+        "json",
+    ];
+    assert_eq!(FIRST_POSITIONS, (0, 73, 0));
+    for (version, expected) in [
+        (Some((0, 54, 0)), &today[..]),
+        (Some((0, 72, 0)), &today[..]),
+        (Some((0, 72, 9)), &today[..]),
+        (Some((0, 73, 0)), &with[..]),
+        (Some((0, 80, 1)), &with[..]),
+        (Some((1, 0, 0)), &with[..]),
+        (None, &today[..]),
+    ] {
+        assert_eq!(
+            log_arguments("heads/main", "7", version),
+            expected,
+            "{version:?}"
+        );
+    }
+}
+
+/// **Prikk's own documents read as they should:** the two `log-report-v1` documents (`--positions`) are read into `History` with every
+/// block (three entries at one block for the reopened one: made, closed, reopened), and the `log-report-v2` document of plain `log` is
+/// refused as an unsupported schema, by name.
+#[test]
+fn prikks_positions_documents_are_read_and_its_plain_log_document_is_refused_by_schema() {
+    use inklkunn_prikk::{History, parse_report, schema};
+    for (name, blocks) in [("bob-positions.json", 5), ("reopened-positions.json", 3)] {
+        let bytes = fs::read(log_document(name)).unwrap();
+        let history: History = parse_report("log", &bytes, schema::LOG_REPORT).unwrap();
+        assert_eq!(history.blocks.len(), blocks, "{name}");
+    }
+    let bytes = fs::read(log_document("bob-history.json")).unwrap();
+    let refused = parse_report::<History>("log", &bytes, schema::LOG_REPORT);
+    assert!(
+        matches!(&refused, Err(StorageError::UnsupportedSchema { found, .. }) if found == "log-report-v2"),
+        "{refused:?}"
+    );
+}
+
+/// A stand-in prikk of `version` whose `log` answers as prikk 0.73.0 will: without `--positions` the v2 document, with it the v1
+/// one; on an older `version` the flag is unknown (exit 2) and plain `log` is the v1 document.
+fn log_shim(dir: &Path, name: &str, version: &str, positions_known: bool) -> PathBuf {
+    let v1 = log_document("bob-positions.json");
+    let v2 = log_document("bob-history.json");
+    let positions = if positions_known {
+        format!("cat '{}'", v1.display())
+    } else {
+        "echo 'error: unknown argument --positions' >&2; exit 2".to_owned()
+    };
+    let plain = if positions_known {
+        format!("cat '{}'", v2.display())
+    } else {
+        format!("cat '{}'", v1.display())
+    };
+    shim_named(
+        dir,
+        name,
+        &format!(
+            "case \"$1\" in\n  --version) echo 'prikk {version}' ;;\n  log) case \"$2\" in --positions) {positions} ;; *) {plain} ;; esac ;;\nesac"
+        ),
+    )
+}
+
+/// **A prikk that says it is 0.73.0 is asked for the positions and its `log-report-v1` answer is read** (`history`); a prikk of 0.72.0
+/// is asked as before and plain `log` is read. **Mutation:** the flag never added: on the 0.73.0 stand-in the read gets the v2
+/// document and is refused as an unsupported schema, and this test fails.
+#[test]
+fn the_driver_asks_a_0_73_0_prikk_for_the_positions_and_a_0_72_0_one_as_before() {
+    let tmp = TempDir::new("log-positions");
+    let repo = tmp.0.join("repo");
+    fs::create_dir_all(repo.join(".prikk")).unwrap();
+    for (name, version, positions_known) in [
+        ("prikk-new", "0.73.0", true),
+        ("prikk-old", "0.72.0", false),
+    ] {
+        let fake = log_shim(&tmp.0, name, version, positions_known);
+        let d = open_shim(&fake).expect("open");
+        let history = retry(|| d.history(&repo, &Point::View("heads/main".into()), Some(5)))
+            .unwrap_or_else(|e| panic!("{version}: {e:?}"));
+        assert_eq!(history.schema_version, "log-report-v1", "{version}");
+        assert_eq!(history.blocks.len(), 5, "{version}");
+    }
+}

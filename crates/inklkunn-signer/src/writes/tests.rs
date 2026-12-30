@@ -2399,3 +2399,74 @@ fn only_prikks_refusal_that_names_an_interrupted_switch_is_one() {
         assert_eq!(interrupted_switch(other), None, "{other}");
     }
 }
+
+/// **The signer's two `log` reads (`tip` and `view_blocks`) ask a prikk of 0.73.0 and later for the positions, and one of 0.72.0 as
+/// before** (P73; ledger PK-68): the stand-in answers `log-report-v2` to a plain `log` on 0.73.0 and `log-report-v1` to
+/// `log --positions`, with prikk's own documents. The running version is asked **once** (the second read does not run `--version`).
+/// **Mutation:** the flag never added: the 0.73.0 reads are refused as an unsupported schema and this test fails.
+#[test]
+fn the_signers_log_reads_ask_a_0_73_0_prikk_for_the_positions_and_a_0_72_0_one_as_before() {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../inklkunn-prikk/tests/fixtures/log-documents");
+    for (tag, version, positions_known) in [("new", "0.73.0", true), ("old", "0.72.0", false)] {
+        let dir =
+            std::env::temp_dir().join(format!("inklkunn-logpos-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("repo/.prikk")).unwrap();
+        let v1 = docs.join("bob-positions.json");
+        let v2 = docs.join("bob-history.json");
+        let (positions, plain) = if positions_known {
+            (
+                format!("cat '{}'", v1.display()),
+                format!("cat '{}'", v2.display()),
+            )
+        } else {
+            (
+                "echo 'error: unknown argument --positions' >&2; exit 2".to_owned(),
+                format!("cat '{}'", v1.display()),
+            )
+        };
+        let script = format!(
+            "#!/bin/sh\necho \"$*\" >> '{d}/calls'\ncase \"$1\" in\n  --version) echo 'prikk {version}' ;;\n  log) case \"$2\" in --positions) {positions} ;; *) {plain} ;; esac ;;\nesac\n",
+            d = dir.display()
+        );
+        let path = dir.join("prikk");
+        inklkunn_prikk::test_support::write_stand_in(&path, &script);
+        let writes = Writes::new(&path, Sandbox::Unconfined);
+        let repo = dir.join("repo");
+        let retry = |f: &dyn Fn() -> Result<usize, SignerError>| {
+            let mut r = f();
+            for _ in 0..50 {
+                if !matches!(&r, Err(SignerError::Unavailable(m)) if m.contains("Text file busy")) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                r = f();
+            }
+            r
+        };
+        let tip = retry(&|| Ok(usize::from(writes.tip(&repo, "heads/main")?.is_some())))
+            .unwrap_or_else(|e| panic!("{version}: tip: {e}"));
+        assert_eq!(tip, 1, "{version}: the newest block is read");
+        let blocks = retry(&|| Ok(writes.view_blocks(&repo, "heads/main", 5)?.len()))
+            .unwrap_or_else(|e| panic!("{version}: view_blocks: {e}"));
+        assert_eq!(blocks, 5, "{version}");
+
+        let calls = std::fs::read_to_string(dir.join("calls")).unwrap();
+        let logs: Vec<&str> = calls.lines().filter(|l| l.starts_with("log")).collect();
+        assert_eq!(logs.len(), 2, "{version}: {calls}");
+        for line in &logs {
+            assert_eq!(
+                line.starts_with("log --positions "),
+                positions_known,
+                "{version}: {line}"
+            );
+        }
+        assert_eq!(
+            calls.lines().filter(|l| *l == "--version").count(),
+            1,
+            "{version}: the version is asked once: {calls}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

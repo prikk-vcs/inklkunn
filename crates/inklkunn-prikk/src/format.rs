@@ -34,6 +34,13 @@ const FIRST_READER: &[(u64, Version)] = &[
     (12, (0, 72, 0)),
 ];
 
+/// The first prikk whose plain `log` is **not** the list of positions (ledger PK-68): from 0.73.0 on, plain `prikk log` lists the
+/// history under `log-report-v2` (no position fields), and `prikk log --positions` lists what `log` listed up to 0.72.0, under
+/// `log-report-v1`, byte for byte. inklkunn reads the positions (the state map, the recovery windows, acceptance's tip), so from this
+/// version on every `log` call it makes carries `--positions` ([`crate::log_arguments`]). **Transitional:** the branch for a prikk
+/// below this version goes when the floor reaches it (the 0.8.0 list, beside the floor move).
+pub const FIRST_POSITIONS: Version = (0, 73, 0);
+
 /// The first prikk that reads `format`, when the table knows it.
 pub fn first_reader(format: u64) -> Option<Version> {
     FIRST_READER

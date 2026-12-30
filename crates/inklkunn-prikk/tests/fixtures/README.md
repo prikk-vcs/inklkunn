@@ -25,3 +25,16 @@ prikk seal --allow-no-audit
 
 Rebuild it when the prikk floor moves to a release whose on-disk format differs (RFC 010 re-baseline), and
 record the date, the prikk version and the block messages here.
+
+## `log-documents/` — prikk's own `log` documents, for `--positions` (P73; ledger PK-68)
+
+Three documents prikk sent on 2026-12-30 from **its trial version of 0.73.0** (not a release; no released prikk has
+`log --positions`), copied byte for byte:
+
+- `bob-positions.json`, `reopened-positions.json`: what `prikk log --positions --format json` prints, **`log-report-v1`**
+  (the position fields inklkunn's `HistoryBlock` requires); `reopened-positions.json` lists three entries at one block (made,
+  closed, reopened).
+- `bob-history.json`: what plain `prikk log --format json` prints on 0.73.0, **`log-report-v2`** (no position fields), which
+  inklkunn refuses as an unsupported schema.
+
+Replace them with a released 0.73.0's own output when the CI test prikk moves to it.

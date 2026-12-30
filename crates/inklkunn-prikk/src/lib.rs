@@ -26,12 +26,13 @@ pub mod test_support;
 pub use admission::{Admission, Permit, Refusal};
 pub use cost::{ReadVerb, SizeHints};
 pub use driver::{
-    DEFAULT_HISTORY_LIMIT, PrikkCli, always_prints_received_unadopted, is_repo_path, parse_report,
-    parse_status, parse_version, probe_version, received_unadopted_missing_sentence, schema,
+    DEFAULT_HISTORY_LIMIT, PrikkCli, always_prints_received_unadopted, is_repo_path, log_arguments,
+    parse_report, parse_status, parse_version, probe_version, received_unadopted_missing_sentence,
+    schema,
 };
 pub use format::{
-    FormatError, classify_format_error, first_reader, format_marker_sentence, marker_sentence,
-    unreadable_marker_sentence, unsupported_format_sentence,
+    FIRST_POSITIONS, FormatError, classify_format_error, first_reader, format_marker_sentence,
+    marker_sentence, unreadable_marker_sentence, unsupported_format_sentence,
 };
 pub use sandbox::{BwrapConfig, CallLimits, Mounts, Run, Sandbox};
 pub use storage::{

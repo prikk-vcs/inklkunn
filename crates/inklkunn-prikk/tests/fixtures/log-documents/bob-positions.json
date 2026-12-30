@@ -1,0 +1,100 @@
+{
+  "schema_version": "log-report-v1",
+  "repository": "/dev/shm/tmp.sMzDhkMcqS/b/.prikk",
+  "ref": "heads/main",
+  "current_branch": "heads/main",
+  "blocks": [
+    {
+      "block_id": "9e2d60b9f364c903dd3880ce522472a304f275cf7cfff29bbcb288f625ede309",
+      "ref_state_id": "5e0ec0bb94b9510f2a820aa97bb7afdd67153204e1ba91114b416d6cc30b7e5f",
+      "update_seq": 5,
+      "kind": "Normal",
+      "rollback_block": false,
+      "parent_count": 1,
+      "parent_block_ids": ["69a5ab6baa63e0ed3f0e808e96a30eb18d2d105d94945f31c5d5f15a604bd845"],
+      "sealed_by": ["ed25519-b0d2f4e82991c8a5"],
+      "patch_count": 1,
+      "rollback_patch_count": 0,
+      "required_attestation_count": 0,
+      "patch_messages": [
+        {"patch_id": "c61e695fb6a72adec9bce12cf80b0c36f1cff97de622778c71e24e8bcf704aba", "message": "Z3.txt"}
+      ],
+      "recognized_by": [],
+      "previous_ref_state_id": "ba0ad759f0ccf874b5944383b20329b292289b69fc6f82cbf324edc2e30bd61e"
+    },
+    {
+      "block_id": "4fcbc484c2991fa165320f87a1f1106bf7867721d85742b74a0a3a51d5b268c0",
+      "ref_state_id": "ba0ad759f0ccf874b5944383b20329b292289b69fc6f82cbf324edc2e30bd61e",
+      "update_seq": 4,
+      "kind": "Merge",
+      "rollback_block": false,
+      "parent_count": 2,
+      "parent_block_ids": ["17a1384deca3f5f05ab7d10a1c3d26f87246ba0b03b1a793f7b44c9a50b2979a", "3f13e38f5f772d48c222977f7c6207c464d1de180bdc68ed3598a2cdb6e9e82f"],
+      "sealed_by": ["ed25519-b0d2f4e82991c8a5"],
+      "patch_count": 2,
+      "rollback_patch_count": 0,
+      "required_attestation_count": 0,
+      "patch_messages": [
+        {"patch_id": "2875cdab2f733b283387bfe68f54f17b3e4132d2d4034d1c6bf9c3b02e470208", "message": "Y1.txt"},
+        {"patch_id": "f40a8220676b662c7f4d9b4922bc7b520e7b5b5ad92bdbf614714fbd7a415b6c", "message": "Y2.txt"}
+      ],
+      "recognized_by": [],
+      "previous_ref_state_id": "3134d18a447c2b83d194f80af9c18e46fdcf4b4097de4150c4de8d869b967112"
+    },
+    {
+      "block_id": "3f13e38f5f772d48c222977f7c6207c464d1de180bdc68ed3598a2cdb6e9e82f",
+      "ref_state_id": "3134d18a447c2b83d194f80af9c18e46fdcf4b4097de4150c4de8d869b967112",
+      "update_seq": 3,
+      "kind": "Normal",
+      "rollback_block": false,
+      "parent_count": 1,
+      "parent_block_ids": ["80c6d5db9f32c3dd4d430b46beedad70af8b6fce14b1caf3ca97096652a0b257"],
+      "sealed_by": ["ed25519-9c9fa40ec8baded7"],
+      "patch_count": 1,
+      "rollback_patch_count": 0,
+      "required_attestation_count": 0,
+      "patch_messages": [
+        {"patch_id": "f40a8220676b662c7f4d9b4922bc7b520e7b5b5ad92bdbf614714fbd7a415b6c", "message": "Y2.txt"}
+      ],
+      "recognized_by": [],
+      "previous_ref_state_id": "36a1c54e8f0f4e9a207e0bccb930275c8dd80c7bf2aa8f45ded94c3c40576419"
+    },
+    {
+      "block_id": "80c6d5db9f32c3dd4d430b46beedad70af8b6fce14b1caf3ca97096652a0b257",
+      "ref_state_id": "36a1c54e8f0f4e9a207e0bccb930275c8dd80c7bf2aa8f45ded94c3c40576419",
+      "update_seq": 2,
+      "kind": "Normal",
+      "rollback_block": false,
+      "parent_count": 1,
+      "parent_block_ids": ["c19da221e7e30b5e5e8b31d2573f6df4a659cf3e0b801ebe255cf81c3d8a9219"],
+      "sealed_by": ["ed25519-9c9fa40ec8baded7"],
+      "patch_count": 1,
+      "rollback_patch_count": 0,
+      "required_attestation_count": 0,
+      "patch_messages": [
+        {"patch_id": "2875cdab2f733b283387bfe68f54f17b3e4132d2d4034d1c6bf9c3b02e470208", "message": "Y1.txt"}
+      ],
+      "recognized_by": [],
+      "previous_ref_state_id": "f2707dcb802e0e8cbc3f5799eb264664400be1f8191e5146f560f5ecf2ff0e9c"
+    },
+    {
+      "block_id": "c19da221e7e30b5e5e8b31d2573f6df4a659cf3e0b801ebe255cf81c3d8a9219",
+      "ref_state_id": "f2707dcb802e0e8cbc3f5799eb264664400be1f8191e5146f560f5ecf2ff0e9c",
+      "update_seq": 1,
+      "kind": "Root",
+      "rollback_block": false,
+      "parent_count": 0,
+      "parent_block_ids": [],
+      "sealed_by": ["ed25519-b0d2f4e82991c8a5"],
+      "patch_count": 1,
+      "rollback_patch_count": 0,
+      "required_attestation_count": 0,
+      "patch_messages": [
+        {"patch_id": "e27212710bc87ff18a84f1705c577bf3fba31a7be04854aa633b09bded307a7d", "message": "W.txt"}
+      ],
+      "recognized_by": [],
+      "previous_ref_state_id": null
+    }
+  ],
+  "truncated": false
+}

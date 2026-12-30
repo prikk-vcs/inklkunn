@@ -662,6 +662,9 @@ fn parse_trust_check(
 pub(crate) struct Writes {
     binary: std::ffi::OsString,
     sandbox: Sandbox,
+    /// The running prikk's version, asked once and **kept only when it was read** (an unreadable answer is asked again, so one
+    /// failed probe does not fix the arguments of `log` for the life of the process): what `log`'s arguments depend on.
+    version: std::sync::OnceLock<inklkunn_prikk::format::Version>,
 }
 
 /// prikk's words with every path into a call's seed directory replaced: `error: no seed at
@@ -1248,6 +1251,7 @@ impl Writes {
             // Resolved once, like the driver does at `open`: the sandbox clears the environment.
             binary: inklkunn_prikk::sandbox::resolve_binary(&binary.into()).into_os_string(),
             sandbox,
+            version: std::sync::OnceLock::new(),
         }
     }
 
@@ -1332,6 +1336,24 @@ impl Writes {
     /// could not be read.
     pub(crate) fn prikk_version(&self) -> Option<inklkunn_prikk::format::Version> {
         inklkunn_prikk::probe_version(&self.binary)
+    }
+
+    /// `log` for `view`, at most `limit` entries, **read as the positions** (PK-68: the arguments are
+    /// [`inklkunn_prikk::log_arguments`]'s, the running prikk's version decides). The one way the signer runs `log`.
+    fn log(&self, repo: &Path, view: &str, limit: &str) -> Result<Vec<u8>, SignerError> {
+        let running = match self.version.get() {
+            Some(v) => Some(*v),
+            None => {
+                let probed = self.prikk_version();
+                if let Some(v) = probed {
+                    let _ = self.version.set(v);
+                }
+                probed
+            }
+        };
+        let args = inklkunn_prikk::log_arguments(view, limit, running);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.read(repo, &args)
     }
 
     /// A read the sequence needs: the repository read-only, no keys in sight.
@@ -1831,10 +1853,7 @@ impl Writes {
 
     /// The newest block of a view, read back (read-only, no keys).
     pub(crate) fn tip(&self, repo: &Path, view: &str) -> Result<Option<HistoryBlock>, SignerError> {
-        let stdout = self.read(
-            repo,
-            &["log", "--ref", view, "--limit", "1", "--format", "json"],
-        )?;
+        let stdout = self.log(repo, view, "1")?;
         let history: History = parse_report("log", &stdout, schema::LOG_REPORT)
             .map_err(|e| SignerError::Damaged(e.to_string()))?;
         Ok(history.blocks.into_iter().next())
@@ -1961,10 +1980,7 @@ impl Writes {
         limit: u64,
     ) -> Result<Vec<Logged>, SignerError> {
         let limit = limit.to_string();
-        let stdout = self.read(
-            repo,
-            &["log", "--ref", view, "--limit", &limit, "--format", "json"],
-        )?;
+        let stdout = self.log(repo, view, &limit)?;
         let history: History = parse_report("log", &stdout, schema::LOG_REPORT)
             .map_err(|e| SignerError::Damaged(e.to_string()))?;
         Ok(history
