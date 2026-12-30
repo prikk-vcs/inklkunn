@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The dated brief a new session reads **first**: where the project is, what is pending on whom, and the issue register. Updated at every milestone, RFC disposition and owner ruling. |
-| As of | 2026-12-30 — **RM-U and P72 on `main` (`5026a005`): R-4 complete; CI's test prikk 0.72.0; next R-5 (readiness), with RM-V1 (the jobs' time limits) first**; 2026-12-29 — **RM-T7 – RM-T8 approved and on `main` (`7e734109`; `EXPECTED_SKIPS` 557 measured); RM-U1 – U2, then P72, then R-4**; 2026-12-29 — **RM-T7 – T8: changes requested (RM-R1 – R8, then RM-S1 – S5); prikk 0.72.0 measured (PK-67), handoff P72 after RM-T7 – T8**; 2026-12-28 — **RM-T5 – RM-T6 approved and on main (`6e0091f4`); prikk 0.71.0 measured (PK-66), CI's test prikk 0.71.0; 13 Japanese messages await the owner; RM-T7 – T8 next**; 2026-12-27 — **RM-T5 – RM-T6: changes requested (RM-M1 – M17); no calendar date for the cut (owner)**; 2026-12-26 — **P70 on main; load rules aligned**; 2026-12-24 — **RM-T3–T4 on main (f431e099); P69 approved; prikk 0.70.0 measured (PK-64), handoff P70; cut date and a prikk letter asked of the owner**; 2026-12-20 — **RM-K approved on condition RM-L1; prikk 0.69.0 measured (PK-63), handoff P69**; 2026-12-19 — **RM-J reviewed: changes requested RM-K1–K6, due 12-21; rehearsal of d6598619 green**; 2026-12-16 — **prikk 0.68.0 measured (PK-62): handoff P68 with the RM-T3/T4 push; RM-J (due 12-17) slot granted**; 2026-12-13 — **P66 approved and on `main` (9d4dc0d5); RM-T1–T2: changes requested (RM-F1–RM-F9, due 12-15); prikk 0.67.0 measured (PK-61); store compaction ruled A (`inklkunn compact`)**; **prikk 0.66.0 ruled D by the owner (2026-12-11; maintenance P66-0 – P66-4 due 12-15)**; **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 done 2026-12-07; prikk 0.65.0 measured 2026-12-08; M0-27 – M0-30 done 2026-12-08, the chain after R-0 closed; the prikk letter sent and answered; RFC 013 accepted 2026-12-08 and handed off the same day (R-2, R-3); RM-T0 approved 2026-12-10; prikk 0.66.0 measured: retirement needs the owner's ruling** (permanent removal and account deletion; the cut when the work is approved, no calendar date: owner, 2026-12-27). The dated entries under *Where we are* are the history; the latest is last. |
+| As of | 2026-12-30 — **R-5 readiness reviewed (R-6): changes requested R6-1 – R6-8; RM-V1 on `main` (`bbb408da`); the architect's naturalness read on the owner's list**; 2026-12-30 — **RM-U and P72 on `main` (`5026a005`): R-4 complete; CI's test prikk 0.72.0; next R-5 (readiness), with RM-V1 (the jobs' time limits) first**; 2026-12-29 — **RM-T7 – RM-T8 approved and on `main` (`7e734109`; `EXPECTED_SKIPS` 557 measured); RM-U1 – U2, then P72, then R-4**; 2026-12-29 — **RM-T7 – T8: changes requested (RM-R1 – R8, then RM-S1 – S5); prikk 0.72.0 measured (PK-67), handoff P72 after RM-T7 – T8**; 2026-12-28 — **RM-T5 – RM-T6 approved and on main (`6e0091f4`); prikk 0.71.0 measured (PK-66), CI's test prikk 0.71.0; 13 Japanese messages await the owner; RM-T7 – T8 next**; 2026-12-27 — **RM-T5 – RM-T6: changes requested (RM-M1 – M17); no calendar date for the cut (owner)**; 2026-12-26 — **P70 on main; load rules aligned**; 2026-12-24 — **RM-T3–T4 on main (f431e099); P69 approved; prikk 0.70.0 measured (PK-64), handoff P70; cut date and a prikk letter asked of the owner**; 2026-12-20 — **RM-K approved on condition RM-L1; prikk 0.69.0 measured (PK-63), handoff P69**; 2026-12-19 — **RM-J reviewed: changes requested RM-K1–K6, due 12-21; rehearsal of d6598619 green**; 2026-12-16 — **prikk 0.68.0 measured (PK-62): handoff P68 with the RM-T3/T4 push; RM-J (due 12-17) slot granted**; 2026-12-13 — **P66 approved and on `main` (9d4dc0d5); RM-T1–T2: changes requested (RM-F1–RM-F9, due 12-15); prikk 0.67.0 measured (PK-61); store compaction ruled A (`inklkunn compact`)**; **prikk 0.66.0 ruled D by the owner (2026-12-11; maintenance P66-0 – P66-4 due 12-15)**; **0.6.0 released (2026-12-04); 0.7.0's plan authorized the same day; its R-0 complete 2026-12-05; R-0 closed 2026-12-06; prikk 0.64.0 measured and CI on it (M0-24, 2026-12-07); M0-25 and M0-26 done 2026-12-07; prikk 0.65.0 measured 2026-12-08; M0-27 – M0-30 done 2026-12-08, the chain after R-0 closed; the prikk letter sent and answered; RFC 013 accepted 2026-12-08 and handed off the same day (R-2, R-3); RM-T0 approved 2026-12-10; prikk 0.66.0 measured: retirement needs the owner's ruling** (permanent removal and account deletion; the cut when the work is approved, no calendar date: owner, 2026-12-27). The dated entries under *Where we are* are the history; the latest is last. |
 | Read next | [`src/inklkunn-00-project-charter.md`](src/inklkunn-00-project-charter.md) → [`../ROADMAP.md`](../ROADMAP.md) → [`src/inklkunn-01-requirements-spec.md`](src/inklkunn-01-requirements-spec.md) → [`src/inklkunn-02-external-design.md`](src/inklkunn-02-external-design.md) → [`src/inklkunn-03-threat-model.md`](src/inklkunn-03-threat-model.md) → [`src/inklkunn-04-internal-design.md`](src/inklkunn-04-internal-design.md) → [`../rfcs/README.md`](../rfcs/README.md) |
 
 ## Where we are
@@ -1376,6 +1376,27 @@
   - Two older defects fixed: an import no longer stops on two equal texts in a row; a hidden author's accepter is
     hidden by account id, not by name (in the history and in the list of changes).
   - Next: RM-T1 – RM-T2 by 2026-12-13.
+- **2026-12-30 — R-5, readiness, reviewed (R-6): changes requested, R6-1 – R6-8.**
+  - **What readiness found:** a run of the release build in a container found that `wiki remove` and `account delete`
+    did not make the seed directory, a tmpfs that is gone after a reboot. The run refused cleanly and changed nothing.
+    It is fixed.
+  - **The rehearsal of `28b1f025` (run 52674456494) is green:** 10,398 tests passed, and `EXPECTED_SKIPS` 560 is
+    measured.
+  - **RM-V1 is on `main` on its own** (`bbb408da`): the jobs' time limits are 75 and 90 minutes. The gates job took 41.
+  - **Asked before the cut:**
+    - real-prikk tests of the wiki's own refusals;
+    - the re-plan inside the run;
+    - the account deletion's two untested kill points;
+    - the reserved path named by a proposal or the API;
+    - a table test that every refusal names its way forward;
+    - a removal step in the release rehearsal's image run;
+    - Part B brought up to date;
+    - two edits to the lead.
+  - **The architect's naturalness read** of the fourteen waiting messages is on the owner's list:
+    - the recommendation for the operator's word is このサーバーの管理者, the word the released catalog uses;
+    - *for good* stays on the person's own page.
+  - **Next:** the corrections, then R-6 again with the threat model's §7.8, R-7 (the candidate, with the five passes of
+    the kill matrix and the owner's message rulings), R-8, R-9.
 - **2026-12-30 — RM-U1 – U2 and P72 approved and on `main` (`d307a894..5026a005`). R-4, the build in rounds, is complete.**
   - **The rehearsal (run 52640453842):** the first attempt was cancelled at the gates job's 50-minute limit, with the
     first pass already green on 0.72.0. The second attempt is green: 10,386 passed, and 557 measured.
