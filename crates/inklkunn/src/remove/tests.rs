@@ -247,6 +247,151 @@ mod real {
             .to_owned()
     }
 
+    /// **R6-1 (readiness map G-2): the wiki's own refusals are wired, end to end, on a real prikk.** A flagged wiki, another removal of the
+    /// wiki that was begun and not ended, and (where the prikk lets inklkunn retire a key) a key retirement that was begun and not finished:
+    /// each makes the real plan refuse, in its own words with its way forward, with no digest and nothing written; and when the cause is
+    /// gone the same plan is runnable. (Before this, each refusal was shown only with the facts handed in; nothing showed that the command
+    /// reads them from the store and the key record.)
+    #[test]
+    fn a_flagged_wiki_an_unfinished_removal_and_an_unfinished_retirement_each_refuse_the_real_plan()
+    {
+        use inklkunn_store::{ActStore, RecoveryFlag, RecoveryReason};
+        let Some(mut w) = world("rm-own-refusals") else {
+            return;
+        };
+        let (act, _) = hidden(&w);
+        let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+        let repo = w.layout().repo_dir(&record.id);
+        let plan = |w: &World| w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+        let refused = |w: &World, words: &[&str], case: &str| {
+            // A first plan folds the store's write-ahead log, which this test's own writes left open (a checkpoint is no plan write); the
+            // second is the one that must leave the files as they were.
+            let _ = plan(w);
+            let (before_repo, before_store) = (all_files(&repo), store_bytes(w));
+            let (status, out, err) = plan(w);
+            assert_ne!(status, 0, "{case}: {out}{err}");
+            for word in words {
+                assert!(out.contains(word), "{case}: {word}: {out}");
+            }
+            assert!(out.contains("There is no digest"), "{case}: {out}");
+            assert!(!out.contains("plan digest:"), "{case}: {out}");
+            assert_eq!(all_files(&repo), before_repo, "{case}: the repository");
+            assert_eq!(store_bytes(w), before_store, "{case}: the store");
+        };
+        let runnable = |w: &World, case: &str| {
+            let (status, out, err) = plan(w);
+            assert_eq!(status, 0, "{case}: {out}{err}");
+            assert!(out.contains("plan digest:"), "{case}: {out}");
+        };
+        runnable(&w, "to begin with");
+
+        // ---- a flagged wiki
+        w.store
+            .set_recovery_flag(&RecoveryFlag {
+                wiki: record.id.clone(),
+                reason: RecoveryReason::Interrupted,
+                act: None,
+                since: 1_700_000_000,
+            })
+            .unwrap();
+        refused(
+            &w,
+            &["is flagged for recovery", "inklkunn wiki recover"],
+            "flagged",
+        );
+        assert!(w.store.clear_recovery_flag(&record.id).unwrap());
+        runnable(&w, "after the flag is cleared");
+
+        // ---- another removal of the wiki, begun and not ended: the plan says to finish or abandon it
+        let (_, plan_text, _) = plan(&w);
+        let token = token_of(&plan_text);
+        KILL_AT.with(|k| k.set(Some("built")));
+        let (code, out, err) = w.cli(&[
+            "wiki",
+            "remove",
+            "notes",
+            "--act",
+            &act,
+            "--plan-digest",
+            &token,
+        ]);
+        KILL_AT.with(|k| k.set(None));
+        assert_eq!(code, 1, "{out}{err}");
+        refused(
+            &w,
+            &["is not finished", "--finish", "--abandon"],
+            "an unfinished removal",
+        );
+        let (code, out, err) = w.cli(&["wiki", "remove", "notes", "--abandon"]);
+        assert_eq!(code, 0, "{out}{err}");
+        runnable(&w, "after the removal is abandoned");
+
+        // ---- a key retirement begun and not finished (a prikk that lets inklkunn retire: below 0.66.0)
+        let real = w.settings.prikk.clone();
+        let stand_in = w.tmp.0.join("prikk-no-remove");
+        inklkunn_prikk::test_support::write_stand_in(
+            &stand_in,
+            &format!(
+                "#!/bin/sh\nif [ \"$1 $2 $3\" = 'trust maintainer remove' ]; then echo 'error: precondition not met: injected' >&2; exit 1; fi\nexec '{}' \"$@\"\n",
+                real.display()
+            ),
+        );
+        let (code, out, err) = w.cli(&["wiki", "keys", "rotate", "notes", "--confirm", "notes"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let record_file = std::fs::read_dir(&w.settings.key_dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| p.to_string_lossy().ends_with(".key.json"))
+            .expect("a key record");
+        let first_key =
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(&record_file).unwrap())
+                .unwrap()
+                .pointer("/superseded/0/maintainer_key_id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap()
+                .to_owned();
+        w.settings.prikk = stand_in.into_os_string();
+        let retire = [
+            "wiki",
+            "keys",
+            "retire",
+            "notes",
+            "--key",
+            first_key.as_str(),
+            "--confirm",
+            "notes",
+            "--accept-unverifiable-history",
+        ];
+        let (code, out, err) = w.cli(&retire);
+        w.settings.prikk = real;
+        if err.contains("a key retirement needs a prikk below 0.66.0") {
+            // prikk 0.66.0 and later: the retirement is refused before anything is written, so none is left unfinished.
+            assert_ne!(code, 0, "{out}{err}");
+            runnable(&w, "a refused retirement leaves nothing unfinished");
+            return;
+        }
+        assert_ne!(code, 0, "the retirement was made to fail: {out}{err}");
+        refused(
+            &w,
+            &[
+                "key retirement of this wiki is unfinished",
+                "finish-retirement",
+                "abandon-retirement",
+            ],
+            "an unfinished retirement",
+        );
+        let (code, out, err) = w.cli(&[
+            "wiki",
+            "keys",
+            "abandon-retirement",
+            "notes",
+            "--confirm",
+            "notes",
+        ]);
+        assert_eq!(code, 0, "{out}{err}");
+        runnable(&w, "after the retirement is abandoned");
+    }
+
     /// **R-5, found by the container run: the seed directory is made.** It is a tmpfs, so it is not there after a reboot or in a new container,
     /// and the plan, the run and the account's deletion are run by the operator before `serve` may have made it. A plan and a listing with
     /// no seed directory work, and leave it private (mode 0700).
