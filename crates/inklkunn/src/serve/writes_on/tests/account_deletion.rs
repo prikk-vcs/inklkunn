@@ -464,6 +464,72 @@ fn a_run_that_stops_names_the_wikis_not_done_and_the_account_by_its_id() {
     );
 }
 
+/// **R6-3 (readiness map G-5): the run is killed at each of the two points the first test did not set, and goes on.** *Before step 1*: nothing
+/// was written (no deletion recorded, the account still signs in, the history is as it was) and the same digest still runs. *After step 1, before
+/// any wiki*: the account is disabled and marked deleted, no wiki is recorded as done, a plan made again by the id says it goes on from there, and
+/// its run finishes the deletion and the history. (`between-wikis` and `built` are set by the tests above.)
+fn kill_the_run_at(name: &str, point: &'static str) {
+    let Some(world) = World::new(name) else {
+        return;
+    };
+    let running = Running::start(&world);
+    let token = accepted_and_planned(&world, running);
+    let noor_id = world
+        .store
+        .account_by_login(&LoginName::parse("noor").unwrap())
+        .unwrap()
+        .unwrap()
+        .id;
+    let blocks_before = world.blocks();
+    crate::remove::run::KILL_AT.with(|k| k.set(Some(point)));
+    let (code, out, err) = world.cli(&["account", "delete", "noor", "--plan-digest", &token]);
+    crate::remove::run::KILL_AT.with(|k| k.set(None));
+    assert_eq!(code, 1, "{out}\n{err}");
+    assert!(err.contains(&format!("killed at {point}")), "{err}");
+    let deletion = world.store.account_deletion(&noor_id).unwrap();
+    let account = world.store.account(&noor_id).unwrap().unwrap();
+    if point == "before-step-1" {
+        assert_eq!(deletion, None, "nothing was recorded");
+        assert!(!account.disabled, "the account still signs in");
+        assert_eq!(world.blocks(), blocks_before, "the history is as it was");
+        // The plan still holds: the same digest runs the whole deletion.
+        let (code, out, err) = world.cli(&["account", "delete", "noor", "--plan-digest", &token]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("is deleted"), "{out}");
+    } else {
+        let deletion = deletion.expect("step 1 was recorded");
+        assert!(deletion.wikis.is_empty(), "no wiki is recorded as done");
+        assert!(account.disabled, "the account is disabled");
+        assert_eq!(world.blocks(), blocks_before, "no wiki was rebuilt yet");
+        let (code, again, err) = world.cli(&["account", "delete", noor_id.as_str(), "--plan"]);
+        assert_eq!(code, 0, "{again}\n{err}");
+        assert!(again.contains("marked deleted since"), "{again}");
+        let token = token_of(&again);
+        let (code, out, err) = world.cli(&[
+            "account",
+            "delete",
+            noor_id.as_str(),
+            "--plan-digest",
+            &token,
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("is deleted"), "{out}");
+        assert_ne!(world.blocks(), blocks_before, "the history was rebuilt");
+        let done = world.store.account_deletion(&noor_id).unwrap().unwrap();
+        assert!(!done.wikis.is_empty(), "the wiki is recorded as done");
+    }
+}
+
+#[test]
+fn a_run_killed_before_step_one_changes_nothing_and_the_same_digest_runs() {
+    kill_the_run_at("account-delete-kill-before", "before-step-1");
+}
+
+#[test]
+fn a_run_killed_after_step_one_and_before_any_wiki_goes_on_from_the_plan_by_the_id() {
+    kill_the_run_at("account-delete-kill-deleted", "deleted");
+}
+
 /// **RM-N1: a hide of the author of a proposal's revision, made before the proposal was accepted, reaches the change it was accepted as.**
 /// The reader masks that change's author through the proposal's hide; a removal that took the name from the store only would leave
 /// `Proposed-By: <id> (<name>)` in the signed history and in the store's copy of the message while the tombstone said *removed*.
