@@ -247,6 +247,27 @@ mod real {
             .to_owned()
     }
 
+    /// **R-5, found by the container run: the seed directory is made.** It is a tmpfs, so it is not there after a reboot or in a new container,
+    /// and the plan, the run and the account's deletion are run by the operator before `serve` may have made it. A plan and a listing with
+    /// no seed directory work, and leave it private (mode 0700).
+    #[test]
+    fn a_plan_made_where_the_seed_directory_is_not_there_makes_it_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some(w) = world("rm-no-seed-dir") else {
+            return;
+        };
+        let (act, _) = hidden(&w);
+        std::fs::remove_dir_all(&w.settings.seed_dir).unwrap();
+        let (status, out, err) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+        assert_eq!(status, 0, "{out}\n{err}");
+        assert!(out.contains("plan digest:"), "{out}");
+        let mode = std::fs::metadata(&w.settings.seed_dir)
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700, "{mode:o}");
+    }
+
     /// **Readiness map G-4: a run pinned to a digest that is not the plan's changes nothing.** A token with one character changed, and one
     /// whose key part is another's, are refused with the way forward (plan again); the repository and the store are byte-equal afterwards,
     /// no marker stands, and the right token still runs.

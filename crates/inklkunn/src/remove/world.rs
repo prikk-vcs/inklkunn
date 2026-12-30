@@ -60,6 +60,14 @@ impl World {
         let store = Arc::new(existing_store(settings)?);
         let record = find_wiki(&store, wiki)?;
         let env = environment(settings, err)?;
+        // **The seed directory is made here** (R-5: a container run of `wiki remove` found it missing): it is a tmpfs, gone with a reboot or
+        // a new container, and the other commands that sign make it; a removal is run by the operator, often before `serve` has started.
+        crate::keys::make_private_directory(&settings.seed_dir).map_err(|e| {
+            format!(
+                "the seed directory could not be made private ({})",
+                e.kind()
+            )
+        })?;
         let ledger = Arc::new(StoreLedger::new(store.clone(), store.clone()));
         let leases = WriteLeases::new(env.layout.clone());
         let signer = Signer::open(
