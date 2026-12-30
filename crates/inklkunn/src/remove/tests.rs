@@ -22,6 +22,56 @@ fn list_parses_and_anything_else_is_a_usage_error_that_shows_the_usage() {
     }
 }
 
+/// **Readiness map G-6: an imported author's name is never an argument.** A name given on the command line (which the process list and the
+/// shell's history keep) is a usage error that says where the name goes, and does not repeat the name; the flag given twice is one too.
+#[test]
+fn an_imported_name_given_as_an_argument_is_refused_and_never_repeated() {
+    for bad in [
+        &["notes", "--plan", "--imported-name", "Qzmarkname Secret"][..],
+        &["notes", "--plan", "--imported-name"],
+        &[
+            "notes",
+            "--plan",
+            "--imported-name",
+            "-",
+            "--imported-name",
+            "-",
+        ],
+    ] {
+        let Err(Usage(why)) = parse(&args(bad)) else {
+            panic!("{bad:?} was understood");
+        };
+        assert!(why.contains("--imported-name"), "{why}");
+        assert!(!why.contains("Qzmarkname"), "the name is repeated: {why}");
+    }
+    assert!(parse(&args(&["notes", "--plan", "--imported-name", "-"])).is_ok());
+}
+
+/// **Readiness map G-4 (parse side): the run needs the plan's digest, and says so.** A run without `--plan-digest` and a digest given twice
+/// are usage errors that name the flag and the way forward (plan first).
+#[test]
+fn a_run_without_the_plans_digest_or_with_two_is_a_usage_error_naming_the_way_forward() {
+    let Err(Usage(why)) = parse(&args(&["notes", "--act", "a1"])) else {
+        panic!("a run without a digest was understood");
+    };
+    assert!(
+        why.contains("--plan-digest") || why.contains("plan"),
+        "{why}"
+    );
+    let Err(Usage(why)) = parse(&args(&[
+        "notes",
+        "--act",
+        "a1",
+        "--plan-digest",
+        "x",
+        "--plan-digest",
+        "y",
+    ])) else {
+        panic!("two digests were understood");
+    };
+    assert!(why.contains("--plan-digest is given once"), "{why}");
+}
+
 /// **RM-N3: a scrub that missed a form of the name is found out by the check, and nothing is written**: the check asks the whole text, not
 /// the entries the scrub split. (The scrub is given as a parameter so that one that misses can be tried; the product's does not.)
 #[test]
@@ -195,6 +245,62 @@ mod real {
             .find_map(|l| l.strip_prefix("plan digest: "))
             .unwrap_or_else(|| panic!("{out}"))
             .to_owned()
+    }
+
+    /// **Readiness map G-4: a run pinned to a digest that is not the plan's changes nothing.** A token with one character changed, and one
+    /// whose key part is another's, are refused with the way forward (plan again); the repository and the store are byte-equal afterwards,
+    /// no marker stands, and the right token still runs.
+    #[test]
+    fn a_run_with_a_digest_that_is_not_the_plans_is_refused_and_changes_nothing() {
+        let Some(w) = world("rm-wrong-digest") else {
+            return;
+        };
+        let (act, _) = hidden(&w);
+        let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+        let repo = w.layout().repo_dir(&record.id);
+        let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+        let token = token_of(&plan);
+        let (key, mac) = token.split_once('.').unwrap();
+        let flipped = {
+            let mut m = mac.to_owned();
+            let last = m.pop().unwrap();
+            m.push(if last == '0' { '1' } else { '0' });
+            format!("{key}.{m}")
+        };
+        let other_key = format!("{}.{mac}", "0".repeat(key.len()));
+        let (repo_before, store_before) = (all_files(&repo), store_bytes(&w));
+        for wrong in [flipped, other_key] {
+            let (status, out, err) = w.cli(&[
+                "wiki",
+                "remove",
+                "notes",
+                "--act",
+                &act,
+                "--plan-digest",
+                &wrong,
+            ]);
+            assert_ne!(status, 0, "{out}\n{err}");
+            assert!(
+                !out.contains("phase 1 of 5") && !err.contains("phase 1 of 5"),
+                "a run began on a wrong digest: {out}\n{err}"
+            );
+            assert!(
+                err.contains("--plan") || out.contains("--plan") || err.contains("plan"),
+                "no way forward named: {out}\n{err}"
+            );
+            assert_eq!(all_files(&repo), repo_before, "the repository changed");
+            assert_eq!(store_bytes(&w), store_before, "the store changed");
+        }
+        let (status, out, err) = w.cli(&[
+            "wiki",
+            "remove",
+            "notes",
+            "--act",
+            &act,
+            "--plan-digest",
+            &token,
+        ]);
+        assert_eq!(status, 0, "the right digest still runs: {out}\n{err}");
     }
 
     #[test]
