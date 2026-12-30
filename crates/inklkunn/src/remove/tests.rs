@@ -392,6 +392,96 @@ mod real {
         runnable(&w, "after the retirement is abandoned");
     }
 
+    /// **R6-2 (readiness map G-4, the rest; C-20c: *the build checks again before the swap*): a plan that changed while the new repository was
+    /// built abandons the run.** The store refuses every write about a wiki under removal (an appeal, an unhide, a flag), so what can still
+    /// change under the run is the repository outside the product: the default view is closed with prikk at the moment the build ends (the
+    /// hook at `built`). The run's second plan differs, the run says what changed and abandons; the repository is as it was before the hook
+    /// touched it, the store has no unfinished removal and no rewrite, and the plan made now says the view is closed. Mutation: the second
+    /// plan not read at all (the run goes on and swaps a repository other than the one that was planned): this fails. **What it does not
+    /// show:** the half of the check that compares the second plan's digest with the first's when the second plan is still runnable. The
+    /// store refuses every write about a wiki under removal, and nothing outside it that the plan reads can change and leave the plan
+    /// runnable, so no test can reach that half without a stand-in; with the comparison alone off, this test still passes.
+    #[test]
+    fn a_plan_that_changed_while_the_new_repository_was_built_abandons_the_run_and_writes_nothing()
+    {
+        use crate::remove::run::HOOK_AT;
+
+        let Some(w) = world("rm-replan") else { return };
+        let (act, _) = hidden(&w);
+        let record = w.store.by_slug(&Slug::new("notes").unwrap()).unwrap();
+        let repo = w.layout().repo_dir(&record.id);
+        let (_, plan, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+        let token = token_of(&plan);
+        let settings = w.settings.clone();
+        let (wiki, view, hook_repo) = (
+            record.id.clone(),
+            record
+                .default_view
+                .strip_prefix("heads/")
+                .unwrap_or(&record.default_view)
+                .to_owned(),
+            repo.clone(),
+        );
+        let store =
+            std::sync::Arc::new(inklkunn_store::SqliteStore::open(&settings.store_path()).unwrap());
+        HOOK_AT.with(|h| {
+            h.borrow_mut().push((
+                "built",
+                Box::new(move || {
+                    let mut err = Vec::new();
+                    let environment = crate::admin::environment(&settings, &mut err).unwrap();
+                    let ledger = std::sync::Arc::new(inklkunn_core::StoreLedger::new(
+                        store.clone(),
+                        store.clone(),
+                    ));
+                    let signer = inklkunn_core::Signer::open(
+                        inklkunn_core::SignerConfig::new(
+                            settings.prikk.clone(),
+                            environment.sandbox.clone(),
+                            environment.layout.clone(),
+                            &settings.key_dir,
+                            &settings.secret_file,
+                            &settings.seed_dir,
+                        ),
+                        ledger,
+                    )
+                    .unwrap();
+                    signer
+                        .close_view_for_a_test(&wiki, &hook_repo, &view)
+                        .unwrap();
+                }) as Box<dyn Fn()>,
+            ));
+        });
+        let (code, out, err) = w.cli(&[
+            "wiki",
+            "remove",
+            "notes",
+            "--act",
+            &act,
+            "--plan-digest",
+            &token,
+        ]);
+        HOOK_AT.with(|h| h.borrow_mut().clear());
+        assert_ne!(code, 0, "{out}{err}");
+        assert!(
+            err.contains("what the plan covered changed while the new repository was built")
+                && err.contains("the removal was abandoned and the wiki is as it was"),
+            "{out}{err}"
+        );
+        assert!(
+            !out.contains("phase 3 of 5"),
+            "the store was rewritten: {out}"
+        );
+        assert_eq!(leftovers(&w, &record), Vec::<std::path::PathBuf>::new());
+        let (_, listed, _) = w.cli(&["wiki", "remove", "notes", "--list"]);
+        assert!(!listed.contains("unfinished"), "{listed}");
+        let (_, again, _) = w.cli(&["wiki", "remove", "notes", "--plan", "--act", &act]);
+        assert!(
+            again.contains("; closed"),
+            "the plan now says it is closed: {again}"
+        );
+    }
+
     /// **R-5, found by the container run: the seed directory is made.** It is a tmpfs, so it is not there after a reboot or in a new container,
     /// and the plan, the run and the account's deletion are run by the operator before `serve` may have made it. A plan and a listing with
     /// no seed directory work, and leave it private (mode 0700).
