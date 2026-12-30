@@ -13,12 +13,12 @@ name = "inklkunn"
 path = "src/main.rs"
 
 [dependencies]
-inklkunn-auth = { path = "../inklkunn-auth", version = "0.6.0" }
-inklkunn-core = { path = "../inklkunn-core", version = "0.6.0" }
-inklkunn-fetch = { path = "../inklkunn-fetch", version = "0.6.0" }
-inklkunn-prikk = { path = "../inklkunn-prikk", version = "0.6.0" }
-inklkunn-store = { path = "../inklkunn-store", version = "0.6.0" }
-inklkunn-web = { path = "../inklkunn-web", version = "0.6.0" }
+inklkunn-auth = { path = "../inklkunn-auth", version = "0.7.0" }
+inklkunn-core = { path = "../inklkunn-core", version = "0.7.0" }
+inklkunn-fetch = { path = "../inklkunn-fetch", version = "0.7.0" }
+inklkunn-prikk = { path = "../inklkunn-prikk", version = "0.7.0" }
+inklkunn-store = { path = "../inklkunn-store", version = "0.7.0" }
+inklkunn-web = { path = "../inklkunn-web", version = "0.7.0" }
 # Already locked and built for two other crates of the workspace: the safe `prctl` wrapper that makes the
 # process non-dumpable (`PR_SET_DUMPABLE`), and `getuid` for the secret file's owner. No new crate.
 rustix = { version = "1", default-features = false, features = ["process", "std", "fs"] }
@@ -38,15 +38,15 @@ serde_json = { workspace = true }
 rusqlite = { workspace = true }
 # Test-only: the end-to-end proof of the knowledge layer checks the exported bundle's manifest against wiki-commons' schema with
 # the core's own checker, which reads the manifest as the wiki reads YAML (`inklkunn-markup`) and speaks `serde_json::Value`.
-inklkunn-markup = { path = "../inklkunn-markup", version = "0.6.0" }
+inklkunn-markup = { path = "../inklkunn-markup", version = "0.7.0" }
 # The tests that prepare a server more than once in a process need an authority each (`claim` answers once); the removal's rehearsal
 # closes a view outside the rebuild, as an operator does (RFC 013 acceptance criterion 1), through core's `test-knobs`, so that this
 # manifest never names the signer crate (RM-R9). The product build never enables either.
-inklkunn-core = { path = "../inklkunn-core", version = "0.6.0", features = ["test-authority", "test-knobs"] }
+inklkunn-core = { path = "../inklkunn-core", version = "0.7.0", features = ["test-authority", "test-knobs"] }
 # The outbound wiring's tests run the fetcher unconfined with a stand-in curl; the product build never enables it.
-inklkunn-fetch = { path = "../inklkunn-fetch", version = "0.6.0", features = ["test-knobs"] }
+inklkunn-fetch = { path = "../inklkunn-fetch", version = "0.7.0", features = ["test-knobs"] }
 # The one settled writer of a stand-in prikk (M0-23).
-inklkunn-prikk = { path = "../inklkunn-prikk", version = "0.6.0", features = ["test-knobs"] }
+inklkunn-prikk = { path = "../inklkunn-prikk", version = "0.7.0", features = ["test-knobs"] }
 
 [lints]
 workspace = true

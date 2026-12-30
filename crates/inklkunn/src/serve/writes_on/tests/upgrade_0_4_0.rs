@@ -30,7 +30,7 @@
 //! **The pages are compared with 0.4.0's own output**, after what differs on every page for no reason of the page's is masked
 //! (`upgrade.rs`'s `masked`: the ports of the two servers, the stylesheet's content-addressed name, a form's per-request token,
 //! the footer's version, and 0.5.0's `service-desc` head line, I-T5, taken out exactly; and 0.4.0's own footer version, which
-//! this tree shares until its version moves). **Six places differ, each a change `CHANGELOG.md`'s `[Unreleased]` declares, each
+//! this tree shares until its version moves). **Six places differ, each a change `CHANGELOG.md`'s `[0.7.0]` declares, each
 //! taken out exactly and on that page only (`undo_what_0_5_0_adds`); 0.7.0's two are the act id the moderation log gives to those who moderate
 //! (two readers) and the moderation form's note on what still holds the content (`moderate.still_held`, one reader); the first three are 0.5.0's:** the policy page's section for the interwiki map
 //! (I-T4, which says *This wiki has no interwiki map.*), the policy form's section for it with the hidden count of its rows (W-6),
