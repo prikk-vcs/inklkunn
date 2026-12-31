@@ -57,7 +57,7 @@ its owner is neither the service's user nor root. This release has no command th
 ## Install
 
 - **prikk** 0.54.0 or later, and `bubblewrap` and `prlimit` from your distribution. This release is tested with prikk
-  0.54.0 (the floor) and 0.72.0. A wiki made on prikk 0.63.0 is repository format 10, which prikk 0.62.0 and
+  0.54.0 (the floor) and 0.72.0. A wiki made on prikk 0.63.0 or later is repository format 10, which prikk 0.62.0 and
   earlier do not open: **once a server has made a wiki, do not move it back to an older prikk.** After you change the
   prikk the server runs, restart the server; it reads prikk's version when it starts.
 - **inklkunn:** the release's tarball `inklkunn-x86_64-unknown-linux-gnu.tar.gz` (or the `aarch64` one, each with its `.sha256`) holds the
