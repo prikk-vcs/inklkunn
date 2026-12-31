@@ -474,7 +474,7 @@ fn undo_what_0_5_0_adds(path: &str, html: &str) -> (String, bool) {
 /// What the moderation form's note on what still holds the content said in 0.4.0 (`moderate.still_held`, before 0.7.0 changed it:
 /// RFC 013 D-1), and what it says now, as the page prints them (the apostrophe escaped as `&#39;`).
 const STILL_HELD_0_4_0: &str = "What still holds the content: the repository (prikk keeps every object), the operator&#39;s backups and `archive export`, and any copy made before the hide. Removal from those is the operator&#39;s P-1 procedure, not offered yet.";
-const STILL_HELD_NOW: &str = "What still holds the content: the repository (prikk keeps every object), the operator&#39;s backups and `archive export`, and any copy made before the hide. Only the server&#39;s operator can remove it for good, from the command line: that takes it out of the repository and the store, and does not reach a backup, an export or a copy made before, or one outside this server.";
+const STILL_HELD_NOW: &str = "What still holds the content: the repository (prikk keeps every object), this server&#39;s backups and `archive export`, and any copy made before the hide. Only the person who runs this server can remove it for good, from the command line: that takes it out of the repository and the store, and does not reach a backup, an export or a copy made before the removal, or one outside this server.";
 
 /// The page with this tree's note put back as 0.4.0 said it, **exactly once**, and whether it was: a page that holds the note twice, or
 /// holds another sentence, is not touched and is found as a difference.

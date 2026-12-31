@@ -30,14 +30,14 @@ fn a_taken_out_name_of_an_imported_author_is_said_to_be_this_wikis_doing() {
     let said = imported_sentence(t, &revision(Said::NameRemoved, summary));
     assert!(
         said.starts_with(
-            "Imported. Originally by an author (name removed by this wiki's operator), "
+            "Imported. Originally by an author (name removed by the person who runs this server), "
         ),
         "{said}"
     );
     assert!(said.ends_with(": Fix a typo"), "{said}");
     let without = imported_sentence(t, &revision(Said::NameRemoved, Said::NotGiven));
     assert!(
-        without.contains("(name removed by this wiki's operator)")
+        without.contains("(name removed by the person who runs this server)")
             && without.ends_with("(originally)")
             && !without.contains('{'),
         "{without}"

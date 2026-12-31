@@ -502,11 +502,11 @@ pub const CATALOG: &[Entry] = &[
     msg("people.former_member", "元メンバー {id}"),
     msg(
         "people.imported_name_removed",
-        "インポートされた変更。元の作成者: （名前はこの Wiki の運営者が削除）、{date}: {summary}",
+        "インポートされた変更。元の作成者: （名前はこのサーバーの管理者が削除）、{date}: {summary}",
     ),
     msg(
         "people.imported_name_removed_no_summary",
-        "インポートされた変更。元の作成者: （名前はこの Wiki の運営者が削除）、{date}",
+        "インポートされた変更。元の作成者: （名前はこのサーバーの管理者が削除）、{date}",
     ),
     msg(
         "import.notice",
@@ -589,7 +589,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "change.moved",
-        "お使いのアドレスは変わりました。{date} に履歴が再構築され、同じ変更に新しいIDが付きました。これが求めた変更です。今後はこのアドレスをお使いください。",
+        "この変更のアドレスが変わりました。{date} に完全削除によって履歴が再構築され、同じ変更に新しい ID が付きました。このページがお探しの変更です。今後はこのアドレスをお使いください。",
     ),
     msg(
         "change.no_effect",
@@ -1016,10 +1016,10 @@ pub const CATALOG: &[Entry] = &[
         "変更の ID は、ページの履歴または最近の変更から取ってください。",
     ),
     // the API's problem for an id from before a permanent removal rebuilt the history (RFC 013 D-8)
-    msg("problem.moved.title", "変更に新しいIDが付いています"),
+    msg("problem.moved.title", "変更に新しい ID が付いています"),
     msg(
         "problem.moved.detail",
-        "この Wiki の履歴は完全削除によって再構築され、このIDの変更には `id` に示すIDが付いています。",
+        "この Wiki の履歴は完全削除によって再構築されたため、この ID の変更には現在、`id` に示す ID が付いています。",
     ),
     msg(
         "problem.moved.hint",
@@ -2192,7 +2192,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "account_form.login_id_shape",
-        "サインイン名を、アカウント ID と同じ書き方（ハイフンで区切った 8・4・4・4・12 文字の、英字 a から f と数字）にすることはできません。別の名前を選んでください。",
+        "サインイン名を、アカウント ID と同じ書き方（a から f の英字と数字を、ハイフンで区切って 8・4・4・4・12 文字に並べた形）にすることはできません。別の名前を選んでください。",
     ),
     msg("account_form.name_length", "名前は 1 から 120 文字です。"),
     msg(
@@ -4015,7 +4015,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "tombstone.removed_fact",
-        "運営者により削除: {part}。理由: {category}。非表示: {hidden}。削除: {removed}。",
+        "このサーバーの管理者により完全に削除: {part}。理由: {category}。非表示にした日時: {hidden}。削除した日時: {removed}。",
     ),
     msg(
         "tombstone.restored_fact",
@@ -4060,7 +4060,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "moderate.still_held",
-        "内容が残る場所: リポジトリ（prikk はすべてのオブジェクトを保持します）、運営者のバックアップと `archive export`、非表示にする前に作られたコピー。このサーバーの運営者だけが、コマンドラインから内容を完全に取り除けます。リポジトリとストアからは取り除かれますが、それ以前に作られたバックアップ、エクスポート、コピー、およびこのサーバーの外にあるコピーには及びません。",
+        "内容が残る場所: リポジトリ（prikk はすべてのオブジェクトを保持します）、このサーバーのバックアップと `archive export`、非表示にする前に作られたコピー。このサーバーの管理者だけが、コマンドラインから内容を完全に削除できます。リポジトリとストアからは消えますが、削除より前に作られたバックアップ、エクスポート、コピー、およびこのサーバーの外にあるコピーには及びません。",
     ),
     msg("moderate.item_page_revision", "履歴の変更（{id}）"),
     msg(
@@ -4474,7 +4474,7 @@ pub const CATALOG: &[Entry] = &[
     msg("mine.removed_heading", "完全に削除されたもの"),
     msg(
         "mine.removed",
-        "あなたが書いたものがモデレーションにより非表示になりました: {part}。理由: {category}。日時: {date}。非表示にしていたものは、その後 {removed} にこのサーバーから完全に削除されました。申し立てできる内容はありません。",
+        "あなたが書いたものがモデレーションにより非表示になりました: {part}。理由: {category}。日時: {date}。非表示になっていた内容は、その後 {removed} にこのサーバーから完全に削除されました。申し立てをする対象はありません。",
     ),
     msg("mine.appeals_heading", "あなたの申し立て"),
     msg(
@@ -4596,7 +4596,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "appeals.moot_account_deleted",
-        "この措置の対象のアカウントは削除されたため、元に戻すものがありません。「措置を維持する」と決定することはできます。",
+        "この措置の対象のアカウントは削除されているため、取り消すものがありません。「措置を維持する」と決定することはできます。",
     ),
     msg(
         "log.appealed",

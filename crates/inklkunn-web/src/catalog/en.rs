@@ -449,11 +449,11 @@ pub const CATALOG: &[Entry] = &[
     msg("people.former_member", "former member {id}"),
     msg(
         "people.imported_name_removed",
-        "Imported. Originally by an author (name removed by this wiki's operator), {date}: {summary}",
+        "Imported. Originally by an author (name removed by the person who runs this server), {date}: {summary}",
     ),
     msg(
         "people.imported_name_removed_no_summary",
-        "Imported. Originally by an author (name removed by this wiki's operator), {date}",
+        "Imported. Originally by an author (name removed by the person who runs this server), {date}",
     ),
     msg("import.notice", "Imported from {origin} on {date}."),
     msg("import.notice_origin", "{name} ({address})"),
@@ -534,7 +534,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "change.moved",
-        "The address you used has changed: the history was rebuilt on {date}, and the same change has a new id. This is the change you asked for; use this address from now on.",
+        "The address you used has changed: the history was rebuilt by a permanent removal on {date}, and the same change has a new id. This is the change you asked for; use this address from now on.",
     ),
     msg(
         "change.no_effect",
@@ -2124,7 +2124,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "account_form.login_id_shape",
-        "A sign-in name cannot be written like an account id (eight, four, four, four and twelve letters a to f or digits, with hyphens). Choose another one.",
+        "A sign-in name cannot be written like an account id (eight, four, four, four and twelve characters, a to f or digits, joined by hyphens). Choose another one.",
     ),
     msg(
         "account_form.name_length",
@@ -3978,7 +3978,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "tombstone.removed_fact",
-        "Removed by the operator: {part}. Reason: {category}. Hidden {hidden}; removed {removed}.",
+        "Removed for good by the person who runs this server: {part}. Reason: {category}. Date hidden: {hidden}. Date removed: {removed}.",
     ),
     msg(
         "tombstone.restored_fact",
@@ -4023,7 +4023,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "moderate.still_held",
-        "What still holds the content: the repository (prikk keeps every object), the operator's backups and `archive export`, and any copy made before the hide. Only the server's operator can remove it for good, from the command line: that takes it out of the repository and the store, and does not reach a backup, an export or a copy made before, or one outside this server.",
+        "What still holds the content: the repository (prikk keeps every object), this server's backups and `archive export`, and any copy made before the hide. Only the person who runs this server can remove it for good, from the command line: that takes it out of the repository and the store, and does not reach a backup, an export or a copy made before the removal, or one outside this server.",
     ),
     msg(
         "moderate.item_page_revision",
@@ -4547,7 +4547,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "appeals.moot_account_deleted",
-        "The account this action was about was deleted, so nothing can be given back to it. You can still decide that the action stands.",
+        "The account this action was about has been deleted, so there is nothing to reverse. You can still decide that the action stands.",
     ),
     msg(
         "log.appealed",

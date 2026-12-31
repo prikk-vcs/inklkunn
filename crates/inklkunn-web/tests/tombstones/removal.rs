@@ -1,4 +1,4 @@
-//! What a permanent removal leaves of a tombstone (RFC 013 D-8; handoff 013 RM-T5): it reads *Removed by the operator*, with the part, the
+//! What a permanent removal leaves of a tombstone (RFC 013 D-8; handoff 013 RM-T5): it reads *Removed for good by the person who runs this server*, with the part, the
 //! category and both dates, **never just *removed* and never a name**; it stands wherever the hidden part was shown; it offers no
 //! unhide and no *show hidden content*, an unhide posted by hand is answered as for a hide that is not there, and a hide beside it
 //! that the removal did not name is untouched. The record a removal writes is the store's; the memory store's double of it is what
@@ -12,7 +12,7 @@ use super::{Env, HIDING, borrowed, change, env, hide, nothing_hidden_in, page_it
 use crate::common::{get_as, post_form};
 
 const ALL: &[&str] = &["part_content", "part_summary", "part_author"];
-const REMOVED: &str = "Removed by the operator";
+const REMOVED: &str = "Removed for good by the person who runs this server";
 
 fn hides(e: &Env) -> Vec<TombstoneEvent> {
     e.w.store
@@ -68,7 +68,7 @@ async fn a_removed_hide_reads_removed_by_the_operator_on_every_surface_and_a_hid
     assert!(body.contains(REMOVED), "{body}");
     assert!(body.contains("Reason: personal data"), "{body}");
     assert!(
-        body.contains("Hidden 20") && body.contains("; removed 2030-03-17 17:46 UTC."),
+        body.contains("Date hidden: 20") && body.contains("Date removed: 2030-03-17 17:46 UTC."),
         "{body}"
     );
     // The sentence itself names no role and no person.

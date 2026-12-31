@@ -271,9 +271,9 @@ tests; the gate fails if a product crate enables it.
 
 **Hiding is not removal** (RFC 006 D-8, threat model RR-15). A moderator can hide the content, the summary or the author of
 a revision, or the body or the author of a comment, behind a tombstone: the wiki stops showing it, and says what kind of
-reason it was hidden for. What still holds the content: the repository (prikk keeps every object), the operator's backups
-and `archive export`, and any copy made before the hide. Only the server's operator can remove it for good, from the command line:
-that takes it out of the repository and the store, and does not reach a backup, an export or a copy made before, or one outside
+reason it was hidden for. What still holds the content: the repository (prikk keeps every object), this server's backups
+and `archive export`, and any copy made before the hide. Only the person who runs this server can remove it for good, from the command line:
+that takes it out of the repository and the store, and does not reach a backup, an export or a copy made before the removal, or one outside
 this server. It is **0.7.0's** (`inklkunn wiki remove`, and `inklkunn account delete` for a person's name); the operator's guide
 has its page ([`docs/src/operator-removal.md`](docs/src/operator-removal.md)), and what it cannot reach is listed
 [below](#what-a-removal-does-not-reach).
