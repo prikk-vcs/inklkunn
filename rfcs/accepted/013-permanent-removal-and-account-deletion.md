@@ -277,8 +277,9 @@ older backup brings it back.** The plan, the outcome, SECURITY.md and the guide 
   - The plan and the outcome say that blocks once signed by earlier keys are now signed by the current one.
 
 - **D-8 — Afterwards: tombstones that say *removed*, and old ids that say where they went.**
-  - **The tombstone stays** and reads *Removed by the operator: `<part>`. Reason: `<category>`. Hidden `<date>`; removed
-    `<date>`.* It offers no unhide, and its appeal is closed. Never just *removed* (RFC 006). Because the store's ids are
+  - **The tombstone stays** and reads *Removed for good by the person who runs this server: `<part>`. Reason:
+    `<category>`. Date hidden: `<date>`. Date removed: `<date>`.* (the owner's ruling of 2026-12-31: one name for the
+    operator, one for the removal; it read *Removed by the operator* until then). It offers no unhide, and its appeal is closed. Never just *removed* (RFC 006). Because the store's ids are
     rewritten, it stands on the change's new id, wherever the hidden part was shown before (the change, the page as it
     was, a diff).
   - **An old id is never a dead end, and never silently swapped** (GV-6): a change, permalink, diff or API revision under

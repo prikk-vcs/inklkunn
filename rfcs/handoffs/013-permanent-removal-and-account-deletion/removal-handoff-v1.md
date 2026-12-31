@@ -182,7 +182,8 @@ prikk's words quoted, (e) and (f) as commits.
 
 ## RM-T5 — Afterwards: tombstones and old ids (D-8)
 
-- **The tombstone** reads *Removed by the operator: `<part>`. Reason: `<category>`. Hidden `<date>`; removed `<date>`.*;
+- **The tombstone** reads *Removed for good by the person who runs this server: `<part>`. Reason: `<category>`. Date
+  hidden: `<date>`. Date removed: `<date>`.* (the owner's words of 2026-12-31, applied in R7-6);
   no unhide; its appeal closed. It stands on the new id wherever the hidden part was shown.
 - **Old ids:** a change, permalink, diff or API revision under an old id answers `308` to the same change's new address
   through the id map; the page reached says once that the address changed when the history was rebuilt, with the date;
