@@ -15,9 +15,9 @@ use inklkunn_store::removal::{
 use inklkunn_store::sqlite::{MIGRATIONS, REMOVAL_VERSION, SCHEMA_VERSION};
 use inklkunn_store::{
     Account, AccountId, AccountStore, AuthorUnlink, Base, BaseMove, CellWas, ContentRedaction,
-    DisplayName, FileChange, GovernanceStore, HiddenItemKind, MovedBlock, REMOVED_TEXT, RebuildAct,
-    RebuildBlock, RebuildEnd, RebuildState, Redaction, RemovalStore, RevisionContent, Rewrite,
-    SqliteStore, StoreError, WikiId, hidden_parts, message_digest,
+    DisplayName, DueBy, FileChange, GovernanceStore, HiddenItemKind, MovedBlock, REMOVED_TEXT,
+    RebuildAct, RebuildBlock, RebuildEnd, RebuildState, Redaction, RemovalStore, RevisionContent,
+    Rewrite, SqliteStore, StoreError, WikiId, hidden_parts, message_digest,
 };
 use rusqlite::Connection;
 use rusqlite::types::Value;
@@ -744,14 +744,14 @@ fn every_column_is_rewritten_redacted_derived_or_holds_neither_a_block_id_nor_te
         acceptance_results: acceptance_id outcome word at
         acceptances: id seq proposal_id revision wiki_id view acceptor acceptor_role policy_version proposer bytes created_at hatch
         account_deletion_wikis: account_id wiki_id at
-        account_deletions: account_id at tag
+        account_deletions: seq account_id at tag
         account_identities: issuer subject account_id linked_at
         accounts: id display_name login password_hash created_at disabled
         api_tokens: id hash account_id scope label created_at expires_at revoked_at
         appeals: id seq wiki_id at action_kind action_id action_actor appellant status decided_at decided_by overturn_id decided_rung
         audit_log: seq at principal action resource outcome
         block_moves: wiki_id act_id
-        compactions: seq at covers optimize_millis vacuum_millis bytes_before bytes_after
+        compactions: seq at covers covers_deletions optimize_millis vacuum_millis bytes_before bytes_after
         removal_bypass: wiki_id
         state_moves: wiki_id act_id
         block_seen: wiki_id seen_at
@@ -3214,7 +3214,7 @@ fn phase_five_is_the_checkpoint_and_finished_needs_it_and_makes_the_store_due_fo
     // same (an act that is stuck after its rewrite is not silent), by the phase row's own sequence.
     assert_eq!(
         world.store.compaction_due().unwrap(),
-        Some((6, "act-1".to_owned())),
+        Some((6, DueBy::Removal("act-1".to_owned()))),
         "due from the rewrite, finished or not"
     );
     // The reader lets go: the checkpoint is run and phase 5 is recorded.
@@ -3246,7 +3246,7 @@ fn phase_five_is_the_checkpoint_and_finished_needs_it_and_makes_the_store_due_fo
     // with a file; the end changes nothing of it.
     assert_eq!(
         world.store.compaction_due().unwrap(),
-        Some((6, "act-1".to_owned()))
+        Some((6, DueBy::Removal("act-1".to_owned())))
     );
     // An ended act takes no clean-up.
     assert_eq!(
@@ -3826,7 +3826,7 @@ fn an_open_act_after_its_rewrite_is_listed_and_a_compaction_covers_only_the_rewr
     );
     assert_eq!(
         world.store.compaction_due().unwrap(),
-        Some((6, "act-1".to_owned()))
+        Some((6, DueBy::Removal("act-1".to_owned())))
     );
     // The phase rows carry their own sequence.
     let conn = world.raw();
@@ -3849,6 +3849,104 @@ fn an_open_act_after_its_rewrite_is_listed_and_a_compaction_covers_only_the_rewr
         inklkunn_store::backup::rewritten_and_open(&path).unwrap(),
         vec![world.wiki.clone()],
         "a compaction does not finish the act"
+    );
+}
+
+/// **An account deletion makes the store due for compaction, whether or not any wiki was rebuilt** (R7-10): the first step clears the names
+/// and frees the pages that held them, and `status`, `backup` and the outcome read one fact. The sentence names the deletion, not a
+/// removal; a compaction covers it and not a deletion after it; a backup taken while it is due still holds the fact.
+#[test]
+fn an_account_deletion_with_no_wiki_rebuilt_makes_the_store_due_until_a_compaction_covers_it() {
+    let world = World::new("rm-deletion-due");
+    assert_eq!(world.store.compaction_due().unwrap(), None);
+    let gone = account(&world.store);
+    let step = world
+        .store
+        .delete_account(
+            &gone,
+            10,
+            inklkunn_store::access::Role::Maintainer,
+            &inklkunn_store::Readers::new(),
+        )
+        .unwrap();
+    assert!(matches!(step, inklkunn_store::AccountDeleteStep::Done(_)));
+    let due_by = DueBy::AccountDeletion(gone.as_str().to_owned());
+    assert_eq!(
+        world.store.compaction_due().unwrap(),
+        Some((10, due_by.clone())),
+        "due from the deletion's own row; no phase was recorded"
+    );
+    let phases: i64 = world
+        .raw()
+        .query_row("SELECT COUNT(*) FROM rebuild_phases", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(phases, 0, "no wiki was rebuilt");
+    // A backup taken while it is due is made, and carries the fact (the copy is merged before it is sealed).
+    let copy = world.dir.0.join("copy.sqlite");
+    inklkunn_store::backup::snapshot(&world.db(), &copy).unwrap();
+    assert_eq!(
+        SqliteStore::open(&copy).unwrap().compaction_due().unwrap(),
+        Some((10, due_by))
+    );
+    // A compaction covers it; a deletion after it is due again, by itself.
+    let path = world.db();
+    let wiki = world.wiki.clone();
+    let dir = world.dir;
+    drop(world.store);
+    inklkunn_store::compact_offline(&path, 12).unwrap();
+    let store = SqliteStore::open(&path).unwrap();
+    assert_eq!(store.compaction_due().unwrap(), None, "covered");
+    let later = account(&store);
+    store
+        .delete_account(
+            &later,
+            20,
+            inklkunn_store::access::Role::Maintainer,
+            &inklkunn_store::Readers::new(),
+        )
+        .unwrap();
+    assert_eq!(
+        store.compaction_due().unwrap(),
+        Some((20, DueBy::AccountDeletion(later.as_str().to_owned()))),
+        "the first deletion stays covered"
+    );
+    drop((store, dir, wiki));
+}
+
+/// **A deletion that also rebuilt a wiki is one due fact, not two** (R7-10): the earlier of the deletion and the rewrite is named, and the
+/// one compaction that covers both clears both.
+#[test]
+fn a_deletion_and_a_rewrite_are_one_due_fact_and_one_compaction_covers_both() {
+    let world = World::new("rm-deletion-and-rewrite");
+    world.record("act-1");
+    world
+        .store
+        .rewrite_for_removal(&world.rewrite_of("act-1"))
+        .unwrap();
+    let (at, by) = world.store.compaction_due().unwrap().unwrap();
+    assert_eq!(by, DueBy::Removal("act-1".to_owned()));
+    // A deletion made before the rewrite's time is the earlier fact, and the one named.
+    let gone = account(&world.store);
+    world
+        .store
+        .delete_account(
+            &gone,
+            at - 1,
+            inklkunn_store::access::Role::Maintainer,
+            &inklkunn_store::Readers::new(),
+        )
+        .unwrap();
+    assert_eq!(
+        world.store.compaction_due().unwrap(),
+        Some((at - 1, DueBy::AccountDeletion(gone.as_str().to_owned())))
+    );
+    let path = world.db();
+    drop(world.store);
+    inklkunn_store::compact_offline(&path, at + 5).unwrap();
+    assert_eq!(
+        SqliteStore::open(&path).unwrap().compaction_due().unwrap(),
+        None,
+        "one compaction covers the rewrite and the deletion"
     );
 }
 

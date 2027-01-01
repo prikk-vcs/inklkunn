@@ -644,10 +644,18 @@ fn run_command(
                         "the end of the deletion could not be recorded ({e})"
                     ))
                 })?;
+            // What makes the store due is the deletion's first step, in the store's own rows; the sentence is read back from there, so
+            // `status` and this outcome say one thing (R7-10).
+            let due = store.compaction_due().ok().flatten();
             let _ = writeln!(
                 out,
-                "The account {} is deleted. `inklkunn compact` is due (with `serve` stopped).",
-                account.id
+                "The account {} is deleted. {}",
+                account.id,
+                due.map_or_else(
+                    || "The store is due for compaction: stop `serve` and run `inklkunn compact`."
+                        .to_owned(),
+                    |(since, by)| super::compact::due_sentence(since, &by)
+                )
             );
             super::compact::not_reached(out, now);
             Ok(())

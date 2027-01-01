@@ -24,7 +24,7 @@ mod inbox;
 mod invitation;
 mod proposal;
 mod removal;
-pub use removal::{CompactError, Compacted, compact_offline};
+pub use removal::{CompactError, Compacted, DueBy, compact_offline};
 pub(crate) use removal::{compaction_due_in, optimize_search_index};
 mod review;
 mod view_acts;
@@ -1615,6 +1615,8 @@ CREATE TABLE compactions (
     seq             INTEGER PRIMARY KEY AUTOINCREMENT,
     at              INTEGER NOT NULL,
     covers          INTEGER NOT NULL CHECK (covers >= 0),
+    -- The largest `account_deletions.seq` it covered (the same, for the deletions that `covers` is for the rewrites).
+    covers_deletions INTEGER NOT NULL DEFAULT 0 CHECK (covers_deletions >= 0),
     optimize_millis INTEGER CHECK (optimize_millis IS NULL OR optimize_millis >= 0),
     vacuum_millis   INTEGER NOT NULL CHECK (vacuum_millis >= 0),
     bytes_before    INTEGER NOT NULL CHECK (bytes_before >= 0),
@@ -1695,8 +1697,11 @@ BEGIN SELECT RAISE(ABORT, 'removed hides are append-only'); END;
 CREATE TRIGGER removed_hides_no_replace BEFORE INSERT ON removed_hides
 WHEN EXISTS (SELECT 1 FROM removed_hides WHERE wiki_id = NEW.wiki_id AND hide_act = NEW.hide_act)
 BEGIN SELECT RAISE(ABORT, 'removed hides are append-only'); END;
+-- `seq` orders the deletions as `rebuild_phases.seq` orders the rewrites, so that *compaction due* (below) is counted from either by its own
+-- sequence: the mark is written in the first transaction of a deletion, which is also the one that frees the pages that held the person's names.
 CREATE TABLE account_deletions (
-    account_id TEXT PRIMARY KEY REFERENCES accounts(id),
+    seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL UNIQUE REFERENCES accounts(id),
     at         INTEGER NOT NULL,
     tag        TEXT NOT NULL
 );

@@ -3,22 +3,24 @@
 //! **Offline**: refused while anything has the store open (a running `serve`, a backup, another command). **Audited** like every
 //! operator act. **It merges the search index, then compacts the file**, and says what each took (RM-H10: the merge of the index holds
 //! the write lock for as long as it takes, which grows with the whole store, so it is not part of the online removal). A removal that
-//! finishes makes the store *due for compaction since &lt;the removal&gt;*, which is a fact of the store's own rows; the outcome of
-//! the removal and `inklkunn status` name it until `inklkunn compact` has run, and `backup` merges its copy while it is due.
+//! finishes, and an account deletion (R7-10), makes the store *due for compaction since &lt;the removal or the deletion&gt;*, which is a
+//! fact of the store's own rows; the outcome of either and `inklkunn status` name it, as one fact, until `inklkunn compact` has run, and
+//! `backup` merges its copy while it is due.
 
 use std::io::Write;
 
-use inklkunn_store::{AuditEvent, AuditOutcome, AuditSink, compact_offline};
+use inklkunn_store::{AuditEvent, AuditOutcome, AuditSink, DueBy, compact_offline};
 
 use crate::admin::existing_store;
 use crate::config::Settings;
 
 const PRINCIPAL: &str = "system:operator-cli";
 
-/// When the store became due for compaction, and by which removal: **read from the store's own rows** (RM-H10). The end of a removal
-/// is written in one transaction with the fact that makes the store due, so the notice cannot be lost with a file, and `backup`
-/// reads the same fact from its copy. `None` where no removal has finished since the last compaction, or the store cannot be read.
-pub(crate) fn due(settings: &Settings) -> Option<(i64, String)> {
+/// When the store became due for compaction, and by what (a removal, or an account deletion): **read from the store's own rows**
+/// (RM-H10, R7-10). The fact is written in the transaction of the rewrite or of the deletion's first step, so the notice cannot be lost
+/// with a file, and `backup` reads the same fact from its copy. `None` where neither has happened since the last compaction, or the
+/// store cannot be read.
+pub(crate) fn due(settings: &Settings) -> Option<(i64, DueBy)> {
     existing_store(settings)
         .ok()?
         .compaction_due()
@@ -26,10 +28,15 @@ pub(crate) fn due(settings: &Settings) -> Option<(i64, String)> {
         .flatten()
 }
 
-/// The sentence `status` and the outcome of a removal say while compaction is due.
-pub(crate) fn due_sentence(since: i64, act: &str) -> String {
+/// The sentence `status` and the outcome of a removal or of an account deletion say while compaction is due: it names what made the
+/// store due, and a deletion is not called a removal.
+pub(crate) fn due_sentence(since: i64, by: &DueBy) -> String {
+    let what = match by {
+        DueBy::Removal(act) => format!("removal {act}"),
+        DueBy::AccountDeletion(account) => format!("account deletion {account}"),
+    };
     format!(
-        "compaction due since {} (removal {act}): the store's free pages and the search index's old segments may still hold removed text; stop `serve` and run `inklkunn compact` (a backup taken before then merges its own copy)",
+        "compaction due since {} ({what}): the store's free pages and the search index's old segments may still hold removed text; stop `serve` and run `inklkunn compact` (a backup taken before then merges its own copy)",
         crate::backup::archive::utc(since)
     )
 }

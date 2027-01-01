@@ -117,6 +117,21 @@ fn a_deleted_account_is_a_former_member_everywhere_and_its_name_is_nowhere() {
     ]);
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(out.contains("is deleted"), "{out}");
+    // A deletion that also rebuilt a wiki is one due fact, and it is the deletion (R7-10): named once, and not as a removal.
+    assert_eq!(
+        out.matches("compaction due since").count(),
+        1,
+        "one fact: {out}"
+    );
+    assert!(
+        out.contains(&format!("(account deletion {noor_id})")) && !out.contains("(removal "),
+        "{out}"
+    );
+    let (_, status_out, _) = world.cli(&["status"]);
+    assert!(
+        status_out.contains(&format!("(account deletion {noor_id})")),
+        "status says what the outcome said: {status_out}"
+    );
     // The outcome says what it did not reach, once, and the date before which backups are to be destroyed (RM-T7, D-10).
     assert_eq!(
         out.matches("What this removal does not reach:").count(),
@@ -1121,4 +1136,52 @@ fn the_withdrawal_of_a_proposal_whose_author_is_hidden_says_only_that_the_operat
     );
     assert!(!inbox.contains("account was deleted"), "{inbox}");
     running.stop();
+}
+
+/// **R7-10: an account deletion that rebuilds no wiki still makes the store due for compaction**, and the outcome and `inklkunn status`
+/// say it as one fact that names the deletion, not a removal. An account that wrote nothing is in no wiki's history, so step 1 is all
+/// there is of the run; the store's free pages may still hold the names the account had before step 1 cleared them.
+#[test]
+fn a_deletion_that_rebuilds_no_wiki_still_makes_the_store_due_and_status_says_so() {
+    let Some(world) = World::new("account-delete-quiet") else {
+        return;
+    };
+    let running = Running::start(&world);
+    let _ = join(&world, &running, "quiet", "Quiet Person", Role::Contributor);
+    running.stop();
+    let (_, status_out, _) = world.cli(&["status"]);
+    assert!(
+        !status_out.contains("compaction due"),
+        "nothing yet: {status_out}"
+    );
+    let quiet = world.account_of("quiet");
+    let (code, plan, err) = world.cli(&["account", "delete", "quiet", "--plan"]);
+    assert_eq!(code, 0, "{plan}\n{err}");
+    assert!(
+        plan.contains("no change of its history names the account"),
+        "{plan}"
+    );
+    let (code, out, err) = world.cli(&[
+        "account",
+        "delete",
+        "quiet",
+        "--plan-digest",
+        &token_of(&plan),
+    ]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("is deleted"), "{out}");
+    let named = format!("(account deletion {quiet})");
+    assert!(
+        out.contains("compaction due since") && out.contains(&named) && !out.contains("(removal "),
+        "the outcome names the deletion: {out}"
+    );
+    assert!(
+        world.store.compaction_due().unwrap().is_some(),
+        "a fact of the store's rows, though no wiki was rebuilt"
+    );
+    let (_, status_out, _) = world.cli(&["status"]);
+    assert!(
+        status_out.contains("compaction due since") && status_out.contains(&named),
+        "status says the same: {status_out}"
+    );
 }

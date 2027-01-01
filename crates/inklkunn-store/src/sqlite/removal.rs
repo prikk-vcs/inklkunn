@@ -2476,27 +2476,65 @@ pub(crate) fn optimize_search_index(conn: &Connection) -> Result<Option<Duration
     Ok(Some(start.elapsed()))
 }
 
-/// **Is a compaction due?** (RM-H10, RM-I8) When a removal's rewrite of the store committed (**phase 3 was recorded**, whether or not the
-/// act ever finished) and no compaction has run since: the time of the first such phase, and its act. The sequence is the phase row's
-/// own (`rebuild_phases.seq`), and a compaction records the largest it covered (RM-I14). Read from the store's own rows, which the
-/// rewrite wrote in its own transaction: nothing here can be lost with a file.
-pub(crate) fn compaction_due_in(conn: &Connection) -> Result<Option<(i64, String)>> {
-    if !has(conn, "rebuild_phases")? || !has(conn, "compactions")? {
+/// **What made the store due for compaction** (R7-10): a removal's rewrite of the store (its act), or an account deletion (the account's
+/// id). The two are named apart, and a deletion is never called a removal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DueBy {
+    /// A removal's rewrite of the store (phase 3); the act's id.
+    Removal(String),
+    /// An account deletion's first step, which cleared the person's names and freed the pages that held them; the account's id.
+    AccountDeletion(String),
+}
+
+/// **Is a compaction due?** (RM-H10, RM-I8, R7-10) One fact, read from the store's own rows, which the transaction that made it wrote:
+/// nothing here can be lost with a file. The store is due from the first of these that no compaction has covered since:
+/// - **a removal's rewrite of the store** (**phase 3 was recorded**, whether or not the act ever finished), by the phase row's own
+///   sequence (`rebuild_phases.seq`); or
+/// - **an account deletion** (its mark, written in the same transaction as the clearing of the person's names), by its own sequence
+///   (`account_deletions.seq`), **whether or not any wiki's history was rebuilt**: the pages the store freed, and the log, may still hold
+///   the names the person had before.
+///
+/// A compaction records the largest of each it covered (RM-I14). Where both are due, the earlier is named, and a deletion that also rebuilt
+/// a wiki reads as the one fact: the deletion, which came first. The time is the fact's own.
+pub(crate) fn compaction_due_in(conn: &Connection) -> Result<Option<(i64, DueBy)>> {
+    if !has(conn, "compactions")? {
         return Ok(None);
     }
-    conn.query_row(
-        "SELECT at, act_id FROM rebuild_phases WHERE phase = 3 \
-         AND seq > COALESCE((SELECT MAX(covers) FROM compactions), 0) ORDER BY seq LIMIT 1",
-        [],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )
-    .optional()
-    .map_err(backend)
+    let removal: Option<(i64, String)> = if has(conn, "rebuild_phases")? {
+        conn.query_row(
+            "SELECT at, act_id FROM rebuild_phases WHERE phase = 3 \
+             AND seq > COALESCE((SELECT MAX(covers) FROM compactions), 0) ORDER BY seq LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(backend)?
+    } else {
+        None
+    };
+    let deletion: Option<(i64, String)> = if has(conn, "account_deletions")? {
+        conn.query_row(
+            "SELECT at, account_id FROM account_deletions \
+             WHERE seq > COALESCE((SELECT MAX(covers_deletions) FROM compactions), 0) ORDER BY seq LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(backend)?
+    } else {
+        None
+    };
+    Ok(match (removal, deletion) {
+        (Some((at, act)), Some((since, _))) if at < since => Some((at, DueBy::Removal(act))),
+        (_, Some((since, account))) => Some((since, DueBy::AccountDeletion(account))),
+        (Some((at, act)), None) => Some((at, DueBy::Removal(act))),
+        (None, None) => None,
+    })
 }
 
 impl SqliteStore {
-    /// When the store became due for compaction, and by which removal, if it is (RM-H10).
-    pub fn compaction_due(&self) -> Result<Option<(i64, String)>> {
+    /// When the store became due for compaction, and by what (a removal, or an account deletion), if it is (RM-H10, R7-10).
+    pub fn compaction_due(&self) -> Result<Option<(i64, DueBy)>> {
         self.with(|conn| compaction_due_in(conn))
     }
 }
@@ -2517,7 +2555,8 @@ pub struct Compacted {
 /// **Compact the store offline** (RFC 013 D-6, D-10; RM-H10): **the search index is merged first** (`optimize`, which drops what a
 /// removal deleted from the index's old segments), **then `VACUUM`**, which writes every live page into a new file and so leaves no free
 /// page that held removed text, and a truncating checkpoint. Both are timed and recorded in the store (`compactions`), which is also
-/// what ends *compaction due*; the record is written in a transaction of its own after the work succeeded. The store is taken **exclusively** (no other connection may have it
+/// what ends *compaction due* (it records the largest rewrite and the largest account deletion it covered); the record is written in a
+/// transaction of its own after the work succeeded. The store is taken **exclusively** (no other connection may have it
 /// open, and a refusal to take it is [`CompactError::Held`]); it is never compacted under a running server. `at` is the time recorded.
 ///
 /// # Errors
@@ -2593,8 +2632,9 @@ pub fn compact_offline(
     if has(&conn, "compactions").map_err(|e| CompactError::Failed(e.to_string()))? {
         let after = size();
         conn.execute(
-            "INSERT INTO compactions (at, covers, optimize_millis, vacuum_millis, bytes_before, bytes_after) \
-             SELECT ?1, COALESCE(MAX(seq), 0), ?2, ?3, ?4, ?5 FROM rebuild_phases WHERE phase = 3",
+            "INSERT INTO compactions (at, covers, covers_deletions, optimize_millis, vacuum_millis, bytes_before, bytes_after) \
+             SELECT ?1, COALESCE(MAX(seq), 0), COALESCE((SELECT MAX(seq) FROM account_deletions), 0), ?2, ?3, ?4, ?5 \
+             FROM rebuild_phases WHERE phase = 3",
             params![
                 at,
                 optimize_millis.map(|m| i64::try_from(m).unwrap_or(i64::MAX)),
