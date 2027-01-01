@@ -459,7 +459,7 @@ fn rehearse(mut world: World, retire_key: bool) {
         "{plan}"
     );
     assert!(
-        plan.contains("Near copies") && !plan.contains("Near copies (a run of eight words, or of twenty letters in a script without spaces): 0"),
+        plan.contains("Near copies") && !plan.contains("Near copies (a run of eight words, or of twenty characters in a script without spaces): 0"),
         "the plan lists the near copy: {plan}"
     );
     for never in [M_TEXT, M_SUMMARY, M_COMMENT, M_NAME, "Noor"] {

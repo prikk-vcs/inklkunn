@@ -17,7 +17,7 @@ pub const NOT_REACHED: &[&str] = &[
     "Copies outside this server: clones, archives given away, another wiki that received this one's history.",
     "The disk's freed blocks (the old repository's files, the store's earlier file), filesystem snapshots and host backups.",
     "The store file's free pages, until `inklkunn compact` has run (with `serve` stopped).",
-    "What this plan lists: shared lines, near copies and the strings found, each by place. An edited copy that shares neither a whole line nor eight words in a row (twenty letters in a row, in a script written without spaces) is not found.",
+    "What this plan lists: shared lines, near copies and the strings found, each by place. An edited copy that shares neither a whole line nor eight words in a row (twenty characters in a row, in a script written without spaces) is not found.",
     "The author of a hidden proposal that is still open: the store keeps the link to the account (an id), because it is whose proposal this is; the text is redacted. Close the proposal and plan again to clear it.",
     "The moderation record keeps the account id of the person a hiding was about (`tombstones.affected`) and of the person who appealed (`appeals.appellant`). They are the record of a decision about that person, and how they see, on their own page, what was done to their writing: a hiding whose content was removed is shown there as removed, and nothing in them is a name.",
     "An imported change's source: `Imported-From`, `Imported-Rev` and `Imported-At` stay, and the source names its author.",
@@ -344,7 +344,7 @@ pub fn report(
     for (title, list) in [
         ("Shared whole lines", &shared),
         (
-            "Near copies (a run of eight words, or of twenty letters in a script without spaces)",
+            "Near copies (a run of eight words, or of twenty characters in a script without spaces)",
             &near,
         ),
     ] {

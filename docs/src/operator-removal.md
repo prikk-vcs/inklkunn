@@ -6,7 +6,7 @@ A removal cannot reach everything, and you are to know what before you begin. Th
 - Copies outside this server: clones, archives given away, another wiki that received this one's history.
 - The disk's freed blocks (the old repository's files, the store's earlier file), filesystem snapshots and host backups.
 - The store file's free pages, until `inklkunn compact` has run (with `serve` stopped).
-- What this plan lists: shared lines, near copies and the strings found, each by place. An edited copy that shares neither a whole line nor eight words in a row (twenty letters in a row, in a script written without spaces) is not found.
+- What this plan lists: shared lines, near copies and the strings found, each by place. An edited copy that shares neither a whole line nor eight words in a row (twenty characters in a row, in a script written without spaces) is not found.
 - The author of a hidden proposal that is still open: the store keeps the link to the account (an id), because it is whose proposal this is; the text is redacted. Close the proposal and plan again to clear it.
 - The moderation record keeps the account id of the person a hiding was about (`tombstones.affected`) and of the person who appealed (`appeals.appellant`). They are the record of a decision about that person, and how they see, on their own page, what was done to their writing: a hiding whose content was removed is shown there as removed, and nothing in them is a name.
 - An imported change's source: `Imported-From`, `Imported-Rev` and `Imported-At` stay, and the source names its author.
@@ -15,7 +15,7 @@ A removal cannot reach everything, and you are to know what before you begin. Th
 - Old block ids stay in `Rebuilt-From:` and the id map. They commit to the old history but say nothing without it.
 
 **The claim is this and no more: no line of what you remove survives whole anywhere inklkunn reads or writes, except where the plan lists it.**
-The plan prints the same list first, and so does the outcome of every run. The words above are the program's.
+The plans give the same list, word for word, and so does the outcome of every run that ends. The words above are the program's.
 
 ## When to use it
 
@@ -98,7 +98,9 @@ this wiki while it is marked.
 ## Afterwards: compact the store, and destroy the older backups
 
 1. **Stop `serve` and run `inklkunn compact`.** The store's free pages, and the search index's old segments, may still hold
-   removed text until then; the outcome of a run and `inklkunn status` say so ("compaction due since …") and name the step.
+   removed text, or a deleted account's earlier names, until then; the outcome of a run and `inklkunn status` say so
+   ("compaction due since …", naming the removal or the account deletion that made it due), after a removal and after an
+   account deletion, even one that rebuilt no wiki.
    `compact` refuses while another process holds the store open. A backup made after the run does not carry the free pages.
 2. **Destroy every backup, export and archive made before the run.** The outcome names the date. A restore of an older
    backup **brings the removed content back**, with the old ids, and says so in its summary; it must then be run again.
@@ -131,4 +133,5 @@ is not reached. The run has two steps:
    a name someone else wrote in free text).
 
 A deleted account stays deleted: it cannot be brought back. The outcome ends with
-the same list and the date before which to destroy backups, and says that `inklkunn compact` is due.
+the same list and the date before which to destroy backups, and says that `inklkunn compact` is due (`inklkunn status`
+says it too, naming the deletion, whether or not any wiki was rebuilt).

@@ -203,7 +203,7 @@ fn a_japanese_paragraph_set_again_is_a_holder_and_one_edited_at_an_end_is_listed
     let found = compare(&removed, again);
     assert!(found.holds, "{found:?}");
     assert_eq!(found.shared, vec![1, 2]);
-    // The first sentence whole and the second changed at its end: a run of twenty letters is in it, the whole is not.
+    // The first sentence whole and the second changed at its end: a run of twenty characters is in it, the whole is not.
     let edited = compare(
         &removed,
         "田中さんの住所は東京都千代田区一丁目にあります。\nこれは別の文章です。\n",

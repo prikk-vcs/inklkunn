@@ -322,13 +322,13 @@ has its page ([`docs/src/operator-removal.md`](docs/src/operator-removal.md)), a
 
 ### What a removal does not reach
 
-The plan, the outcome of a run and the operator's guide say this first, in these words:
+The plans, the outcome of a run that ends and the operator's guide say this, in these words:
 
 - Every backup, export and archive made before the run still holds the content, and a restore of one brings it back, with the old ids.
 - Copies outside this server: clones, archives given away, another wiki that received this one's history.
 - The disk's freed blocks (the old repository's files, the store's earlier file), filesystem snapshots and host backups.
 - The store file's free pages, until `inklkunn compact` has run (with `serve` stopped).
-- What this plan lists: shared lines, near copies and the strings found, each by place. An edited copy that shares neither a whole line nor eight words in a row (twenty letters in a row, in a script written without spaces) is not found.
+- What this plan lists: shared lines, near copies and the strings found, each by place. An edited copy that shares neither a whole line nor eight words in a row (twenty characters in a row, in a script written without spaces) is not found.
 - The author of a hidden proposal that is still open: the store keeps the link to the account (an id), because it is whose proposal this is; the text is redacted. Close the proposal and plan again to clear it.
 - The moderation record keeps the account id of the person a hiding was about (`tombstones.affected`) and of the person who appealed (`appeals.appellant`). They are the record of a decision about that person, and how they see, on their own page, what was done to their writing: a hiding whose content was removed is shown there as removed, and nothing in them is a name.
 - An imported change's source: `Imported-From`, `Imported-Rev` and `Imported-At` stay, and the source names its author.
